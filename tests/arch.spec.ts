@@ -1,4 +1,4 @@
-// Arch test (H5) — the single source of truth is .ai-engineering/arch.rules.json.
+// Arch test — the single source of truth is .ai-engineering/arch.rules.json.
 // The import graph is scanned directly (Glob over src + the relative `from "…"`
 // lines): archunit's pattern language cannot express these layer globs, so the
 // library ended up as a thin pass-through over a hand-rolled map anyway.

@@ -1,8 +1,8 @@
 // src/git/context.ts — where am I and what does my work merge into.
 // The base order is: explicit argument, then `[git] base` in config.toml, then the
 // default branch of the current branch's upstream remote (or origin) read from local
-// refs, else ask. A base equal to the current branch also asks. Asking the forge which
-// branch the base is lives in ai-pr, never here: this module does not touch the network.
+// refs, else ask. A base equal to the current branch also asks. Resolving the base
+// through the forge lives in ai-pr, never here: this module does not touch the network.
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { type GitResult, runGit } from "./run.ts";

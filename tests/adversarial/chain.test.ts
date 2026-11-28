@@ -1,4 +1,4 @@
-// Adversarial suite — the H1 oracle: real attack payloads that must be
+// Adversarial suite — the attack oracle: real attack payloads that must be
 // denied, and the clean controls that must never fire.
 
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
