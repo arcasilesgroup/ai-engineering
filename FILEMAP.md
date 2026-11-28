@@ -17,7 +17,7 @@ brand/
   mark.svg                     The {ai} mark, copied byte for byte from the website's favicon; the README hero draws it as an image
 docs/
   global-carriers.md           Host carrier paths and their machine/repository scope
-  surface-capability-matrix.md What each host can enforce, measured; the table doctor and the README follow
+  surface-capability-matrix.md What each host can enforce, measured; the registry decides the standing docs print
   install.md                   Install edge cases: from source, no administrator rights, the Windows gitleaks fallback
   cli.md                       Every CLI verb, by who runs it
   lanes.md                     One task, one lane: list, tidy, park, drop, worktrees
