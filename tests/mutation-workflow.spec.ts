@@ -167,7 +167,7 @@ describe("mutation.yml — the pull request mutates its own surface, the nightly
 
   test("no run step pastes a step output into shell source", () => {
     // A filename is written by whoever opened the pull request, and `${{ … }}` inside a
-    // `run:` block is shell source: `src/guards/$(…)​.ts` would execute on the runner before
+    // `run:` block is shell source: `src/guards/$(…).ts` would execute on the runner before
     // any campaign started. Outputs reach a script through `env:`, which is a value.
     for (const jobName of [PR_JOB, FULL_JOB]) {
       for (const step of stepsOf(jobName)) {

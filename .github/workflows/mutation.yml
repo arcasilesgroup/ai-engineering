@@ -101,7 +101,7 @@ jobs:
       #
       # The file list reaches the script through `env:` and never through `run:`. A
       # filename is authored by whoever opened the pull request, and `${{ … }}` inside a
-      # `run:` block is shell source: `src/guards/$(…)​.ts` would execute on the runner
+      # `run:` block is shell source: `src/guards/$(…).ts` would execute on the runner
       # before any campaign started.
       - name: Will this campaign fit in the ceiling?
         if: steps.surface.outputs.surface != ''
