@@ -33,7 +33,6 @@ import {
 } from "../scripts/readme-assets.ts";
 import { TABLE } from "../src/chain/mod.ts";
 import { DIAGRAM_VARS, FIGURES, figureFile, figureSvg } from "../scripts/readme-figures.ts";
-import { readmeHostLines } from "../scripts/surface-docs.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const README = readFileSync(join(ROOT, "README.md"), "utf8");
@@ -95,10 +94,6 @@ describe("README repeats the assets' words", () => {
     for (const button of BUTTONS) expect(altFor(buttonFile(button.slug, "light"))).toBe(button.text);
   });
 
-  test("every host count the README states is the one surfaces.json derives", () => {
-    for (const line of readmeHostLines()) expect(README, "a host line drifted from src/surfaces/surfaces.json").toContain(line);
-  });
-
   test("each figure's alt text, caption and text version are in the README", () => {
     for (const figure of FIGURES) {
       expect(altFor(figureFile(figure, "light")), `alt of figure ${figure.n}`).toBe(figure.alt);
@@ -123,12 +118,13 @@ describe("README repeats the assets' words", () => {
   });
 
   test("the README has one top-level h1 wrapping the hero and h3 stat cells with no h1 inside table cells", () => {
-    const h1Tags = README.match(/<h1\b[^>]*>/g) ?? [];
+    const rendered = README.replaceAll(/<!--[\s\S]*?-->/g, "");
+    const h1Tags = rendered.match(/<h1\b[^>]*>/g) ?? [];
     expect(h1Tags.length).toBe(1);
-    expect(README).toMatch(/<h1><picture>[\s\S]*?hero-light\.webp/);
-    expect(README).not.toMatch(/<td\b[^>]*>(?:(?!<\/td>)[\s\S])*?<h1\b/i);
+    expect(rendered).toMatch(/<h1><picture>[\s\S]*?hero-light\.webp/);
+    expect(rendered).not.toMatch(/<td\b[^>]*>(?:(?!<\/td>)[\s\S])*?<h1\b/i);
     for (const metric of ["2,600+", "12", "under 3 ms", "7 of 10"]) {
-      expect(README, `stat cell ${metric}`).toContain(`<td align="center"><h3>${metric}</h3>`);
+      expect(rendered, `stat cell ${metric}`).toContain(`<td align="center"><h3>${metric}</h3>`);
     }
   });
 

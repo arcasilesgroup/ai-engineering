@@ -5,14 +5,16 @@
 // A host's standing comes from the registry alone (surfaceStanding in
 // src/surfaces/adapters.ts): `can.deny` decides enforced or advisory, and a `verified`
 // date decides verified or not. `bun scripts/surface-docs.ts` rewrites the standing table
-// in docs/configuration.md; tests/docs-lint.spec.ts fails when the table is stale, and
-// tests/readme-assets.spec.ts fails when a README host line or figure 4 disagrees.
+// in docs/configuration.md and the host lines in README.md, between the markers it owns;
+// tests/docs-lint.spec.ts fails when either document is stale, and tests/readme-assets.spec.ts
+// fails when figure 4 disagrees.
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SURFACES, surfaceHosts, surfaceStanding, type Standing } from "../src/surfaces/adapters.ts";
 
 export const CONFIGURATION_DOC = join(import.meta.dir, "..", "docs", "configuration.md");
+export const README_DOC = join(import.meta.dir, "..", "README.md");
 const TABLE_START = "<!-- The standing table is written from src/surfaces/surfaces.json by `bun scripts/surface-docs.ts`. -->";
 const TABLE_END = "<!-- End of the standing table. -->";
 
@@ -71,7 +73,7 @@ export function readmeHostLines(): string[] {
     `${verified} of the ${hosts} agents we list are enforced and tested`,
     `<h3>${verified} of ${hosts}</h3><b>agent hosts enforced and verified</b><br/><sub>${unverified} enforced but unverified, ${advisory} advisory only`,
     `${capitalised(numberWord(verified + unverified))} of the agent tools we list ask the same small program before each action; we have tested ${numberWord(verified)}.`,
-    `The ${numberWord(advisory)} hosts that never call the command:`,
+    `The ${numberWord(advisory)} advisory hosts:`,
   ];
 }
 
@@ -79,6 +81,10 @@ export function standingTable(): string {
   const groups = hostsByStanding();
   const rows = STANDINGS.map((standing) => `| ${standing} | ${MEANING[standing]} | ${groups[standing].map((host) => `\`${host}\``).join(", ")} |`);
   return [TABLE_START, "", "| Standing | Meaning | Hosts |", "|---|---|---|", ...rows, "", TABLE_END].join("\n");
+}
+
+function hostLineMarkers(index: number): { start: string; end: string } {
+  return { start: `<!-- host line ${index + 1} -->`, end: `<!-- end of host line ${index + 1} -->` };
 }
 
 /** The document with its standing table replaced by the one the registry renders. */
@@ -89,6 +95,18 @@ export function withStandingTable(document: string): string {
   return document.slice(0, start) + standingTable() + document.slice(end + TABLE_END.length);
 }
 
+/** README with each host line replaced by the one the registry renders. */
+export function withHostLines(document: string): string {
+  return readmeHostLines().reduce((rendered, line, index) => {
+    const { start, end } = hostLineMarkers(index);
+    const from = rendered.indexOf(start);
+    const to = rendered.indexOf(end);
+    if (from < 0 || to < from) throw new Error(`README.md lost host line ${index + 1}`);
+    return rendered.slice(0, from + start.length) + line + rendered.slice(to);
+  }, document);
+}
+
 if (import.meta.main) {
   writeFileSync(CONFIGURATION_DOC, withStandingTable(readFileSync(CONFIGURATION_DOC, "utf8")));
+  writeFileSync(README_DOC, withHostLines(readFileSync(README_DOC, "utf8")));
 }

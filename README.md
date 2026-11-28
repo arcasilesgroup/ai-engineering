@@ -10,7 +10,7 @@ The agent can't edit its own rules, and every refusal it gets is saved as a file
 
 <a href="#get-it"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/button-start-dark.webp"><img src=".github/assets/readme/button-start-light.webp" alt="Get started" width="180"></picture></a>&nbsp;&nbsp;<a href="#measured"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/button-proof-dark.webp"><img src=".github/assets/readme/button-proof-light.webp" alt="See the proof" width="200"></picture></a>
 
-<sub>Bun 1.4.4+ · macOS · Linux · Windows · Apache-2.0 · Runs on your machine and calls no model · 7 of 10 agent hosts enforced and verified on 2026-11-23</sub>
+<sub>Bun 1.4.4+ · macOS · Linux · Windows · Apache-2.0 · Runs on your machine and calls no model · <!-- host line 1 -->7 of 10 agent hosts enforced and verified on 2026-11-23<!-- end of host line 1 --></sub>
 
 <p>
   <a href="https://github.com/arcasilesgroup/ai-engineering/releases/latest"><img alt="release" src="https://img.shields.io/github/v/release/arcasilesgroup/ai-engineering?style=flat-square&amp;labelColor=001E2B&amp;color=00684A&amp;label=release"></a>
@@ -200,14 +200,14 @@ The exceptions are real. The Copilot adapter (CLI and VS Code) fails open on a t
 <a name="measured"></a>
 <h2 align="center"><a href="#measured"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/heading-measured-dark.webp"><img src=".github/assets/readme/heading-measured-light.webp" alt="Numbers you can rerun" width="600"></picture></a></h2>
 
-<p align="center">On our Mac, 95 in 100 checks add under 3 milliseconds; 7 of the 10 agents we list are enforced and tested. Each one can be rerun.</p>
+<p align="center">On our Mac, 95 in 100 checks add under 3 milliseconds; <!-- host line 2 -->7 of the 10 agents we list are enforced and tested<!-- end of host line 2 -->. Each one can be rerun.</p>
 
 <table align="center">
   <tr>
     <td align="center"><h3>2,600+</h3><b>tests in the suite</b><br/><sub>2,695 passing, 1 skipped, 0 failing on 2026-11-23 · <code>bun test</code></sub></td>
     <td align="center"><h3>12</h3><b>false alarms we fixed, each paired with the attack it looks like</b><br/><sub>each one now passes, each paired attack is still refused · <code>bun test tests/friction-corpus.spec.ts</code></sub></td>
     <td align="center"><h3>under 3 ms</h3><b>added to a tool call, 95th percentile</b><br/><sub>2.56, 2.64 and 2.72 ms in three runs of 100 calls · <code>bun run bench</code></sub></td>
-    <td align="center"><h3>7 of 10</h3><b>agent hosts enforced and verified</b><br/><sub>1 enforced but unverified, 2 advisory only · <a href="docs/surface-capability-matrix.md">capability matrix</a></sub></td>
+    <td align="center"><!-- host line 3 --><h3>7 of 10</h3><b>agent hosts enforced and verified</b><br/><sub>1 enforced but unverified, 2 advisory only<!-- end of host line 3 --> · <a href="docs/surface-capability-matrix.md">capability matrix</a></sub></td>
   </tr>
 </table>
 
@@ -283,7 +283,7 @@ Some limits are not on the host list at all. ai-eng does not read test content, 
 <a name="under-the-hood"></a>
 <h2 align="center"><a href="#under-the-hood"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/heading-under-the-hood-dark.webp"><img src=".github/assets/readme/heading-under-the-hood-light.webp" alt="One CLI, many hosts" width="600"></picture></a></h2>
 
-<p align="center">Eight of the agent tools we list ask the same small program before each action; we have tested seven. It needs no server and calls no model.</p>
+<p align="center"><!-- host line 4 -->Eight of the agent tools we list ask the same small program before each action; we have tested seven.<!-- end of host line 4 --> It needs no server and calls no model.</p>
 
 <p align="center">
   <picture>
@@ -311,7 +311,7 @@ Some limits are not on the host list at all. ai-eng does not read test content, 
 - **Answers in the host's own format.** The chain reads the host's payload on stdin and replies in the same dialect.
 - **Built with** Bun and TypeScript, with 2 runtime dependencies (`@clack/prompts`, `fast-wrap-ansi`).
 
-The two hosts that never call the command: Zed has no hook API, and agy has a hook file only when a person enables it by hand, with nothing of ours to judge its calls yet.
+<!-- host line 5 -->The two advisory hosts:<!-- end of host line 5 --> Zed has no hook API, and agy has a hook file only when a person enables it by hand, with nothing of ours to judge its calls yet.
 
 <a name="release"></a>
 <h2 align="center"><a href="#release"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/heading-release-dark.webp"><img src=".github/assets/readme/heading-release-light.webp" alt="One way to ship" width="600"></picture></a></h2>
