@@ -155,7 +155,7 @@ docs/
   global-carriers.md           Host carrier paths and their machine/repository scope
   surface-capability-matrix.md What each host can enforce, measured; the registry decides the standing docs print
   install.md                   Install edge cases: from source, no administrator rights, the Windows gitleaks fallback
-  cli.md                       Every CLI verb, by who runs it, and how to read a findings check
+  cli.md                       Every CLI verb, by who runs it
   lanes.md                     One task, one lane: list, tidy, park, drop, worktrees
   configuration.md             config.toml tables, the command-scope policy, the per-host standing table
   git-floor.md                 Every commit route, which ones the Conventional Commits rule judges, and the bypasses it writes down
