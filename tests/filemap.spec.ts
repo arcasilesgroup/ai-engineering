@@ -29,6 +29,24 @@ function generatedPaths(): string[] {
   return paths.sort();
 }
 
+/** The paths git holds under the generated roots, from two surfaces the generator does not use. */
+function gitSurfacedPaths(): string[] {
+  const tracked = execFileSync("git", ["ls-files", "--cached", "--", "src", "scripts"], {
+    cwd: ROOT,
+    encoding: "utf8",
+  });
+  const status = execFileSync("git", ["status", "--porcelain", "-uall", "--", "src", "scripts"], {
+    cwd: ROOT,
+    encoding: "utf8",
+  });
+  const paths = tracked.split("\n").filter((path) => path !== "");
+  for (const line of status.split("\n")) {
+    if (!line.startsWith("?? ")) continue;
+    paths.push(line.slice(3));
+  }
+  return paths.sort();
+}
+
 describe("FILEMAP.md source tree", () => {
   // The map promised updates nobody made and fell 47 files behind. The generator is
   // the promise now: an undescribed file, or a description left behind by a removed
@@ -45,14 +63,8 @@ describe("FILEMAP.md source tree", () => {
   });
 
   // The rows come from the generator's own walk, so a walk that drops entries would
-  // otherwise pass here and be repaired by regenerating. Git's list is the oracle.
-  test("lists exactly the paths git would ship under src/ and scripts/", () => {
-    const listed = execFileSync(
-      "git",
-      ["ls-files", "--cached", "--others", "--exclude-standard", "--", "src", "scripts"],
-      { cwd: ROOT, encoding: "utf8" },
-    );
-    const expected = listed.split("\n").filter((path) => path !== "").sort();
-    expect(generatedPaths()).toEqual(expected);
+  // otherwise pass here and be repaired by regenerating. Git's own surfaces are the oracle.
+  test("lists exactly the paths git holds under src/ and scripts/", () => {
+    expect(generatedPaths()).toEqual(gitSurfacedPaths());
   });
 });
