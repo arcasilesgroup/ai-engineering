@@ -23,14 +23,20 @@ A change an agent proposes to these files is applied by a person, outside the ag
 A surface is an agent host: an IDE or a CLI. `ai-eng` writes one set of definitions,
 enables them per surface you choose, and mirrors the skills into every host's skill folder,
 so the same guard judges the same call whichever host sent it.
-[`src/surfaces/surfaces.json`](../src/surfaces/surfaces.json) records what each host supports.
+[`src/surfaces/surfaces.json`](../src/surfaces/surfaces.json) records what each host supports,
+and each host's standing comes from it alone: `can.deny` decides enforced or advisory, and a
+`verified` date decides whether a live probe has seen the denial. `copilot-cli` is one surface
+for two hosts, the Copilot CLI and Copilot in VS Code, because both read the same hook files.
 
-| Tier | Meaning | Surfaces |
+<!-- The standing table is written from src/surfaces/surfaces.json by `bun scripts/surface-docs.ts`. -->
+
+| Standing | Meaning | Hosts |
 |---|---|---|
-| core | deny, plus a rewritten command where the host allows it | `claude-code`, `oh-my-pi`, `opencode`, `cursor`, `pi` |
-| experimental | works, less proven | `codex` |
-| best-effort | the host limits the outcome | `copilot-cli` |
-| skills-only | skills, no interception | `zed`, `agy` |
+| enforced, verified | a denial blocks the call, and a live probe saw it do so | `claude-code`, `oh-my-pi`, `opencode`, `cursor`, `copilot-cli`, `copilot-vscode`, `pi` |
+| enforced, unverified | wired to deny, but no live probe has seen a denial yet | `codex` |
+| advisory | skills and advice, never a refusal of ours | `agy`, `zed` |
+
+<!-- End of the standing table. -->
 
 `ai-eng config --add <id>` and `ai-eng config --remove <id>` turn a surface on or off and
 regenerate its files (`agy` and `zed` are declared but refused: see the matrix). `ai-eng

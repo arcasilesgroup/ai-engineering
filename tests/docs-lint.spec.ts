@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, relative, resolve, sep } from "node:path";
 import { ALL_VERBS } from "../src/shared-verbs.ts";
+import { CONFIGURATION_DOC, README_DOC, withHostLines, withStandingTable } from "../scripts/surface-docs.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const DOCUMENT_PATHS = [
@@ -243,5 +244,12 @@ describe("CP17 docs lint", () => {
       "README.md: missing target docs-lint-missing-target.md",
       "README.md: missing anchor README.md#docs-lint-missing-anchor",
     ]);
+  });
+
+  test("the host standing table and the README host lines are the ones surfaces.json renders", () => {
+    const document = readFileSync(CONFIGURATION_DOC, "utf8");
+    const readme = readFileSync(README_DOC, "utf8");
+    expect(withStandingTable(document), "stale table: run `bun scripts/surface-docs.ts`").toBe(document);
+    expect(withHostLines(readme), "stale host lines: run `bun scripts/surface-docs.ts`").toBe(readme);
   });
 });

@@ -17,11 +17,11 @@ brand/
   mark.svg                     The {ai} mark, copied byte for byte from the website's favicon; the README hero draws it as an image
 docs/
   global-carriers.md           Host carrier paths and their machine/repository scope
-  surface-capability-matrix.md What each host can enforce, measured; the table doctor and the README follow
+  surface-capability-matrix.md What each host can enforce, measured; the registry decides the standing docs print
   install.md                   Install edge cases: from source, no administrator rights, the Windows gitleaks fallback
   cli.md                       Every CLI verb, by who runs it
   lanes.md                     One task, one lane: list, tidy, park, drop, worktrees
-  configuration.md             config.toml tables, the command-scope policy, the surface tiers
+  configuration.md             config.toml tables, the command-scope policy, the per-host standing table
   git-floor.md                 Every commit route, which ones the Conventional Commits rule judges, and the bypasses it writes down
   troubleshooting.md           Symptom, cause, fix
   skills.md                    The build loop, its triggers and the catalogue of all 27 skills
@@ -80,6 +80,7 @@ scripts/
   sync-ci-template-pins.ts     `bun run version-packages` step: rewrite AI_ENG_VERSION in both CI templates from package.json
   findings-check.ts            Maintainer instrument: annotate a review round's findings with the evidence Git can check; never a gate
   findings-signals.ts          Pure review-finding signal checks, tallies and round parsing for findings-check.ts
+  surface-docs.ts              `bun scripts/surface-docs.ts`: writes docs/configuration.md's standing table and the README's host lines from src/surfaces/surfaces.json
 skills/                        Installed skill canon
   ai-brainstorm/SKILL.md       Interview, classify and record approved feature intent
   ai-orchestrator/SKILL.md     Gated feature workflow in the selected checkout

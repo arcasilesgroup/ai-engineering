@@ -118,12 +118,13 @@ describe("README repeats the assets' words", () => {
   });
 
   test("the README has one top-level h1 wrapping the hero and h3 stat cells with no h1 inside table cells", () => {
-    const h1Tags = README.match(/<h1\b[^>]*>/g) ?? [];
+    const rendered = README.replaceAll(/<!--[\s\S]*?-->/g, "");
+    const h1Tags = rendered.match(/<h1\b[^>]*>/g) ?? [];
     expect(h1Tags.length).toBe(1);
-    expect(README).toMatch(/<h1><picture>[\s\S]*?hero-light\.webp/);
-    expect(README).not.toMatch(/<td\b[^>]*>(?:(?!<\/td>)[\s\S])*?<h1\b/i);
+    expect(rendered).toMatch(/<h1><picture>[\s\S]*?hero-light\.webp/);
+    expect(rendered).not.toMatch(/<td\b[^>]*>(?:(?!<\/td>)[\s\S])*?<h1\b/i);
     for (const metric of ["2,600+", "12", "under 3 ms", "7 of 10"]) {
-      expect(README, `stat cell ${metric}`).toContain(`<td align="center"><h3>${metric}</h3>`);
+      expect(rendered, `stat cell ${metric}`).toContain(`<td align="center"><h3>${metric}</h3>`);
     }
   });
 
