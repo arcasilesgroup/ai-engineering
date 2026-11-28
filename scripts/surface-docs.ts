@@ -67,6 +67,9 @@ export function spokenList(items: readonly string[]): string {
   return `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 }
 
+/** The word or verb that agrees with `count`. */
+export const plural = (count: number, one: string, many: string): string => (count === 1 ? one : many);
+
 export function hostCounts(): { hosts: number; verified: number; unverified: number; advisory: number } {
   const groups = hostsByStanding();
   const verified = groups["enforced, verified"].length;
@@ -95,10 +98,10 @@ export function readmeHostLines(): string[] {
   const advisoryNames = spokenList(labelsByStanding().advisory);
   return [
     `${verified} of ${hosts} agent hosts enforced and verified on ${verifiedOn()}`,
-    `${verified} of the ${hosts} agents we list are enforced and tested`,
+    `${verified} of the ${hosts} agents we list ${plural(verified, "is", "are")} enforced and tested`,
     `<h3>${verified} of ${hosts}</h3><b>agent hosts enforced and verified</b><br/><sub>${unverified} enforced but unverified, ${advisory} advisory only`,
-    `${capitalised(numberWord(verified + unverified))} of the agent tools we list ask the same small program before each action; we have tested ${numberWord(verified)}.`,
-    `The ${numberWord(advisory)} advisory hosts${advisoryNames === "" ? "" : `: ${advisoryNames}`}.`,
+    `${capitalised(numberWord(verified + unverified))} of the agent tools we list ${plural(verified + unverified, "asks", "ask")} the same small program before each action; we have tested ${numberWord(verified)}.`,
+    advisory === 0 ? "" : `The ${numberWord(advisory)} advisory ${plural(advisory, "host", "hosts")}: ${advisoryNames}.`,
     readmeFaqLine(),
   ];
 }

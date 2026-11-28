@@ -28,7 +28,7 @@ import { isTestCommand, rewrite } from "../src/guards/wrap.ts";
 import { receiptEventName, type Receipt } from "../src/receipts.ts";
 import { colour, DIAGRAM_VARS, FIGURE_CSS, FIGURES, figureFile, figureSvg, FIGURE_WIDTH, type Mode } from "./readme-figures.ts";
 import type { QuickstartFacts } from "./quickstart-video.ts";
-import { hostCounts, hostsByStanding, spokenHostsInCode } from "./surface-docs.ts";
+import { hostCounts, hostsByStanding, plural, spokenHostsInCode } from "./surface-docs.ts";
 
 const ROOT = join(import.meta.dir, "..");
 export const OUT_DIR = join(ROOT, ".github", "assets", "readme");
@@ -78,6 +78,8 @@ export const HERO = {
 /** The two callout cards. `kind` picks the border: red for what stops you, green for what only tells you. */
 export type Card = { slug: string; kind: "bad" | "good"; chip: string; title: string; bullets: string[]; closing: string };
 
+const VERIFIED_HOSTS = hostCounts().verified;
+
 export const CARDS: readonly Card[] = [
   {
     slug: "blocks",
@@ -85,7 +87,7 @@ export const CARDS: readonly Card[] = [
     chip: "blocks",
     title: "Refused before the call runs",
     bullets: ["`--no-verify`, `git commit -n` and `HUSKY=0`", "a comment that silences a linter", "an edit to the hooks or `.ai-engineering/`"],
-    closing: `On the ${hostCounts().verified} hosts enforced and verified.`,
+    closing: `On the ${VERIFIED_HOSTS} ${plural(VERIFIED_HOSTS, "host", "hosts")} enforced and verified.`,
   },
   {
     slug: "informs",
