@@ -7,7 +7,7 @@
 // byte, failing on a file nobody described or a description left behind by a removed one.
 
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "..");
@@ -122,12 +122,6 @@ export interface RenderedFileMap {
   stale: string[];
 }
 
-function entriesOf(folder: string) {
-  return readdirSync(join(ROOT, folder), { withFileTypes: true }).sort((left, right) =>
-    left.name < right.name ? -1 : left.name > right.name ? 1 : 0,
-  );
-}
-
 /** What git would ship from the generated roots: tracked, or untracked and not ignored. */
 function treePaths(): Set<string> {
   const listed = execFileSync(
@@ -138,14 +132,30 @@ function treePaths(): Set<string> {
   return new Set(listed.split("\n").filter((path) => path !== ""));
 }
 
-function foldersOf(paths: Set<string>): Set<string> {
-  const folders = new Set<string>();
+/** Folder → its children, `true` for a folder and `false` for a file. */
+type Tree = Map<string, Map<string, boolean>>;
+
+function treeOf(paths: Set<string>): Tree {
+  const tree: Tree = new Map();
+  const childrenOf = (folder: string): Map<string, boolean> => {
+    const existing = tree.get(folder);
+    if (existing !== undefined) return existing;
+    const created = new Map<string, boolean>();
+    tree.set(folder, created);
+    return created;
+  };
   for (const path of paths) {
-    for (let slash = path.indexOf("/"); slash !== -1; slash = path.indexOf("/", slash + 1)) {
-      folders.add(path.slice(0, slash));
+    const [root, ...rest] = path.split("/");
+    const file = rest.pop();
+    if (root === undefined || file === undefined) continue;
+    let folder = root;
+    for (const segment of rest) {
+      childrenOf(folder).set(segment, true);
+      folder = `${folder}/${segment}`;
     }
+    childrenOf(folder).set(file, false);
   }
-  return folders;
+  return tree;
 }
 
 function describe(path: string, missing: string[]): string {
@@ -159,31 +169,36 @@ function describe(path: string, missing: string[]): string {
 
 function renderSourceTree(): { lines: string[]; missing: string[]; stale: string[] } {
   const paths = treePaths();
-  const folders = foldersOf(paths);
+  const tree = treeOf(paths);
   const lines: string[] = [];
   const missing: string[] = [];
 
   const isPresent = (path: string): boolean =>
-    path.endsWith("/") ? folders.has(path.slice(0, -1)) : paths.has(path);
+    path.endsWith("/") ? tree.has(path.slice(0, -1)) : paths.has(path);
 
   const emit = (depth: number, label: string, description: string): void => {
     const entry = `${"  ".repeat(depth)}${label}`;
-    lines.push(description === "" ? entry : `${entry.padEnd(LABEL_COLUMN, " ")}${description}`);
+    if (description === "") {
+      lines.push(entry);
+      return;
+    }
+    const start = entry.length >= LABEL_COLUMN ? `${entry} ` : entry.padEnd(LABEL_COLUMN, " ");
+    lines.push(`${start}${description}`);
   };
 
-  // Git decides what belongs here, not the disk: a new source file is listed even when
+  // Every path comes from git, never from the disk: a new source file is listed even when
   // untracked, so it fails until described, while a file git ignores cannot.
   const walk = (folder: string, depth: number): void => {
-    for (const entry of entriesOf(folder)) {
-      const path = `${folder}/${entry.name}`;
-      if (entry.isDirectory()) {
-        if (!folders.has(path)) continue;
-        emit(depth, `${entry.name}/`, describe(`${path}/`, missing));
+    const children = tree.get(folder);
+    if (children === undefined) return;
+    for (const name of [...children.keys()].sort()) {
+      const path = `${folder}/${name}`;
+      if (children.get(name) === true) {
+        emit(depth, `${name}/`, describe(`${path}/`, missing));
         walk(path, depth + 1);
         continue;
       }
-      if (!paths.has(path)) continue;
-      emit(depth, entry.name, describe(path, missing));
+      emit(depth, name, describe(path, missing));
     }
   };
 
