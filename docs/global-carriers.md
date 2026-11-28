@@ -40,8 +40,8 @@ Three questions, and they are separate on purpose.
 | Check | Question | Rows |
 |---|---|---|
 | `config.toml` (check 3) | this IS the gate | governed · surfaces, or absent / unparseable / no `[surfaces]` enabled list. "I could not read it" must never read as ok: the chain treats an unreadable file as an undeclared repo |
-| `surface <id>` (check 11, row a) | the machine carrier: is it where that host actually reads, and is it the one this binary ships? | missing (fail on core, warn otherwise) · `module` bytes that do not match the shipped ones (warn) · `settings` with no ai-eng entries (warn) |
-| `surface <id>` (check 11, row b) | the repo carrier: for the hosts whose readers live in the checkout, is their carrier in the repo? | present, or missing (fail, warn for best-effort) |
+| `surface <id>` (check 11, row a) | the machine carrier: is it where that host actually reads, and is it the one this binary ships? | missing (fail when it is the only carrier of a verified host, warn otherwise) · `module` bytes that do not match the shipped ones (warn) · `settings` with no ai-eng entries (warn) |
+| `surface <id>` (check 11, row b) | the repo carrier: for the hosts whose readers live in the checkout, is their carrier in the repo? | present, or missing (fail when it is the only carrier of a verified host, warn otherwise) |
 | `machine state` (check 11b) | which binary wrote the carriers, and is this one older than that record? | a downgrade warns; a changed definition warns and names the surfaces |
 
 Every `surface <id>` row ends with `enforced` or `advisory`, from `surfaceEnforcement` in `src/surfaces/adapters.ts`; [the capability matrix](surface-capability-matrix.md) records why, host by host.

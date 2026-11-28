@@ -2,10 +2,13 @@
 
 Measured: **2026-11-23** · binaries exercised on the measuring machine (macOS arm64).
 
-This table is the truth about what `ai-eng` can enforce on each agent host. It is written
-from live probes and the host's own documentation, not from the README. The registry
-([`src/surfaces/surfaces.json`](../src/surfaces/surfaces.json)) and `ai-eng doctor` are
-aligned to it; update all three together when a host changes.
+This table records the live probes behind every claim `ai-eng` makes about an agent host,
+written from those probes and the host's own documentation, never from the README. It does
+not set the label a document prints: the standing comes from the registry
+([`src/surfaces/surfaces.json`](../src/surfaces/surfaces.json)), where `can.deny` decides
+enforced or advisory and a `verified` date decides whether a probe has seen the denial. So a
+host changes here first, then in the registry, and the README and `docs/configuration.md`
+follow from it.
 
 ## Legend
 

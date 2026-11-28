@@ -253,18 +253,18 @@ Want the figure for your repo? `ai-eng doctor` counts refusals per 1,000 real to
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/figure-4-surfaces-dark.webp">
-    <img src=".github/assets/readme/figure-4-surfaces-light.webp" alt="Figure 4. Ten agent hosts by what ai-eng can do on each, measured on 2026-11-23. Enforced and verified, seven: claude-code, cursor, copilot-cli, copilot-vscode, opencode, pi and oh-my-pi. Enforced but unverified, one: codex. Advisory, two: zed and agy. Copilot fails open on a timeout or when ai-eng is missing from PATH; codex fails open on a hook error." width="880">
+    <img src=".github/assets/readme/figure-4-surfaces-light.webp" alt="Figure 4. Ten agent hosts by what ai-eng can do on each, verified on 2026-11-23. Enforced and verified, seven: claude-code, oh-my-pi, opencode, cursor, copilot-cli, copilot-vscode and pi. Enforced but unverified, one: codex. Advisory, two: agy and zed. Copilot fails open on a timeout or when ai-eng is missing from PATH; codex fails open on a hook error." width="880">
   </picture>
-  <br/><sub><b>Figure 4.</b> Which hosts are enforced, which advise, which are unverified. Counts come from the capability matrix, measured 2026-11-23. The dashed box names the source.</sub>
+  <br/><sub><b>Figure 4.</b> Which hosts are enforced, which advise, which are unverified. Counts come from src/surfaces/surfaces.json, verified 2026-11-23. The dashed box names the source.</sub>
 </p>
 
 <details>
 <summary>Text version of figure 4</summary>
 
-1. Enforced and verified, 7: `claude-code`, `cursor`, `copilot-cli`, `copilot-vscode`, `opencode`, `pi` and `oh-my-pi`. A denial blocks the call, tested on the measuring machine. The two Copilot hosts fail open on a timeout or when `ai-eng` is not on `PATH`.
+1. Enforced and verified, 7: `claude-code`, `oh-my-pi`, `opencode`, `cursor`, `copilot-cli`, `copilot-vscode` and `pi`. A denial blocks the call, seen by a live probe on the measuring machine. The two Copilot hosts fail open on a timeout or when `ai-eng` is not on `PATH`.
 2. Enforced but unverified, 1: `codex`. It is wired to deny, but the CLI was not installed on the measuring machine. It fails open on a hook error.
-3. Advisory, 2: `zed` and `agy`. `zed` has no hook API; the `agy` hook file is a template that nothing installs. They offer skills and advice, never a refusal.
-4. The source of every count is `docs/surface-capability-matrix.md`, measured 2026-11-23 on macOS arm64.
+3. Advisory, 2: `agy` and `zed`. `zed` has no hook API. `agy` gets its hook file only from a hand-edited `[surfaces] enabled = ["agy"]` plus `ai-eng update`, and nothing of ours judges its calls yet. They offer skills and advice, never a refusal.
+4. The source of every count is `src/surfaces/surfaces.json`: `can.deny` and each host's `verified` date, 2026-11-23 on macOS arm64. `docs/surface-capability-matrix.md` holds the probes behind them.
 
 </details>
 
@@ -311,7 +311,7 @@ Some limits are not on the host list at all. ai-eng does not read test content, 
 - **Answers in the host's own format.** The chain reads the host's payload on stdin and replies in the same dialect.
 - **Built with** Bun and TypeScript, with 2 runtime dependencies (`@clack/prompts`, `fast-wrap-ansi`).
 
-The two hosts that never call the command: Zed has no hook API, and the agy hook file is a template nothing installs.
+The two hosts that never call the command: Zed has no hook API, and agy has a hook file only when a person enables it by hand, with nothing of ours to judge its calls yet.
 
 <a name="release"></a>
 <h2 align="center"><a href="#release"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/heading-release-dark.webp"><img src=".github/assets/readme/heading-release-light.webp" alt="One way to ship" width="600"></picture></a></h2>

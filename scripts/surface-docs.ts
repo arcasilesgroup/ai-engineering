@@ -1,0 +1,94 @@
+#!/usr/bin/env bun
+// scripts/surface-docs.ts — the host lines the documents print, derived from
+// src/surfaces/surfaces.json, so no document keeps a count or a label of its own.
+//
+// A host's standing comes from the registry alone (surfaceStanding in
+// src/surfaces/adapters.ts): `can.deny` decides enforced or advisory, and a `verified`
+// date decides verified or not. `bun scripts/surface-docs.ts` rewrites the standing table
+// in docs/configuration.md; tests/docs-lint.spec.ts fails when the table is stale, and
+// tests/readme-assets.spec.ts fails when a README host line or figure 4 disagrees.
+
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { SURFACES, surfaceHosts, surfaceStanding, type Standing } from "../src/surfaces/adapters.ts";
+
+export const CONFIGURATION_DOC = join(import.meta.dir, "..", "docs", "configuration.md");
+const TABLE_START = "<!-- The standing table is written from src/surfaces/surfaces.json by `bun scripts/surface-docs.ts`. -->";
+const TABLE_END = "<!-- End of the standing table. -->";
+
+const STANDINGS: readonly Standing[] = ["enforced, verified", "enforced, unverified", "advisory"];
+
+const MEANING: Record<Standing, string> = {
+  "enforced, verified": "a denial blocks the call, and a live probe saw it do so",
+  "enforced, unverified": "wired to deny, but no live probe has seen a denial yet",
+  advisory: "skills and advice, never a refusal of ours",
+};
+
+/** Every host, in registry order, under its standing. */
+export function hostsByStanding(): Record<Standing, string[]> {
+  const groups: Record<Standing, string[]> = { "enforced, verified": [], "enforced, unverified": [], advisory: [] };
+  for (const surface of SURFACES) groups[surfaceStanding(surface)].push(...surfaceHosts(surface));
+  return groups;
+}
+
+/** The one date the verified hosts carry. The README says "verified on <date>" once, so a
+ *  second date has to be a deliberate rewording, not a silent pick. */
+export function verifiedOn(): string {
+  const dates = [...new Set(SURFACES.flatMap((surface) => (surface.verified === undefined ? [] : [surface.verified])))];
+  if (dates.length !== 1) throw new Error(`surfaces.json carries ${dates.length} verified dates; the README states one, so reword its host lines first`);
+  return dates[0] as string;
+}
+
+const NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+
+export function numberWord(count: number): string {
+  const word = NUMBER_WORDS[count];
+  if (word === undefined) throw new Error(`no word for ${count}: extend NUMBER_WORDS`);
+  return word;
+}
+
+export const capitalised = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** `a`, `a and b`, `a, b and c`. */
+export function spokenList(items: readonly string[]): string {
+  if (items.length <= 1) return items.join("");
+  return `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+}
+
+export function hostCounts(): { hosts: number; verified: number; unverified: number; advisory: number } {
+  const groups = hostsByStanding();
+  const verified = groups["enforced, verified"].length;
+  const unverified = groups["enforced, unverified"].length;
+  const advisory = groups.advisory.length;
+  return { hosts: verified + unverified + advisory, verified, unverified, advisory };
+}
+
+/** The README's host-count sentences, word for word as the README prints them. */
+export function readmeHostLines(): string[] {
+  const { hosts, verified, unverified, advisory } = hostCounts();
+  return [
+    `${verified} of ${hosts} agent hosts enforced and verified on ${verifiedOn()}`,
+    `${verified} of the ${hosts} agents we list are enforced and tested`,
+    `<h3>${verified} of ${hosts}</h3><b>agent hosts enforced and verified</b><br/><sub>${unverified} enforced but unverified, ${advisory} advisory only`,
+    `${capitalised(numberWord(verified + unverified))} of the agent tools we list ask the same small program before each action; we have tested ${numberWord(verified)}.`,
+    `The ${numberWord(advisory)} hosts that never call the command:`,
+  ];
+}
+
+export function standingTable(): string {
+  const groups = hostsByStanding();
+  const rows = STANDINGS.map((standing) => `| ${standing} | ${MEANING[standing]} | ${groups[standing].map((host) => `\`${host}\``).join(", ")} |`);
+  return [TABLE_START, "", "| Standing | Meaning | Hosts |", "|---|---|---|", ...rows, "", TABLE_END].join("\n");
+}
+
+/** The document with its standing table replaced by the one the registry renders. */
+export function withStandingTable(document: string): string {
+  const start = document.indexOf(TABLE_START);
+  const end = document.indexOf(TABLE_END);
+  if (start < 0 || end < start) throw new Error("docs/configuration.md lost the standing table markers");
+  return document.slice(0, start) + standingTable() + document.slice(end + TABLE_END.length);
+}
+
+if (import.meta.main) {
+  writeFileSync(CONFIGURATION_DOC, withStandingTable(readFileSync(CONFIGURATION_DOC, "utf8")));
+}

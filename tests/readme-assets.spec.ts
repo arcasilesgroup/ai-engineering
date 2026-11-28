@@ -33,6 +33,7 @@ import {
 } from "../scripts/readme-assets.ts";
 import { TABLE } from "../src/chain/mod.ts";
 import { DIAGRAM_VARS, FIGURES, figureFile, figureSvg } from "../scripts/readme-figures.ts";
+import { readmeHostLines } from "../scripts/surface-docs.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const README = readFileSync(join(ROOT, "README.md"), "utf8");
@@ -92,6 +93,10 @@ describe("README repeats the assets' words", () => {
 
   test("each button's text is the alt text of its image", () => {
     for (const button of BUTTONS) expect(altFor(buttonFile(button.slug, "light"))).toBe(button.text);
+  });
+
+  test("every host count the README states is the one surfaces.json derives", () => {
+    for (const line of readmeHostLines()) expect(README, "a host line drifted from src/surfaces/surfaces.json").toContain(line);
   });
 
   test("each figure's alt text, caption and text version are in the README", () => {

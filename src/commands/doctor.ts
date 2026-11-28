@@ -16,7 +16,7 @@ import {
   type ReceiptSummary,
 } from "../receipts.ts";
 import { parseLock } from "../install.ts";
-import { SURFACES, machineCarrier, repoCarrier, carrierDefinition, carrierFiles, carrierPath, hookLauncher, isOnPath, surfaceEnforcement } from "../surfaces/adapters.ts";
+import { SURFACES, machineCarrier, repoCarrier, carrierDefinition, carrierFiles, carrierPath, hookLauncher, isOnPath, surfaceEnforcement, surfaceStanding, type Surface } from "../surfaces/adapters.ts";
 import { machineStateUnavailable, readMachineState } from "../surfaces/machine-state.ts";
 import { refuseText } from "./init-shared.ts";
 import { VERSION, compareVersions } from "../version.ts";
@@ -434,6 +434,14 @@ function checkResearchCache(root: string | null): CheckResult {
   return { name: "research cache", status: stale.length > 0 ? "warn" : "ok", detail: lines.join(" · ") };
 }
 
+/** A missing carrier fails the row only when it is the one file a verified host reads:
+ *  then the denial the README promises for that host is gone. An unverified or advisory
+ *  host promises no denial, and a surface with a second carrier (Copilot reads the repo
+ *  and the machine copy) still reaches its host, so those warn. */
+function isCarrierRequired(surface: Surface): boolean {
+  return surfaceStanding(surface) === "enforced, verified" && surface.carriers.length === 1;
+}
+
 function checkSurfaces(root: string | null, surfaces: string[]): CheckResult[] {
   // 11. surfaces: two questions that must never share one line.
   //     (a) the MACHINE carrier — is it where that host actually reads, and is it the
@@ -453,7 +461,7 @@ function checkSurfaces(root: string | null, surfaces: string[]): CheckResult[] {
     if (machine && files) {
       const absolute = carrierPath(machine);
       if (!existsSync(absolute)) {
-        status = surface.tier === "core" ? "fail" : "warn";
+        status = isCarrierRequired(surface) ? "fail" : "warn";
         parts.push(`machine carrier ~/${machine.path} missing → ai-eng update`);
       } else if (machine.kind === "module") {
         // A missing chain bundle beside a current entry is drift, not a crash: the
@@ -484,8 +492,8 @@ function checkSurfaces(root: string | null, surfaces: string[]): CheckResult[] {
     if (repo) {
       const present = root !== null && existsSync(join(root, repo.path));
       if (!present) {
-        if (status !== "fail" && surface.tier !== "best-effort") status = "fail";
-        else if (status === "ok" && surface.tier === "best-effort") status = "warn";
+        if (isCarrierRequired(surface)) status = "fail";
+        else if (status === "ok") status = "warn";
       }
       parts.push(present ? `repo carrier ${repo.path} present` : `repo carrier ${repo.path} missing → ai-eng update`);
     }
