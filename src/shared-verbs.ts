@@ -40,8 +40,11 @@ export const HUMAN_VERBS: readonly VerbEntry[] = [
   {
     verb: "doctor",
     description: "verify hooks, canon, and one live deny",
-    usage: "ai-eng doctor [--gc]",
-    flags: [{ flag: "--gc", helps: "delete receipts and artifacts past their retention window" }],
+    usage: "ai-eng doctor [--gc] [--verbose]",
+    flags: [
+      { flag: "--gc", helps: "delete receipts and artifacts past their retention window" },
+      { flag: "--verbose", helps: "print each host's full caveat under its surface row" },
+    ],
     note: "It sends a real attack payload through the guard: a doctor that only reads files is not evidence. Exit 2 means a check failed.",
   },
   {

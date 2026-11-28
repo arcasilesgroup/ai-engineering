@@ -210,7 +210,7 @@ describe("floor gates — whichGitleaks missing is a HARD FAIL", () => {
     expect(commit.lines[1]).toBe(`Install it: ${gitleaksInstallHint()}`);
     const push = prePush(repo);
     expect(push.ok).toBe(false);
-    expect(push.lines[0]).toBe(`gitleaks is not installed — HARD FAIL. ${gitleaksInstallHint()}`);
+    expect(push.lines[0]).toBe(`gitleaks is not installed — HARD FAIL: the push is not scanned for secrets, so it is refused. ${gitleaksInstallHint()}`);
   });
 
   test("gitleaksInstallHint returns the non-admin install guidance for win32, darwin, and linux", () => {
@@ -243,7 +243,7 @@ describe("floor gates — the DECISIONS.md threshold and the dependency regex", 
     const result = preCommit(repo);
     expect(result.ok).toBe(false);
     expect(result.lines[0]).toBe(
-      "this commit touches 11 files and requires a DECISIONS.md block — none exists.",
+      "this commit touches 11 files and requires a DECISIONS.md block that records why — none exists. Add DECISIONS.md with a ## D-NNN block (≤6 lines) or shrink the commit.",
     );
   });
 
@@ -261,7 +261,7 @@ describe("floor gates — the DECISIONS.md threshold and the dependency regex", 
     const result = preCommit(repo);
     expect(result.ok).toBe(false);
     expect(result.lines[0]).toBe(
-      "this commit touches 1 files (or a dependency) and requires a DECISIONS.md block — none exists.",
+      "this commit touches 1 files (or a dependency) and requires a DECISIONS.md block that records why — none exists. Add DECISIONS.md with a ## D-NNN block (≤6 lines) or shrink the commit.",
     );
   });
 

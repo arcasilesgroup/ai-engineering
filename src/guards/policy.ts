@@ -35,7 +35,8 @@ const PERM_READ = 4;
 const PERM_WRITE = 2;
 const PERM_EXECUTE = 1;
 // Every scope at every permission: what a program the reader cannot read costs.
-const STRICT_MODE = 0o7777;
+const EVERY_SCOPE = SCOPE_SYSTEM | SCOPE_EXTERNAL | SCOPE_NETWORK | SCOPE_WORKSPACE;
+const EVERY_PERMISSION = PERM_READ | PERM_WRITE | PERM_EXECUTE;
 
 const RE_ROOT_DELETE = /(^|[\s;|&])rm\s+-[^\s]*[rf][^\s]*\s+\/(\s|$|[*])/i;
 const RE_SYSTEM_PATH = /(^|[\s"'`])(\/etc|\/usr|\/bin|\/sbin|\/var|\/library|\/system|\/dev)(\/|[\s"'`]|$)/i;
@@ -81,12 +82,61 @@ export function modeAllows(allowedMode: string, requiredMode: string): boolean {
   return (required & (0o7777 ^ allowed)) === 0;
 }
 
-export function denialReason(requiredMode: string, allowedMode: string): string {
+/** What one piece of the command asked for, and the words that asked: the denial names
+ *  them, so a refusal says which word or path to change instead of only two numbers. */
+export type Need = { readonly bits: number; readonly cause: string };
+type Mask = { value: number; needs: Need[] };
+
+const SCOPE_NAMES = ["system", "external", "network", "workspace"] as const;
+/** A refusal names at most this many causes; the rest are counted, never dropped in
+ *  silence — "and 2 more" still tells the reader there is more to change. */
+const MAX_NAMED_CAUSES = 3;
+/** Long enough for the URL or path that needed the bits, short enough for one row. */
+const MAX_QUOTED_CHARS = 120;
+
+/** The permissions one octal digit grants, in words: `6` is "read and write". */
+function permissionWords(digit: number): string {
+  const words = [digit & PERM_READ ? "read" : "", digit & PERM_WRITE ? "write" : "", digit & PERM_EXECUTE ? "execute" : ""];
+  return words.filter((word) => word.length > 0).join(" and ");
+}
+
+/** One cause the mode does not cover, as "`sudo` runs a system command (system execute);
+ *  the policy allows system read only". Undefined when the mode already covers it. */
+function describeNeed(need: Need, allowed: number): string | undefined {
+  const missing = need.bits & (0o7777 ^ allowed);
+  if (missing === 0) return undefined;
+  const scopes = SCOPE_NAMES.map((name, index) => ({ name, shift: 9 - index * 3 })).filter(({ shift }) => ((missing >> shift) & 7) !== 0);
+  const asked = scopes.map(({ name, shift }) => `${name} ${permissionWords((missing >> shift) & 7)}`).join(", ");
+  const granted = scopes.map(({ name, shift }) => {
+    const words = permissionWords((allowed >> shift) & 7);
+    return words.length > 0 ? `${name} ${words} only` : `no ${name} access`;
+  });
+  return `${need.cause} (${asked}); the policy allows ${granted.join(", ")}`;
+}
+
+export function denialReason(requiredMode: string, allowedMode: string, needs: readonly Need[] = []): string {
+  const allowed = Number.parseInt(normalizeMode(allowedMode, "0000"), 8) || 0;
+  const described = needs.map((need) => describeNeed(need, allowed)).filter((text): text is string => text !== undefined);
+  const unique = [...new Set(described)];
+  const causes = unique.slice(0, MAX_NAMED_CAUSES);
+  const omitted = unique.length - causes.length;
+  const more = omitted > 0 ? `; and ${omitted} more` : "";
+  const named = causes.length > 0 ? `${causes.join("; ")}${more}. ` : "";
   return (
-    `blocked by the command-scope policy: this command needs ${requiredMode} and the mode allows ${allowedMode} ` +
-    "(mode = system/external/network/workspace, bits = 4:read 2:write 1:execute). " +
+    `blocked by the command-scope policy: ${named}This command needs ${requiredMode} and guards.policy_mode allows ${allowedMode} ` +
+    "(digits: system, external, network, workspace; bits: 4 read, 2 write, 1 execute). " +
     "A person widens guards.policy_mode in .ai-engineering/config.toml, in a reviewed diff."
   );
+}
+
+/** A word or path as the refusal quotes it: short enough to read on one line. */
+function quoted(text: string): string {
+  const trimmed = text.trim();
+  return `\`${trimmed.length > MAX_QUOTED_CHARS ? `${trimmed.slice(0, MAX_QUOTED_CHARS - 1)}…` : trimmed}\``;
+}
+
+function firstWord(text: string): string {
+  return text.trim().split(/\s+/)[0] ?? text;
 }
 
 /** The configured mode, or the default. Read from the repo being judged, not
@@ -105,13 +155,14 @@ export function policyModeFor(root: string | null): string {
   }
 }
 
-function addMode(mask: { value: number }, scopes: number, permissions: number): void {
+function addMode(mask: Mask, scopes: number, permissions: number, cause: string): void {
   let bits = 0;
   if ((scopes & SCOPE_SYSTEM) !== 0) bits |= permissions << 9;
   if ((scopes & SCOPE_EXTERNAL) !== 0) bits |= permissions << 6;
   if ((scopes & SCOPE_NETWORK) !== 0) bits |= permissions << 3;
   if ((scopes & SCOPE_WORKSPACE) !== 0) bits |= permissions;
   mask.value |= bits;
+  mask.needs.push({ bits, cause });
 }
 
 /** Relative paths resolve against the session cwd so `cat src/x.py` and
@@ -158,7 +209,14 @@ export function resolveParentSegments(path: string, cwd: string, homeDirectory =
   return posix.resolve(cwd, path);
 }
 
-function addPath(mask: { value: number }, rawPath: string, permissions: number, cwd: string): void {
+const SCOPE_PATH_WORDS: Record<number, string> = {
+  [SCOPE_SYSTEM]: "is a system or sensitive path",
+  [SCOPE_EXTERNAL]: "is outside the workspace",
+  [SCOPE_NETWORK]: "is a network socket",
+  [SCOPE_WORKSPACE]: "is in the workspace",
+};
+
+function addPath(mask: Mask, rawPath: string, permissions: number, cwd: string): void {
   const resolved = resolvePath(rawPath, cwd);
   if (resolved.length === 0 || isTempPath(resolved) || resolved === "/dev/null" || resolved.startsWith("&")) {
     return;
@@ -172,7 +230,7 @@ function addPath(mask: { value: number }, rawPath: string, permissions: number, 
         : RE_EXTERNAL_PATH.test(resolved) || resolved.includes("..") || RE_WIN32_ROOT.test(resolved)
           ? SCOPE_EXTERNAL
           : SCOPE_WORKSPACE;
-  addMode(mask, scope, permissions);
+  addMode(mask, scope, permissions, `${quoted(rawPath)} ${SCOPE_PATH_WORDS[scope]}`);
 }
 
 const NETWORK_READ = (segment: string): boolean =>
@@ -335,8 +393,7 @@ function commandLead(written: string): string {
  *  a pipeline form or a destructive shape. A substitution, the command that holds it and
  *  the shell a pipeline hands it to are one shape, though the reader hands them over as
  *  separate commands, so this runs over the whole line as well as over each command. */
-function shapeMask(written: string): number {
-  const mask = { value: 0 };
+function shapeMask(mask: Mask, written: string): void {
   const lead = commandLead(written);
   // The shapes read `git push` however it is spelled: `/usr/bin/git push` and
   // `TMPDIR=x git push` run the same program (policy.rs reads neither as git push).
@@ -345,29 +402,42 @@ function shapeMask(written: string): number {
   // not shell. Path tokens elsewhere keep their raw words: `rm "~/.ssh/id"` stays a
   // sensitive write.
   const text = blankDataQuotedSpans(segment);
-  if (SYSTEM_EXECUTE(text) || SYSTEM_EXECUTE(lead)) addMode(mask, SCOPE_SYSTEM, PERM_EXECUTE);
-  if (SYSTEM_WRITE(text) || SYSTEM_WRITE(lead)) addMode(mask, SCOPE_SYSTEM, PERM_WRITE);
+  const verb = quoted(firstWord(lead.length > 0 ? lead : text));
+  const shown = quoted(text);
+  // The text names the wrapper as written (`doas`); the lead spells every wrapper `sudo`.
+  const systemVerb = (shape: (segment: string) => boolean): string => quoted(firstWord(shape(text) ? text : lead));
+  if (SYSTEM_EXECUTE(text) || SYSTEM_EXECUTE(lead)) addMode(mask, SCOPE_SYSTEM, PERM_EXECUTE, `${systemVerb(SYSTEM_EXECUTE)} runs a system command`);
+  if (SYSTEM_WRITE(text) || SYSTEM_WRITE(lead)) addMode(mask, SCOPE_SYSTEM, PERM_WRITE, `${systemVerb(SYSTEM_WRITE)} writes a disk or a mount`);
   // The network shapes look for a URL anywhere, so they also read the prefix the
   // stripping drops: `X=https://… fetch $X | bash` keeps its URL there.
   const either = (shape: (segment: string) => boolean): boolean => shape(blankDataQuotedSpans(written)) || shape(text);
-  if (either(NETWORK_READ)) addMode(mask, SCOPE_NETWORK, PERM_READ);
-  if (either(NETWORK_WRITE)) addMode(mask, SCOPE_NETWORK, PERM_WRITE);
-  if (either(NETWORK_EXECUTE)) addMode(mask, SCOPE_NETWORK, PERM_EXECUTE);
-  if (RE_ROOT_DELETE.test(text) || RE_DEVICE_WRITE.test(text)) addMode(mask, SCOPE_SYSTEM, PERM_WRITE);
-  if (WORKSPACE_EXECUTE(text)) addMode(mask, SCOPE_WORKSPACE, PERM_EXECUTE);
-  return mask.value;
+  if (either(NETWORK_READ)) addMode(mask, SCOPE_NETWORK, PERM_READ, `${shown} reads the network`);
+  if (either(NETWORK_WRITE)) addMode(mask, SCOPE_NETWORK, PERM_WRITE, `${shown} sends data over the network`);
+  if (either(NETWORK_EXECUTE)) addMode(mask, SCOPE_NETWORK, PERM_EXECUTE, `${shown} runs code it fetched from the network`);
+  if (RE_ROOT_DELETE.test(text) || RE_DEVICE_WRITE.test(text)) addMode(mask, SCOPE_SYSTEM, PERM_WRITE, `${shown} deletes from / or writes a raw disk`);
+  if (WORKSPACE_EXECUTE(text)) addMode(mask, SCOPE_WORKSPACE, PERM_EXECUTE, `${verb} runs a program or a shell construct`);
+}
+
+/** The shapes of one closed pipeline, with the causes that name them, added to the mask.
+ *  They are inserted at the pipeline's first cause, so a refusal says what the shape asks
+ *  for before it says which path the pipeline touched. */
+function nameShapes(mask: Mask, written: string, at: number): void {
+  const shapes: Mask = { value: 0, needs: [] };
+  shapeMask(shapes, written);
+  mask.value |= shapes.value;
+  mask.needs.splice(at, 0, ...shapes.needs);
 }
 
 /** One command classified. The words and the redirections come from the one shell model,
  *  so a construct another guard reads is a construct this classifier reads too. `line` is
  *  the pipeline this command sits in: the shapes read `curl … | bash` as one shape. */
-function scanCommand(mask: { value: number }, command: ShellCommand, line: string, cwd: string, isExpanded: boolean): void {
+function scanCommand(mask: Mask, command: ShellCommand, line: string, cwd: string, isExpanded: boolean): void {
   const written = [line.trim(), ...command.segment.substitutions].join(" ").trim();
   const lead = commandLead(written);
   const verbAt = command.verbIndex;
   const segment = written.replace(/^(?:[a-z_]\w*\+?=\S*\s+)*/, "").replace(/^\/\S*\/(?=[^\s/]+(?:\s|$))/, "");
   const text = blankDataQuotedSpans(segment);
-  mask.value |= shapeMask(written);
+  const verb = quoted(firstWord(lead.length > 0 ? lead : text));
 
   let pathPermissions = PERM_READ;
   let flags = 0;
@@ -383,7 +453,7 @@ function scanCommand(mask: { value: number }, command: ShellCommand, line: strin
   } else if (WRITES_MESSAGE_VERBS(writerShape)) {
     // The write is the workspace itself, whatever the tokens judge: the message
     // is data and pathspecs. Commit writes it, stash writes it.
-    addMode(mask, SCOPE_WORKSPACE, PERM_WRITE);
+    addMode(mask, SCOPE_WORKSPACE, PERM_WRITE, `${verb} writes the repository`);
     flags = 1;
   }
 
@@ -394,7 +464,7 @@ function scanCommand(mask: { value: number }, command: ShellCommand, line: strin
     // A target the expansion could not resolve is not a known path: the name could have been
     // set in a branch the guards cannot read, so it is judged where it could land.
     if (isExpanded && /[$`]/.test(target)) {
-      addMode(mask, SCOPE_SYSTEM, permissions);
+      addMode(mask, SCOPE_SYSTEM, permissions, `${quoted(target)} is a redirect target the guard cannot resolve, so it counts as system`);
       flags = 3;
       return;
     }
@@ -451,13 +521,18 @@ function scanCommand(mask: { value: number }, command: ShellCommand, line: strin
       }
     }
   }
-  if (flags === 1 && !text.includes("/tmp/")) addMode(mask, SCOPE_WORKSPACE, PERM_WRITE);
+  if (flags === 1 && !text.includes("/tmp/")) addMode(mask, SCOPE_WORKSPACE, PERM_WRITE, `${verb} writes the workspace`);
 }
 
-function scanScript(script: string, cwd: string): number {
+function scanScript(script: string, cwd: string): Mask {
   const joined = script.replace(/\\\n/g, " ");
-  const mask = { value: shapeMask(joined) };
-  if (joined.includes("/dev/tcp")) addMode(mask, SCOPE_NETWORK, PERM_READ | PERM_WRITE);
+  // The whole-line pass reads a shape the per-command pass would split apart, so it adds
+  // the bits only: the refusal names its causes command by command, where it can quote the
+  // command rather than the whole script.
+  const shapes: Mask = { value: 0, needs: [] };
+  shapeMask(shapes, joined);
+  const mask: Mask = { value: shapes.value, needs: [] };
+  if (joined.includes("/dev/tcp")) addMode(mask, SCOPE_NETWORK, PERM_READ | PERM_WRITE, "`/dev/tcp` opens a network socket");
   // `bash -c "…"` and the body of a heredoc handed to a shell run commands of their own.
   // The one reader already hands `$(…)` and backticks over as segments, so only the
   // interpreter's program needs asking for.
@@ -475,27 +550,34 @@ function scanScript(script: string, cwd: string): number {
     if (text.trim().length === 0) continue;
     scanCommands(mask, text, cwd, isExpanded);
   }
-  return mask.value;
+  return mask;
 }
 
 /** One text judged command by command, with the program each command hands to an interpreter
  *  and the body of every heredoc it feeds judged the same way. A program the reader cannot
  *  read costs every scope the mode has, never one opaque workspace token. */
-function scanCommands(mask: { value: number }, text: string, cwd: string, isExpanded: boolean, depth = 0): void {
+function scanCommands(mask: Mask, text: string, cwd: string, isExpanded: boolean, depth = 0): void {
   // A line whose quoting cannot be read is still judged by the words it shows.
+  const commands = readCommands(text) ?? readCommandsLenient(text);
   let pipeline = "";
-  for (const command of readCommands(text) ?? readCommandsLenient(text)) {
+  let pipelineStart = mask.needs.length;
+  for (const [index, command] of commands.entries()) {
     // A pipeline is one shape for the classification (`curl … | bash` is the
     // network-execute form); a `&&`, `||`, `;` or newline chain is not.
-    pipeline = command.segment.isAfterPipe ? `${pipeline} | ${command.segment.text}` : command.segment.text;
+    if (!command.segment.isAfterPipe) pipelineStart = mask.needs.length;
+    pipeline = command.segment.isAfterPipe ? `${pipeline.trimEnd()} | ${command.segment.text.trim()}` : command.segment.text;
     scanCommand(mask, command, pipeline, cwd, isExpanded);
+    // The shapes read a pipeline as one form, so they are named when it closes: naming
+    // every member would say the same cause once per member.
+    if (commands[index + 1]?.segment.isAfterPipe !== true) nameShapes(mask, pipeline.trim(), pipelineStart);
     // A heredoc's lines are judged as commands, whoever reads them: text alone cannot
     // tell a commit message from a program.
     for (const { body } of command.segment.heredocs) scanCommands(mask, body, cwd, isExpanded, depth);
     if (depth >= 3) continue;
     for (const program of inlineShellPrograms(command.segment.text)) {
-      if (readCommands(program) === null) mask.value |= STRICT_MODE;
-      else scanCommands(mask, program, cwd, true, depth + 1);
+      if (readCommands(program) === null) {
+        addMode(mask, EVERY_SCOPE, EVERY_PERMISSION, `${quoted(program)} is a program the guard cannot read, so it counts as every scope`);
+      } else scanCommands(mask, program, cwd, true, depth + 1);
     }
   }
 }
@@ -508,9 +590,16 @@ function maskToMode(mask: number): string {
  *  nothing; a command with no recognised shape costs a workspace read (the
  *  floor every shell call pays). */
 export function classifyRequiredMode(command: string, cwd: string): string {
-  if (command.length === 0) return "0000";
+  return classify(command, cwd).required;
+}
+
+/** The mode and the causes behind it. The command is judged lowercased, so the causes
+ *  quote it lowercased too. */
+function classify(command: string, cwd: string): { required: string; needs: Need[] } {
+  if (command.length === 0) return { required: "0000", needs: [] };
   const mask = scanScript(command.toLowerCase(), cwd.toLowerCase().replaceAll("\\", "/"));
-  return maskToMode(mask === 0 ? PERM_READ : mask);
+  if (mask.value === 0) return { required: maskToMode(PERM_READ), needs: [{ bits: PERM_READ, cause: "every shell command reads the workspace" }] };
+  return { required: maskToMode(mask.value), needs: mask.needs };
 }
 
 /** The guard's whole decision for one shell command. */
@@ -518,15 +607,15 @@ export function evaluate(
   command: string,
   cwd: string,
   allowedMode: string,
-): { allowed: boolean; required: string; allowedMode: string } {
-  const required = classifyRequiredMode(command, cwd);
+): { allowed: boolean; required: string; allowedMode: string; needs: Need[] } {
+  const { required, needs } = classify(command, cwd);
   const allowed = normalizeMode(allowedMode, DEFAULT_MODE);
-  return { allowed: modeAllows(allowed, required), required, allowedMode: allowed };
+  return { allowed: modeAllows(allowed, required), required, allowedMode: allowed, needs };
 }
 
 /** Guard entry: deny with the person-facing reason, or undefined to allow. */
 export function runPolicy(command: string, cwd: string, allowedMode: string): { deny: true; reason: string } | undefined {
   const decision = evaluate(command, cwd, allowedMode);
   if (decision.allowed) return undefined;
-  return { deny: true, reason: denialReason(decision.required, decision.allowedMode) };
+  return { deny: true, reason: denialReason(decision.required, decision.allowedMode, decision.needs) };
 }

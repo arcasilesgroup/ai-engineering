@@ -255,7 +255,7 @@ export type GuardResult = { deny: true; reason: string } | { deny: false } | und
 function skipDenial(label: string): GuardResult {
   return {
     deny: true,
-    reason: `${label} skips the git hooks, the floor every agent and every person in this repository commits through. Whatever the hooks would have said is what needs fixing. Run the command without it.`,
+    reason: `${label} skips the git hooks, which every commit here goes through, from an agent or a person. Whatever the hooks would have said is what needs fixing. Run the command without it.`,
   };
 }
 
@@ -409,7 +409,7 @@ function checkBashForm(command: string, repoRoot: string | null, skips: Skip[]):
     if (hooksPathElsewhere(target, repoRoot)) {
       return {
         deny: true,
-        reason: `this points core.hooksPath at ${target || "nothing"} instead of the floor this install wires, so the git hooks stop running and nothing says so. Whatever the hooks would have said is what needs fixing.`,
+        reason: `this points core.hooksPath at ${target || "nothing"} instead of the git hooks this install wires, so the git hooks stop running and nothing says so. Whatever the hooks would have said is what needs fixing.`,
       };
     }
   }

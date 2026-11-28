@@ -2,8 +2,8 @@
 // EXECUTES an adversarial payload and measures real latency. A hook that does not
 // deny, or denies slow, is FAIL — not WARN.
 import { canonDrift } from "../embed.ts";
-import { existsSync, lstatSync, readFileSync, readdirSync, statSync, unlinkSync, rmSync, writeFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync, unlinkSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import { safeProjectPath } from "../shared-project-fs.ts";
 import { spawnSync } from "node:child_process";
 import { isolatedGit, personalGit } from "../git/run.ts";
@@ -121,6 +121,14 @@ function checkAssets(root: string | null): CheckResult | null {
   return { name: "assets", status: lockVersion === VERSION ? "ok" : "warn", detail };
 }
 
+/** The hooks folder git reads, as the row prints it: relative inside the repo, absolute
+ *  outside it (a custom core.hooksPath, or a linked worktree's shared git dir). */
+function shownHooksDir(root: string, hooksDir: string): string {
+  const inRepo = relative(realpathSync(root), existsSync(hooksDir) ? realpathSync(hooksDir) : hooksDir);
+  const isInside = inRepo.length > 0 && !inRepo.startsWith("..") && !isAbsolute(inRepo);
+  return `${(isInside ? inRepo : hooksDir).replaceAll("\\", "/")}/`;
+}
+
 function checkGitFloor(root: string | null): CheckResult | null {
   // 5. git floor: marker-managed shims in .git/hooks/ + gitleaks present.
   if (!root) return null;
@@ -138,7 +146,8 @@ function checkGitFloor(root: string | null): CheckResult | null {
   });
   const gitleaks = spawnSync("gitleaks", ["version"], { encoding: "utf8" });
   const gitleaksLine = gitleaks.status === 0 ? "present" : "MISSING (HARD FAIL)";
-  const detail = wired ? `marker hooks in .git/hooks/ · gitleaks ${gitleaksLine}` : "marker hooks missing from .git/hooks/ — run ai-eng init";
+  const shown = shownHooksDir(root, hooksDir);
+  const detail = wired ? `marker hooks in ${shown} · gitleaks ${gitleaksLine}` : `marker hooks missing from ${shown} — run ai-eng init`;
   let status: CheckResult["status"];
   if (wired && gitleaks.status === 0) status = "ok";
   else if (wired) status = "warn";
@@ -446,7 +455,7 @@ function isCarrierRequired(surface: Surface): boolean {
   return surfaceStanding(surface) === "enforced, verified" && surface.carriers.length === 1;
 }
 
-function checkSurfaces(root: string | null, surfaces: string[]): CheckResult[] {
+function checkSurfaces(root: string | null, surfaces: string[], isVerbose: boolean): CheckResult[] {
   // 11. surfaces: two questions that must never share one line.
   //     (a) the MACHINE carrier — is it where that host actually reads, and is it the
   //         one this binary ships? Existence is not the question: the OMP carrier sat
@@ -502,9 +511,10 @@ function checkSurfaces(root: string | null, surfaces: string[]): CheckResult[] {
       parts.push(present ? `repo carrier ${repo.path} present` : `repo carrier ${repo.path} missing → ai-eng update`);
     }
     if (parts.length === 0) parts.push("no carrier: guard wiring is not implemented for this host");
-    // The row's own caveat, from one place: the surface's measured `note` field,
-    // not a substring guess by the row printer.
-    if (surface.note !== undefined) parts.push(surface.note);
+    // The row's own caveat, from one place: the surface's measured `note` field, not a
+    // substring guess by the row printer. It runs to a paragraph with sources, so it
+    // waits behind --verbose: a status row stays one line.
+    if (isVerbose && surface.note !== undefined) parts.push(surface.note);
     // The enforced / advisory split closes the row: the note is the explanation, this is
     // the verdict, and the same column the capability matrix
     // (docs/surface-capability-matrix.md) records. A surface that only observes — or only
@@ -562,7 +572,7 @@ function checkBehaviors(root: string | null): CheckResult {
   return { name: "behaviors", status: "ok", detail: "no behaviors declared" };
 }
 
-async function runChecks(cwd = process.cwd()): Promise<{ results: CheckResult[]; fail: boolean }> {
+async function runChecks(cwd = process.cwd(), isVerbose = false): Promise<{ results: CheckResult[]; fail: boolean }> {
   const root = repoRoot(cwd);
   const gap = governanceGap(root);
   const surfaces = gap === null ? enabledSurfaces() : [];
@@ -585,7 +595,7 @@ async function runChecks(cwd = process.cwd()): Promise<{ results: CheckResult[];
   results.push(checkArch(root));
   results.push(checkSpecSlot(root));
   results.push(checkResearchCache(root));
-  results.push(...checkSurfaces(root, surfaces));
+  results.push(...checkSurfaces(root, surfaces, isVerbose));
   const state = checkMachineState(surfaces);
   if (state) results.push(state);
   results.push(checkBehaviors(root));
@@ -851,7 +861,7 @@ function lintBehavior(content: string, folder: string): string | null {
   return null;
 }
 
-export async function doctorMain(flags: { gc?: boolean; cwd?: string }): Promise<number> {
+export async function doctorMain(flags: { gc?: boolean; verbose?: boolean; cwd?: string }): Promise<number> {
   if (flags.gc) {
     const spin = ui.spinner();
     spin.start("Collecting old files");
@@ -864,7 +874,7 @@ export async function doctorMain(flags: { gc?: boolean; cwd?: string }): Promise
   ui.frame(ui.frameTitle("doctor", basename(root), VERSION));
   const spin = ui.spinner();
   spin.start("Checking hooks");
-  const { results, fail } = await runChecks(flags.cwd);
+  const { results, fail } = await runChecks(flags.cwd, flags.verbose === true);
   spin.stop();
   // One block per status — the eye scans three ideas, not twelve lines
   // (the ✓/▲/✗ families).

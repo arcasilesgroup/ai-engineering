@@ -59,7 +59,7 @@ function decisionsBlock(cwd: string): FloorResult {
   if (files.length <= 10 && !dependencyTouched) return { ok: true, lines: [] };
   const decisionsPath = join(cwd, "DECISIONS.md");
   if (!existsSync(decisionsPath)) {
-    return { ok: false, lines: [`this commit touches ${files.length} files${dependencyTouched ? " (or a dependency)" : ""} and requires a DECISIONS.md block — none exists.`] };
+    return { ok: false, lines: [`this commit touches ${files.length} files${dependencyTouched ? " (or a dependency)" : ""} and requires a DECISIONS.md block that records why — none exists. Add DECISIONS.md with a ## D-NNN block (≤6 lines) or shrink the commit.`] };
   }
   const content = readFileSync(decisionsPath, "utf8");
   const blocks = content.split(/^## /m).length - 1;
@@ -108,7 +108,7 @@ function stageSecrets(cwd: string): FloorResult {
     return {
       ok: false,
       lines: [
-        "gitleaks is not installed — HARD FAIL, never silent degradation.",
+        "gitleaks is not installed — HARD FAIL: the commit is not scanned for secrets, so it is refused.",
         `Install it: ${gitleaksInstallHint()}`,
       ],
     };
@@ -297,7 +297,7 @@ export function prePush(cwd = repoRoot() ?? process.cwd()): FloorResult {
   }
   const gitleaks = whichGitleaks();
   if (!gitleaks) {
-    return { ok: false, lines: [`gitleaks is not installed — HARD FAIL. ${gitleaksInstallHint()}`] };
+    return { ok: false, lines: [`gitleaks is not installed — HARD FAIL: the push is not scanned for secrets, so it is refused. ${gitleaksInstallHint()}`] };
   }
   const tuples = pushTuples(raw);
   if ("malformed" in tuples) {

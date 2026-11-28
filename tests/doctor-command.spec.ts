@@ -7,9 +7,9 @@
 // Every sandbox is a mkdtemp(): AI_ENG_HOME points into one, the repo into another,
 // and neither is ever the developer's real home.
 
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
@@ -32,7 +32,25 @@ function shippedCanonFileCount(): number {
     .filter((entry) => entry.isFile() && entry.name.endsWith(".html.tpl")).length;
   return canonSkills().size + pages;
 }
-const ORIGINAL = { cwd: process.cwd(), path: process.env.PATH ?? "", sandbox: snapshotSandboxEnv() };
+/** A git config handed in through the environment (`GIT_CONFIG_COUNT`, `KEY_n`,
+ *  `VALUE_n`) answers for every repository in the process. A lane that does that —
+ *  a worktree whose hooks live outside it, say — would make the git-floor row read
+ *  that hooks folder instead of the sandbox's. The rows judge the repo they were
+ *  handed, so the suite takes those variables out of the way and hands them back. */
+const GIT_CONFIG_ENV = /^GIT_CONFIG_(?:COUNT|KEY_\d+|VALUE_\d+)$/;
+
+function clearGitConfigEnvOverrides(): Record<string, string> {
+  const saved: Record<string, string> = {};
+  for (const name of Object.keys(process.env)) {
+    const value = process.env[name];
+    if (!GIT_CONFIG_ENV.test(name) || value === undefined) continue;
+    saved[name] = value;
+    delete process.env[name];
+  }
+  return saved;
+}
+
+const ORIGINAL = { cwd: process.cwd(), path: process.env.PATH ?? "", sandbox: snapshotSandboxEnv(), gitConfigEnv: clearGitConfigEnvOverrides() };
 const temps: string[] = [];
 
 function tempDir(prefix: string): string {
@@ -48,6 +66,10 @@ afterEach(() => {
   for (const dir of temps.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
+afterAll(() => {
+  for (const [name, value] of Object.entries(ORIGINAL.gitConfigEnv)) process.env[name] = value;
+});
+
 type Run = { code: number; out: string };
 
 /** The words a reader sees, with the ANSI paint a real terminal would show taken off. */
@@ -56,7 +78,7 @@ const plain = (text: string): string => stripVTControlCharacters(text);
 /** doctorMain writes through clack, which writes to process.stdout — so both the
  *  stream and console.log are captured, and the ANSI a real terminal would show is
  *  stripped: the assertion is about the words, not the paint. */
-async function doctor(flags: { gc?: boolean; cwd?: string } = {}): Promise<Run> {
+async function doctor(flags: { gc?: boolean; verbose?: boolean; cwd?: string } = {}): Promise<Run> {
   const chunks: string[] = [];
   const stdout = spyOn(process.stdout, "write").mockImplementation(((chunk: unknown) => {
     chunks.push(String(chunk));
@@ -502,6 +524,22 @@ describe("doctor · the git floor", () => {
     expect(row(run, "git floor")).toContain("▲");
     expect(detail(run, "git floor")).toBe("marker hooks in .git/hooks/ · gitleaks MISSING (HARD FAIL)");
   });
+
+  test("the row names the folder git reads, not .git/hooks/, under a custom core.hooksPath", async () => {
+    const { root } = sandbox();
+    gitleaks(0);
+    expect(spawnSync("git", ["init", "-q"], { cwd: root }).status).toBe(0);
+    expect(spawnSync("git", ["config", "core.hooksPath", "custom-hooks"], { cwd: root }).status).toBe(0);
+    let run = await doctor();
+    expect(detail(run, "git floor")).toBe("marker hooks missing from custom-hooks/ — run ai-eng init");
+
+    const outside = tempDir("ai-eng-doc-hookspath-");
+    expect(spawnSync("git", ["config", "core.hooksPath", outside], { cwd: root }).status).toBe(0);
+    run = await doctor();
+    // git answers with the folder it reads, symlinks resolved — /var is /private/var on macOS.
+    expect(detail(run, "git floor")).toBe(`marker hooks missing from ${realpathSync(outside).replaceAll("\\", "/")}/ — run ai-eng init`);
+    expect(detail(run, "git floor")).not.toContain(".git/hooks/");
+  });
 });
 
 describe("doctor · receipts and overrides", () => {
@@ -790,7 +828,7 @@ describe("doctor · surface carriers", () => {
     mkdirSync(dirname(carrierPath(placement)), { recursive: true });
     writeFileSync(carrierPath(placement), carrierFiles("agy")!.main);
 
-    const run = await doctor();
+    const run = await doctor({ verbose: true });
     const line = detail(run, "surface agy");
     // The carrier is checked like any other, then the note explains, then the verdict: the
     // marker is the last thing on the row, so a 900-character caveat cannot bury it.
@@ -858,11 +896,17 @@ describe("doctor · surface carriers", () => {
     expect(row(run, "surface copilot-cli")).toContain("▲");
     expect(detail(run, "surface copilot-cli")).toContain("machine carrier ~/.copilot/hooks/ai-eng.json missing → ai-eng update");
     expect(detail(run, "surface copilot-cli")).toContain("repo carrier .github/hooks/ai-eng.json missing → ai-eng update");
-    // The note says VS Code shares this surface's hook files, so nobody wires it twice.
-    expect(detail(run, "surface copilot-cli")).toContain("the CLI and VS Code share — the same hook files");
+    // The note is a paragraph with sources: a status row stays one line without --verbose.
+    expect(detail(run, "surface copilot-cli")).not.toContain("the CLI and VS Code share");
+    // The row closes with its verdict mark, so the note cannot sit between the reader and it.
+    expect(detail(run, "surface copilot-cli").endsWith("enforced")).toBe(true);
     expect(row(run, "surface zed")).toContain("✓");
     expect(detail(run, "surface zed")).toContain("no carrier: guard wiring is not implemented for this host");
     expect(run.code).toBe(2);
+
+    // --verbose adds it: the note says VS Code shares this surface's hook files, so nobody wires it twice.
+    run = await doctor({ verbose: true });
+    expect(detail(run, "surface copilot-cli")).toContain("the CLI and VS Code share — the same hook files");
 
     mkdirSync(join(root, ".cursor"), { recursive: true });
     writeFileSync(join(root, ".cursor", "hooks.json"), "{}");

@@ -916,7 +916,7 @@ describe("spoken-secret and floor close raw tokens, my- placeholders, and orphan
     git("add", ...Array.from({ length: 11 }, (_, idx) => `f${idx + 1}.txt`));
 
     // Denied: an 11-file commit with no DECISIONS.md, then with one that carries no ## block.
-    expect(preCommit(dir)).toEqual({ ok: false, lines: ["this commit touches 11 files and requires a DECISIONS.md block — none exists."] });
+    expect(preCommit(dir)).toEqual({ ok: false, lines: ["this commit touches 11 files and requires a DECISIONS.md block that records why — none exists. Add DECISIONS.md with a ## D-NNN block (≤6 lines) or shrink the commit."] });
     writeFileSync(join(dir, "DECISIONS.md"), "# Decisions\n\nnothing recorded yet\n");
     expect(preCommit(dir)).toEqual({ ok: false, lines: ["DECISIONS.md exists but carries no ## D-NNN block — add one (≤6 lines) or shrink the commit."] });
 
