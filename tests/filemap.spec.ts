@@ -29,14 +29,18 @@ function generatedPaths(): string[] {
   return paths.sort();
 }
 
+/** The worktree top git resolves from here, so a nested copy reads the same repository. */
+function gitTop(): string {
+  return execFileSync("git", ["-C", ROOT, "rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
+}
+
 /** The paths git holds under the generated roots, from two surfaces the generator does not use. */
 function gitSurfacedPaths(): string[] {
-  const tracked = execFileSync("git", ["ls-files", "--cached", "--", "src", "scripts"], {
-    cwd: ROOT,
+  const top = gitTop();
+  const tracked = execFileSync("git", ["-C", top, "ls-files", "--cached", "--", "src", "scripts"], {
     encoding: "utf8",
   });
-  const status = execFileSync("git", ["status", "--porcelain", "-uall", "--", "src", "scripts"], {
-    cwd: ROOT,
+  const status = execFileSync("git", ["-C", top, "status", "--porcelain", "-uall", "--", "src", "scripts"], {
     encoding: "utf8",
   });
   const paths = tracked.split("\n").filter((path) => path !== "");
