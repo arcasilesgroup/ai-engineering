@@ -46,6 +46,10 @@ Three questions, and they are separate on purpose.
 
 Every `surface <id>` row ends with `enforced` or `advisory`, from `surfaceEnforcement` in `src/surfaces/adapters.ts`; [the capability matrix](surface-capability-matrix.md) records why, host by host.
 
+A status row stays one line. The host's measured caveat — the `note` field in the [canonical
+surface registry](../src/surfaces/surfaces.json), sources included — prints inside the row only
+with `ai-eng doctor --verbose`.
+
 Existence is not enough for check 11, row a: a carrier counts only where its host reads it. Row b checks the repository declaration. A downgrade also warns because the older binary may not provide the chain the carrier calls. Codex re-asks for trust in `/hooks` after any byte change, so a changed definition is the only way to know that happened. A surface with no carrier row gets `no carrier: guard wiring is not implemented for this host`.
 
 ## The git hooks
