@@ -3,7 +3,7 @@
 // itself in .ai-engineering/config.toml. A repo that never asked gets allow, exit 0
 // and not one byte written: no receipts, no .ai-engineering/ invented behind the
 // user's back. The control in each block is the same payload in a governed repo, so
-// an allow can never be a fixture that forgot to be adversarial (§A, G2-G5).
+// an allow can never be a fixture that forgot to be adversarial.
 
 import { describe, test, expect } from "bun:test";
 import { spawnSync } from "node:child_process";
@@ -271,7 +271,7 @@ describe("adversarial · the gate (config.toml decides, not .git)", () => {
 // is the session's own material: the four milestone slots (spec.html and plan.html
 // scaffolded by `spec open` and filled in by the session; brainstorm.html and recap.html with
 // no template at all — `spec close` sweeps all four, and doctor warns about an orphan
-// brainstorm.html precisely because the session that should have written one did not, §21.2),
+// brainstorm.html precisely because the session that should have written one did not),
 // and the artifacts the canon's own nodes promise: ai-research writes
 // research/NNN-{name}.html, ai-security writes security/run-N/, ai-design writes
 // design/direction.html. A directory literal denied every one of them — a guard that stops
@@ -283,7 +283,7 @@ describe("adversarial · self-protect: the session writes its own artifacts, not
 
   /** A governed repo, plus a lock that pins a contract when asked. The pin is the only
    *  thing that freezes a slot: spec.html stops being a draft the moment its sha256 is
-   *  in the lock (§9.3). */
+   *  in the lock. */
   function slotRepo(pinned: boolean): string {
     const dir = governedRepo();
     if (pinned) writeFileSync(join(dir, ".ai-engineering", "ai-eng.lock"), `version = "2.2.0"\nspec_sha256 = "${"a".repeat(64)}"\n`);

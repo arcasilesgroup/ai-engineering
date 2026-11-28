@@ -392,7 +392,7 @@ describe("the canon sweep — a skill folder ai-eng ships is ai-eng's whole", ()
   });
 });
 
-describe("materialization never writes through a link (§14.3)", () => {
+describe("materialization never writes through a link", () => {
   const linkedLine = (paths: string[]): string =>
     `⚠ ${paths.length} path(s) where ai-eng installs are links or not its own folders or files — never written through, left as they are (the link and what it points at untouched): ${paths.join(", ")}. Move one aside to let ai-eng install there`;
 

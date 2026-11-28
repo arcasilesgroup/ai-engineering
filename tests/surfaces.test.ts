@@ -1,4 +1,4 @@
-// The per-surface wire contract (§10.1): one guard, four denial vocabularies.
+// The per-surface wire contract: one guard, four denial vocabularies.
 // Against each host's documented contract:
 // - Claude Code blocks on exit 2 + stderr;
 // - Codex, Cursor and Copilot read JSON on stdout and expect exit 0 — Cursor

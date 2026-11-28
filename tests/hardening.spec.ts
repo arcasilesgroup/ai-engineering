@@ -38,7 +38,7 @@ afterAll(() => {
 
 const bash = (command: string) => ({ tool_name: "Bash", tool_input: { command } });
 
-/** The floor hard-fails without gitleaks (§12.1) and CI's check job has none, so a test that
+/** The floor hard-fails without gitleaks and CI's check job has none, so a test that
  *  commits through it runs on the shared stand-in instead of whatever this machine has. */
 async function withGitleaksShim<T>(run: () => Promise<T>): Promise<T> {
   const pathBefore = process.env.PATH ?? "";

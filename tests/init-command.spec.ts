@@ -1,5 +1,5 @@
 // tests/init-command.spec.ts — behaviour gates for `ai-eng init`: the pure plan seams
-// in src/commands/init-shared.ts and the two phases of initMain (§14.0a).
+// in src/commands/init-shared.ts and the two phases of initMain.
 //
 // Every claim here is observable: the exit code initMain returns, a file that now
 // exists and its bytes, the global git config the floor wrote, and the lines a human
@@ -400,7 +400,7 @@ describe("init · the plan seams (src/commands/init-shared.ts)", () => {
     expect(decisions).toContain("Date: 2026-01-02");
     expect(decisions).toContain(VERSION);
     expect(decisions).not.toContain("{{");
-    // The runtime state the chain creates must not dirty the user's git status (§08).
+    // The runtime state the chain creates must not dirty the user's git status.
     const gitignore = entries[2]?.ours ?? "";
     expect(gitignore).toContain(".DS_Store");
     expect(gitignore).toContain(".ai-engineering/receipts/");
@@ -459,7 +459,7 @@ describe("init · initMain, phase 1 and phase 2", () => {
     expect(status).not.toContain("node_modules");
     expect(status).not.toContain("receipts");
 
-    expect(existsSync(join(cwd, ".git"))).toBe(true); // it created the repo itself (§14.1)
+    expect(existsSync(join(cwd, ".git"))).toBe(true); // it created the repo itself
     expect(gitIn(["rev-parse", "--verify", "HEAD"], cwd)).toBe("");
     expect(readFileSync(globalConfig, "utf8")).toBe(globalConfigBefore);
     expect(existsSync(join(cwd, "AGENTS.md"))).toBe(true);

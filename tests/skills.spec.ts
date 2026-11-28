@@ -1,5 +1,5 @@
 /**
- * Skill canon gates (§11) — every rule is binary; a red here is a red canon.
+ * Skill canon gates — every rule is binary; a red here is a red canon.
  *
  * G1  one SKILL.md per skill; zero `*-SKILL.md` companions.
  * G2  every SKILL.md frontmatter parses (the Zed loader is the oracle):
@@ -221,7 +221,7 @@ describe("G8 — official names only", () => {
 
 // ── G9-G14 · the graph ────────────────────────────────────────────────────────
 // Every skill declares its own node in a `## Lifecycle` block, so the graph is the
-// union of those blocks and there is no central map to fall out of sync (§20.1).
+// union of those blocks and there is no central map to fall out of sync.
 // The parser is the same one the runtime uses: a second implementation would be a
 // second truth.
 

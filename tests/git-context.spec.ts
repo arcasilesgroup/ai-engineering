@@ -1,6 +1,6 @@
 // tests/git-context.spec.ts — the one Git runner (src/git/run.ts) and the one Git
 // context resolver (src/git/context.ts), floating-core checkpoint 3 (U8, U9, I9–I19).
-// Brainstorm 6.7 fixes the base order: explicit, then `[git] base`, then the default
+// The brainstorm fixes the base order: explicit, then `[git] base`, then the default
 // branch of the current branch's upstream remote (or origin) read from local refs, else
 // ask — and a base equal to the current branch also asks. The forge step lives in ai-pr.
 //
@@ -272,7 +272,7 @@ const cases: ContextCase[] = [
   },
   {
     id: "I14",
-    name: "[git] base beats refs/remotes/origin/HEAD (6.7 step 2 before step 3)",
+    name: "[git] base beats refs/remotes/origin/HEAD",
     arrange: () => {
       const { work } = developClone();
       git(work, "checkout", "--quiet", "-b", "feature");
@@ -447,7 +447,7 @@ function view(context: ContextView): ContextView {
 
 const MAX_RESOLVE_MS = 5_000;
 
-describe("resolveContext — root, branch, worktree and base in the 6.7 order", () => {
+describe("resolveContext — root, branch, worktree and base in the recorded order", () => {
   for (const contextCase of cases) {
     test(`${contextCase.id}: ${contextCase.name}`, () => {
       const arranged = contextCase.arrange();

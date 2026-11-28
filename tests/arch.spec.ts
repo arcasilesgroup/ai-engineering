@@ -3,7 +3,7 @@
 // lines): archunit's pattern language cannot express these layer globs, so the
 // library ended up as a thin pass-through over a hand-rolled map anyway.
 // Empty Test Protection: a typo in a layer glob yields an EMPTY slice and the
-// assertions below fail the suite — never a silent green (§16.2).
+// assertions below fail the suite — never a silent green.
 import { describe, test, expect } from "bun:test";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative, resolve, dirname } from "node:path";
@@ -127,7 +127,7 @@ function findCycle(imports: ImportEdge[]): string[] | undefined {
 }
 
 /** One check per mayNotImport target in the JSON (projected rules). */
-describe("architecture (arch.rules.json — single source of truth, §16.2)", () => {
+describe("architecture (arch.rules.json — single source of truth)", () => {
   const known = Object.keys(config.layers);
   const files = sourceFiles();
   const modules = moduleEdges(files);
@@ -174,7 +174,7 @@ describe("architecture (arch.rules.json — single source of truth, §16.2)", ()
   }
 
   for (const [source, target] of requiredRestrictions) {
-    test(`${source} must not import ${target} (§6.3)`, () => {
+    test(`${source} must not import ${target}`, () => {
       const hasLayers = known.includes(source) && known.includes(target);
       const hasRule = config.rules.some((rule) =>
         rule.from === source && rule.mayNotImport?.split(",").map((layer) => layer.trim()).includes(target),

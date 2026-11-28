@@ -142,7 +142,7 @@ test("a clean machine gets real skill mirrors, not zero-count ghosts", () => {
 
 test("a surface that cannot deny tools is refused, never declared in config.toml", () => {
   // Zed ships skills and no hot-path hook; declaring it would be a governance claim
-  // with nothing to enforce it (§13). Pi is NOT in this club —
+  // with nothing to enforce it. Pi is NOT in this club —
   // its tool_call event can block, so it has an adapter. The refusal names the reason and
   // never blames the host: both of these hosts CAN deny (`host-only`), we just run no judge.
   const fresh = join(sandbox, "no-adapter-repo");

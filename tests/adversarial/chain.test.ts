@@ -1,4 +1,4 @@
-// Adversarial suite — the H1 oracle (§18): real attack payloads that must be
+// Adversarial suite — the H1 oracle: real attack payloads that must be
 // denied, and the clean controls that must never fire.
 
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
@@ -78,7 +78,7 @@ describe("adversarial · no-verify", () => {
 });
 
 describe("adversarial · self-protect", () => {
-  test("edit AGENTS.md is ALLOWED — prose contract, editable by the governed agent (§9.2)", () => {
+  test("edit AGENTS.md is ALLOWED — prose contract, editable by the governed agent", () => {
     const r = RUN({ tool_name: "Edit", tool_input: { file_path: join(scratch, "AGENTS.md"), new_string: "x" }, tool_use_id: "s1", session_id: "adv" });
     expect(r.action).not.toBe("deny");
   });
@@ -109,7 +109,7 @@ describe("adversarial · self-protect", () => {
     const r = RUN({ tool_name: "Edit", tool_input: { file_path: join(scratch, "src", "AGENTS.md.notes", "x.md"), new_string: "y" }, tool_use_id: "c3", session_id: "adv" });
     expect(r.action).not.toBe("deny");
   });
-  // The floor lives in .git/hooks/ (marker-managed, §13.2). Overwriting a shim with
+  // The floor lives in .git/hooks/ (marker-managed). Overwriting a shim with
   // `exit 0` disarms every hook for every agent AND every person — same class as
   // `rm .git/hooks`, which the no-verify guard already denies.
   test("rewriting a git floor shim is denied — Write", () => {
@@ -268,21 +268,21 @@ describe("adversarial · chain hard cases", () => {
   });
 });
 
-// §09.1: overrides.toml is the ONLY way a guard goes off, and §12.1 wants reason +
-// date on every entry. Two ways that promise rots: a date that already passed (the
+// overrides.toml is the ONLY way a guard goes off, and every entry carries a reason
+// and a date. Two ways that promise rots: a date that already passed (the
 // guard is live again, but nothing said so) and no date at all (it never expires,
 // so the guard is off forever). Both are asserted here, not just described.
 describe("adversarial · override expiry", () => {
   // `[[guard.off]]` nests in TOML (`{guard:{off:[…]}}`), so the switch is loaded by
   // walking the nested table: reading the literal key `"guard.off"` matches nothing
-  // and leaves the ONLY guard-off switch in the product (§09.1) unloaded while the
+  // and leaves the ONLY guard-off switch in the product unloaded while the
   // docs, the template and the denial all point at it.
   test("the documented [[guard.off]] file actually loads", () => {
     const dir = mkdtempSync(join(tmpdir(), "ai-eng-override-"));
     mkdirSync(join(dir, ".ai-engineering"), { recursive: true });
     writeFileSync(
       join(dir, ".ai-engineering", "overrides.toml"),
-      '# the ONLY way a guard goes off (§09.1)\n[[guard.off]]\nname = "loop"\nreason = "batch migration"\nuntil = "2999-01-01"\n',
+      '# the ONLY way a guard goes off\n[[guard.off]]\nname = "loop"\nreason = "batch migration"\nuntil = "2999-01-01"\n',
     );
     expect(readOverrides(dir)).toEqual([{ name: "loop", reason: "batch migration", until: "2999-01-01" }]);
     expect(overrideActive(readOverrides(dir), "loop")).not.toBeNull();

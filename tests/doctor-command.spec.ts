@@ -2,7 +2,7 @@
 // machine whose branches are different worlds. Each test builds the world its branch
 // needs, runs the real doctorMain against it, and asserts what a caller can observe:
 // the number it returns and the rows it prints. Nothing here reaches inside a check —
-// the row text IS the contract (§14.2).
+// the row text IS the contract.
 //
 // Every sandbox is a mkdtemp(): AI_ENG_HOME points into one, the repo into another,
 // and neither is ever the developer's real home.

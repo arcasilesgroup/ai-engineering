@@ -110,7 +110,7 @@ describe("token budgets", () => {
     // origin/HEAD, so the green push runs in a repo that declares its base.
     const pushRepo = mkdtempSync(join(tmpdir(), "ai-eng-token-budget-push-"));
     try {
-      // Both hooks hard-fail without gitleaks (§12.1); CI's check job has none, so the
+      // Both hooks hard-fail without gitleaks; CI's check job has none, so the
       // green path is measured against a shim that passes for both.
       writeFakeCommand(shimDir, "gitleaks", { exitCode: 0 });
       const shimPath = `${shimDir}${delimiter}${process.env.PATH ?? ""}`;

@@ -105,7 +105,11 @@ scripts/                         Maintenance and release tooling, none of it on 
 ```
 <!-- filemap:source end -->
 
-## The rest of the repository
+## The rest of the repository, the entries worth naming
+
+The rows below name the entries a reader or an agent is likely to want. `git ls-files` is
+the full inventory and `ls <folder>` lists what a folder holds, so only the source tree
+above claims to be complete.
 
 ```
 AGENTS.md                      Project instructions + Project config read by skills/agents
@@ -119,12 +123,27 @@ THIRD-PARTY-NOTICES.md         What ships from third parties, and under which li
 PERMISSIONS.md                 Azure DevOps triage read routes and scope boundaries
 README.md                      What the product is, the guards, the install and the limits
 SECURITY.md                    How to report a vulnerability
+CODE_OF_CONDUCT.md             Contributor Covenant: how we treat each other in issues, PRs and reviews
+LICENSE                        Apache-2.0: the terms this project ships under
 package.json                   Version, scripts, the two runtime dependencies, published files
 tsconfig.json                  Type checked paths: src and tests
 .gitattributes                 Keeps LF line endings on every checkout, Windows included
+.gitignore                     What git must never ship: build output, installs, local state
+.gitleaksrc.toml               The secret scan's rules: what gitleaks lets through
+.no-mistakes.yaml              Settings for the no-mistakes gate this repo runs on its own changes
+.snyk                          Snyk's exclusions: one named rule, for the offline eval scorer
+bunfig.toml                    Bun's runtime settings for this repo's scripts and tests
+bun.lock                       The dependency lockfile: one resolved version per package
+sonar-project.properties       SonarCloud scope and quality gate settings
+stryker.conf.mjs               Mutation testing: both campaigns, and what they must not mutate
 .changeset/
   config.json                  Changesets configuration
   <slug>.md                    Pending package version and release summary
+.codegraph/
+  .gitignore                   Local code-graph cache settings; the cache itself never ships
+.cursor/
+  hooks.json                   Cursor's hook wiring, so the editor runs the chain like the other hosts
+.github/                       CI workflows, dependency and release automation, and the README image assets
 bin/
   ai-eng.js                    The published entry point that starts src/cli.ts
 brand/
@@ -175,6 +194,9 @@ templates/                     Scaffolds init and update write into a governed r
 agents/
   checkpoint-planner.md        Checkpoint plan schema and initial lifecycle
   adversarial-reviewer.md      The reviewer that hunts what the diff breaks
+  fixer.md                     The reviewer's counterpart: fixes each open finding or disputes it with evidence
+  ui-behavior-reviewer.md      Prototype against live UI behavior, from the capture fingerprints; read-only
+  ui-visual-reviewer.md        State-matched screenshot pairs, judged proportionally; read-only
 tests/
   git-context.spec.ts          Git runner and context resolver over real temp repos with isolated config
   checkpoint-guard.spec.ts     Checkpoint schema, lifecycle gates and Stop enforcement
@@ -220,8 +242,5 @@ tests/
     triage-azure-signals-preview.mjs  Synthetic writer preview on loopback, memory-only reports
     verify-tiers/evals/        Test-only verifier scoring tools and evaluation fixtures
 ```
-
-The contract suites are the ones named above; `ls tests` lists every suite, and a new
-one needs no entry here.
 
 <!-- Add the app's own files below as they're created. -->

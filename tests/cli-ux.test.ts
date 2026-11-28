@@ -11,7 +11,7 @@ import { fileRow, section } from "../src/ui.ts";
 import { ALL_VERBS, suggestVerb } from "../src/shared-verbs.ts";
 
 
-describe("verb suggestion (§14.5b — no error without the line of action)", () => {
+describe("verb suggestion (no error without the line of action)", () => {
   test("a transposed verb is corrected", () => {
     expect(suggestVerb("chian")).toBe("chain");
     expect(suggestVerb("doctro")).toBe("doctor");
