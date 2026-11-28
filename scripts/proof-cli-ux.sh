@@ -28,7 +28,7 @@ INIT_OUT=$(printf '\n\n\n' | $CLI init --yes 2>&1); INIT_CODE=$?
 say "G3 evidence: exit 0, AGENTS.md+config.toml+pre-commit exist, frame complete"
 printf '%s\n' "$INIT_OUT" | grep -E 'Scaffolded|Two steps' | head -2 | sed 's/^/G3 evidence: /'
 
-# ── G4: six user paths of §14.5b (scriptable subset) ───────────────────
+# ── G4: six user paths of the missing-verb guidance (scriptable subset) ──
 # Path 1: bare folder → init creates the repo itself.
 G4A="$(mktemp -d)"; cd "$G4A"
 printf 'y\n \n\n\n\n\n' | $CLI init >/dev/null 2>&1

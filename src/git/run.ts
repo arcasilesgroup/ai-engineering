@@ -22,14 +22,14 @@ export interface GitRunOptions {
   maxBuffer?: number;
   /** Ignore the user's global and system config, config injected through the environment,
    *  and the repository-discovery variables (GIT_DIR, GIT_WORK_TREE, ...) a hook inherits,
-   *  so cwd and the repository's own config alone decide what git sees (R8). `env` is
+   *  so cwd and the repository's own config alone decide what git sees (LEARNINGS R8). `env` is
    *  then layered on top, so a caller can pass values it resolved on purpose. */
   isolated?: boolean;
 }
 
 let repositoryEnvVars: string[] | undefined;
 
-/** The variables git itself lists as repository-local (config injection included), asked of git once per process (R7). */
+/** The variables git itself lists as repository-local (config injection included), asked of git once per process (LEARNINGS R7). */
 function localEnvVars(cwd: string): string[] | Error {
   if (repositoryEnvVars !== undefined) return repositoryEnvVars;
   const done = spawnSync("git", ["rev-parse", "--local-env-vars"], { cwd, encoding: "utf8", env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
@@ -114,7 +114,7 @@ const IDENT_LINE = /^(.+) <([^<>]*)> \d+ [+-]\d{4}$/;
  *  normal config and environment, through `git var`: it applies git's own precedence
  *  (GIT_AUTHOR_* / GIT_COMMITTER_* env, then author.* / committer.*, then user.*, then
  *  EMAIL) and the names are passed explicitly. Only the repository-relocating variables
- *  are dropped, so cwd still decides the repository (R8). Where git would refuse to
+ *  are dropped, so cwd still decides the repository (LEARNINGS R8). Where git would refuse to
  *  commit, this refuses too. */
 export function commitIdentityEnv(cwd: string): NodeJS.ProcessEnv | Error {
   const env = repositoryScopedEnv(cwd);

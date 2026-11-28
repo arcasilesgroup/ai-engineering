@@ -36,6 +36,7 @@
     "typecheck": "oxlint --type-aware --type-check --deny-warnings src tests scripts --ignore-pattern 'tests/fixtures/verify-tiers/evals/**'",
     "arch": "bun test tests/arch.spec.ts",
     "bench": "bun scripts/bench-chain.ts",
+    "filemap": "bun scripts/filemap.ts",
     "tokens": "bun scripts/tokens.ts",
     "mutation": "stryker run",
     "changeset": "changeset",

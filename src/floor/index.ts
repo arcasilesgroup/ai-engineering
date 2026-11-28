@@ -163,7 +163,7 @@ function stageSecrets(cwd: string): FloorResult {
  *  askers: commit-msg judges the subject a person or an agent writes, and pre-push re-judges
  *  the subjects that arrive by a route the commit-msg hook never runs for — the pipeline
  *  writes its own fix commits, and it rewrites subjects after the commit exists. Both read
- *  the rule from here so the two doors can never disagree (R6). */
+ *  the rule from here so the two doors can never disagree (LEARNINGS R6). */
 const CONVENTIONAL_SUBJECT = /^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9._/-]+\))?!?: \S/;
 
 /** Why a commit subject breaks the convention, or null when it keeps it. */
@@ -271,7 +271,7 @@ export function prePush(cwd = repoRoot() ?? process.cwd()): FloorResult {
   try {
     // namedBase, not resolveContext: a base that is the current branch must still be guarded.
     const base = namedBase(cwd);
-    // A guard that cannot name the base cannot rule out a push to it, so it denies (R8).
+    // A guard that cannot name the base cannot rule out a push to it, so it denies (LEARNINGS R8).
     if (base === null) {
       return { ok: false, lines: ['pre-push: no base branch could be resolved — set [git] base = "<branch>" in .ai-engineering/config.toml, then push again.'] };
     }
@@ -305,7 +305,7 @@ export function prePush(cwd = repoRoot() ?? process.cwd()): FloorResult {
   // The commit-msg hook only sees the routes that run hooks. The pipeline writes its fix
   // commits itself and rewrites their subjects afterwards, so a bad subject can enter with
   // no hook in sight (PR #823: three did). The routes that commit in this clone leave through
-  // one door, so the same rule is asked again over the commits this push introduces (R6);
+  // one door, so the same rule is asked again over the commits this push introduces (LEARNINGS R6);
   // `git push --no-verify`, `git -c core.hooksPath=/dev/null push` and a commit written on the
   // forge bypass that door.
   const revisions = [...outgoing.tips, "--not", ...outgoing.known];

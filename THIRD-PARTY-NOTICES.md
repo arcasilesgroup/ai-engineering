@@ -1,6 +1,6 @@
 # THIRD-PARTY-NOTICES.md
 
-ai-engineering integrates the methods of third-party projects verbatim (§11.1).
+ai-engineering integrates the methods of third-party projects verbatim.
 Their licenses and provenance are listed in NOTICE.md; the content itself travels
 inside `skills/ai-*/` with each source preserved byte-for-byte.
 
@@ -11,7 +11,6 @@ Bundled third-party content:
 - obra/superpowers (brainstorming, in `ai-brainstorm`) — MIT
 - cloudflare/security-audit-skill (`ai-security`) — MIT — © Cloudflare
 - ayghri/i-have-adhd (the voice reference in `ai-write`) — MIT
-- agents.md convention (`ai-agents-md`) — MIT
 - writing-agent-behavior (braintrustdata/agentbehavior, `ai-writing-behavior`) — Apache-2.0
   — © Braintrust + Basis
 - graph-engineering (`ai-verify`), headstart (`ai-architect`), ai-audit-design and
@@ -29,7 +28,7 @@ design-orchestrator (claude-design-skills) shipped only inside the `ai-proof`, `
 `ai-goal` and `ai-design` skills, which were removed (#732); nothing from them remains in
 `skills/`, `agents/`, `templates/` or `src/`.
 
-Not bundled (offered as install commands only, §14.1): caveman, engram,
+Not bundled, offered as install commands only: caveman, engram,
 impeccable, hallmark, shadcn, astryx, emil-design-eng, ui-ux-pro-max, tasteskill,
 tavily, exa, context7, mantis, skill-map.
 
