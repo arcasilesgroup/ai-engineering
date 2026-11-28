@@ -13,6 +13,7 @@ Bundled third-party content:
 - ayghri/i-have-adhd (the voice reference in `ai-write`) — MIT
 - writing-agent-behavior (braintrustdata/agentbehavior, `ai-writing-behavior`) — Apache-2.0
   — © Braintrust + Basis
+- agents.md convention (https://agents.md/, `ai-refresh-project`, `references/agents-md.md`) — MIT
 - graph-engineering (`ai-verify`), headstart (`ai-architect`), ai-audit-design and
   agit-secret-guard (the spoken-secret classifier in `src/guards/spoken-secret.ts`) —
   content supplied by the maintainer; the owner attested authorship and ownership on

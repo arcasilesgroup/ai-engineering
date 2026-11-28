@@ -21,6 +21,7 @@ Format: skill — source (integrated verbatim) — author — license — URL �
 | ai-visual-recap | visual-recap | ai-engineering | Apache-2.0 | https://github.com/arcasilesgroup/ai-engineering/tree/main/skills/ai-visual-recap | verified |
 | ai-audit-design | installed skill lineage (SKILL.md, scripts/audit.mjs, references/), content supplied by the maintainer | ai-engineering | owner-supplied (rights attested 2026-11-06; no third-party license claimed) | https://github.com/arcasilesgroup/ai-engineering | verified |
 | ai-writing-behavior | writing-agent-behavior (agentbehavior) | Braintrust + Basis | Apache-2.0 | https://github.com/braintrustdata/agentbehavior | verified |
+| ai-refresh-project | agents.md convention + published sample layouts (`references/agents-md.md`) | agents.md (OpenAI/Codex et al.) | MIT | https://agents.md/ · https://github.com/agentsmd/agents.md | verified |
 | ai-stress-test | original | ai-engineering | Apache-2.0 | https://github.com/arcasilesgroup/ai-engineering | verified |
 | src/guards/spoken-secret.ts | spoken-secret classifier, agit-secret-guard lineage (content supplied by the maintainer) | ai-engineering | owner-supplied (rights attested 2026-11-06; no third-party license claimed) | https://github.com/arcasilesgroup/ai-engineering | verified |
 
