@@ -166,9 +166,38 @@ function stageSecrets(cwd: string): FloorResult {
  *  the rule from here so the two doors can never disagree (R6). */
 const CONVENTIONAL_SUBJECT = /^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9._/-]+\))?!?: \S/;
 
-/** Why a commit subject breaks the convention, or null when it keeps it. */
-export function subjectProblem(subject: string): string | null {
-  return CONVENTIONAL_SUBJECT.test(subject) ? null : `the message does not follow the Conventional Commits convention: "${subject.slice(0, 72)}"`;
+/** The longest subject a commit may carry, from AGENTS.md: "Commit messages: subject ≤ 50
+ *  chars; body explains WHY when it is not obvious". One number, both doors: a person's
+ *  `git commit` and a push carrying a subject no hook ever saw are held to the same rule. */
+const MAX_SUBJECT_CHARS = 50;
+
+/** What a refused subject broke, and what to do about it. `cause` completes "the message …"
+ *  at commit-msg and "pre-push: <sha> …" at the push, so both doors report one rule in the
+ *  same words. `fix` is the instruction, printed as given by commit-msg and followed by the
+ *  push's own rewrite note. */
+export type SubjectProblem = { cause: string; fix: string };
+
+/** A subject as a refusal shows it: at most 72 characters, so a two-thousand-character
+ *  subject cannot fill the terminal. Code points, so a surrogate pair is never cut in half. */
+function shownSubject(subject: string): string {
+  return Array.from(subject).slice(0, 72).join("");
+}
+
+/** Why a commit subject breaks the rule, or null when it keeps it. */
+export function subjectProblem(subject: string): SubjectProblem | null {
+  if (!CONVENTIONAL_SUBJECT.test(subject)) {
+    return { cause: `does not follow the Conventional Commits convention: "${shownSubject(subject)}"`, fix: "Format: type(scope): description" };
+  }
+  // Counted as characters a person reads, not UTF-16 units: an accented or emoji subject is
+  // measured the way its author counts it.
+  const length = Array.from(subject).length;
+  if (length > MAX_SUBJECT_CHARS) {
+    return {
+      cause: `has a ${length}-character subject and the rule allows ${MAX_SUBJECT_CHARS}: "${shownSubject(subject)}"`,
+      fix: `Keep the subject to ${MAX_SUBJECT_CHARS} characters or fewer, with the detail in the body`,
+    };
+  }
+  return null;
 }
 
 /** commit-msg: convention + Receipt-Id trailer. No Override-Reason: the floor has no
@@ -183,7 +212,7 @@ export function commitMsg(msgFile: string, receiptId: string | (() => string)): 
   }
   const first = content.split("\n")[0] ?? "";
   const problem = subjectProblem(first);
-  if (problem !== null) return { ok: false, lines: [problem, "Format: type(scope): description"] };
+  if (problem !== null) return { ok: false, lines: [`the message ${problem.cause}`, problem.fix] };
   // The Receipt-Id trailer is idempotent: an amend (or the hook firing twice) finds it
   // already there and leaves the message untouched.
   let next = content;
@@ -315,12 +344,12 @@ export function prePush(cwd = repoRoot() ?? process.cwd()): FloorResult {
   const judged = [...outgoing.tips, "--not", ...(outgoing.base === null ? outgoing.known : [...outgoing.known, outgoing.base]), "--no-merges"];
   const subjects = outgoingSubjects(cwd, judged);
   if ("refused" in subjects) return { ok: false, lines: [subjects.refused] };
-  const offender = subjects.find(([, subject]) => subjectProblem(subject) !== null);
-  if (offender !== undefined) {
-    const [sha, subject] = offender;
+  for (const [sha, subject] of subjects) {
+    const problem = subjectProblem(subject);
+    if (problem === null) continue;
     return {
       ok: false,
-      lines: [`pre-push: ${sha.slice(0, 12)} does not follow the Conventional Commits convention: "${subject.slice(0, 72)}"`, "Format: type(scope): description — rewrite that commit's subject before pushing."],
+      lines: [`pre-push: ${sha.slice(0, 12)} ${problem.cause}`, `${problem.fix} — rewrite that commit's subject before pushing.`],
     };
   }
   // Object ids only, handed to gitleaks as one argv element: no ref name reaches a shell.

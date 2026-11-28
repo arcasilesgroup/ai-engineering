@@ -1,2 +1,2 @@
 commit:
-  fix_message: "chore({{.Step}}): {{.Summary}}"
+  fix_message: "chore({{.Step}}): apply what the step found"

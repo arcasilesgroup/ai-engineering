@@ -132,13 +132,25 @@ describe("CP26 pipeline commit routes", () => {
     }
   });
 
+  // The finding this pins: a 2,874-character subject (769f0b5f) is a verification log that
+  // reached the subject line because the template put `{{.Summary}}` there. The summary
+  // cannot move into the body through this key — no-mistakes refuses a template with a line
+  // break (`parse repo config: commit.fix_message must not contain control or unsafe Unicode
+  // format characters or line separators`) — so the pin keeps it out of the subject instead.
+  test("the pinned fix template keeps the step summary out of the subject", () => {
+    const pinned = declared.find((route) => route.key === "commit.fix_message")?.template;
+    expect(pinned).toBeDefined();
+    expect(pinned).not.toContain("{{.Summary}}");
+  });
+
   test("an unknown subject template and the pipeline default are both reported, not skipped", () => {
     const unknown = declaredSubjectTemplates({ commit: { fix_message: "chore({{.Step}}): {{.Summary}}", publish_message: "no-mistakes: {{.Summary}}" } });
     expect(unknown.map((route) => route.key)).toEqual(["commit.fix_message", "commit.publish_message"]);
     expect(unknown.map((route) => route.key).filter((key) => !KNOWN_KEYS.has(key))).toEqual(["commit.publish_message"]);
     // With no pin at all the pipeline's own default is what lands: the rejected type.
-    expect(subjectProblem(render("no-mistakes({{.Step}}): {{.Summary}}", { Step: "review", Summary: "count the findings" }))).toBe(
-      'the message does not follow the Conventional Commits convention: "no-mistakes(review): count the findings"',
-    );
+    expect(subjectProblem(render("no-mistakes({{.Step}}): {{.Summary}}", { Step: "review", Summary: "count the findings" }))).toEqual({
+      cause: 'does not follow the Conventional Commits convention: "no-mistakes(review): count the findings"',
+      fix: "Format: type(scope): description",
+    });
   });
 });

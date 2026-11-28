@@ -433,6 +433,30 @@ describe("floor gates — commitMsg contract corners", () => {
     );
   });
 
+  // AGENTS.md, "Commit messages: subject ≤ 50 chars". The prefix `feat(floor): ` is 13
+  // characters, so the subject below is 51 and one character over the rule.
+  test("a conventional subject one character over the length rule is refused with the rule named", () => {
+    const subject = `feat(floor): ${"y".repeat(38)}`;
+    expect(subject.length).toBe(51);
+    const msg = write(tempDir("ai-eng-gates-msg-"), "COMMIT_EDITMSG", `${subject}\n\nWhy it changed.\n`);
+    const result = commitMsg(msg, "abc12345");
+    expect(result.lines).toEqual([
+      `the message has a 51-character subject and the rule allows 50: "${subject}"`,
+      "Keep the subject to 50 characters or fewer, with the detail in the body",
+    ]);
+    expect(result.ok).toBe(false);
+    // A refusal leaves the message as it was: no trailer, nothing half-stamped.
+    expect(readFileSync(msg, "utf8")).toBe(`${subject}\n\nWhy it changed.\n`);
+  });
+
+  test("a subject exactly at the length rule passes", () => {
+    const subject = `feat(floor): ${"y".repeat(37)}`;
+    expect(subject.length).toBe(50);
+    const msg = write(tempDir("ai-eng-gates-msg-"), "COMMIT_EDITMSG", `${subject}\n\nWhy it changed.\n`);
+    expect(commitMsg(msg, "abc12345")).toEqual({ ok: true, lines: [] });
+    expect(readFileSync(msg, "utf8")).toBe(`${subject}\n\nWhy it changed.\n\nReceipt-Id: abc12345\n`);
+  });
+
   test("an already-trailered message is not rewritten — prove it with a read-only file", () => {
     const before = "fix: keep the trailer\n\nReceipt-Id: deadbeef\n";
     const msg = write(tempDir("ai-eng-gates-msg-"), "COMMIT_EDITMSG", before);
@@ -774,6 +798,27 @@ describe("floor gates — the commit rule follows every route to the push (check
     const restore = pushRefs("refs/heads/feature", sha, "refs/heads/feature");
     try {
       expect(prePush(repo)).toEqual({ ok: true, lines: [] });
+    } finally {
+      restore();
+    }
+  });
+
+  test("a conventional subject over the length rule cannot be pushed either", () => {
+    // The pipeline writes its own commits, so a subject too long for AGENTS.md reaches this
+    // door with no commit-msg hook in its way: `chore(review): ` is 15 characters.
+    const subject = `chore(review): ${"y".repeat(36)}`;
+    expect(subject.length).toBe(51);
+    const { repo, sha } = branchOverPublishedMain(subject);
+    installStrictShim({ scanExit: 0 });
+    const restore = pushRefs("refs/heads/feature", sha, "refs/heads/feature");
+    try {
+      expect(prePush(repo)).toEqual({
+        ok: false,
+        lines: [
+          `pre-push: ${sha.slice(0, 12)} has a 51-character subject and the rule allows 50: "${subject}"`,
+          "Keep the subject to 50 characters or fewer, with the detail in the body — rewrite that commit's subject before pushing.",
+        ],
+      });
     } finally {
       restore();
     }
