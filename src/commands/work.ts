@@ -6,7 +6,7 @@
 import { styleText } from "node:util";
 import { repoRoot } from "../env.ts";
 import { archiveTip, closeLane, lanes, PARK_KEY, type Board, type Lane, type LaneState } from "../git/lanes.ts";
-import { runGit } from "../git/run.ts";
+import { isolatedGit, type GitResult } from "../git/run.ts";
 import { worktreeStatus } from "../git/worktree.ts";
 import { readLease, releaseLease } from "../guards/lease.ts";
 import { verbUsage } from "../shared-verbs.ts";
@@ -58,9 +58,9 @@ function pending(paths: string[]): string {
   return paths.length > 3 ? `${shown} and ${paths.length - 3} more` : shown;
 }
 
-function git(root: string, args: string[]): { ok: boolean; out: string } {
-  const done = runGit(args, { cwd: root, isolated: true });
-  return { ok: done.status === 0, out: `${done.stdout}${done.stderr}`.trim() };
+/** What git said, message first: a refusal explains itself on stderr. */
+function said(done: GitResult): string {
+  return `${done.stdout}${done.stderr}`.trim();
 }
 
 export function renderBoard(board: Board): string {
@@ -100,20 +100,21 @@ function tidyLane(root: string, lane: Lane, current: string | null): string {
 function advanceBase(root: string, base: string | null, current: string | null): string | null {
   if (base === null || current !== base) return null;
   // Untracked files never stop a fast-forward (git refuses on its own if one would be overwritten).
-  if (git(root, ["status", "--porcelain", "--untracked-files=no"]).out !== "") return null;
-  const behind = Number(git(root, ["rev-list", "--count", "HEAD..@{upstream}"]).out);
+  const status = isolatedGit(root, ["status", "--porcelain", "--untracked-files=no"]);
+  if (status.status !== 0 || status.stdout.trim() !== "") return null;
+  const behind = Number(isolatedGit(root, ["rev-list", "--count", "HEAD..@{upstream}"]).stdout);
   if (!Number.isInteger(behind) || behind <= 0) return null;
-  const moved = git(root, ["merge", "--ff-only", "--quiet", "@{upstream}"]);
-  return moved.ok ? okLine(`${base} fast-forwarded ${behind} commit${behind === 1 ? "" : "s"}`) : mutedLine(`${base} not fast-forwarded — ${moved.out}`);
+  const moved = isolatedGit(root, ["merge", "--ff-only", "--quiet", "@{upstream}"]);
+  return moved.status === 0 ? okLine(`${base} fast-forwarded ${behind} commit${behind === 1 ? "" : "s"}`) : mutedLine(`${base} not fast-forwarded — ${said(moved)}`);
 }
 
 function tidy(root: string): number {
   const board = readBoard(root, false);
-  const current = git(root, ["symbolic-ref", "--quiet", "--short", "HEAD"]).out || null;
+  const current = isolatedGit(root, ["symbolic-ref", "--quiet", "--short", "HEAD"]).stdout.trim() || null;
   const lines = board.lanes.filter((lane) => lane.state === "landed").map((lane) => tidyLane(root, lane, current));
   if (board.lanes.some((lane) => lane.state === "ghost")) {
-    const pruned = git(root, ["worktree", "prune"]);
-    lines.push(pruned.ok ? okLine("ghost worktrees pruned") : mutedLine(`ghost worktrees kept — git worktree prune: ${pruned.out}`));
+    const pruned = isolatedGit(root, ["worktree", "prune"]);
+    lines.push(pruned.status === 0 ? okLine("ghost worktrees pruned") : mutedLine(`ghost worktrees kept — git worktree prune: ${said(pruned)}`));
   }
   const advanced = advanceBase(root, board.base, current);
   if (advanced !== null) lines.push(advanced);
@@ -124,8 +125,8 @@ function tidy(root: string): number {
 }
 
 function branchTip(root: string, branch: string): string | null {
-  const tip = git(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}^{commit}`]);
-  return tip.ok && tip.out !== "" ? tip.out : null;
+  const tip = isolatedGit(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}^{commit}`]);
+  return tip.status === 0 && tip.stdout.trim() !== "" ? tip.stdout.trim() : null;
 }
 
 function park(root: string, branch: string, reason: string, until: string | undefined): number {
@@ -140,15 +141,15 @@ function park(root: string, branch: string, reason: string, until: string | unde
     if (status.paths.length > 0) return fail(`${branch} has uncommitted work in ${lane.path} (${pending(status.paths)}) — commit it on the branch (git commit -m "wip: …"), then park`);
   }
   const value = until === undefined ? reason.trim() : `${reason.trim()}|${until}`;
-  const set = git(root, ["config", `branch.${branch}.${PARK_KEY}`, value]);
-  if (!set.ok) return fail(`could not record the park: ${set.out}`);
+  const set = isolatedGit(root, ["config", `branch.${branch}.${PARK_KEY}`, value]);
+  if (set.status !== 0) return fail(`could not record the park: ${said(set)}`);
   process.stdout.write(`${okLine(`${branch} parked — ${reason.trim()}${until === undefined ? "" : ` · until ${until}`}`)}\n`);
   return 0;
 }
 
 function resume(root: string, branch: string): number {
   if (branchTip(root, branch) === null) return fail(`there is no branch ${branch}`);
-  git(root, ["config", "--unset", `branch.${branch}.${PARK_KEY}`]);
+  isolatedGit(root, ["config", "--unset", `branch.${branch}.${PARK_KEY}`]);
   process.stdout.write(`${okLine(`${branch} is active again`)}\n`);
   return 0;
 }
@@ -158,7 +159,7 @@ function resume(root: string, branch: string): number {
 function drop(root: string, branch: string): number {
   const tip = branchTip(root, branch);
   if (tip === null) return fail(`there is no branch ${branch}`);
-  const current = git(root, ["symbolic-ref", "--quiet", "--short", "HEAD"]).out;
+  const current = isolatedGit(root, ["symbolic-ref", "--quiet", "--short", "HEAD"]).stdout.trim();
   if (current === branch) return fail(`${branch} is checked out here — switch to the base first`);
   const lane = lanes(root, { refresh: false }).lanes.find((entry) => entry.name === branch);
   if (lane?.path) {
@@ -169,12 +170,12 @@ function drop(root: string, branch: string): number {
   const archive = archiveTip(root, branch, tip);
   if (archive === null) return fail(`could not archive ${branch} under refs/archive/${branch}`);
   if (lane?.path) {
-    const removed = git(root, ["worktree", "remove", lane.path]);
-    if (!removed.ok) return fail(`archived at ${archive}, but git worktree remove refused: ${removed.out}`);
+    const removed = isolatedGit(root, ["worktree", "remove", lane.path]);
+    if (removed.status !== 0) return fail(`archived at ${archive}, but git worktree remove refused: ${said(removed)}`);
   }
-  const deleted = git(root, ["update-ref", "-d", `refs/heads/${branch}`, tip]);
-  if (!deleted.ok) return fail(`archived at ${archive}, but ${branch} moved meanwhile — kept`);
-  git(root, ["config", "--remove-section", `branch.${branch}`]);
+  const deleted = isolatedGit(root, ["update-ref", "-d", `refs/heads/${branch}`, tip]);
+  if (deleted.status !== 0) return fail(`archived at ${archive}, but ${branch} moved meanwhile — kept`);
+  isolatedGit(root, ["config", "--remove-section", `branch.${branch}`]);
   process.stdout.write(`${okLine(`${branch} dropped — kept at ${archive}; bring it back with: git branch ${branch} ${archive}`)}\n`);
   return 0;
 }

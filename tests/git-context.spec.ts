@@ -18,7 +18,7 @@ import { join, resolve, sep } from "node:path";
 import { embeddedTemplate } from "../src/embed.ts";
 import { loadConfig } from "../src/env.ts";
 import { resolveContext } from "../src/git/context.ts";
-import { runGit } from "../src/git/run.ts";
+import { isolatedGit, runGit } from "../src/git/run.ts";
 import { restoreSandboxEnv, snapshotSandboxEnv } from "./fixtures/sandbox-env.ts";
 
 const sandboxEnv = snapshotSandboxEnv();
@@ -583,6 +583,22 @@ describe("isolated runs ignore the repository-discovery environment a hook inher
     });
   });
 
+  test("F2: isolatedGit — the call every other module makes — reads the repo in cwd and nothing the environment injects", () => {
+    const work = featureClone();
+    const other = initRepo("other");
+    const globalFile = join(freshDir("global-"), "gitconfig");
+    writeFileSync(globalFile, "[aiengtest]\n\tfromglobal = leaked-global\n");
+    const foreign = { GIT_DIR: join(other, ".git"), GIT_WORK_TREE: other, GIT_CONFIG_GLOBAL: globalFile };
+    withEnv(foreign, () => {
+      // Premise: an ordinary git in this environment reads the other repo and the global value.
+      expect(spawnSync("git", ["symbolic-ref", "--short", "HEAD"], { cwd: work, encoding: "utf8", env: process.env }).stdout.trim()).toBe("other");
+      expect(spawnSync("git", ["config", "--get", "aiengtest.fromglobal"], { cwd: work, encoding: "utf8", env: process.env }).stdout.trim()).toBe("leaked-global");
+
+      expect(isolatedGit(work, ["symbolic-ref", "--short", "HEAD"])).toEqual({ status: 0, stdout: "feature\n", stderr: "" });
+      expect(isolatedGit(work, ["config", "--get", "aiengtest.fromglobal"])).toEqual({ status: 1, stdout: "", stderr: "" });
+    });
+  });
+
   test("F2: a relative GIT_DIR=.git from a subdirectory does not break discovery", () => {
     const work = featureClone();
     const deep = join(work, "src", "deep");
@@ -635,6 +651,21 @@ describe("runGit — one runner, status and output, never a throw", () => {
       process.env.GIT_CONFIG_GLOBAL = emptyGitConfig;
       process.env["GIT_CONFIG_SYSTEM"] = emptyGitConfig;
     }
+  });
+});
+
+describe("isolatedGit — the one call every module makes", () => {
+  test("binary: the bytes git prints come back untouched, with stdout as their lossy text form", () => {
+    const repo = initRepo("trunk");
+    // "A", then two bytes no UTF-8 text holds: a text round trip would replace them.
+    const bytes = Buffer.from([0x41, 0x80, 0xff, 0x0a]);
+    writeFileSync(join(repo, "blob.bin"), bytes);
+    git(repo, "add", "blob.bin");
+
+    const read = isolatedGit(repo, ["show", ":blob.bin"], { binary: true });
+    expect(read.status).toBe(0);
+    expect(read.stdoutBytes).toEqual(bytes);
+    expect(read.stdout.includes("\uFFFD")).toBe(true);
   });
 });
 

@@ -12,6 +12,9 @@ export interface GitResult {
   status: number;
   stdout: string;
   stderr: string;
+  /** Raw stdout, present only when the run asked for bytes (`binary`): a blob read back
+   *  for a scan must be the bytes git holds, not their lossy UTF-8 decoding. */
+  stdoutBytes?: Buffer;
 }
 
 export interface GitRunOptions {
@@ -25,6 +28,20 @@ export interface GitRunOptions {
    *  so cwd and the repository's own config alone decide what git sees (LEARNINGS R8). `env` is
    *  then layered on top, so a caller can pass values it resolved on purpose. */
   isolated?: boolean;
+  /** Ask for the raw bytes as well as their text form; `stdoutBytes` carries them. */
+  binary?: boolean;
+  /** Milliseconds a run may take before the runtime kills it; a killed run reports status 1
+   *  like any other failure, so a best-effort network read can promise a ceiling. */
+  timeout?: number;
+}
+
+/** What spawnSync hands back once `encoding` is either side of the text/bytes line. */
+interface Spawned {
+  status: number | null;
+  stdout: string | Buffer | null;
+  stderr: string | Buffer | null;
+  error?: Error;
+  signal: NodeJS.Signals | null;
 }
 
 let repositoryEnvVars: string[] | undefined;
@@ -91,17 +108,30 @@ export function runGit(args: string[], opts: GitRunOptions): GitResult {
     // Isolation that cannot be established denies: the run never falls back to the ambient environment.
     if (baseEnv instanceof Error) return { status: 1, stdout: "", stderr: baseEnv.message };
     const env = { ...baseEnv, GIT_TERMINAL_PROMPT: "0" };
-    const done = spawnSync("git", args, { cwd: opts.cwd, encoding: "utf8", env, ...(opts.maxBuffer === undefined ? {} : { maxBuffer: opts.maxBuffer }) });
-    const stdout = done.stdout ?? "";
-    const stderr = done.stderr ?? "";
+    const limits = {
+      ...(opts.maxBuffer === undefined ? {} : { maxBuffer: opts.maxBuffer }),
+      ...(opts.timeout === undefined ? {} : { timeout: opts.timeout }),
+    };
+    const done = spawnSync("git", args, { cwd: opts.cwd, encoding: opts.binary === true ? "buffer" : "utf8", env, ...limits }) as unknown as Spawned;
+    const bytes = done.stdout instanceof Buffer ? done.stdout : null;
+    const stdout = bytes === null ? String(done.stdout ?? "") : bytes.toString("utf8");
+    const stderr = String(done.stderr ?? "");
+    const result = (status: number, text: string, error: string): GitResult =>
+      bytes === null ? { status, stdout: text, stderr: error } : { status, stdout: text, stderr: error, stdoutBytes: bytes };
     // A spawn failure (no git binary, missing cwd) or a signal leaves no exit status.
     if (done.error !== undefined || done.status === null) {
-      return { status: 1, stdout, stderr: stderr || String(done.error ?? `git stopped by ${done.signal}`) };
+      return result(1, stdout, stderr || String(done.error ?? `git stopped by ${done.signal}`));
     }
-    return { status: done.status, stdout, stderr };
+    return result(done.status, stdout, stderr);
   } catch (error) {
     return { status: 1, stdout: "", stderr: String(error) };
   }
+}
+
+/** The one call every module makes: the runner with nothing but cwd and the repository's
+ *  own config deciding what git sees (R8). Nothing wraps it a second time. */
+export function isolatedGit(cwd: string, args: string[], opts: Omit<GitRunOptions, "cwd" | "isolated"> = {}): GitResult {
+  return runGit(args, { ...opts, cwd, isolated: true });
 }
 
 const IDENTITY_FIX = 'set it with `git config --global user.name "Your Name"` and `git config --global user.email "you@example.com"`';

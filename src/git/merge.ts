@@ -14,7 +14,7 @@ import { printable } from "../env.ts";
 import { assertCheckpointTransition, checkpointFileIdentity, parseCheckpoint, readCheckpoint, serializeCheckpoint, type Checkpoint, type CheckpointContext } from "../workflow/checkpoint.ts";
 import { resolveContext } from "./context.ts";
 import { MERGED_KEY } from "./lanes.ts";
-import { commitIdentityEnv, runGit, type GitResult } from "./run.ts";
+import { commitIdentityEnv, isolatedGit, runGit } from "./run.ts";
 import {
   canonicalize,
   gitOperationState,
@@ -40,24 +40,20 @@ interface ReadySource {
 
 const SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
-function git(cwd: string, args: string[]): GitResult {
-  return runGit(args, { cwd, isolated: true });
-}
-
 /** Leaves the landing proof `ai-eng work` reads: this branch, at this tip, is merged. Best
  *  effort: the merge is already published, and a missing note only costs a slower proof. */
 function recordMerged(repo: string, source: ReadySource): void {
-  git(repo, ["config", `branch.${source.branch}.${MERGED_KEY}`, source.featureTip]);
+  isolatedGit(repo, ["config", `branch.${source.branch}.${MERGED_KEY}`, source.featureTip]);
 }
 
 function fullCommit(cwd: string, revision: string): string | null {
-  const result = git(cwd, ["rev-parse", "--verify", `${revision}^{commit}`]);
+  const result = isolatedGit(cwd, ["rev-parse", "--verify", `${revision}^{commit}`]);
   const commit = result.stdout.trim();
   return result.status === 0 && result.stderr.trim() === "" && SHA.test(commit) ? commit : null;
 }
 
 function fullObject(cwd: string, revision: string): string | null {
-  const result = git(cwd, ["rev-parse", "--verify", revision]);
+  const result = isolatedGit(cwd, ["rev-parse", "--verify", revision]);
   const object = result.stdout.trim();
   return result.status === 0 && result.stderr.trim() === "" && SHA.test(object) ? object : null;
 }
@@ -148,11 +144,11 @@ export function reviewedFeatureChainProblem(
   phase: "awaiting-app-review" | "ready-to-merge",
   baseRef: string,
 ): string | null {
-  const ancestry = git(repo, ["merge-base", "--is-ancestor", reviewedFeature, featureTip]);
+  const ancestry = isolatedGit(repo, ["merge-base", "--is-ancestor", reviewedFeature, featureTip]);
   if (ancestry.status !== 0 || ancestry.stderr.trim() !== "") {
     return `reviewed_feature ${reviewedFeature} is not an ancestor of ${featureTip}`;
   }
-  const history = git(repo, ["rev-list", "--reverse", `${reviewedFeature}..${featureTip}`]);
+  const history = isolatedGit(repo, ["rev-list", "--reverse", `${reviewedFeature}..${featureTip}`]);
   if (history.status !== 0 || history.stderr.trim() !== "") return "feature commits after reviewed_feature are unreadable";
   const commits = history.stdout.split("\n").map((commit) => commit.trim()).filter(Boolean);
   if ((phase === "awaiting-app-review" && commits.length !== 1) ||
@@ -161,7 +157,7 @@ export function reviewedFeatureChainProblem(
   }
 
   const checkpointPath = `.ai-engineering/workflow/checkpoints/${slug}.json`;
-  const reviewedText = git(repo, ["show", `${reviewedFeature}:${checkpointPath}`]);
+  const reviewedText = isolatedGit(repo, ["show", `${reviewedFeature}:${checkpointPath}`]);
   if (reviewedText.status !== 0 || reviewedText.stderr.trim() !== "") {
     return "reviewed_feature has no readable checkpoint plan";
   }
@@ -175,17 +171,17 @@ export function reviewedFeatureChainProblem(
   if (reviewedPayload === null) return "reviewed_feature has no verifiable checkpoint plan";
   let previous = reviewedFeature;
   for (const [index, commit] of commits.entries()) {
-    const parents = git(repo, ["rev-list", "--parents", "-n", "1", commit]);
+    const parents = isolatedGit(repo, ["rev-list", "--parents", "-n", "1", commit]);
     if (parents.status !== 0 || parents.stderr.trim() !== "" ||
       parents.stdout.trim().replace(/\s+/g, " ") !== `${commit} ${previous}`) {
       return `feature has a non-linear commit after reviewed_feature`;
     }
-    const changed = git(repo, ["diff-tree", "--no-commit-id", "--name-only", "-r", "--no-renames", "-z", commit]);
+    const changed = isolatedGit(repo, ["diff-tree", "--no-commit-id", "--name-only", "-r", "--no-renames", "-z", commit]);
     if (changed.status !== 0 || changed.stderr.trim() !== "" ||
       changed.stdout.split("\0").filter(Boolean).join("\0") !== checkpointPath) {
       return `commit ${commit} after reviewed_feature changes paths other than ${checkpointPath}`;
     }
-    const checkpointText = git(repo, ["show", `${commit}:${checkpointPath}`]);
+    const checkpointText = isolatedGit(repo, ["show", `${commit}:${checkpointPath}`]);
     if (checkpointText.status !== 0 || checkpointText.stderr.trim() !== "") {
       return `commit ${commit} has no readable lifecycle checkpoint`;
     }
@@ -220,7 +216,7 @@ export function reviewedFeatureChainProblem(
 }
 
 function mergeParents(repo: string, commit: string): string[] | null {
-  const result = git(repo, ["rev-list", "--parents", "-n", "1", commit]);
+  const result = isolatedGit(repo, ["rev-list", "--parents", "-n", "1", commit]);
   if (result.status !== 0 || result.stderr.trim() !== "") return null;
   return result.stdout.trim().split(/\s+/);
 }
@@ -232,7 +228,7 @@ function findPublishedMerge(
   featureTip: string,
   expectedTree: string,
 ): { commit: string } | { detail: string } | null {
-  const history = git(repo, ["rev-list", "--first-parent", "--merges", baseRef]);
+  const history = isolatedGit(repo, ["rev-list", "--first-parent", "--merges", baseRef]);
   if (history.status !== 0 || history.stderr.trim() !== "") {
     return { detail: history.stderr.trim() || `git rev-list exited ${history.status}` };
   }
@@ -248,7 +244,7 @@ function findPublishedMerge(
 }
 
 function changedPaths(repo: string, before: string, after: string): string[] | null {
-  const changed = git(repo, ["diff", "--no-renames", "--name-only", "-z", before, after]);
+  const changed = isolatedGit(repo, ["diff", "--no-renames", "--name-only", "-z", before, after]);
   if (changed.status !== 0 || changed.stderr.trim() !== "") return null;
   return [...new Set(changed.stdout.split("\0").filter(Boolean))];
 }
@@ -256,9 +252,9 @@ function changedPaths(repo: string, before: string, after: string): string[] | n
 function changedWorkingPaths(cwd: string, base: string, incoming: string[]): string[] | null {
   if (incoming.length === 0) return [];
   const pathspecs = incoming.map((file) => `:(literal)${file}`);
-  const worktree = git(cwd, ["diff", "--no-renames", "--name-only", "-z", base, "--", ...pathspecs]);
-  const index = git(cwd, ["diff", "--cached", "--no-renames", "--name-only", "-z", base, "--", ...pathspecs]);
-  const untracked = git(cwd, ["ls-files", "--others", "--exclude-standard", "-z"]);
+  const worktree = isolatedGit(cwd, ["diff", "--no-renames", "--name-only", "-z", base, "--", ...pathspecs]);
+  const index = isolatedGit(cwd, ["diff", "--cached", "--no-renames", "--name-only", "-z", base, "--", ...pathspecs]);
+  const untracked = isolatedGit(cwd, ["ls-files", "--others", "--exclude-standard", "-z"]);
   if ([worktree, index, untracked].some((result) => result.status !== 0 || result.stderr.trim() !== "")) return null;
   return [...new Set([worktree.stdout, index.stdout, untracked.stdout]
     .join("\0")
@@ -273,7 +269,7 @@ function intersects(path: string, incoming: string, ignoreCase: boolean): boolea
 }
 
 function incomingCollisions(repo: string, status: WorktreeStatus, incoming: string[]): string[] | null {
-  const config = git(repo, ["config", "--bool", "--get", "core.ignorecase"]);
+  const config = isolatedGit(repo, ["config", "--bool", "--get", "core.ignorecase"]);
   if ((config.status !== 0 && config.status !== 1) || config.stderr.trim() !== "") return null;
   const ignoreCase = config.stdout.trim() === "true";
   return status.untracked.filter((path) => incoming.some((changed) => intersects(path, changed, ignoreCase)));
@@ -301,10 +297,10 @@ function cleanupTemporary(repo: string, path: string, base: string, feature: str
   const matches = listed.worktrees.filter((entry) => canonicalize(entry.path) === canonicalize(path));
   if (matches.length === 0) return existsSync(path) ? `${path} is not registered in Git` : null;
   if (matches.length !== 1 || matches[0]?.branchRef !== null) return `${path} is not the expected detached transaction worktree`;
-  const mergeHead = git(path, ["rev-parse", "--verify", "--quiet", "MERGE_HEAD"]);
+  const mergeHead = isolatedGit(path, ["rev-parse", "--verify", "--quiet", "MERGE_HEAD"]);
   if (mergeHead.status === 0 && mergeHead.stderr.trim() === "") {
     if (mergeHead.stdout.trim() !== feature) return `${path} has an unexpected merge in progress`;
-    const aborted = git(path, ["merge", "--abort"]);
+    const aborted = isolatedGit(path, ["merge", "--abort"]);
     if (aborted.status !== 0) return `could not abort the temporary merge in ${path}: ${aborted.stderr.trim()}`;
   } else if (mergeHead.status !== 1 || mergeHead.stderr.trim() !== "") {
     return `cannot verify temporary merge state in ${path}`;
@@ -315,7 +311,7 @@ function cleanupTemporary(repo: string, path: string, base: string, feature: str
   if (status.detail !== undefined || status.paths.length > 0) {
     return `${path} is not clean${status.detail ? ` (${status.detail})` : ` (${status.paths.map(printable).join(", ")})`}`;
   }
-  const removed = git(repo, ["worktree", "remove", path]);
+  const removed = isolatedGit(repo, ["worktree", "remove", path]);
   if (removed.status !== 0) return `could not remove temporary worktree ${path}: ${removed.stderr.trim()}`;
   if (existsSync(path)) return `temporary worktree path ${path} remains`;
   return null;
@@ -340,7 +336,7 @@ function invalidateReview(repo: string, source: ReadySource, context: Checkpoint
   const root = worktreeRoot(repo);
   mkdirSync(root, { recursive: true });
   const transaction = join(root, `.ai-eng-review-${randomUUID()}`);
-  const added = git(repo, ["worktree", "add", "--detach", transaction, source.featureTip]);
+  const added = isolatedGit(repo, ["worktree", "add", "--detach", transaction, source.featureTip]);
   if (added.status !== 0) return `could not prepare review invalidation at ${transaction}: ${printable(added.stderr.trim())}`;
   const transactionCheckpoint = join(transaction, source.checkpointRelative);
   let mode = 0;
@@ -357,8 +353,8 @@ function invalidateReview(repo: string, source: ReadySource, context: Checkpoint
     return `cannot verify checkpoint for review invalidation at ${transaction} (${error instanceof Error ? error.message : String(error)})${cleanup ? `; ${cleanup}` : ""}`;
   }
   const writeError = atomicallyWrite(transactionCheckpoint, serializeCheckpoint(next), mode);
-  const staged = git(transaction, ["add", "--", source.checkpointRelative]);
-  const stagedPaths = git(transaction, ["diff", "--cached", "--name-only", "--no-renames", "-z"]);
+  const staged = isolatedGit(transaction, ["add", "--", source.checkpointRelative]);
+  const stagedPaths = isolatedGit(transaction, ["diff", "--cached", "--name-only", "--no-renames", "-z"]);
   if (writeError !== null || staged.status !== 0 || staged.stderr.trim() !== "" ||
     stagedPaths.status !== 0 || stagedPaths.stderr.trim() !== "" ||
     stagedPaths.stdout.split("\0").filter(Boolean).join("\0") !== source.checkpointRelative) {
@@ -370,10 +366,10 @@ function invalidateReview(repo: string, source: ReadySource, context: Checkpoint
   const parents = transition === null ? null : mergeParents(repo, transition);
   const changed = transition === null
     ? null
-    : git(repo, ["diff-tree", "--no-commit-id", "--name-only", "-r", "--no-renames", "-z", transition]);
+    : isolatedGit(repo, ["diff-tree", "--no-commit-id", "--name-only", "-r", "--no-renames", "-z", transition]);
   let parsed: Checkpoint | null = null;
   try {
-    const text = git(transaction, ["show", `${transition}:${source.checkpointRelative}`]);
+    const text = isolatedGit(transaction, ["show", `${transition}:${source.checkpointRelative}`]);
     if (transition !== null && text.status === 0 && text.stderr.trim() === "") parsed = parseCheckpoint(text.stdout, context);
   } catch {
     parsed = null;
@@ -390,13 +386,13 @@ function invalidateReview(repo: string, source: ReadySource, context: Checkpoint
     const cleanup = cleanupTemporary(repo, transaction, source.featureTip, source.featureTip, transition ?? undefined);
     return `could not verify checkpoint-only review invalidation${cleanup ? `; ${cleanup}` : ""}`;
   }
-  const updated = git(repo, ["update-ref", source.branchRef, transition, source.featureTip]);
+  const updated = isolatedGit(repo, ["update-ref", source.branchRef, transition, source.featureTip]);
   if (updated.status !== 0) {
     const cleanup = cleanupTemporary(repo, transaction, source.featureTip, source.featureTip, transition);
     const current = fullCommit(repo, source.branchRef) ?? "unreadable";
     return `feature branch compare-and-swap lost; ${source.branchRef} is ${current}, expected ${source.featureTip}${cleanup ? `; ${cleanup}` : ""}`;
   }
-  const synced = git(source.path, ["restore", `--source=${transition}`, "--staged", "--worktree", "--", source.checkpointRelative]);
+  const synced = isolatedGit(source.path, ["restore", `--source=${transition}`, "--staged", "--worktree", "--", source.checkpointRelative]);
   const sourceStatus = worktreeStatus(source.path);
   const syncProblem = synced.status !== 0 || synced.stderr.trim() !== "" ||
     sourceStatus.detail !== undefined || sourceStatus.paths.length > 0
@@ -438,7 +434,7 @@ function refreshBaseCheckouts(
     }
     const restored = incoming.length === 0
       ? { status: 0, stdout: "", stderr: "" }
-      : git(path, [
+      : isolatedGit(path, [
         "restore",
         `--source=${mergeCommit}`,
         "--staged",
@@ -497,7 +493,7 @@ export function worktreeMerge(slug: string, cwd = process.cwd()): { code: number
   if (sourceHead === null || sourceHead !== source.featureTip || branchHead !== source.featureTip) {
     return { code: 1, out: "", err: `worktree merge: ${sourcePath} HEAD does not match ${source.branchRef}; preserve the source and rerun \`ai-eng worktree list\`.\n` };
   }
-  const sourceBranch = git(sourcePath, ["symbolic-ref", "--quiet", "HEAD"]);
+  const sourceBranch = isolatedGit(sourcePath, ["symbolic-ref", "--quiet", "HEAD"]);
   if (sourceBranch.status !== 0 || sourceBranch.stderr.trim() !== "" ||
     sourceBranch.stdout.trim() !== source.branchRef || source.branchRef === source.baseRef) {
     return { code: 1, out: "", err: `worktree merge: ${sourcePath} is not checked out on a distinct feature branch; preserve it and rerun \`ai-eng worktree list\`.\n` };
@@ -627,7 +623,7 @@ export function worktreeMerge(slug: string, cwd = process.cwd()): { code: number
   const root = worktreeRoot(repo);
   mkdirSync(root, { recursive: true });
   const transaction = join(root, `.ai-eng-merge-${randomUUID()}`);
-  const added = git(repo, ["worktree", "add", "--detach", transaction, source.reviewedBase]);
+  const added = isolatedGit(repo, ["worktree", "add", "--detach", transaction, source.reviewedBase]);
   if (added.status !== 0) {
     return { code: 1, out: "", err: `worktree merge: could not create detached transaction at ${transaction}: ${printable(added.stderr.trim())}; preserve the feature checkout.\n` };
   }
@@ -636,8 +632,8 @@ export function worktreeMerge(slug: string, cwd = process.cwd()): { code: number
     const cleanup = cleanupTemporary(repo, transaction, source.reviewedBase, source.featureTip);
     return { code: 1, out: "", err: `worktree merge: no-ff merge failed: ${printable(merged.stderr.trim())}${cleanup ? `; ${cleanup}` : ""}; rerun \`ai-eng worktree merge ${slug}\` after resolving the conflict.\n` };
   }
-  const mergeHead = git(transaction, ["rev-parse", "--verify", "MERGE_HEAD"]);
-  const mergeTree = git(transaction, ["write-tree"]);
+  const mergeHead = isolatedGit(transaction, ["rev-parse", "--verify", "MERGE_HEAD"]);
+  const mergeTree = isolatedGit(transaction, ["write-tree"]);
   const mergeTreeId = mergeTree.stdout.trim();
   if (mergeHead.status !== 0 || mergeHead.stderr.trim() !== "" ||
     mergeHead.stdout.trim() !== source.featureTip || mergeTree.status !== 0 ||
@@ -668,7 +664,7 @@ export function worktreeMerge(slug: string, cwd = process.cwd()): { code: number
     const cleanup = cleanupTemporary(repo, transaction, source.reviewedBase, source.featureTip, mergeCommit);
     return { code: 1, out: "", err: `worktree merge: ${source.branchRef} moved from reviewed tip ${source.featureTip} to ${latestFeature ?? "unreadable"}; request a new review before rerunning \`ai-eng worktree merge ${slug}\`${cleanup ? `; ${cleanup}` : ""}.\n` };
   }
-  const published = git(repo, ["update-ref", source.baseRef, mergeCommit, source.reviewedBase]);
+  const published = isolatedGit(repo, ["update-ref", source.baseRef, mergeCommit, source.reviewedBase]);
   if (published.status !== 0) {
     const changedBase = fullCommit(repo, source.baseRef) ?? "unreadable";
     const cleanup = cleanupTemporary(repo, transaction, source.reviewedBase, source.featureTip, mergeCommit);

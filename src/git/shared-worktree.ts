@@ -19,7 +19,7 @@ import { isDeepStrictEqual } from "node:util";
 import { pathIsWithin } from "../shared-project-fs.ts";
 import { loadConfig, printable } from "../env.ts";
 import { namedBase, resolveContext } from "./context.ts";
-import { commitIdentityEnv, type GitResult, runGit } from "./run.ts";
+import { commitIdentityEnv, isolatedGit, runGit } from "./run.ts";
 import { reviewedFeatureChainProblem } from "./merge.ts";
 import { lanes } from "./lanes.ts";
 import {
@@ -52,10 +52,6 @@ export interface WorktreeResult {
   err: string;
 }
 
-function git(cwd: string, args: string[]): GitResult {
-  return runGit(args, { cwd, isolated: true });
-}
-
 function canonicalizeForCreation(path: string): string {
   let ancestor = resolve(path);
   const missing: string[] = [];
@@ -86,7 +82,7 @@ function canonicalizeForCreation(path: string): string {
  *  use this root; `worktree new` reads source state from its invoking checkout. */
 function primaryRepoRoot(): string | null {
   const cwd = process.cwd();
-  const common = git(cwd, ["rev-parse", "--git-common-dir"]);
+  const common = isolatedGit(cwd, ["rev-parse", "--git-common-dir"]);
   if (common.status !== 0) return null;
   const dir = common.stdout.trim();
   if (dir === "" || basename(dir) !== ".git") return null;
@@ -134,7 +130,7 @@ function openWorktrees(repo: string): { worktrees: OpenWorktree[] } | { detail: 
  *  still exiting 0 when it cannot read a subdirectory — so the caller never reports
  *  an empty set for content the read did not see. */
 function ignoredPaths(path: string): string[] | null {
-  const status = git(path, ["status", "--porcelain", "--ignored", "--untracked-files=normal", "-z"]);
+  const status = isolatedGit(path, ["status", "--porcelain", "--ignored", "--untracked-files=normal", "-z"]);
   if (status.status !== 0 || status.stderr.trim() !== "") return null;
   const found: string[] = [];
   const tokens = status.stdout.split("\0");
@@ -168,7 +164,7 @@ function ignoredRemovalNote(dropped: string[] | null, removalState: "removed" | 
 export function worktreeNew(branchInput: string): WorktreeResult {
   const repo = primaryRepoRoot();
   if (repo === null) return { code: 2, out: "", err: "worktree new: not inside a git repository.\n" };
-  const topLevel = git(process.cwd(), ["rev-parse", "--path-format=absolute", "--show-toplevel"]);
+  const topLevel = isolatedGit(process.cwd(), ["rev-parse", "--path-format=absolute", "--show-toplevel"]);
   if (topLevel.status !== 0 || topLevel.stderr.trim() !== "" || topLevel.stdout.trim() === "") {
     return { code: 1, out: "", err: `worktree new: cannot resolve the invoking checkout root; inspect \`git -C ${process.cwd()} rev-parse --show-toplevel\`.\n` };
   }
@@ -178,12 +174,12 @@ export function worktreeNew(branchInput: string): WorktreeResult {
   }
   const exactBranch = branchInput.includes("/")
     ? null
-    : git(repo, ["show-ref", "--verify", "--quiet", `refs/heads/${branchInput}`]);
+    : isolatedGit(repo, ["show-ref", "--verify", "--quiet", `refs/heads/${branchInput}`]);
   if (exactBranch !== null && exactBranch.status !== 0 && exactBranch.status !== 1) {
     return { code: 1, out: "", err: `worktree new: cannot inspect branch ${branchInput}; check it with \`git -C ${repo} show-ref --verify refs/heads/${branchInput}\`.\n` };
   }
   const branch = branchInput.includes("/") || exactBranch?.status === 0 ? branchInput : `feat/${branchInput}`;
-  const validBranch = git(repo, ["check-ref-format", "--branch", branch]);
+  const validBranch = isolatedGit(repo, ["check-ref-format", "--branch", branch]);
   if (validBranch.status !== 0 || validBranch.stdout.trim() !== branch) {
     return { code: 2, out: "", err: `worktree new: invalid branch name "${printable(branchInput)}"; check it with \`git -C ${repo} check-ref-format --branch ${printable(branch)}\`.\n` };
   }
@@ -222,7 +218,7 @@ export function worktreeNew(branchInput: string): WorktreeResult {
   if (existing !== undefined) {
     return { code: 1, out: "", err: `worktree new: branch ${branch} is already checked out at ${existing.path}; use that checkout or choose another branch.\n` };
   }
-  const branchExists = git(repo, ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`]);
+  const branchExists = isolatedGit(repo, ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`]);
   if (branchExists.status === 0) {
     return { code: 1, out: "", err: `worktree new: branch ${branch} already exists; choose another branch or inspect \`git -C ${repo} worktree list\`.\n` };
   }
@@ -233,7 +229,7 @@ export function worktreeNew(branchInput: string): WorktreeResult {
     return { code: 1, out: "", err: `worktree new: path ${target} already exists; choose another branch or inspect that path.\n` };
   }
   const configuredBase = loadConfig(repo).git?.["base"];
-  const remotes = git(repo, ["remote"]);
+  const remotes = isolatedGit(repo, ["remote"]);
   if (remotes.status !== 0 || remotes.stderr.trim() !== "") {
     return { code: 1, out: "", err: `worktree new: remotes for ${repo} are unreadable; inspect \`git -C ${repo} remote -v\`.\n` };
   }
@@ -246,18 +242,18 @@ export function worktreeNew(branchInput: string): WorktreeResult {
       return { code: 1, out: "", err: `worktree new: cannot detect the base (${error instanceof Error ? error.message : String(error)}); run \`ai-eng worktree list\`.\n` };
     }
   } else {
-    const branch = git(source, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
+    const branch = isolatedGit(source, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
     baseBranch = branch.status === 0 && branch.stderr.trim() === "" ? branch.stdout.trim() : null;
   }
   if (baseBranch === null) {
     return { code: 1, out: "", err: `worktree new: no base branch is detectable; set [git] base in ${join(repo, ".ai-engineering", "config.toml")} or check out a branch.\n` };
   }
   const baseRef = `refs/heads/${baseBranch}`;
-  const baseExists = git(repo, ["show-ref", "--verify", "--quiet", baseRef]);
+  const baseExists = isolatedGit(repo, ["show-ref", "--verify", "--quiet", baseRef]);
   if (baseExists.status !== 0 || baseExists.stderr.trim() !== "") {
     return { code: 1, out: "", err: `worktree new: detected base ${baseRef} is unavailable; check it with \`git -C ${repo} show-ref --verify ${baseRef}\`.\n` };
   }
-  const status = git(source, ["status", "--porcelain", "--untracked-files=all", "-z"]);
+  const status = isolatedGit(source, ["status", "--porcelain", "--untracked-files=all", "-z"]);
   if (status.status !== 0 || status.stderr.trim() !== "") {
     return { code: 1, out: "", err: `worktree new: status for ${source} is unreadable; inspect \`git -C ${source} status --short\` before retrying.\n` };
   }
@@ -321,12 +317,12 @@ export function worktreeNew(branchInput: string): WorktreeResult {
       err: `worktree new: refusing target ${target}; parent ${parent} resolves to ${currentParent}, outside or redirected from configured worktree root ${canonicalRoot}; repair the path or symlink, then retry.\n`,
     };
   }
-  const added = git(repo, ["worktree", "add", target, "-b", branch, sourceHead]);
+  const added = isolatedGit(repo, ["worktree", "add", target, "-b", branch, sourceHead]);
   if (added.status !== 0) {
     return { code: 1, out: "", err: `worktree new: git worktree add failed for ${target}: ${added.stderr.trim()}; inspect \`git -C ${repo} worktree list\`.\n` };
   }
-  const configuredRemote = git(repo, ["config", `branch.${branch}.remote`, "."]);
-  const configuredMerge = git(repo, ["config", `branch.${branch}.merge`, baseRef]);
+  const configuredRemote = isolatedGit(repo, ["config", `branch.${branch}.remote`, "."]);
+  const configuredMerge = isolatedGit(repo, ["config", `branch.${branch}.merge`, baseRef]);
   if (configuredRemote.status !== 0 || configuredMerge.status !== 0) {
     return { code: 1, out: `✓ worktree ${branch} → ${target}\n`, err: `worktree new: the worktree exists at ${target}, but its local upstream config could not be written; inspect \`git -C ${repo} config --get branch.${branch}.merge\`.\n` };
   }
@@ -406,7 +402,7 @@ function lifecycleStatus(
   if (baseRef === null) return { label: "unknown (base ref is not detectable)", files: [] };
   let currentBase: string | null = null;
   if (detectedBaseRef !== null) {
-    const currentBaseRead = git(repo, ["rev-parse", "--verify", `${detectedBaseRef}^{commit}`]);
+    const currentBaseRead = isolatedGit(repo, ["rev-parse", "--verify", `${detectedBaseRef}^{commit}`]);
     if (currentBaseRead.status === 0 && currentBaseRead.stderr.trim() === "") {
       currentBase = currentBaseRead.stdout.trim();
     }
@@ -450,7 +446,7 @@ function lifecycleStatus(
   }
   if (phase === "ready-to-merge") {
     const reviewedFeature = lifecycle.reviewed_feature;
-    const featureRef = git(repo, ["rev-parse", "--verify", `refs/heads/${branch}^{commit}`]);
+    const featureRef = isolatedGit(repo, ["rev-parse", "--verify", `refs/heads/${branch}^{commit}`]);
     if (typeof reviewedFeature !== "string" || featureRef.status !== 0) {
       return { label: "unknown (reviewed_feature or feature tip is unreadable)", files, identity: true };
     }
@@ -615,7 +611,7 @@ export function worktreeList(requestedSlug?: string): WorktreeResult {
   const featureSlug = requestedSlug;
   const featureBranchRead = featureSlug === undefined
     ? null
-    : git(repo, ["show-ref", "--verify", "--quiet", `refs/heads/feat/${featureSlug}`]);
+    : isolatedGit(repo, ["show-ref", "--verify", "--quiet", `refs/heads/feat/${featureSlug}`]);
   const hasFeatureBranch = featureBranchRead?.status === 0 && featureBranchRead.stderr.trim() === "";
   const featureBranchUnknown = featureBranchRead !== null &&
     !hasFeatureBranch &&
@@ -649,7 +645,7 @@ export function worktreeList(requestedSlug?: string): WorktreeResult {
     currentBranch = detected.branch;
     if (detected.base !== null) {
       currentBaseRef = `refs/heads/${detected.base}`;
-      const baseCommitRead = git(currentPath, ["rev-parse", "--verify", `${currentBaseRef}^{commit}`]);
+      const baseCommitRead = isolatedGit(currentPath, ["rev-parse", "--verify", `${currentBaseRef}^{commit}`]);
       if (baseCommitRead.status === 0 && baseCommitRead.stderr.trim() === "") {
         currentBaseCommit = baseCommitRead.stdout.trim();
       }
@@ -799,14 +795,14 @@ function cleanupRequestChangesWorktree(
     return `${path} contains unexpected changes (${status.paths.map(displayPath).join(", ")})`;
   }
   if (status.paths.length > 0) {
-    const restored = git(path, ["restore", "--source", head, "--staged", "--worktree", "--", checkpointRelative]);
+    const restored = isolatedGit(path, ["restore", "--source", head, "--staged", "--worktree", "--", checkpointRelative]);
     if (restored.status !== 0) return `could not restore the transaction checkpoint in ${path}`;
     const afterRestore = worktreeStatus(path);
     if (afterRestore.detail !== undefined || afterRestore.paths.length > 0) {
       return `${path} was not clean after restoring its transaction checkpoint`;
     }
   }
-  const ancestry = git(path, ["merge-base", "--is-ancestor", baseCommit, head]);
+  const ancestry = isolatedGit(path, ["merge-base", "--is-ancestor", baseCommit, head]);
   if (ancestry.status !== 0 || ancestry.stderr.trim() !== "") {
     return `${path} is not a transaction child of ${baseCommit}`;
   }
@@ -816,7 +812,7 @@ function cleanupRequestChangesWorktree(
   if (matches.length !== 1 || matches[0]?.branch !== undefined) {
     return `${path} is not the expected detached transaction worktree`;
   }
-  const removed = git(repo, ["worktree", "remove", path]);
+  const removed = isolatedGit(repo, ["worktree", "remove", path]);
   if (removed.status !== 0) return `could not remove clean transaction worktree ${path}: ${removed.stderr.trim()}`;
   if (existsSync(path)) return `transaction worktree path ${path} remains`;
   return null;
@@ -856,7 +852,7 @@ export function worktreeRequestChanges(slug: string, expectedCheckpointCommit: s
       const detectedBase = context.base;
       if (detectedBase === null) return true;
       const candidateBaseRef = `refs/heads/${detectedBase}`;
-      const currentBase = git(repo, ["rev-parse", "--verify", `${candidateBaseRef}^{commit}`]);
+      const currentBase = isolatedGit(repo, ["rev-parse", "--verify", `${candidateBaseRef}^{commit}`]);
       if (currentBase.status !== 0 || currentBase.stderr.trim() !== "") return true;
       const checkpoint = readCheckpoint(join(candidate.path, checkpointRelative), {
         repoPath: candidate.path,
@@ -877,7 +873,7 @@ export function worktreeRequestChanges(slug: string, expectedCheckpointCommit: s
   }
   const exactMatches = matching.filter((candidate) => {
     if (fullHead(candidate.path) !== expectedCheckpointCommit || candidate.branch === undefined) return false;
-    const branchTip = git(repo, ["rev-parse", "--verify", `refs/heads/${candidate.branch}^{commit}`]);
+    const branchTip = isolatedGit(repo, ["rev-parse", "--verify", `refs/heads/${candidate.branch}^{commit}`]);
     return branchTip.status === 0 &&
       branchTip.stderr.trim() === "" &&
       branchTip.stdout.trim() === expectedCheckpointCommit;
@@ -908,7 +904,7 @@ export function worktreeRequestChanges(slug: string, expectedCheckpointCommit: s
     return { code: 1, out: "", err: "worktree request-changes: detected base ref is unreadable.\n" };
   }
   const head = fullHead(entry.path);
-  const branchTip = git(repo, ["rev-parse", "--verify", `${branch}^{commit}`]);
+  const branchTip = isolatedGit(repo, ["rev-parse", "--verify", `${branch}^{commit}`]);
   if (
     head !== expectedCheckpointCommit ||
     branchTip.status !== 0 ||
@@ -924,7 +920,7 @@ export function worktreeRequestChanges(slug: string, expectedCheckpointCommit: s
     };
   }
 
-  const checkedOutBranch = git(entry.path, ["symbolic-ref", "--quiet", "HEAD"]);
+  const checkedOutBranch = isolatedGit(entry.path, ["symbolic-ref", "--quiet", "HEAD"]);
   if (
     checkedOutBranch.status !== 0 ||
     checkedOutBranch.stderr.trim() !== "" ||
@@ -960,7 +956,7 @@ export function worktreeRequestChanges(slug: string, expectedCheckpointCommit: s
       slug,
       baseRef,
     });
-    const snapshot = git(entry.path, ["show", `${expectedCheckpointCommit}:${checkpointRelative}`]);
+    const snapshot = isolatedGit(entry.path, ["show", `${expectedCheckpointCommit}:${checkpointRelative}`]);
     if (snapshot.status !== 0 || snapshot.stderr.trim() !== "") {
       return { code: 1, out: "", err: "worktree request-changes: checkpoint is missing, unreadable or malformed.\n" };
     }
@@ -1024,7 +1020,7 @@ export function worktreeRequestChanges(slug: string, expectedCheckpointCommit: s
   // No slug in the name: the checkpoint path below repeats it, and with the temporary
   // file's UUID a long slug pushed paths past Windows' 260-character MAX_PATH.
   const transactionPath = join(root, `.ai-eng-changes-${randomUUID()}`);
-  const added = git(repo, ["worktree", "add", "--detach", transactionPath, expectedCheckpointCommit]);
+  const added = isolatedGit(repo, ["worktree", "add", "--detach", transactionPath, expectedCheckpointCommit]);
   if (added.status !== 0) {
     return {
       code: 1,
@@ -1078,8 +1074,8 @@ export function worktreeRequestChanges(slug: string, expectedCheckpointCommit: s
     };
   }
 
-  const staged = git(transactionPath, ["add", "--", checkpointRelative]);
-  const stagedPaths = git(transactionPath, ["diff", "--cached", "--name-only", "--no-renames", "-z"]);
+  const staged = isolatedGit(transactionPath, ["add", "--", checkpointRelative]);
+  const stagedPaths = isolatedGit(transactionPath, ["diff", "--cached", "--name-only", "--no-renames", "-z"]);
   if (
     staged.status !== 0 ||
     staged.stderr.trim() !== "" ||
@@ -1110,14 +1106,14 @@ export function worktreeRequestChanges(slug: string, expectedCheckpointCommit: s
   const transitionCommit = fullHead(transactionPath);
   const parents = transitionCommit === null
     ? null
-    : git(transactionPath, ["rev-list", "--parents", "-n", "1", transitionCommit]);
+    : isolatedGit(transactionPath, ["rev-list", "--parents", "-n", "1", transitionCommit]);
   const changedPaths = transitionCommit === null
     ? null
-    : git(transactionPath, ["diff-tree", "--no-commit-id", "--name-only", "-r", "--no-renames", "-z", transitionCommit]);
+    : isolatedGit(transactionPath, ["diff-tree", "--no-commit-id", "--name-only", "-r", "--no-renames", "-z", transitionCommit]);
   const clean = worktreeStatus(transactionPath);
   let transitionedPlan: Checkpoint | null = null;
   try {
-    const committedCheckpoint = git(transactionPath, ["show", `${transitionCommit}:${checkpointRelative}`]);
+    const committedCheckpoint = isolatedGit(transactionPath, ["show", `${transitionCommit}:${checkpointRelative}`]);
     if (committedCheckpoint.status === 0 && committedCheckpoint.stderr.trim() === "") {
       transitionedPlan = parseCheckpoint(committedCheckpoint.stdout, {
         repoPath: transactionPath,
@@ -1156,7 +1152,7 @@ export function worktreeRequestChanges(slug: string, expectedCheckpointCommit: s
     };
   }
 
-  const currentBranchTip = git(repo, ["rev-parse", "--verify", `${branch}^{commit}`]);
+  const currentBranchTip = isolatedGit(repo, ["rev-parse", "--verify", `${branch}^{commit}`]);
   const currentStatus = worktreeStatus(entry.path);
   if (
     fullHead(entry.path) !== expectedCheckpointCommit ||
@@ -1175,7 +1171,7 @@ export function worktreeRequestChanges(slug: string, expectedCheckpointCommit: s
         `${cleanup ? ` ${cleanup}` : "the feature worktree is unchanged"}.\n`,
     };
   }
-  const published = git(repo, ["update-ref", branch, transitionCommit, expectedCheckpointCommit]);
+  const published = isolatedGit(repo, ["update-ref", branch, transitionCommit, expectedCheckpointCommit]);
   if (published.status !== 0) {
     const cleanup = cleanupRequestChangesWorktree(repo, transactionPath, expectedCheckpointCommit, checkpointRelative);
     return {
@@ -1205,7 +1201,7 @@ export function worktreeRequestChanges(slug: string, expectedCheckpointCommit: s
     sourceStatus.paths[0] !== checkpointRelative ||
     !isDeepStrictEqual(sourceCheckpoint, checkpoint)
   ) {
-    const rollback = git(repo, ["update-ref", branch, expectedCheckpointCommit, transitionCommit]);
+    const rollback = isolatedGit(repo, ["update-ref", branch, expectedCheckpointCommit, transitionCommit]);
     const cleanup = cleanupRequestChangesWorktree(repo, transactionPath, expectedCheckpointCommit, checkpointRelative);
     return {
       code: 1,
@@ -1217,7 +1213,7 @@ export function worktreeRequestChanges(slug: string, expectedCheckpointCommit: s
     };
   }
 
-  const synchronized = git(entry.path, [
+  const synchronized = isolatedGit(entry.path, [
     "restore",
     `--source=${transitionCommit}`,
     "--staged",
@@ -1233,7 +1229,7 @@ export function worktreeRequestChanges(slug: string, expectedCheckpointCommit: s
     synchronizedStatus.detail !== undefined ||
     synchronizedStatus.paths.length > 0
   ) {
-    const rollback = git(repo, ["update-ref", branch, expectedCheckpointCommit, transitionCommit]);
+    const rollback = isolatedGit(repo, ["update-ref", branch, expectedCheckpointCommit, transitionCommit]);
     let restored = false;
     if (rollback.status === 0) {
       const currentStatus = worktreeStatus(entry.path);
@@ -1252,7 +1248,7 @@ export function worktreeRequestChanges(slug: string, expectedCheckpointCommit: s
         currentStatus.paths.every((changedPath) => changedPath === checkpointRelative) &&
         (isDeepStrictEqual(currentContents, checkpoint) || isDeepStrictEqual(currentContents, nextPlan))
       ) {
-        const restore = git(entry.path, [
+        const restore = isolatedGit(entry.path, [
           "restore",
           `--source=${expectedCheckpointCommit}`,
           "--staged",
@@ -1317,7 +1313,7 @@ function findManagedWorktree(
 }
 
 function fullHead(repo: string): string | null {
-  const current = git(repo, ["rev-parse", "--verify", "HEAD"]);
+  const current = isolatedGit(repo, ["rev-parse", "--verify", "HEAD"]);
   if (current.status !== 0 || current.stderr.trim() !== "") return null;
   const commit = current.stdout.trim();
   return /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(commit) ? commit : null;
@@ -1384,7 +1380,7 @@ export function worktreeRm(slug: string, force = false): WorktreeResult {
     }
     const baseRef = `refs/heads/${baseBranch}`;
     const baseLabel = baseBranch === "main" ? "local main" : `detected base ${baseRef}`;
-    const merged = git(repo, ["merge-base", "--is-ancestor", branch, baseRef]);
+    const merged = isolatedGit(repo, ["merge-base", "--is-ancestor", branch, baseRef]);
     if (merged.status !== 0) {
       return {
         code: 1,
@@ -1411,10 +1407,10 @@ export function worktreeRm(slug: string, force = false): WorktreeResult {
         `worktree rm: --force will permanently delete ignored files: ${dropped.map(displayPath).join(", ")}\n`,
       );
     }
-    const removed = git(repo, ["worktree", "remove", entry.path]);
+    const removed = isolatedGit(repo, ["worktree", "remove", entry.path]);
     if (removed.status !== 0) {
       const pathRemains = existsSync(entry.path);
-      const branchRef = git(repo, ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`]);
+      const branchRef = isolatedGit(repo, ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`]);
       const branchState =
         branchRef.status === 0
           ? `branch ${branch} remains`
@@ -1432,11 +1428,11 @@ export function worktreeRm(slug: string, force = false): WorktreeResult {
     }
   } else {
     // The directory is gone: prune the stale registration instead of failing on it.
-    git(repo, ["worktree", "prune"]);
+    isolatedGit(repo, ["worktree", "prune"]);
   }
-  const deleted = git(repo, ["branch", force ? "-D" : "-d", branch]);
+  const deleted = isolatedGit(repo, ["branch", force ? "-D" : "-d", branch]);
   if (deleted.status !== 0) {
-    const branchRef = git(repo, ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`]);
+    const branchRef = isolatedGit(repo, ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`]);
     const branchState =
       branchRef.status === 0
         ? `branch ${branch} remains`
