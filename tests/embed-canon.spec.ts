@@ -50,7 +50,7 @@ afterEach(() => {
 const aSkillPath = (): string => [...canonSkills().keys()][0]!;
 const skillFolder = (): string => aSkillPath().split("/")[1]!;
 
-/** `templates/*.html.tpl` from the checkout, one level, never a hand list (R7). */
+/** `templates/*.html.tpl` from the checkout, one level, never a hand list (LEARNINGS R7). */
 function shippedPageTemplateKeys(): string[] {
   return readdirSync(join(root, "templates"), { withFileTypes: true })
     .filter((entry) => entry.isFile() && entry.name.endsWith(".html.tpl"))

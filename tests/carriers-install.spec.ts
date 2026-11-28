@@ -206,7 +206,7 @@ function useHome(name: string): string {
   return dir;
 }
 
-/** `templates/*.html.tpl` in the checkout, one level, never a hand list (R7). */
+/** `templates/*.html.tpl` in the checkout, one level, never a hand list (LEARNINGS R7). */
 function shippedPageTemplateNames(): string[] {
   return readdirSync(join(import.meta.dir, "..", "templates"), { withFileTypes: true })
     .filter((entry) => entry.isFile() && entry.name.endsWith(".html.tpl"))

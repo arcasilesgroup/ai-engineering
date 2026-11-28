@@ -3,10 +3,11 @@
 //
 // FILEMAP.md asked to be updated on every file added, moved or removed, and fell 47
 // files behind src/ and scripts/ instead. The block between its markers is generated
-// here, so `bun run filemap --check` — which tests/filemap.spec.ts runs — fails on a
-// file nobody described and on a map that no longer matches the tree.
+// here: `bun run filemap` rewrites it, and tests/filemap.spec.ts compares it byte for
+// byte, failing on a file nobody described or a description left behind by a removed one.
 
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "..");
@@ -127,6 +128,26 @@ function entriesOf(folder: string) {
   );
 }
 
+/** What git would ship from the generated roots: tracked, or untracked and not ignored. */
+function treePaths(): Set<string> {
+  const listed = execFileSync(
+    "git",
+    ["ls-files", "--cached", "--others", "--exclude-standard", "--", ...GENERATED_ROOTS],
+    { cwd: ROOT, encoding: "utf8" },
+  );
+  return new Set(listed.split("\n").filter((path) => path !== ""));
+}
+
+function foldersOf(paths: Set<string>): Set<string> {
+  const folders = new Set<string>();
+  for (const path of paths) {
+    for (let slash = path.indexOf("/"); slash !== -1; slash = path.indexOf("/", slash + 1)) {
+      folders.add(path.slice(0, slash));
+    }
+  }
+  return folders;
+}
+
 function describe(path: string, missing: string[]): string {
   const description = TREE_DESCRIPTIONS[path];
   if (description === undefined) {
@@ -136,44 +157,48 @@ function describe(path: string, missing: string[]): string {
   return description;
 }
 
-function renderSourceTree(): { lines: string[]; missing: string[] } {
+function renderSourceTree(): { lines: string[]; missing: string[]; stale: string[] } {
+  const paths = treePaths();
+  const folders = foldersOf(paths);
   const lines: string[] = [];
   const missing: string[] = [];
+
+  const isPresent = (path: string): boolean =>
+    path.endsWith("/") ? folders.has(path.slice(0, -1)) : paths.has(path);
 
   const emit = (depth: number, label: string, description: string): void => {
     const entry = `${"  ".repeat(depth)}${label}`;
     lines.push(description === "" ? entry : `${entry.padEnd(LABEL_COLUMN, " ")}${description}`);
   };
 
-  // The tree is read from disk, not from `git ls-files`: an unlisted new source file
-  // has to fail here, and that is exactly the case an added file is.
+  // Git decides what belongs here, not the disk: a new source file is listed even when
+  // untracked, so it fails until described, while a file git ignores cannot.
   const walk = (folder: string, depth: number): void => {
     for (const entry of entriesOf(folder)) {
       const path = `${folder}/${entry.name}`;
       if (entry.isDirectory()) {
+        if (!folders.has(path)) continue;
         emit(depth, `${entry.name}/`, describe(`${path}/`, missing));
         walk(path, depth + 1);
         continue;
       }
+      if (!paths.has(path)) continue;
       emit(depth, entry.name, describe(path, missing));
     }
   };
 
   for (const root of GENERATED_ROOTS) {
+    if (!isPresent(`${root}/`)) continue;
     emit(0, `${root}/`, describe(`${root}/`, missing));
     walk(root, 1);
   }
-  return { lines, missing };
+
+  const stale = Object.keys(TREE_DESCRIPTIONS).filter((path) => !isPresent(path));
+  return { lines, missing, stale };
 }
 
 export function sourceFiles(): string[] {
-  const walk = (folder: string): string[] =>
-    entriesOf(folder).flatMap((entry) => {
-      const path = `${folder}/${entry.name}`;
-      if (entry.isDirectory()) return walk(path);
-      return entry.isFile() ? [path] : [];
-    });
-  return GENERATED_ROOTS.flatMap(walk).sort();
+  return [...treePaths()].sort();
 }
 
 /**
@@ -182,7 +207,7 @@ export function sourceFiles(): string[] {
  * Everything outside the markers is hand-written and passed through untouched.
  */
 export function renderFileMap(filemap: string): RenderedFileMap {
-  const { lines, missing } = renderSourceTree();
+  const { lines, missing, stale } = renderSourceTree();
   const begin = filemap.indexOf(BEGIN_MARKER);
   const end = filemap.indexOf(END_MARKER);
   if (begin === -1 || end === -1 || end < begin) {
@@ -191,7 +216,6 @@ export function renderFileMap(filemap: string): RenderedFileMap {
   const head = filemap.slice(0, begin + BEGIN_MARKER.length);
   const tail = filemap.slice(end);
   const text = `${head}\n\`\`\`\n${lines.join("\n")}\n\`\`\`\n${tail}`;
-  const stale = Object.keys(TREE_DESCRIPTIONS).filter((path) => !existsSync(join(ROOT, path)));
   return { text, missing, stale };
 }
 
@@ -206,9 +230,6 @@ if (import.meta.main) {
   }
   if (text === current) {
     console.log("FILEMAP.md is current.");
-  } else if (process.argv.includes("--check")) {
-    console.error("FILEMAP.md no longer matches the tree — run `bun run filemap`.");
-    process.exit(1);
   } else {
     writeFileSync(FILEMAP_PATH, text);
     console.log("FILEMAP.md regenerated from the tree.");

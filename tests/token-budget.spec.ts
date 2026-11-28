@@ -106,7 +106,7 @@ describe("token budgets", () => {
     const index = headIndex();
     const message = join(import.meta.dir, `.token-budget-message-${randomUUID()}`);
     const shimDir = mkdtempSync(join(tmpdir(), "ai-eng-token-budget-bin-"));
-    // pre-push denies when no base resolves (R8); CI's detached PR checkout has no
+    // pre-push denies when no base resolves (LEARNINGS R8); CI's detached PR checkout has no
     // origin/HEAD, so the green push runs in a repo that declares its base.
     const pushRepo = mkdtempSync(join(tmpdir(), "ai-eng-token-budget-push-"));
     try {
