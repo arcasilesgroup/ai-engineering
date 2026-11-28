@@ -67,7 +67,7 @@ The agent can't edit its own rules, and every refusal it gets is saved as a file
 Ten guards answer before the agent acts. Seven refuse a tool call; `checkpoint` gates the workflow instead, `wrap` rewrites a test command instead of refusing it, and `spoken-secret` checks the prompts you submit. The cards split what stops the agent from what only tells it. The hosts where a refusal stands are in [Where the agent still can](#where-it-stops).
 
 <details>
-<summary>The nine guards in the chain, in order</summary>
+<summary>The ten guards, in order</summary>
 
 Each guard runs only for the tools it governs, in this order, and the first refusal wins:
 
@@ -82,8 +82,7 @@ Each guard runs only for the tools it governs, in this order, and the first refu
 | 7 | `checkpoint` | phase and gate writes that break the active workflow checkpoint. It is the workflow gate, not a protection guard |
 | 8 | `lease` | a write in a folder another session wrote in during the last 15 minutes. The second session goes to a worktree; `ai-eng work release` frees the folder |
 | 9 | `wrap` | nothing. It rewrites a recognized test command to `ai-eng wrap test --base64 <encoded command>`, which prints only the failures and a summary |
-
-`spoken-secret` checks each prompt you submit, on agents with a prompt hook. It refuses a prompt that seems to contain a credential, and it never prints the value it found.
+| 10 | `spoken-secret` | nothing before a tool call. It checks each prompt you submit and refuses one that seems to carry a credential, never printing the value it found |
 
 </details>
 
