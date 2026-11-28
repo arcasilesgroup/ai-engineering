@@ -122,16 +122,11 @@ export interface RenderedFileMap {
   stale: string[];
 }
 
-/** The worktree top git resolves from here: a copy of the project may sit below it. */
-function gitTop(): string {
-  return execFileSync("git", ["-C", ROOT, "rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
-}
-
 /** What git would ship from the generated roots: tracked, or untracked and not ignored. */
 function treePaths(): Set<string> {
   const listed = execFileSync(
     "git",
-    ["-C", gitTop(), "ls-files", "--cached", "--others", "--exclude-standard", "--", ...GENERATED_ROOTS],
+    ["-C", ROOT, "ls-files", "--cached", "--others", "--exclude-standard", "--", ...GENERATED_ROOTS],
     { encoding: "utf8" },
   );
   return new Set(listed.split("\n").filter((path) => path !== ""));
