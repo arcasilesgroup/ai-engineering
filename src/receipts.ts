@@ -47,7 +47,7 @@ function receiptsFolder(root: string): ReceiptsFolder {
 }
 
 /** The checked receipts folder, created when missing and checked again after the create
- *  (R38); null when it cannot be proven to be the repo's own folder. */
+ *  (LEARNINGS R38); null when it cannot be proven to be the repo's own folder. */
 function ensureReceiptsFolder(root: string): string | null {
   const aiDir = safeProjectPath(root, AI_DIR);
   if (aiDir === null) return null;

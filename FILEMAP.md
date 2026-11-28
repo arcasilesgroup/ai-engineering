@@ -18,7 +18,7 @@ src/                             The governor: the CLI, the chain of guards, the
   commands/                      One module per CLI verb
     config-ci.ts                 The CI half of `ai-eng config`: the [ci].provider rewrite and the gate file swapped with it
     config.ts                    `ai-eng config`: add or remove surfaces, or switch the CI provider
-    doctor.ts                    `ai-eng doctor`: twelve checks plus one real test, an adversarial payload and measured latency
+    doctor.ts                    `ai-eng doctor`: the check registry, a real adversarial payload and measured latency
     init-shared.ts               The install entries for one surface set, shared by init and update so the two never disagree
     init.ts                      `ai-eng init`: install the governor in this repository, asking about the machine side first
     uninstall.ts                 `ai-eng uninstall`: two scopes, sweeping every file the lock declares ai-eng's
@@ -112,7 +112,7 @@ AGENTS.md                      Project instructions + Project config read by ski
 DECISIONS.md                   Standing decisions (## D-NNN)
 CHANGELOG.md                   User-facing change log, written by changesets
 CONTRIBUTING.md                How a change is made: branch, commits, checks, review
-LEARNINGS.md                   Promoted rules (## Rules, R1-R29); its append-only log lives in docs/history/learnings-log.md
+LEARNINGS.md                   Promoted rules (## Rules); its append-only log lives in docs/history/learnings-log.md
 FILEMAP.md                     This file
 NOTICE.md                      Attribution per skill: source, author, license, URL, redistribution
 THIRD-PARTY-NOTICES.md         What ships from third parties, and under which license

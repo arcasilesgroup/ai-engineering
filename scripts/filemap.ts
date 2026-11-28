@@ -27,7 +27,7 @@ const TREE_DESCRIPTIONS: Record<string, string> = {
   "src/commands/": "One module per CLI verb",
   "src/commands/config-ci.ts": "The CI half of `ai-eng config`: the [ci].provider rewrite and the gate file swapped with it",
   "src/commands/config.ts": "`ai-eng config`: add or remove surfaces, or switch the CI provider",
-  "src/commands/doctor.ts": "`ai-eng doctor`: twelve checks plus one real test, an adversarial payload and measured latency",
+  "src/commands/doctor.ts": "`ai-eng doctor`: the check registry, a real adversarial payload and measured latency",
   "src/commands/init-shared.ts": "The install entries for one surface set, shared by init and update so the two never disagree",
   "src/commands/init.ts": "`ai-eng init`: install the governor in this repository, asking about the machine side first",
   "src/commands/uninstall.ts": "`ai-eng uninstall`: two scopes, sweeping every file the lock declares ai-eng's",
@@ -123,7 +123,7 @@ export interface RenderedFileMap {
 
 function entriesOf(folder: string) {
   return readdirSync(join(ROOT, folder), { withFileTypes: true }).sort((left, right) =>
-    left.name.localeCompare(right.name),
+    left.name < right.name ? -1 : left.name > right.name ? 1 : 0,
   );
 }
 
