@@ -30,6 +30,15 @@
 //     grows with the covering set. MUTANTS_PER_MINUTE takes the conservative 60, which
 //     is that ceiling divided by 1.4 — a campaign refused here is loud, a campaign
 //     cancelled at the wall is silent, so the estimate is allowed to be pessimistic.
+//
+//   run 46158284106 — 2026-11-28, schedule, green. What the campaign actually costs, and
+//     the number this file was missing: 12,033 mutants instrumented over 17 files, 10,655
+//     of them live once the config's ignored ones are removed, the whole set through in
+//     153m40s at a score of 80.21 against a break of 58. The preflight had planned 183
+//     minutes for that same campaign and it took 154, so the estimate erred 29 minutes
+//     long — the direction that makes a refusal loud instead of a cancellation silent.
+//     It is not a fresh rate: part of the set was reused, so it bounds campaign cost and
+//     says nothing about a cold run. The rate below stays where 46146987123 put it.
 //   runs 45999985299 and 46146987123 — the dry run took 2m05s over 2,703 tests and 2m16s
 //     over 2,750, so DRY_RUN_MINUTES is 3.
 //
@@ -43,13 +52,20 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-/** 120 fresh mutants a minute measured, degraded to 60 for the grown suite: see the header. */
+/** 84 fresh mutants a minute bounded by run 46146987123, held to 60: see the header. */
 export const MUTANTS_PER_MINUTE = 60;
 /** 2m05s over 2,703 tests on 2026-11-27 and 2m16s over 2,750 on 2026-11-28. */
 export const DRY_RUN_MINUTES = 3;
 /** Checkout, Bun, dependencies and the artifact upload: about 15 seconds measured. */
 export const SETUP_MINUTES = 1;
-/** 12,183 mutants over 6,608 source lines is 1.84 a line; rounded up, for a file the report never saw. */
+/**
+ * Mutants per source line for a file the report never measured. Run 46158284106's report
+ * holds 10,655 live mutants over 6,608 lines across the 17 governance files: 1.612 a line
+ * on average, and 1.964 at the densest (self-protect.ts). So 2 is not a guess — it is the
+ * average rounded up, and it still bounds every file that run measured. A file denser than
+ * 2 a line would be denser than anything the core has, and the ceiling's 86 minutes of
+ * margin over that run absorb one such file rather than cancel the campaign.
+ */
 export const MUTANTS_PER_LINE = 2;
 
 type ReportEntry = { mutants?: Record<string, { status?: string }>; source?: string };
@@ -81,8 +97,8 @@ function readReport(path: string): Report | undefined {
   try {
     return JSON.parse(readFileSync(path, "utf8")) as Report;
   } catch {
-    // A corrupt report is not a reason to refuse a campaign: the density falls back to
-    // the measured one, which under-estimates nothing.
+    // A corrupt report is not a reason to refuse a campaign: every file then falls back to
+    // the global density, which can under-estimate a file denser than the average.
     return undefined;
   }
 }
@@ -92,7 +108,11 @@ function liveMutants(entry: ReportEntry): number {
   return Object.values(entry.mutants ?? {}).filter((mutant) => mutant.status !== "Ignored").length;
 }
 
-/** Mutants per source line for one file, measured from the report it appears in. */
+/**
+ * Mutants per source line for one file, measured from the report it appears in. A file the
+ * report never saw falls back to MUTANTS_PER_LINE, the average rounded up — a bound over
+ * every file the core has, not a per-file guarantee.
+ */
 function densityOf(entry: ReportEntry | undefined): number {
   if (!entry?.source) return MUTANTS_PER_LINE;
   const lines = countLines(entry.source);

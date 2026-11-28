@@ -86,14 +86,17 @@ describe("mutation-plan — the estimate comes from measurement, not from hope",
     expect(plan.mutants).toBeLessThanOrEqual(2002);
   });
 
-  test("a file the report has never seen is estimated from the measured mutants per line", () => {
+  test("a file the report has never seen is estimated at the fallback two mutants a line", () => {
     const root = scratch();
     const incremental = report(root, []);
     sourceFile(root, "src/guards/fresh.ts", 500);
 
     const plan = planCampaign({ root, files: ["src/guards/fresh.ts"], ceiling: 90, reportPath: incremental });
 
-    expect(plan.mutants).toBeGreaterThan(0);
+    // 500 lines at MUTANTS_PER_LINE, which run 46158284106's report bounds: 1.612 a line on
+    // average over the 17 governance files and 1.964 at the densest. A looser assertion
+    // would still pass with the fallback broken.
+    expect(plan.mutants).toBe(1000);
     expect(plan.fits).toBe(true);
     expect(plan.files).toEqual(["src/guards/fresh.ts"]);
   });

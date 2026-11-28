@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-type Step = { name?: string; id?: string; uses?: string; run?: string; if?: string; env?: Record<string, unknown> };
+type Step = { name?: string; id?: string; uses?: string; run?: string; if?: string; env?: Record<string, unknown>; with?: Record<string, unknown> };
 type Job = { if?: string; "timeout-minutes"?: number; steps?: Step[] };
 type Workflow = { jobs?: Record<string, Job> };
 
@@ -133,11 +133,18 @@ describe("mutation.yml — each job runs under the ceiling its preflight was tol
     }
   });
 
-  test("the ceilings are the measured ones, above what each campaign actually takes", () => {
-    // 12,033 mutants at the conservative 60-a-minute planning rate plus the dry run and
-    // the checkout is 204 minutes nightly; the largest governance file is 46 on a pull
-    // request. See scripts/mutation-plan.ts for the measurement behind the rate.
-    expect(jobs[FULL_JOB]?.["timeout-minutes"]).toBe(240);
+  test("the ceilings sit above the campaign each was measured against", () => {
+    // Run 46158284106 (2026-11-28, schedule, green): 12,033 mutants instrumented, 10,655
+    // scored, the whole set through in 153m40s — 154 rounded up. The preflight planned 183
+    // minutes for that same campaign, so the nightly ceiling has to clear both numbers.
+    const measuredFullMinutes = 154;
+    const plannedFullMinutes = 183;
+    const fullTimeout = jobs[FULL_JOB]?.["timeout-minutes"] ?? 0;
+    expect(fullTimeout).toBe(240);
+    expect(fullTimeout).toBeGreaterThan(measuredFullMinutes);
+    expect(fullTimeout).toBeGreaterThan(plannedFullMinutes);
+    // The largest governance file in that run's report, self-protect.ts at 2,569 mutants,
+    // estimates 47 minutes at the conservative rate; the pull-request ceiling holds it.
     expect(jobs[PR_JOB]?.["timeout-minutes"]).toBe(60);
   });
 
@@ -154,8 +161,20 @@ describe("mutation.yml — each job runs under the ceiling its preflight was tol
 describe("mutation.yml — the pull request mutates its own surface, the nightly mutates the core", () => {
   test("the pull-request job passes the changed files to Stryker and the nightly job passes nothing", () => {
     expect(campaignStep(PR_JOB).run).toContain("--mutate");
-    expect(campaignStep(PR_JOB).run).toContain("steps.surface.outputs.surface");
+    expect(campaignStep(PR_JOB).env?.["MUTATION_SURFACE"]).toBe("${{ steps.surface.outputs.surface }}");
     expect(campaignStep(FULL_JOB).run?.includes("--mutate") ?? false).toBe(false);
+  });
+
+  test("no run step pastes a step output into shell source", () => {
+    // A filename is written by whoever opened the pull request, and `${{ … }}` inside a
+    // `run:` block is shell source: `src/guards/$(…)​.ts` would execute on the runner before
+    // any campaign started. Outputs reach a script through `env:`, which is a value.
+    for (const jobName of [PR_JOB, FULL_JOB]) {
+      for (const step of stepsOf(jobName)) {
+        const label = `${jobName}/${step.name ?? "?"}`;
+        expect({ label, interpolates: (step.run ?? "").includes("${{") }).toEqual({ label, interpolates: false });
+      }
+    }
   });
 
   test("both campaigns are skipped when there is no surface to mutate", () => {
@@ -164,10 +183,17 @@ describe("mutation.yml — the pull request mutates its own surface, the nightly
   });
 
   test("the pull-request job only restores the baseline, the nightly job owns it", () => {
-    const restoring = (jobName: string) =>
-      findStep(jobName, (step) => step.uses?.startsWith("actions/cache") ?? false, "restores the cache").uses ?? "";
-    expect(restoring(PR_JOB).startsWith("actions/cache/restore@")).toBe(true);
-    expect(restoring(FULL_JOB).startsWith("actions/cache@")).toBe(true);
+    const cacheStep = (jobName: string) => findStep(jobName, (step) => step.uses?.startsWith("actions/cache") ?? false, "restores the cache");
+    expect((cacheStep(PR_JOB).uses ?? "").startsWith("actions/cache/restore@")).toBe(true);
+    expect((cacheStep(FULL_JOB).uses ?? "").startsWith("actions/cache@")).toBe(true);
+  });
+
+  test("the nightly writes a fresh baseline each run, so the report it restores can advance", () => {
+    const cacheWith = (jobName: string) => findStep(jobName, (step) => step.uses?.startsWith("actions/cache") ?? false, "restores the cache").with ?? {};
+    // A key without the run id is an exact hit on the previous entry, and `actions/cache`
+    // does not save over the key it just restored: the report would sit at its first write.
+    expect(String(cacheWith(FULL_JOB)["key"])).toContain("github.run_id");
+    expect(String(cacheWith(FULL_JOB)["restore-keys"])).toContain("stryker-incremental-");
   });
 
   test("the triggers and the governance path filter are unchanged", () => {
@@ -179,9 +205,9 @@ describe("mutation.yml — the pull request mutates its own surface, the nightly
 
 describe("mutation.yml — the comments carry measurements, not a calibration", () => {
   test("the measured runs are named and the laptop calibration is gone", () => {
-    // The three green nightlies the rate is measured from, and the run that proved the
-    // 90-minute ceiling too low.
-    for (const run of ["44730630181", "44898202664", "45018016173", "46146987123"]) expect(WORKFLOW).toContain(run);
+    // The three green nightlies the rate was measured from, the run that proved the
+    // 90-minute ceiling too low, and the run that completed the campaign in 153m40s.
+    for (const run of ["44730630181", "44898202664", "45018016173", "46146987123", "46158284106"]) expect(WORKFLOW).toContain(run);
     expect(WORKFLOW).not.toContain("laptop");
     expect(WORKFLOW).not.toContain("4m29s");
     expect(WORKFLOW).not.toContain("11m21s");
@@ -213,6 +239,9 @@ describe("mutation.yml — the surface step lists what the pull request changed"
     const result = runStepScript(findStep(PR_JOB, (step) => step.id === "surface", "computes the surface"), repo, { ...env, BASE_REF: "main" }, root);
 
     expect({ status: result.status, surface: surfaceOf(result.output) }).toEqual({ status: 0, surface: [] });
+    // A governance deletion is not a campaign, but it must not disappear without a word.
+    expect(result.stdout).toContain("::warning::");
+    expect(result.stdout).toContain("src/guards/gone.ts");
   });
 
   test("a diff that cannot be computed fails the step instead of reporting an empty surface", () => {
