@@ -87,7 +87,7 @@ export const MACHINE_VERBS: readonly VerbEntry[] = [
     verb: "chain",
     description: "hook decision, JSON in, JSON out",
     usage: "ai-eng chain <event> [--surface <host>] < payload.json",
-    flags: [{ flag: "--surface", helps: "the host whose payload dialect to read; a host that runs the chain in-process reads none (default claude-code)" }],
+    flags: [{ flag: "--surface", helps: "the host whose payload dialect to read; a host that runs the chain in-process reads none (default claude-code). Aliases resolve like init and config: copilot, copilot-vscode and vscode all name copilot-cli" }],
     note:
       "Events: PreToolUse, Stop, PostToolUse, UserPromptSubmit, SessionStart, SessionEnd. Where the verdict lands depends on the host: claude-code reads the exit code, so a deny exits 2 and an allow says nothing; the hosts that read a dialect — cursor, codex and copilot-cli, for example — read the JSON on stdout and exit 0.",
   },
