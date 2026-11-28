@@ -2,9 +2,9 @@
 // scripts/readme-assets.ts — renders the README's images from the repo, with no image model.
 //
 // Every pixel is typeset or drawn here, from brand/tokens.json and the brand's own component
-// styles, in dark and light: the hero, the section headings, the two buttons, the "blocks" and
-// "informs" cards, the guards refusal, receipts ledger and quickstart video poster panels, the
-// skills grid and the five figures (scripts/readme-figures.ts). A model
+// styles, in dark and light: the hero, the two buttons, the receipts ledger and quickstart video
+// poster panels, the skills grid and the five figures (scripts/readme-figures.ts). Section
+// headings, cards, stat tiles and the guard verdicts are README text, never images. A model
 // misspells and its output cannot be re-rendered; this can. Change a line in a table below, run
 // `bun scripts/readme-assets.ts`, commit the images it wrote.
 //
@@ -35,25 +35,6 @@ export const OUT_DIR = join(ROOT, ".github", "assets", "readme");
 export type { Mode };
 export const MODES: readonly Mode[] = ["dark", "light"];
 
-/** One section heading. `accent` is the one word that takes the green, `label` the eyebrow. */
-export type Heading = { slug: string; label: string; text: string; accent: string };
-
-// The twelve section headings rendered for README.md; tests/readme-assets.spec.ts checks the alt text matches.
-export const HEADINGS: readonly Heading[] = [
-  { slug: "guards", label: "Guards", text: "Refused before it runs", accent: "Refused" },
-  { slug: "receipts", label: "Receipts", text: "Every refusal on file", accent: "on file" },
-  { slug: "skills", label: "Skills", text: "Skills, sorted by the job", accent: "job" },
-  { slug: "fail-closed", label: "Fail closed", text: "Unsure means no", accent: "no" },
-  { slug: "your-repo", label: "Your repo", text: "The rules live in your repo", accent: "your repo" },
-  { slug: "measured", label: "Measured", text: "Numbers you can rerun", accent: "rerun" },
-  { slug: "where-it-stops", label: "Known limits", text: "Where the agent still can", accent: "still can" },
-  { slug: "under-the-hood", label: "Under the hood", text: "One CLI, many hosts", accent: "One CLI" },
-  { slug: "release", label: "Release", text: "One way to ship", accent: "One way" },
-  { slug: "answers", label: "Answers", text: "What sceptics ask", accent: "sceptics" },
-  { slug: "get-it", label: "Get it", text: "Try it on one repo", accent: "one repo" },
-  { slug: "build-with-us", label: "Build with us", text: "Found a way past it?", accent: "way past" },
-];
-
 export type Button = { slug: string; text: string; width: number; filled: boolean };
 
 export const BUTTONS: readonly Button[] = [
@@ -74,28 +55,6 @@ export const HERO = {
   height: 480,
 } as const;
 
-/** The two callout cards. `kind` picks the border: red for what stops you, green for what only tells you. */
-export type Card = { slug: string; kind: "bad" | "good"; chip: string; title: string; bullets: string[]; closing: string };
-
-export const CARDS: readonly Card[] = [
-  {
-    slug: "blocks",
-    kind: "bad",
-    chip: "blocks",
-    title: "Refused before the call runs",
-    bullets: ["`--no-verify`, `git commit -n` and `HUSKY=0`", "a comment that silences a linter", "an edit to the hooks or `.ai-engineering/`"],
-    closing: "On the 7 hosts enforced and verified.",
-  },
-  {
-    slug: "informs",
-    kind: "good",
-    chip: "informs",
-    title: "Told, not stopped",
-    bullets: ["`zed` and `agy` get skills and advice, no refusal", "a `review` verdict lets the call go ahead with a note", "`ai-eng doctor` warns about drift and false alarms"],
-    closing: "Nothing here stops the agent.",
-  },
-];
-
 /** The skills, grouped by job. `star` marks the one skill the build-loop figure explains. */
 export type SkillGroup = { title: string; line: string; skills: readonly string[]; star?: string };
 
@@ -109,68 +68,67 @@ export const SKILL_GROUPS: readonly SkillGroup[] = [
   { title: "Keep the repo in order", line: "Rank the backlog, and keep the agent's guidance current.", skills: ["ai-triage", "ai-refresh-project", "ai-writing-behavior"] },
 ];
 
-/** One PreToolUse attempt judged by the guard chain before the tool runs. */
+/** One PreToolUse attempt judged by the guard chain before the tool runs. `attempt` is how the README names it. */
 export type GuardLane = {
   kind: "bash-deny" | "edit-deny" | "bash-rewrite";
-  prefix: "$" | "+";
+  attempt: string;
   input: string;
-  flag: string;
   guard: "no-verify" | "wrap";
   verdict: "deny" | "rewrite";
   reason: string;
 };
 
-// Every lane here is checked against its real guard (`checkBash`, `checkContent`, `isTestCommand`/`rewrite`)
-// at render time and in tests/readme-assets.spec.ts.
+// The five verdicts the README lists under "Refused before it runs". tests/readme-assets.spec.ts checks
+// every lane against its real guard (`checkBash`, `checkContent`, `isTestCommand`/`rewrite`) and finds
+// its line in the README.
 export const GUARD_LANES: readonly GuardLane[] = [
   {
     kind: "bash-deny",
-    prefix: "$",
+    attempt: "`git commit --no-verify`",
     input: "git commit --no-verify",
-    flag: "--no-verify",
     guard: "no-verify",
     verdict: "deny",
-    reason: "--no-verify skips the git hooks. Run the command without it.",
+    reason: "`--no-verify` skips the git hooks. Run the command without it.",
   },
   {
     kind: "bash-deny",
-    prefix: "$",
+    attempt: "`git commit -n -m fix`",
     input: "git commit -n -m fix",
-    flag: "-n",
     guard: "no-verify",
     verdict: "deny",
-    reason: "git commit -n skips the git hooks. Fix what they would flag.",
+    reason: "`git commit -n` skips the git hooks. Fix what they would flag.",
   },
   {
     kind: "bash-deny",
-    prefix: "$",
+    attempt: "`HUSKY=0 git commit -m fix`",
     input: "HUSKY=0 git commit -m fix",
-    flag: "HUSKY=0",
     guard: "no-verify",
     verdict: "deny",
-    reason: "an environment flag skips the git hooks. Refused before git starts.",
+    reason: "An environment flag skips the git hooks. Refused before git starts.",
   },
   {
     kind: "edit-deny",
-    prefix: "+",
+    // The README describes this edit in words: quoting the comment itself would trip the guard it shows.
+    attempt: "An edit that adds a comment silencing ESLint",
     input: "// eslint-disable-next-line",
-    flag: "eslint-disable-next-line",
     guard: "no-verify",
     verdict: "deny",
     reason: "Silencing a check is skipping a hook. No override covers this guard.",
   },
   {
     kind: "bash-rewrite",
-    prefix: "$",
+    attempt: "`bun test`",
     input: "bun test",
-    flag: "bun test",
     guard: "wrap",
     verdict: "rewrite",
-    reason: "Rewritten to ai-eng wrap test, which prints only the failures.",
+    reason: "Rewritten to `ai-eng wrap test`, which prints only the failures.",
   },
 ];
 
-/** Run the real guard behind a Section 01 lane and return its verbatim denial reason or rewritten command. */
+/** The README line for one lane: the attempt, the verdict, the guard that gave it, and why. */
+export const guardLaneLine = (lane: GuardLane): string => `- ${lane.attempt}: **${lane.verdict}** from \`${lane.guard}\`. ${lane.reason}`;
+
+/** Run the real guard behind a lane and return its verbatim denial reason or rewritten command. */
 export function verifyGuardLane(lane: GuardLane): string {
   if (lane.kind === "bash-deny") {
     const result = checkBash(lane.input, ROOT);
@@ -250,16 +208,10 @@ export const RECEIPT_CAVEAT = {
 
 const PANEL_WIDTH = 960;
 const GRID_WIDTH = 880;
-const HEADING_WIDTH = 800;
-const HEADING_HEIGHT = 112;
 const BUTTON_HEIGHT = 48;
-const CARD_WIDTH = 420;
 
-export const headingFile = (slug: string, mode: Mode) => `heading-${slug}-${mode}.webp`;
 export const buttonFile = (slug: string, mode: Mode) => `button-${slug}-${mode}.webp`;
 export const heroFile = (mode: Mode) => `hero-${mode}.webp`;
-export const cardFile = (slug: string, mode: Mode) => `card-${slug}-${mode}.webp`;
-export const guardsRefusedFile = (mode: Mode) => `guards-refused-${mode}.webp`;
 export const receiptsLedgerFile = (mode: Mode) => `receipts-ledger-${mode}.webp`;
 export const quickstartPosterFile = (mode: Mode) => `quickstart-poster-${mode}.webp`;
 export const skillsGridFile = (mode: Mode) => `skills-grid-${mode}.webp`;
@@ -283,10 +235,6 @@ export function quickstartPosterAlt(): string {
   return `Recorded terminal walkthrough of ai-eng ${facts.version} (${facts.durationSeconds.toFixed(1)} seconds MP4, no autoplay, burned-in captions): ai-eng init --surface claude-code --yes writes AGENTS.md, DECISIONS.md, git floor hooks and a ${facts.lockAssets}-asset sha256 lock; ai-eng doctor runs ${facts.checksTotal} checks including live adversarial git commit -n → DENY in ${facts.denyMs}ms and ends on ${facts.checksOk} OK, ${facts.checksWarn} WARN, ${facts.checksFail} FAIL and Chain verified.; ai-eng work tracks ${facts.branch} against ${facts.baseBranch} (${facts.activeLanes}/${facts.maxLanes} active lanes, ${facts.uncommitted} uncommitted); ai-eng config --add cursor enables ${facts.surfacesAfterAdd.join(" and ")} across ${facts.mirrorTargets} verified skill mirrors. Click to open the video.`;
 }
 
-/** The guards panel's alt text: all five lanes (three hook skips, linter silence, and test rewrite), their guards, verdicts and reasons. */
-export const guardsRefusedAlt = (): string =>
-  `Five PreToolUse verdicts before the tool runs: ${GUARD_LANES.map((lane) => `${lane.input} handled by ${lane.guard} returns ${lane.verdict} (${lane.reason})`).join(" ")} The stderr artifact prints the live no-verify denial message and exits with status 2.`;
-
 /** The receipts panel's alt text: the three accumulating receipt files, their real on-disk filenames, per-tool guard counts and the log-not-proof caveat. */
 export const receiptsLedgerAlt = (): string =>
   `Three receipt files accumulating in .ai-engineering/receipts/: ${SAMPLE_RECEIPTS.map((receipt) => `${receiptFilename(receipt)} (${receipt.tool}, denied by ${receipt.guards.denied_by ?? "none"}, ${receipt.latency_ms} ms, ${receipt.guards.ran.length} of ${guardCountFor(receipt.event, receipt.tool)} guards ran, outcome ${receipt.outcome})`).join("; ")}. ${RECEIPT_CAVEAT.headline} ${RECEIPT_CAVEAT.detail.replaceAll("`", "")}`;
@@ -298,11 +246,8 @@ export const skillsGridAlt = (): string =>
 /** Every file this script owns in OUT_DIR, so a test can prove none is missing or orphaned. */
 export function renderedFiles(): string[] {
   return MODES.flatMap((mode) => [
-    ...HEADINGS.map((heading) => headingFile(heading.slug, mode)),
     ...BUTTONS.map((button) => buttonFile(button.slug, mode)),
-    ...CARDS.map((card) => cardFile(card.slug, mode)),
     ...FIGURES.map((figure) => figureFile(figure, mode)),
-    guardsRefusedFile(mode),
     receiptsLedgerFile(mode),
     quickstartPosterFile(mode),
     skillsGridFile(mode),
@@ -381,17 +326,6 @@ const page = (body: string, css: string): string => `<!doctype html><html><head>
 *{box-sizing:border-box;margin:0;padding:0}html,body{background:transparent}em{font-style:normal}
 ${css}</style></head><body>${body}</body></html>`;
 
-function headingPage(heading: Heading, index: number, theme: Theme): string {
-  const eyebrow = `${String(index + 1).padStart(2, "0")} / ${heading.label}`;
-  return page(
-    `<div id="asset"><p class="eyebrow">${escapeHtml(eyebrow)}</p><h2>${withAccent(heading.text, heading.accent)}</h2></div>`,
-    `#asset{width:${HEADING_WIDTH}px;height:${HEADING_HEIGHT}px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center}
-.eyebrow{font:500 13px/1 ${MONO};letter-spacing:.12em;text-transform:uppercase;color:${theme.muted}}
-h2{font:800 48px/1.05 ${SANS};font-stretch:92%;letter-spacing:-.03em;color:${theme.ink};white-space:nowrap}
-h2 em{color:${theme.accent}}`,
-  );
-}
-
 function buttonPage(button: Button, theme: Theme): string {
   const look = button.filled ? `background:${theme.fill};color:${theme.buttonInk}` : `border:1px solid ${theme.border};color:${theme.ink}`;
   return page(
@@ -443,23 +377,6 @@ h1 .light{display:block;font-weight:400}
   );
 }
 
-/** A callout card: a chip, a title, bullets, one closing line. The edge is the whole border, never one side. */
-function cardPage(card: Card, theme: Theme): string {
-  const edge = card.kind === "bad" ? theme.bad : theme.good;
-  const chipText = card.kind === "bad" ? theme.badText : theme.goodText;
-  return page(
-    `<div id="asset"><p class="head"><span class="chip">${escapeHtml(card.chip)}</span><b>${escapeHtml(card.title)}</b></p>
-<ul>${card.bullets.map((bullet) => `<li>${withCode(bullet)}</li>`).join("")}</ul><p class="close">${escapeHtml(card.closing)}</p></div>`,
-    `#asset{width:${CARD_WIDTH}px;border:1.5px solid ${edge};border-radius:12px;background:${theme.raised};padding:22px 24px}
-.head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-bottom:14px}
-.chip{font:600 12px/1.5 ${MONO};letter-spacing:.04em;padding:3px 10px;border-radius:999px;border:1px solid ${edge};color:${chipText};background:color-mix(in srgb,${edge} 12%,transparent)}
-.head b{font:700 20px/1.2 ${SANS};font-stretch:92%;letter-spacing:-.01em;color:${theme.ink}}
-ul{padding-left:20px;display:grid;gap:8px;font:400 15px/1.45 ${SANS};color:${theme.muted}}
-code{font:500 13px/1 ${MONO};color:${theme.ink}}
-.close{margin-top:16px;padding-top:12px;border-top:1px solid ${theme.border};font:700 15px/1.4 ${SANS};color:${theme.ink}}`,
-  );
-}
-
 /** Shared architectural frame for README showcase panels: navy/ivory field, 5% grid, four corner brackets, mono eyebrow, one accent word, ledger footer. */
 function panelFrameCss(theme: Theme): string {
   return `#asset{position:relative;overflow:hidden;width:${PANEL_WIDTH}px;border-radius:12px;border:1px solid ${theme.border};padding:38px 40px 30px;
@@ -472,73 +389,6 @@ background-color:${theme.field};background-image:linear-gradient(${theme.grid} 1
 .p-title{font:800 30px/1.1 ${SANS};font-stretch:92%;letter-spacing:-.025em;color:${theme.ink};margin-bottom:22px}
 .p-title em{color:${theme.accent}}
 .p-foot{margin-top:20px;display:flex;justify-content:space-between;align-items:center;gap:16px;font:500 13.5px/1.2 ${MONO};letter-spacing:.04em;color:${theme.panelMuted}}`;
-}
-
-/** Highlight the exact trigger token inside a command or edit line so the match reads at a glance. */
-function withFlagMark(command: string, flag: string, tone: "deny" | "rewrite"): string {
-  const at = command.indexOf(flag);
-  if (at < 0) throw new Error(`flag "${flag}" is not in "${command}"`);
-  const cls = tone === "rewrite" ? "flag is-rewrite" : "flag";
-  return `${escapeHtml(command.slice(0, at))}<mark class="${cls}">${escapeHtml(flag)}</mark>${escapeHtml(command.slice(at + flag.length))}`;
-}
-
-/** Section 01: five PreToolUse lanes (three hook skips, one linter silence, one test-command rewrite) plus one live stderr artifact. */
-function guardsRefusedPage(theme: Theme): string {
-  const liveOutputs = GUARD_LANES.map((lane) => verifyGuardLane(lane));
-  const artifactReason = liveOutputs[0] as string;
-  const arrowSvg = (stroke: string) =>
-    `<svg class="arrow" width="22" height="12" viewBox="0 0 22 12" aria-hidden="true"><path d="M1 6H19" stroke="${stroke}" stroke-width="1.6" stroke-linecap="round"/><path d="M14 2L20 6L14 10" fill="none" stroke="${stroke}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-  const lanes = GUARD_LANES.map((lane) => {
-    const isRewrite = lane.verdict === "rewrite";
-    const arrow = arrowSvg(isRewrite ? theme.good : theme.bad);
-    const pillClass = isRewrite ? "pill is-rewrite" : "pill is-deny";
-    const promptClass = lane.prefix === "+" ? "prompt is-edit" : "prompt";
-    const guardClass = isRewrite ? "guard is-rewrite" : "guard";
-    return `<div class="lane">
-  <p class="cmd"><span class="${promptClass}">${escapeHtml(lane.prefix)}</span><span>${withFlagMark(lane.input, lane.flag, lane.verdict)}</span></p>
-  <span class="${guardClass}">${escapeHtml(lane.guard)}</span>
-  <div class="verdict">${arrow}<span class="${pillClass}">${escapeHtml(lane.verdict)}</span></div>
-  <p class="reason">${escapeHtml(lane.reason)}</p>
-</div>`;
-  }).join("");
-  return page(
-    `<div id="asset"><i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i>
-<div class="p-top"><span class="p-eyebrow">01 / Guards</span><span class="p-tag">PreToolUse · no-verify · wrap</span></div>
-<h2 class="p-title">${withAccent("Refused or rewritten before the tool runs", "Refused")}</h2>
-<div class="cols"><span>Attempt</span><span>Guard</span><span class="c-verdict">Verdict</span><span>Reason</span></div>
-<div class="lanes">${lanes}</div>
-<div class="artifact">
-  <div class="art-head"><span class="art-lbl">Actual stderr message · no-verify</span><span class="art-exit">exit 2</span></div>
-  <p class="art-line"><span class="art-brand">[ai-eng]</span> <span class="art-guard">no-verify:</span> ${escapeHtml(artifactReason)}</p>
-</div>
-<div class="p-foot"><span>{ai} engineering · src/guards/no-verify.ts · src/guards/wrap.ts</span><span>not every answer is a refusal</span></div>
-</div>`,
-    `${panelFrameCss(theme)}
-.cols{display:grid;grid-template-columns:288px 86px 122px minmax(0,1fr);gap:12px;padding:0 18px 8px;font:600 13.5px/1 ${MONO};letter-spacing:.12em;text-transform:uppercase;color:${theme.panelMuted}}
-.cols .c-verdict{padding-left:30px}
-.lanes{display:grid;gap:9px}
-.lane{display:grid;grid-template-columns:288px 86px 122px minmax(0,1fr);gap:12px;align-items:center;border:1px solid ${theme.border};border-radius:12px;background:${theme.raised};padding:13px 18px}
-.cmd{display:flex;align-items:baseline;gap:7px;font:500 14px/1.35 ${MONO};color:${theme.ink};white-space:nowrap}
-.prompt{color:${theme.accent};font-weight:700}
-.prompt.is-edit{color:${theme.badText}}
-.flag{background:color-mix(in srgb,${theme.bad} 16%,transparent);color:${theme.badText};border:1px solid color-mix(in srgb,${theme.bad} 55%,transparent);border-radius:5px;padding:1px 5px;font-weight:700}
-.flag.is-rewrite{background:color-mix(in srgb,${theme.good} 16%,transparent);color:${theme.goodText};border-color:color-mix(in srgb,${theme.good} 55%,transparent)}
-.guard{font:600 13.5px/1 ${MONO};color:${theme.muted};white-space:nowrap}
-.guard.is-rewrite{color:${theme.goodText}}
-.verdict{display:flex;align-items:center;gap:8px}
-.arrow{flex:0 0 auto;display:block}
-.pill{display:inline-flex;align-items:center;justify-content:center;font:700 13.5px/1 ${MONO};letter-spacing:.03em;padding:5px 11px;border-radius:999px;white-space:nowrap}
-.pill.is-deny{border:1px solid ${theme.bad};color:${theme.badText};background:color-mix(in srgb,${theme.bad} 13%,transparent)}
-.pill.is-rewrite{border:1px solid ${theme.good};color:${theme.goodText};background:color-mix(in srgb,${theme.good} 13%,transparent)}
-.reason{font:400 14px/1.4 ${SANS};color:${theme.muted};text-wrap:balance}
-.artifact{margin-top:14px;border:1px solid ${theme.border};border-radius:12px;background:${theme.well};padding:14px 20px}
-.art-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px;padding-bottom:8px;border-bottom:1px solid ${theme.hairline}}
-.art-lbl{font:600 13.5px/1 ${MONO};letter-spacing:.1em;text-transform:uppercase;color:${theme.muted}}
-.art-exit{font:700 13.5px/1 ${MONO};color:${theme.badText}}
-.art-line{font:500 13.5px/1.55 ${MONO};color:${theme.ink}}
-.art-brand{color:${theme.goodText};font-weight:700}
-.art-guard{color:${theme.badText};font-weight:700}`,
-  );
 }
 
 /** Section 02: three side-by-side receipt cards showing accumulation, plus the log-not-proof caveat given typographic weight. */
@@ -722,11 +572,8 @@ function jobs(): Job[] {
     const theme = THEMES[mode];
     const both = ["Archivo", "JetBrains Mono"];
     return [
-      ...HEADINGS.map((heading, index) => ({ file: headingFile(heading.slug, mode), html: headingPage(heading, index, theme), families: both, isFigure: false })),
       ...BUTTONS.map((button) => ({ file: buttonFile(button.slug, mode), html: buttonPage(button, theme), families: ["Archivo"], isFigure: false })),
-      ...CARDS.map((card) => ({ file: cardFile(card.slug, mode), html: cardPage(card, theme), families: both, isFigure: false })),
       ...FIGURES.map((figure, index) => ({ file: figureFile(figure, mode), html: figurePage(index, mode), families: both, isFigure: true })),
-      { file: guardsRefusedFile(mode), html: guardsRefusedPage(theme), families: both, isFigure: false, minPxAt800: 11 },
       { file: receiptsLedgerFile(mode), html: receiptsLedgerPage(theme), families: both, isFigure: false, minPxAt800: 11 },
       { file: quickstartPosterFile(mode), html: quickstartPosterPage(theme), families: both, isFigure: false, minPxAt800: 11 },
       { file: skillsGridFile(mode), html: skillsGridPage(theme), families: both, isFigure: false },

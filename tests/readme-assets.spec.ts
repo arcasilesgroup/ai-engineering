@@ -6,14 +6,9 @@ import { join, resolve } from "node:path";
 import {
   BUTTONS,
   buttonFile,
-  CARDS,
-  cardFile,
   GUARD_LANES,
   guardCountFor,
-  guardsRefusedAlt,
-  guardsRefusedFile,
-  HEADINGS,
-  headingFile,
+  guardLaneLine,
   HERO,
   heroFile,
   loadQuickstartFacts,
@@ -85,11 +80,36 @@ describe("README images", () => {
   });
 });
 
-describe("README repeats the assets' words", () => {
-  test("each heading's text is the alt text of its image", () => {
-    for (const heading of HEADINGS) expect(altFor(headingFile(heading.slug, "light"))).toBe(heading.text);
+// WCAG 1.4.5 and 1.3.1: on a phone an image of text shrinks to a few pixels and a heading made of an
+// image has no text for GitHub's outline, search or anchors. github.com gives a README a 324px column
+// at a 390px viewport, and every table measured there scrolled sideways.
+describe("README structure is text a phone can read", () => {
+  test("every section heading is a Markdown heading, and each nav label is the heading it jumps to", () => {
+    expect(README).not.toMatch(/<h[2-6]\b/);
+    const sections = [...README.matchAll(/^<a name="([^"]+)"><\/a>\n## (.+)$/gm)].map((match) => [match[1], match[2]]);
+    expect(sections.length).toBeGreaterThanOrEqual(12);
+    const nav = README.split("\n").find((line) => line.startsWith('<sub><a href="#')) ?? "";
+    const links = [...nav.matchAll(/<a href="#([^"]+)">([^<]+)<\/a>/g)].map((match) => [match[1], match[2]]);
+    expect(links).toEqual(sections);
   });
 
+  test("the README holds no table", () => {
+    expect(README).not.toMatch(/<table\b/i);
+    expect(README).not.toMatch(/^\|.*\|\s*$/m);
+  });
+
+  test("the five guard verdicts are README lines that name the real guard's answer", () => {
+    for (const lane of GUARD_LANES) expect(README.split("\n"), lane.input).toContain(guardLaneLine(lane));
+  });
+
+  test("the stat figures are list text, not headings", () => {
+    for (const stat of ["2,600+ tests in the suite.", "12 false alarms we fixed", "Under 3 ms added to a tool call", "7 of 10 agent hosts enforced and verified."]) {
+      expect(README, stat).toContain(`- **${stat}`);
+    }
+  });
+});
+
+describe("README repeats the assets' words", () => {
   test("each button's text is the alt text of its image", () => {
     for (const button of BUTTONS) expect(altFor(buttonFile(button.slug, "light"))).toBe(button.text);
   });
@@ -103,28 +123,14 @@ describe("README repeats the assets' words", () => {
     }
   });
 
-  test("each card's chip, title, bullets and closing line are in its alt text", () => {
-    for (const card of CARDS) {
-      const alt = altFor(cardFile(card.slug, "light"));
-      expect(alt.toLowerCase(), `chip of ${card.slug}`).toContain(card.chip.toLowerCase());
-      expect(alt, `title of ${card.slug}`).toContain(card.title);
-      for (const bullet of card.bullets) expect(alt, `bullet of ${card.slug}`).toContain(bullet.replaceAll("`", ""));
-      expect(alt, `closing of ${card.slug}`).toContain(card.closing);
-    }
-  });
-
   test("the hero's alt text is the wordmark and the claim, word for word", () => {
     expect(altFor(heroFile("light"))).toBe(`${HERO.wordmark}. ${HERO.claim}`);
   });
 
-  test("the README has one top-level h1 wrapping the hero and h3 stat cells with no h1 inside table cells", () => {
+  test("the README has one top-level h1, and it wraps the hero", () => {
     const h1Tags = README.match(/<h1\b[^>]*>/g) ?? [];
     expect(h1Tags.length).toBe(1);
     expect(README).toMatch(/<h1><picture>[\s\S]*?hero-light\.webp/);
-    expect(README).not.toMatch(/<td\b[^>]*>(?:(?!<\/td>)[\s\S])*?<h1\b/i);
-    for (const metric of ["2,600+", "12", "under 3 ms", "7 of 10"]) {
-      expect(README, `stat cell ${metric}`).toContain(`<td align="center"><h3>${metric}</h3>`);
-    }
   });
 
 /** Minimal ISO BMFF (MP4) box reader so tests verify real video metadata without shelling out. */
@@ -270,20 +276,15 @@ function inspectMp4(buf: Buffer): {
     }
   });
 
-  test("the guards panel matches live no-verify and wrap verdicts and carries its claim in alt text", () => {
+  test("the guard verdicts the README lists match live no-verify and wrap answers and cite their source", () => {
     expect(GUARD_LANES.some((lane) => lane.kind === "bash-deny")).toBe(true);
     expect(GUARD_LANES.some((lane) => lane.kind === "edit-deny")).toBe(true);
     expect(GUARD_LANES.some((lane) => lane.kind === "bash-rewrite" && lane.verdict === "rewrite")).toBe(true);
     for (const lane of GUARD_LANES) {
       expect(verifyGuardLane(lane).length).toBeGreaterThan(0);
     }
-    expect(altFor(guardsRefusedFile("light"))).toBe(guardsRefusedAlt());
-    expect(README).toContain(guardsRefusedFile("dark"));
     expect(README).toContain('href="src/guards/no-verify.ts"');
     expect(README).toContain('href="src/guards/wrap.ts"');
-    expect(README).not.toMatch(/<a\s+href="src\/guards\/(?:no-verify|wrap)\.ts"><picture>/);
-    expect(README).not.toContain("payload-bash-");
-    expect(README).not.toContain("payload-edit-");
   });
 
   test("the receipts ledger panel matches real receipt filenames and per-tool guard counts, keeps the log-not-proof caveat, and carries its claim in alt text", () => {
@@ -349,7 +350,7 @@ describe("the figures stay legible in both modes", () => {
     }
   });
 
-  test("hero, heading, button, card and showcase panel text clear their contrast floors", () => {
+  test("hero, button and showcase panel text clear their contrast floors", () => {
     for (const mode of ["dark", "light"] as const) {
       const theme = THEMES[mode];
       for (const text of [theme.ink, theme.muted, theme.panelMuted, theme.accent, theme.badText, theme.goodText, theme.warnText]) {

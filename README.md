@@ -20,22 +20,22 @@ The agent can't edit its own rules, and every refusal it gets is saved as a file
   <a href="LICENSE"><img alt="license" src="https://img.shields.io/github/license/arcasilesgroup/ai-engineering?style=flat-square&amp;labelColor=001E2B&amp;color=00684A"></a>
 </p>
 
-<sub><a href="#guards">Guards</a> · <a href="#receipts">Receipts</a> · <a href="#skills">Skills</a> · <a href="#fail-closed">Fail closed</a> · <a href="#your-repo">Your repo</a> · <a href="#measured">Measured</a> · <a href="#where-it-stops">Known limits</a> · <a href="#under-the-hood">Under the hood</a> · <a href="#release">Release</a> · <a href="#answers">Answers</a> · <a href="#get-it">Get it</a> · <a href="#build-with-us">Build with us</a></sub>
+<sub><a href="#guards">Refused before it runs</a> · <a href="#receipts">Every refusal on file</a> · <a href="#skills">Skills, sorted by the job</a> · <a href="#fail-closed">Unsure means no</a> · <a href="#your-repo">The rules live in your repo</a> · <a href="#measured">Numbers you can rerun</a> · <a href="#where-it-stops">Where the agent still can</a> · <a href="#under-the-hood">One CLI, many hosts</a> · <a href="#release">One way to ship</a> · <a href="#answers">What sceptics ask</a> · <a href="#get-it">Try it on one repo</a> · <a href="#build-with-us">Found a way past it?</a></sub>
 
 </div>
 
 <a name="guards"></a>
-<h2 align="center"><a href="#guards"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/heading-guards-dark.webp"><img src=".github/assets/readme/heading-guards-light.webp" alt="Refused before it runs" width="600"></picture></a></h2>
+## Refused before it runs
 
-<p align="center"><code>--no-verify</code> is only one way to skip a hook. <code>git commit -n</code> and <code>HUSKY=0</code> are refused before git starts too, and the agent is told why.</p>
+`--no-verify` is only one way to skip a hook. `git commit -n` and `HUSKY=0` are refused before git starts too, and the agent is told why. Five calls, and what the chain answers before the tool runs:
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/guards-refused-dark.webp">
-    <img src=".github/assets/readme/guards-refused-light.webp" alt="Five PreToolUse verdicts before the tool runs: git commit --no-verify handled by no-verify returns deny (--no-verify skips the git hooks. Run the command without it.) git commit -n -m fix handled by no-verify returns deny (git commit -n skips the git hooks. Fix what they would flag.) HUSKY=0 git commit -m fix handled by no-verify returns deny (an environment flag skips the git hooks. Refused before git starts.) // eslint-disable-next-line handled by no-verify returns deny (Silencing a check is skipping a hook. No override covers this guard.) bun test handled by wrap returns rewrite (Rewritten to ai-eng wrap test, which prints only the failures.) The stderr artifact prints the live no-verify denial message and exits with status 2." width="880">
-  </picture>
-  <br/><sub>Source: <a href="src/guards/no-verify.ts"><code>src/guards/no-verify.ts</code></a> and <a href="src/guards/wrap.ts"><code>src/guards/wrap.ts</code></a>. Hook skips and linter-silencing edits are refused before the tool runs; recognised test runs become <code>ai-eng wrap test</code>, which prints only the failures.</sub>
-</p>
+- `git commit --no-verify`: **deny** from `no-verify`. `--no-verify` skips the git hooks. Run the command without it.
+- `git commit -n -m fix`: **deny** from `no-verify`. `git commit -n` skips the git hooks. Fix what they would flag.
+- `HUSKY=0 git commit -m fix`: **deny** from `no-verify`. An environment flag skips the git hooks. Refused before git starts.
+- An edit that adds a comment silencing ESLint: **deny** from `no-verify`. Silencing a check is skipping a hook. No override covers this guard.
+- `bun test`: **rewrite** from `wrap`. Rewritten to `ai-eng wrap test`, which prints only the failures.
+
+<sub>Source: <a href="src/guards/no-verify.ts"><code>src/guards/no-verify.ts</code></a> and <a href="src/guards/wrap.ts"><code>src/guards/wrap.ts</code></a>. A denial reaches the agent on stderr with exit status 2.</sub>
 
 <p align="center">
   <picture>
@@ -57,40 +57,43 @@ The agent can't edit its own rules, and every refusal it gets is saved as a file
 
 </details>
 
-<table align="center">
-  <tr>
-    <td><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/card-blocks-dark.webp"><img src=".github/assets/readme/card-blocks-light.webp" alt="Blocks. Refused before the call runs: --no-verify, git commit -n and HUSKY=0; a comment that silences a linter; an edit to the hooks or .ai-engineering/. On the 7 hosts enforced and verified." width="420"></picture></td>
-    <td><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/card-informs-dark.webp"><img src=".github/assets/readme/card-informs-light.webp" alt="Informs. Told, not stopped: zed and agy get skills and advice, no refusal; a review verdict lets the call go ahead with a note; ai-eng doctor warns about drift and false alarms. Nothing here stops the agent." width="420"></picture></td>
-  </tr>
-</table>
+**Blocks: refused before the call runs.** On the 7 hosts enforced and verified.
 
-Seven protection guards read each governed tool call and answer before the tool runs. The cards split what stops the agent from what only tells it. The hosts where a refusal stands are in [Where the agent still can](#where-it-stops).
+- `--no-verify`, `git commit -n` and `HUSKY=0`
+- a comment that silences a linter
+- an edit to the hooks or `.ai-engineering/`
+
+**Informs: told, not stopped.** Nothing here stops the agent.
+
+- `zed` and `agy` get skills and advice, no refusal
+- a `review` verdict lets the call go ahead with a note
+- `ai-eng doctor` warns about drift and false alarms
+
+Seven protection guards read each governed tool call and answer before the tool runs. The two lists split what stops the agent from what only tells it. The hosts where a refusal stands are in [Where the agent still can](#where-it-stops).
 
 <details>
 <summary>The nine checks, in order</summary>
 
 Each guard runs only for the tools it governs, in this order, and the first refusal wins:
 
-| Order | Guard | Refuses |
-|---|---|---|
-| 1 | `self-protect` | writes to anything that governs the agent: `.ai-engineering/` (except the milestone files a session owns), the agent settings, the git hooks, the installed skills |
-| 2 | `no-verify` | anything that skips the git hooks: `--no-verify`, `git commit -n`, `HUSKY=0`, deleting the hooks folder, repointing `core.hooksPath`. And every comment that silences a linter or a type checker: ESLint, TypeScript, Ruff and Flake8, Bandit, clang-tidy |
-| 3 | `no-stash` | creating a stash, which takes work off its branch; `list`, `show`, `apply`, `pop` and `branch` still work |
-| 4 | `policy` | commands outside the allowed scope (see [configuration](docs/configuration.md)) |
-| 5 | `injection` | reading a file, or acting on a fetched page, whose text carries instructions to the model. The text is data, never an order |
-| 6 | `loop` | the same call repeated, or the same failure retried with small changes |
-| 7 | `checkpoint` | phase and gate writes that break the active workflow checkpoint. It is the workflow gate, not a protection guard |
-| 8 | `lease` | a write in a folder another session wrote in during the last 15 minutes. The second session goes to a worktree; `ai-eng work release` frees the folder |
-| 9 | `wrap` | nothing. It rewrites a recognized test command to `ai-eng wrap test --base64 <encoded command>`, which prints only the failures and a summary |
+1. `self-protect` refuses writes to anything that governs the agent: `.ai-engineering/` (except the milestone files a session owns), the agent settings, the git hooks, the installed skills.
+2. `no-verify` refuses anything that skips the git hooks: `--no-verify`, `git commit -n`, `HUSKY=0`, deleting the hooks folder, repointing `core.hooksPath`. And every comment that silences a linter or a type checker: ESLint, TypeScript, Ruff and Flake8, Bandit, clang-tidy.
+3. `no-stash` refuses creating a stash, which takes work off its branch; `list`, `show`, `apply`, `pop` and `branch` still work.
+4. `policy` refuses commands outside the allowed scope (see [configuration](docs/configuration.md)).
+5. `injection` refuses reading a file, or acting on a fetched page, whose text carries instructions to the model. The text is data, never an order.
+6. `loop` refuses the same call repeated, or the same failure retried with small changes.
+7. `checkpoint` refuses phase and gate writes that break the active workflow checkpoint. It is the workflow gate, not a protection guard.
+8. `lease` refuses a write in a folder another session wrote in during the last 15 minutes. The second session goes to a worktree; `ai-eng work release` frees the folder.
+9. `wrap` refuses nothing. It rewrites a recognized test command to `ai-eng wrap test --base64 <encoded command>`, which prints only the failures and a summary.
 
 `spoken-secret` checks each prompt you submit, on agents with a prompt hook. It refuses a prompt that seems to contain a credential, and it never prints the value it found.
 
 </details>
 
 <a name="receipts"></a>
-<h2 align="center"><a href="#receipts"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/heading-receipts-dark.webp"><img src=".github/assets/readme/heading-receipts-light.webp" alt="Every refusal on file" width="600"></picture></a></h2>
+## Every refusal on file
 
-<p align="center">Git keeps no record of a skipped check. ai-eng saves every answer as a small file in your repo, so you can see what the agent tried.</p>
+<p>Git keeps no record of a skipped check. ai-eng saves every answer as a small file in your repo, so you can see what the agent tried.</p>
 
 <p align="center">
   <picture>
@@ -101,9 +104,9 @@ Each guard runs only for the tools it governs, in this order, and the first refu
 </p>
 
 <a name="skills"></a>
-<h2 align="center"><a href="#skills"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/heading-skills-dark.webp"><img src=".github/assets/readme/heading-skills-light.webp" alt="Skills, sorted by the job" width="600"></picture></a></h2>
+## Skills, sorted by the job
 
-<p align="center">27 skills, grouped by job. One finds a bug's cause before it touches code; another builds a feature in small steps and asks for your yes twice.</p>
+<p>27 skills, grouped by job. One finds a bug's cause before it touches code; another builds a feature in small steps and asks for your yes twice.</p>
 
 <p align="center">
   <picture>
@@ -135,62 +138,71 @@ Each guard runs only for the tools it governs, in this order, and the first refu
 <details>
 <summary>All 27 skills, one line each</summary>
 
-| Group | Skill | What it does |
-|---|---|---|
-| Shape the idea | `ai-brainstorm` | Questions a fuzzy idea until it fits in plain words, then asks for approval |
-| | `ai-research` | Answers from outside the repository with numbered sources, or marks a claim `[unsourced]` |
-| | `ai-architect` | Advises on approach, stack, cost and prior art before the build starts |
-| | `ai-read-docs` | Reads the current docs before you depend on external or versioned behavior |
-| Build it | `ai-orchestrator` | Builds a feature end to end in gated checkpoints |
-| | `ai-test-planner` | Plans and writes tests from the bottom layer up |
-| | `ai-prototype` | Builds a clickable single-file HTML prototype of a screen or flow |
-| | `ai-design-md-planner` | Writes a `DESIGN.md` design system and lints it with the official CLI |
-| Understand the code | `ai-explore` | Answers "where does this live", with `file:line` evidence |
-| | `ai-codegraph` | Maps call chains, blast radius and cross-file links |
-| | `ai-debug` | Names the root cause at `file:line` and writes the failing check before the fix |
-| | `ai-note` | Saves a hard-won finding as committed Markdown, stamped so staleness shows |
-| Check the work | `ai-verify` | Checks finished work at the right depth and returns a verdict with evidence |
-| | `ai-adversarial-loop` | Debates a critic and a fixer, round after round, until the code is clean |
-| | `ai-security` | Runs a six-phase security audit; the finder never verifies its own findings |
-| | `ai-stress-test` | Finds the load that breaks the system |
-| | `ai-audit-code` | Finds the simplest solution that works: least code, fewest dependencies |
-| | `ai-audit-design` | Finds and fixes visual defects in a rendered page, by measurement |
-| | `ai-review-ui` | Screenshots the live UI and its prototype, then compares them |
-| Ship and write it up | `ai-pr` | Runs the pull request: cut, push, open, watch CI, merge. Your words decide how far it goes |
-| | `ai-write` | Writes a README, wiki page or API doc, verified against the tree |
-| | `ai-audit-docs` | Checks the docs against the repository: dead links, false claims, stale versions |
-| | `ai-visual-recap` | Turns a diff into an interactive recap: diagrams, file map, annotated diff |
-| | `ai-issue-report` | Drafts a bug report locally, with sensitive fields removed; sends nothing without your yes |
-| Keep the repo in order | `ai-triage` | Ranks one GitHub or Azure DevOps backlog in a read-only report |
-| | `ai-refresh-project` | Aligns `AGENTS.md`, the docs, the governance files and the branches with the tree |
-| | `ai-writing-behavior` | Writes `BEHAVIOR.md` specs for agent conduct that can be judged |
+**Shape the idea**
+
+- `ai-brainstorm`: Questions a fuzzy idea until it fits in plain words, then asks for approval.
+- `ai-research`: Answers from outside the repository with numbered sources, or marks a claim `[unsourced]`.
+- `ai-architect`: Advises on approach, stack, cost and prior art before the build starts.
+- `ai-read-docs`: Reads the current docs before you depend on external or versioned behavior.
+
+**Build it**
+
+- `ai-orchestrator`: Builds a feature end to end in gated checkpoints.
+- `ai-test-planner`: Plans and writes tests from the bottom layer up.
+- `ai-prototype`: Builds a clickable single-file HTML prototype of a screen or flow.
+- `ai-design-md-planner`: Writes a `DESIGN.md` design system and lints it with the official CLI.
+
+**Understand the code**
+
+- `ai-explore`: Answers "where does this live", with `file:line` evidence.
+- `ai-codegraph`: Maps call chains, blast radius and cross-file links.
+- `ai-debug`: Names the root cause at `file:line` and writes the failing check before the fix.
+- `ai-note`: Saves a hard-won finding as committed Markdown, stamped so staleness shows.
+
+**Check the work**
+
+- `ai-verify`: Checks finished work at the right depth and returns a verdict with evidence.
+- `ai-adversarial-loop`: Debates a critic and a fixer, round after round, until the code is clean.
+- `ai-security`: Runs a six-phase security audit; the finder never verifies its own findings.
+- `ai-stress-test`: Finds the load that breaks the system.
+- `ai-audit-code`: Finds the simplest solution that works: least code, fewest dependencies.
+- `ai-audit-design`: Finds and fixes visual defects in a rendered page, by measurement.
+- `ai-review-ui`: Screenshots the live UI and its prototype, then compares them.
+
+**Ship and write it up**
+
+- `ai-pr`: Runs the pull request: cut, push, open, watch CI, merge. Your words decide how far it goes.
+- `ai-write`: Writes a README, wiki page or API doc, verified against the tree.
+- `ai-audit-docs`: Checks the docs against the repository: dead links, false claims, stale versions.
+- `ai-visual-recap`: Turns a diff into an interactive recap: diagrams, file map, annotated diff.
+- `ai-issue-report`: Drafts a bug report locally, with sensitive fields removed; sends nothing without your yes.
+
+**Keep the repo in order**
+
+- `ai-triage`: Ranks one GitHub or Azure DevOps backlog in a read-only report.
+- `ai-refresh-project`: Aligns `AGENTS.md`, the docs, the governance files and the branches with the tree.
+- `ai-writing-behavior`: Writes `BEHAVIOR.md` specs for agent conduct that can be judged.
 
 None of this is required to get the refusals above. The triggers that send a change to a skill are in [docs/skills.md](docs/skills.md).
 
 </details>
 
 <a name="fail-closed"></a>
-<h2 align="center"><a href="#fail-closed"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/heading-fail-closed-dark.webp"><img src=".github/assets/readme/heading-fail-closed-light.webp" alt="Unsure means no" width="600"></picture></a></h2>
+## Unsure means no
 
-<p align="center">If a check breaks or cannot decide, the answer is no. Copilot and Codex are the exceptions, and this section says when.</p>
+<p>If a check breaks or cannot decide, the answer is no. Copilot and Codex are the exceptions, and this section says when.</p>
 
-<table align="center">
-  <tr>
-    <td><b>Crash means refuse.</b> A guard that crashes refuses the call.</td>
-    <td><b>Unsure means refuse.</b> A guard that cannot decide refuses it too.</td>
-  </tr>
-  <tr>
-    <td><b>One written bypass.</b> The loop guard reads <code>.ai-engineering/overrides.toml</code>; an entry there needs a <code>reason</code> and an <code>until</code> date. No other guard reads that file.</td>
-    <td><b>Expiry turns it back on.</b> <code>ai-eng doctor</code> lists every active entry with its time left. When the date passes, the loop guard is on again.</td>
-  </tr>
-</table>
+- **Crash means refuse.** A guard that crashes refuses the call.
+- **Unsure means refuse.** A guard that cannot decide refuses it too.
+- **One written bypass.** The loop guard reads `.ai-engineering/overrides.toml`; an entry there needs a `reason` and an `until` date. No other guard reads that file.
+- **Expiry turns it back on.** `ai-eng doctor` lists every active entry with its time left. When the date passes, the loop guard is on again.
 
 The exceptions are real. The Copilot adapter (CLI and VS Code) fails open on a timeout and when `ai-eng` is not on `PATH`, and Codex fails open on a hook error. Both are in [Where the agent still can](#where-it-stops), next to the dated host matrix.
 
 <a name="your-repo"></a>
-<h2 align="center"><a href="#your-repo"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/heading-your-repo-dark.webp"><img src=".github/assets/readme/heading-your-repo-light.webp" alt="The rules live in your repo" width="600"></picture></a></h2>
+## The rules live in your repo
 
-<p align="center">They are files in git, reviewed like code. The agent can edit <code>AGENTS.md</code> and <code>DECISIONS.md</code> and cannot edit the machinery that governs it; turning the loop guard off takes a dated entry that expires.</p>
+<p>They are files in git, reviewed like code. The agent can edit <code>AGENTS.md</code> and <code>DECISIONS.md</code> and cannot edit the machinery that governs it; turning the loop guard off takes a dated entry that expires.</p>
 
 - **Versioned files.** `AGENTS.md`, `DECISIONS.md`, `.ai-engineering/config.toml` and the git hooks sit in your repository, plus `~/.ai-engineering/` on your machine.
 - **Self-protected.** `self-protect` is the first guard in the order. The agent cannot write to the files that govern it; a person changes them in a reviewed diff.
@@ -198,38 +210,28 @@ The exceptions are real. The Copilot adapter (CLI and VS Code) fails open on a t
 - **One optional network read.** Commands you type ask the npm registry for a newer version at most every 24 hours. Set `AI_ENG_NO_UPDATE_NOTICES=1` and it never does. Offline, the check stays silent.
 
 <a name="measured"></a>
-<h2 align="center"><a href="#measured"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/heading-measured-dark.webp"><img src=".github/assets/readme/heading-measured-light.webp" alt="Numbers you can rerun" width="600"></picture></a></h2>
+## Numbers you can rerun
 
-<p align="center">On our Mac, 95 in 100 checks add under 3 milliseconds; 7 of the 10 agents we list are enforced and tested. Each one can be rerun.</p>
+<p>On our Mac, 95 in 100 checks add under 3 milliseconds; 7 of the 10 agents we list are enforced and tested. Each one can be rerun.</p>
 
-<table align="center">
-  <tr>
-    <td align="center"><h3>2,600+</h3><b>tests in the suite</b><br/><sub>2,695 passing, 1 skipped, 0 failing on 2026-11-23 · <code>bun test</code></sub></td>
-    <td align="center"><h3>12</h3><b>false alarms we fixed, each paired with the attack it looks like</b><br/><sub>each one now passes, each paired attack is still refused · <code>bun test tests/friction-corpus.spec.ts</code></sub></td>
-    <td align="center"><h3>under 3 ms</h3><b>added to a tool call, 95th percentile</b><br/><sub>2.56, 2.64 and 2.72 ms in three runs of 100 calls · <code>bun run bench</code></sub></td>
-    <td align="center"><h3>7 of 10</h3><b>agent hosts enforced and verified</b><br/><sub>1 enforced but unverified, 2 advisory only · <a href="docs/surface-capability-matrix.md">capability matrix</a></sub></td>
-  </tr>
-</table>
+- **2,600+ tests in the suite.** 2,695 passing, 1 skipped, 0 failing on 2026-11-23 · `bun test`
+- **12 false alarms we fixed, each paired with the attack it looks like.** Each one now passes, each paired attack is still refused · `bun test tests/friction-corpus.spec.ts`
+- **Under 3 ms added to a tool call, 95th percentile.** 2.56, 2.64 and 2.72 ms in three runs of 100 calls · `bun run bench`
+- **7 of 10 agent hosts enforced and verified.** 1 enforced but unverified, 2 advisory only · [capability matrix](docs/surface-capability-matrix.md)
 
-<p align="center"><sub>Measured by the maintainers on one Mac (arm64) on 2026-11-23, on top of commit <code>efc35b38</code>. Test results on our machine, not a promise about yours.</sub></p>
+<sub>Measured by the maintainers on one Mac (arm64) on 2026-11-23, on top of commit <code>efc35b38</code>. Test results on our machine, not a promise about yours.</sub>
 
 Want the figure for your repo? `ai-eng doctor` counts refusals per 1,000 real tool calls from your own receipts, and warns above 50 or on any call you mark as a false alarm. We publish the method and the test corpus. We do not publish anyone's receipts, our own included.
 
-<table align="center">
-  <tr>
-    <td><b>Every refusal has a twin.</b> Each false alarm we fixed sits next to the real attack it resembles, and both are tested.</td>
-    <td><b>The gates are tested too.</b> Each one runs against fixtures that break exactly one rule.</td>
-  </tr>
-  <tr>
-    <td><b>Mutants on the checks.</b> Mutation testing runs on the checks, and the build fails below a score of 58 (<code>stryker.conf.mjs</code>).</td>
-    <td><b>Six adversarial suites.</b> Written to break the chain, in <a href="tests/adversarial"><code>tests/adversarial/</code></a>.</td>
-  </tr>
-</table>
+- **Every refusal has a twin.** Each false alarm we fixed sits next to the real attack it resembles, and both are tested.
+- **The gates are tested too.** Each one runs against fixtures that break exactly one rule.
+- **Mutants on the checks.** Mutation testing runs on the checks, and the build fails below a score of 58 (`stryker.conf.mjs`).
+- **Six adversarial suites.** Written to break the chain, in [`tests/adversarial/`](tests/adversarial).
 
 <a name="where-it-stops"></a>
-<h2 align="center"><a href="#where-it-stops"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/heading-where-it-stops-dark.webp"><img src=".github/assets/readme/heading-where-it-stops-light.webp" alt="Where the agent still can" width="600"></picture></a></h2>
+## Where the agent still can
 
-<p align="center">ai-eng catches an agent's visible shortcuts; it does not lock the agent in. This section lists every way past it that we know of.</p>
+<p>ai-eng catches an agent's visible shortcuts; it does not lock the agent in. This section lists every way past it that we know of.</p>
 
 <p align="center">
   <picture>
@@ -281,9 +283,9 @@ For untrusted code, use OS-level isolation: a container, a VM or an OS sandbox.
 Some limits are not on the host list at all. ai-eng does not read test content, so an agent that deletes a failing test or weakens an assertion still gets a green build. [Figure 3](#where-it-stops) shows which layer is meant to catch that.
 
 <a name="under-the-hood"></a>
-<h2 align="center"><a href="#under-the-hood"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/heading-under-the-hood-dark.webp"><img src=".github/assets/readme/heading-under-the-hood-light.webp" alt="One CLI, many hosts" width="600"></picture></a></h2>
+## One CLI, many hosts
 
-<p align="center">Eight of the agent tools we list ask the same small program before each action; we have tested seven. It needs no server and calls no model.</p>
+<p>Eight of the agent tools we list ask the same small program before each action; we have tested seven. It needs no server and calls no model.</p>
 
 <p align="center">
   <picture>
@@ -312,9 +314,9 @@ Some limits are not on the host list at all. ai-eng does not read test content, 
 The two hosts that never call the command: Zed has no hook API, and the agy hook file is a template nothing installs.
 
 <a name="release"></a>
-<h2 align="center"><a href="#release"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/heading-release-dark.webp"><img src=".github/assets/readme/heading-release-light.webp" alt="One way to ship" width="600"></picture></a></h2>
+## One way to ship
 
-<p align="center">Each release reaches npm only after a person approves it, and one command checks the package's signed build record on your machine.</p>
+<p>Each release reaches npm only after a person approves it, and one command checks the package's signed build record on your machine.</p>
 
 1. A signed annotated tag, from an allowed key, on exactly the dispatched commit.
 2. Every row of [NOTICE.md](NOTICE.md) marked `verified`.
@@ -330,7 +332,7 @@ gh attestation verify ai-eng-darwin-arm64 --repo arcasilesgroup/ai-engineering  
 ```
 
 <a name="answers"></a>
-<h2 align="center"><a href="#answers"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/heading-answers-dark.webp"><img src=".github/assets/readme/heading-answers-light.webp" alt="What sceptics ask" width="600"></picture></a></h2>
+## What sceptics ask
 
 <details>
 <summary><b>Can the agent get around it?</b></summary>
@@ -382,9 +384,9 @@ When it refuses something harmless, it tells you which check fired and why. Only
 </details>
 
 <a name="get-it"></a>
-<h2 align="center"><a href="#get-it"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/heading-get-it-dark.webp"><img src=".github/assets/readme/heading-get-it-light.webp" alt="Try it on one repo" width="600"></picture></a></h2>
+## Try it on one repo
 
-<p align="center">Set it up in one repository. Its first health check tries a real shortcut and shows you the refusal.</p>
+<p>Set it up in one repository. Its first health check tries a real shortcut and shows you the refusal.</p>
 
 Install [Bun](https://bun.com) (>= 1.4.4) once. On macOS and Linux: `curl -fsSL https://bun.sh/install | bash`. Then the CLI, then govern a repository:
 
@@ -427,9 +429,9 @@ ai-eng doctor
 More: [install edge cases](docs/install.md) (from source, no administrator rights, Windows) · [CLI](docs/cli.md) · [lanes](docs/lanes.md) · [configuration](docs/configuration.md) · [troubleshooting](docs/troubleshooting.md) · [skills](docs/skills.md) (the triggers that send a change to a skill) · [the commit rule on every route](docs/git-floor.md).
 
 <a name="build-with-us"></a>
-<h2 align="center"><a href="#build-with-us"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/heading-build-with-us-dark.webp"><img src=".github/assets/readme/heading-build-with-us-light.webp" alt="Found a way past it?" width="600"></picture></a></h2>
+## Found a way past it?
 
-<p align="center">Report it through <a href="SECURITY.md">SECURITY.md</a>. On an enforced host, any way past a check that our list does not already name is a security bug.</p>
+<p>Report it through <a href="SECURITY.md">SECURITY.md</a>. On an enforced host, any way past a check that our list does not already name is a security bug.</p>
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md) before you open a pull request. To work on ai-eng itself:
 
@@ -438,7 +440,7 @@ bun install
 bun run build                  # compile the binary, skills, agents and templates inside
 bun test                       # unit, adversarial, gate and architecture tests
 bun run lint && bun run typecheck
-bun scripts/readme-assets.ts   # re-render the README's headings, buttons, cards, skills grid, hero and figures
+bun scripts/readme-assets.ts   # re-render the README's buttons, panels, skills grid, hero and figures
 ```
 
 The video poster is rendered by `bun scripts/readme-assets.ts`; the walkthrough itself is recorded with [VHS](https://github.com/charmbracelet/vhs) against the installed `ai-eng` CLI and edited with `ffmpeg`: run `bash .github/assets/tapes/quickstart-video.sh` (see `.github/assets/tapes/quickstart.tape`). Versions come from [changesets](.changeset/README.md); [docs/history](docs/history/recap.html) holds the early design record, which is history.
