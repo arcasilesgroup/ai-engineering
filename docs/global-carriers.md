@@ -84,7 +84,7 @@ The HTML page shells (`templates/*.html.tpl`) are not carriers. Install copies e
 
 ## Adding a new surface
 
-1. A measured declaration in [`src/surfaces/surfaces.json`](../src/surfaces/surfaces.json). A surface with no carrier can still be valid; `init` refuses it when it cannot provide a required guard.
+1. A measured declaration in [`src/surfaces/surfaces.json`](../src/surfaces/surfaces.json), the registry every document's standing comes from ([configuration](configuration.md#surfaces)); then `bun scripts/surface-docs.ts` re-renders the standing table and the README's host lines. A surface with no carrier can still be valid; `init` refuses it when it cannot provide a required guard.
 2. `carrierFiles(id, scope)` in `src/surfaces/adapters.ts`: a case returning the entry template and, for an in-process host, the chain bundle. No case means no adapter, and no offer at init — and a case alone is not enough: the picker, `init` and `config --add` also require that a hook of ours can judge the host (`surfaceCanGovern`), so a host that only observes is declared and refused (`advisoryRefusal`) instead of offered.
 3. A template under `templates/` (`settings.<id>.json.tpl` for a settings host, `plugin.<id>.ts.tpl` for a module host). The binary carries `templates/` as it is, so the new file ships with the next build.
 4. A load proof. A path is declared when the host loads it, not when it exists: add a proof script alongside `scripts/proof-cli-ux.sh` — drive the host's own loader, assert the handler blocks, and check the receipt the chain wrote.

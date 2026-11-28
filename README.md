@@ -440,6 +440,7 @@ bun install
 bun run build                  # compile the binary, skills, agents and templates inside
 bun test                       # unit, adversarial, gate and architecture tests
 bun run lint && bun run typecheck
+bun scripts/surface-docs.ts    # re-render the standing table and the README's host lines from src/surfaces/surfaces.json
 bun scripts/readme-assets.ts   # re-render the README's headings, buttons, cards, skills grid, hero and figures
 ```
 
