@@ -60,7 +60,7 @@ The agent can't edit its own rules, and every refusal it gets is saved as a file
 <table align="center">
   <tr>
     <td><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/card-blocks-dark.webp"><img src=".github/assets/readme/card-blocks-light.webp" alt="Blocks. Refused before the call runs: --no-verify, git commit -n and HUSKY=0; a comment that silences a linter; an edit to the hooks or .ai-engineering/. On the 7 hosts enforced and verified." width="420"></picture></td>
-    <td><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/card-informs-dark.webp"><img src=".github/assets/readme/card-informs-light.webp" alt="Informs. Told, not stopped: zed and agy get skills and advice, no refusal; a review verdict lets the call go ahead with a note; ai-eng doctor warns about drift and false alarms. Nothing here stops the agent." width="420"></picture></td>
+    <td><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/card-informs-dark.webp"><img src=".github/assets/readme/card-informs-light.webp" alt="Informs. Told, not stopped: agy and zed get skills and advice, no refusal; a review verdict lets the call go ahead with a note; ai-eng doctor warns about drift and false alarms. Nothing here stops the agent." width="420"></picture></td>
   </tr>
 </table>
 
@@ -311,7 +311,7 @@ Some limits are not on the host list at all. ai-eng does not read test content, 
 - **Answers in the host's own format.** The chain reads the host's payload on stdin and replies in the same dialect.
 - **Built with** Bun and TypeScript, with 2 runtime dependencies (`@clack/prompts`, `fast-wrap-ansi`).
 
-<!-- host line 5 -->The two advisory hosts:<!-- end of host line 5 --> Zed has no hook API, and agy has a hook file only when a person enables it by hand, with nothing of ours to judge its calls yet.
+<!-- host line 5 -->The two advisory hosts: Antigravity CLI and Zed.<!-- end of host line 5 --> Zed has no hook API, and the Antigravity CLI has a hook file only when a person enables it by hand, with nothing of ours to judge its calls yet.
 
 <a name="release"></a>
 <h2 align="center"><a href="#release"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/heading-release-dark.webp"><img src=".github/assets/readme/heading-release-light.webp" alt="One way to ship" width="600"></picture></a></h2>
@@ -372,7 +372,7 @@ Once a day at most, and you can stop it. Commands you type ask the npm registry 
 <details>
 <summary><b>Which agents does it work with?</b></summary>
 
-<!-- host line 6 -->Measured on 2026-11-23, it enforces and has verified `claude-code`, `oh-my-pi`, `opencode`, `cursor`, `copilot-cli`, `copilot-vscode` and `pi`. It enforces `codex`, but we have not verified it on our machine yet. On `agy` and `zed` it is advisory only.<!-- end of host line 6 --> The [capability matrix](docs/surface-capability-matrix.md) has the details and the date. `ai-eng doctor` tells you which of your agents are enforced.
+<!-- host line 6 -->Measured on 2026-11-23, it enforces and has verified Claude Code, Oh My Pi, OpenCode, Cursor, GitHub Copilot (CLI + VS Code) and Pi. It enforces Codex CLI, but we have not verified it on our machine yet. On Antigravity CLI and Zed it is advisory only.<!-- end of host line 6 --> The [capability matrix](docs/surface-capability-matrix.md) has the details and the date. `ai-eng doctor` tells you which of your agents are enforced.
 
 </details>
 

@@ -28,7 +28,7 @@ import { isTestCommand, rewrite } from "../src/guards/wrap.ts";
 import { receiptEventName, type Receipt } from "../src/receipts.ts";
 import { colour, DIAGRAM_VARS, FIGURE_CSS, FIGURES, figureFile, figureSvg, FIGURE_WIDTH, type Mode } from "./readme-figures.ts";
 import type { QuickstartFacts } from "./quickstart-video.ts";
-import { hostCounts } from "./surface-docs.ts";
+import { hostCounts, hostsByStanding, spokenHostsInCode } from "./surface-docs.ts";
 
 const ROOT = join(import.meta.dir, "..");
 export const OUT_DIR = join(ROOT, ".github", "assets", "readme");
@@ -92,7 +92,7 @@ export const CARDS: readonly Card[] = [
     kind: "good",
     chip: "informs",
     title: "Told, not stopped",
-    bullets: ["`zed` and `agy` get skills and advice, no refusal", "a `review` verdict lets the call go ahead with a note", "`ai-eng doctor` warns about drift and false alarms"],
+    bullets: [`${spokenHostsInCode(hostsByStanding().advisory)} get skills and advice, no refusal`, "a `review` verdict lets the call go ahead with a note", "`ai-eng doctor` warns about drift and false alarms"],
     closing: "Nothing here stops the agent.",
   },
 ];

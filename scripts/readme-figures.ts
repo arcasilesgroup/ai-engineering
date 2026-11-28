@@ -13,7 +13,7 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { capitalised, hostsByStanding, numberWord, spokenList, verifiedOn } from "./surface-docs.ts";
+import { capitalised, hostsByStanding, numberWord, spokenHostsInCode, spokenList, verifiedOn } from "./surface-docs.ts";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -293,7 +293,6 @@ const ENFORCED_UNVERIFIED = HOSTS["enforced, unverified"];
 const ADVISORY = HOSTS.advisory;
 const HOST_TOTAL = ENFORCED_VERIFIED.length + ENFORCED_UNVERIFIED.length + ADVISORY.length;
 const VERIFIED_ON = verifiedOn();
-const inCode = (hosts: readonly string[]): string => spokenList(hosts.map((host) => `\`${host}\``));
 
 function chip(x: number, y: number, w: number, text: string): string {
   return `<g class="dg-chip"><rect x="${x}" y="${y}" width="${w}" height="30" rx="7"/><text x="${x + 12}" y="${y + 20}">${escapeXml(text)}</text></g>`;
@@ -392,9 +391,9 @@ export const FIGURES: readonly Figure[] = [
     alt: `Figure 4. ${capitalised(numberWord(HOST_TOTAL))} agent hosts by what ai-eng can do on each, verified on ${VERIFIED_ON}. Enforced and verified, ${numberWord(ENFORCED_VERIFIED.length)}: ${spokenList(ENFORCED_VERIFIED)}. Enforced but unverified, ${numberWord(ENFORCED_UNVERIFIED.length)}: ${spokenList(ENFORCED_UNVERIFIED)}. Advisory, ${numberWord(ADVISORY.length)}: ${spokenList(ADVISORY)}. Copilot fails open on a timeout or when ai-eng is missing from PATH; codex fails open on a hook error.`,
     caption: `Figure 4. Which hosts are enforced, which advise, which are unverified. Counts come from src/surfaces/surfaces.json, verified ${VERIFIED_ON}. The dashed box names the source.`,
     textVersion: [
-      `Enforced and verified, ${ENFORCED_VERIFIED.length}: ${inCode(ENFORCED_VERIFIED)}. A denial blocks the call, seen by a live probe on the measuring machine. The two Copilot hosts fail open on a timeout or when \`ai-eng\` is not on \`PATH\`.`,
-      `Enforced but unverified, ${ENFORCED_UNVERIFIED.length}: ${inCode(ENFORCED_UNVERIFIED)}. It is wired to deny, but the CLI was not installed on the measuring machine. It fails open on a hook error.`,
-      `Advisory, ${ADVISORY.length}: ${inCode(ADVISORY)}. \`zed\` has no hook API. \`agy\` gets its hook file only from a hand-edited \`[surfaces] enabled = ["agy"]\` plus \`ai-eng update\`, and nothing of ours judges its calls yet. They offer skills and advice, never a refusal.`,
+      `Enforced and verified, ${ENFORCED_VERIFIED.length}: ${spokenHostsInCode(ENFORCED_VERIFIED)}. A denial blocks the call, seen by a live probe on the measuring machine. The two Copilot hosts fail open on a timeout or when \`ai-eng\` is not on \`PATH\`.`,
+      `Enforced but unverified, ${ENFORCED_UNVERIFIED.length}: ${spokenHostsInCode(ENFORCED_UNVERIFIED)}. It is wired to deny, but the CLI was not installed on the measuring machine. It fails open on a hook error.`,
+      `Advisory, ${ADVISORY.length}: ${spokenHostsInCode(ADVISORY)}. \`zed\` has no hook API. \`agy\` gets its hook file only from a hand-edited \`[surfaces] enabled = ["agy"]\` plus \`ai-eng update\`, and nothing of ours judges its calls yet. They offer skills and advice, never a refusal.`,
       `The source of every count is \`src/surfaces/surfaces.json\`: \`can.deny\` and each host's \`verified\` date, ${VERIFIED_ON} on macOS arm64. \`docs/surface-capability-matrix.md\` holds the probes behind them.`,
     ],
     svg: surfacesFigure,

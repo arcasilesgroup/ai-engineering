@@ -11,7 +11,7 @@
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { SURFACES, surfaceHosts, surfaceStanding, type Standing } from "../src/surfaces/adapters.ts";
+import { SURFACES, surfaceHosts, surfaceStanding, type Standing, type Surface } from "../src/surfaces/adapters.ts";
 
 export const CONFIGURATION_DOC = join(import.meta.dir, "..", "docs", "configuration.md");
 export const README_DOC = join(import.meta.dir, "..", "README.md");
@@ -26,11 +26,21 @@ const MEANING: Record<Standing, string> = {
   advisory: "skills and advice, never a refusal of ours",
 };
 
+/** Every surface in registry order, under its standing, named by `namesOf`. */
+function byStanding(namesOf: (surface: Surface) => readonly string[]): Record<Standing, string[]> {
+  const groups: Record<Standing, string[]> = { "enforced, verified": [], "enforced, unverified": [], advisory: [] };
+  for (const surface of SURFACES) groups[surfaceStanding(surface)].push(...namesOf(surface));
+  return groups;
+}
+
 /** Every host, in registry order, under its standing. */
 export function hostsByStanding(): Record<Standing, string[]> {
-  const groups: Record<Standing, string[]> = { "enforced, verified": [], "enforced, unverified": [], advisory: [] };
-  for (const surface of SURFACES) groups[surfaceStanding(surface)].push(...surfaceHosts(surface));
-  return groups;
+  return byStanding(surfaceHosts);
+}
+
+/** Every surface under the name its product goes by, in registry order, under its standing. */
+export function labelsByStanding(): Record<Standing, string[]> {
+  return byStanding((surface) => [surface.label]);
 }
 
 /** The one date the verified hosts carry. The README says "verified on <date>" once, so a
@@ -65,28 +75,30 @@ export function hostCounts(): { hosts: number; verified: number; unverified: num
   return { hosts: verified + unverified + advisory, verified, unverified, advisory };
 }
 
-const codeHosts = (hosts: readonly string[]): string => spokenList(hosts.map((host) => `\`${host}\``));
+/** A host set spoken with its registry ids in code ticks: `a`, `b` and `c`. */
+export const spokenHostsInCode = (hosts: readonly string[]): string => spokenList(hosts.map((host) => `\`${host}\``));
 
-/** The answer to "which agents does it work with?": each host under the standing the registry gives it. */
+/** The answer to "which agents does it work with?", each host under the standing the registry gives it. */
 export function readmeFaqLine(): string {
-  const groups = hostsByStanding();
+  const groups = labelsByStanding();
   const unverified = groups["enforced, unverified"];
   const advisory = groups.advisory;
-  const sentences = [`Measured on ${verifiedOn()}, it enforces and has verified ${codeHosts(groups["enforced, verified"])}.`];
-  if (unverified.length > 0) sentences.push(`It enforces ${codeHosts(unverified)}, but we have not verified ${unverified.length === 1 ? "it" : "them"} on our machine yet.`);
-  if (advisory.length > 0) sentences.push(`On ${codeHosts(advisory)} it is advisory only.`);
+  const sentences = [`Measured on ${verifiedOn()}, it enforces and has verified ${spokenList(groups["enforced, verified"])}.`];
+  if (unverified.length > 0) sentences.push(`It enforces ${spokenList(unverified)}, but we have not verified ${unverified.length === 1 ? "it" : "them"} on our machine yet.`);
+  if (advisory.length > 0) sentences.push(`On ${spokenList(advisory)} it is advisory only.`);
   return sentences.join(" ");
 }
 
 /** The README's host lines, word for word as the README prints them. */
 export function readmeHostLines(): string[] {
   const { hosts, verified, unverified, advisory } = hostCounts();
+  const advisoryNames = spokenList(labelsByStanding().advisory);
   return [
     `${verified} of ${hosts} agent hosts enforced and verified on ${verifiedOn()}`,
     `${verified} of the ${hosts} agents we list are enforced and tested`,
     `<h3>${verified} of ${hosts}</h3><b>agent hosts enforced and verified</b><br/><sub>${unverified} enforced but unverified, ${advisory} advisory only`,
     `${capitalised(numberWord(verified + unverified))} of the agent tools we list ask the same small program before each action; we have tested ${numberWord(verified)}.`,
-    `The ${numberWord(advisory)} advisory hosts:`,
+    `The ${numberWord(advisory)} advisory hosts${advisoryNames === "" ? "" : `: ${advisoryNames}`}.`,
     readmeFaqLine(),
   ];
 }
