@@ -221,7 +221,7 @@ describe("preCommit — diff --check, then the staged-secret scan, then DECISION
     expect(result.lines[1]).toContain("<staged>");
   });
 
-  test("HARD FAILS when gitleaks is not on PATH — never silent degradation (§12.1)", () => {
+  test("HARD FAILS when gitleaks is not on PATH — never silent degradation", () => {
     const repo = tempRepo(true);
     stage(repo, { "clean.txt": "clean\n" });
     pathWithoutGitleaks();
@@ -229,7 +229,7 @@ describe("preCommit — diff --check, then the staged-secret scan, then DECISION
     const result = preCommit(repo);
 
     expect(result.ok).toBe(false);
-    expect(result.lines).toContain("gitleaks is not installed — HARD FAIL, never silent degradation (§12.1).");
+    expect(result.lines).toContain("gitleaks is not installed — HARD FAIL, never silent degradation.");
     expect(result.lines).toContain(`Install it: ${gitleaksInstallHint()}`);
   });
 
@@ -244,7 +244,7 @@ describe("preCommit — diff --check, then the staged-secret scan, then DECISION
 
     expect(result.ok).toBe(false);
     expect(result.lines[0]).toContain("this commit touches 11 files");
-    expect(result.lines[0]).toContain("requires a DECISIONS.md block (§9.2) — none exists.");
+    expect(result.lines[0]).toContain("requires a DECISIONS.md block — none exists.");
   });
 
   test("requires a DECISIONS.md block when a dependency is staged, even alone", () => {
@@ -597,7 +597,7 @@ describe("prePush — exactly the commits the push sends, and dated overrides", 
     const result = prePush(repo);
 
     expect(result.ok).toBe(false);
-    expect(result.lines).toEqual([`gitleaks is not installed — HARD FAIL (§12.1). ${gitleaksInstallHint()}`]);
+    expect(result.lines).toEqual([`gitleaks is not installed — HARD FAIL. ${gitleaksInstallHint()}`]);
   });
 
   test("an expired dated override leaves the gate live again (§09.1)", () => {

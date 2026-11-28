@@ -69,7 +69,7 @@ Ten guards answer before the agent acts. Seven refuse a tool call; `checkpoint` 
 <details>
 <summary>The ten guards, in order</summary>
 
-Each guard runs only for the tools it governs, in this order, and the first refusal wins:
+Each guard runs where its surface applies, in this order, and the first refusal wins:
 
 | Order | Guard | Refuses |
 |---|---|---|
