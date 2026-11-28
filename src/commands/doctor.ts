@@ -436,8 +436,8 @@ function checkResearchCache(root: string | null): CheckResult {
 
 /** A missing carrier fails the row only when it is the only file a verified host reads:
  *  then the denial the README promises for that host is gone. An unverified or advisory
- *  host promises no denial, and a verified host with a second carrier (Copilot reads the
- *  repo and the machine copy) can be guarded without it, so both warn. */
+ *  host promises no denial, and a verified host with a second carrier warns whatever the
+ *  state of that second carrier: the rule is the count of carriers, not redundancy. */
 function isCarrierRequired(surface: Surface): boolean {
   return surfaceStanding(surface) === "enforced, verified" && surface.carriers.length === 1;
 }

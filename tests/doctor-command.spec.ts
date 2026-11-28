@@ -850,7 +850,7 @@ describe("doctor · surface carriers", () => {
     expect(detail(run, "surface oh-my-pi")).toBe("machine carrier ~/.omp/agent/hooks/pre/ai-eng.ts matches the binary · enforced");
   });
 
-  test("a repo carrier is required for cursor, a warning for copilot whose second carrier still reaches it, and absent for zed", async () => {
+  test("a repo carrier is required for cursor, a warning for copilot with two carriers, and absent for zed", async () => {
     const { root } = sandbox('[surfaces]\nenabled = ["cursor", "copilot-cli", "zed"]\n');
     let run = await doctor();
     expect(row(run, "surface cursor")).toContain("✗");

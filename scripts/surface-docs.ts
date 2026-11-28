@@ -65,7 +65,20 @@ export function hostCounts(): { hosts: number; verified: number; unverified: num
   return { hosts: verified + unverified + advisory, verified, unverified, advisory };
 }
 
-/** The README's host-count sentences, word for word as the README prints them. */
+const codeHosts = (hosts: readonly string[]): string => spokenList(hosts.map((host) => `\`${host}\``));
+
+/** The answer to "which agents does it work with?": each host under the standing the registry gives it. */
+export function readmeFaqLine(): string {
+  const groups = hostsByStanding();
+  const unverified = groups["enforced, unverified"];
+  const advisory = groups.advisory;
+  const sentences = [`Measured on ${verifiedOn()}, it enforces and has verified ${codeHosts(groups["enforced, verified"])}.`];
+  if (unverified.length > 0) sentences.push(`It enforces ${codeHosts(unverified)}, but we have not verified ${unverified.length === 1 ? "it" : "them"} on our machine yet.`);
+  if (advisory.length > 0) sentences.push(`On ${codeHosts(advisory)} it is advisory only.`);
+  return sentences.join(" ");
+}
+
+/** The README's host lines, word for word as the README prints them. */
 export function readmeHostLines(): string[] {
   const { hosts, verified, unverified, advisory } = hostCounts();
   return [
@@ -74,6 +87,7 @@ export function readmeHostLines(): string[] {
     `<h3>${verified} of ${hosts}</h3><b>agent hosts enforced and verified</b><br/><sub>${unverified} enforced but unverified, ${advisory} advisory only`,
     `${capitalised(numberWord(verified + unverified))} of the agent tools we list ask the same small program before each action; we have tested ${numberWord(verified)}.`,
     `The ${numberWord(advisory)} advisory hosts:`,
+    readmeFaqLine(),
   ];
 }
 
