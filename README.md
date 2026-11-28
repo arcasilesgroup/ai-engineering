@@ -2,7 +2,7 @@
 
 <h1><picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/hero-dark.webp">
-  <img src=".github/assets/readme/hero-light.webp" alt="{ai} engineering. Guardrails for the AI Coding Agents you already run" width="100%">
+  <img src=".github/assets/readme/hero-light.webp" alt="{ai} engineering. Guardrails for the AI coding agents you already run" width="100%">
 </picture></h1>
 
 <b>Turn any repo into a governed workspace.</b><br/>
@@ -292,6 +292,8 @@ Some limits are not on the host list at all. ai-eng does not read test content, 
   </picture>
   <br/><sub><b>Figure 5.</b> One parse, many guards. Each guard asks a question of the same typed model, so none reads a command differently from the shell. The dashed box is a test, not a step.</sub>
 </p>
+
+<p align="center">The workflow gate, <code>checkpoint</code>, reads that same command model too.</p>
 
 <details>
 <summary>Text version of figure 5</summary>
