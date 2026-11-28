@@ -62,8 +62,10 @@ describe("FILEMAP.md source tree", () => {
     expect(render().text).toBe(current);
   });
 
-  // The rows come from the generator's own walk, so a walk that drops entries would
+  // The rows come from the generator's own walk, so a walk that drops tracked files would
   // otherwise pass here and be repaired by regenerating. Git's own surfaces are the oracle.
+  // An untracked file is covered by the walk itself, not by this comparison: a clean
+  // checkout has none, so both sides would still agree with `--others` gone.
   test("lists exactly the paths git holds under src/ and scripts/", () => {
     expect(generatedPaths()).toEqual(gitSurfacedPaths());
   });
