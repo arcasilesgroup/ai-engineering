@@ -6,6 +6,7 @@ import { existsSync, lstatSync, readFileSync, readdirSync, statSync, unlinkSync,
 import { basename, dirname, join } from "node:path";
 import { safeProjectPath } from "../shared-project-fs.ts";
 import { spawnSync } from "node:child_process";
+import { isolatedGit } from "../git/run.ts";
 import { repoRoot, loadConfig, home, governanceGap, enabledSurfaces, receiptsDir } from "../env.ts";
 import {
   gcReceipts,
@@ -124,7 +125,11 @@ function checkGitFloor(root: string | null): CheckResult | null {
   // 5. git floor: marker-managed shims in .git/hooks/ + gitleaks present.
   if (!root) return null;
   // `--git-path hooks` is where git reads them: the shared git dir in a linked worktree,
-  // where `.git` is a file and `.git/hooks` does not exist.
+  // where `.git` is a file and `.git/hooks` does not exist. This one read keeps the
+  // ambient config, against the rule every other read follows: the question is where git
+  // on THIS machine looks for hooks, and a global or system core.hooksPath decides that.
+  // Isolated, it would call the floor installed for a repository whose commits a foreign
+  // hooksPath still bypasses.
   const located = spawnSync("git", ["rev-parse", "--path-format=absolute", "--git-path", "hooks"], { cwd: root, encoding: "utf8" });
   const hooksDir = located.status === 0 && located.stdout.trim() ? located.stdout.trim() : join(root, ".git", "hooks");
   const floorHooks = ["pre-commit", "commit-msg", "pre-push"];
@@ -612,12 +617,12 @@ function citedByGovernor(root: string, folder: string, name: string): boolean {
 /** Deleting from the tree is only safe when git already holds the file: the history IS
  *  the archive, and a file nobody committed has no history to fall back on. */
 function trackedByGit(root: string, path: string): boolean {
-  return spawnSync("git", ["-C", root, "ls-files", "--error-unmatch", "--", path], { stdio: "ignore" }).status === 0;
+  return isolatedGit(root, ["ls-files", "--error-unmatch", "--", path]).status === 0;
 }
 
 /** Age in days from the last commit that touched the path — an mtime is a checkout, not a date. */
 function committedAgeDays(root: string, path: string): number | null {
-  const out = spawnSync("git", ["-C", root, "log", "-1", "--format=%ct", "--", path], { encoding: "utf8" });
+  const out = isolatedGit(root, ["log", "-1", "--format=%ct", "--", path]);
   const seconds = Number(out.stdout.trim());
   return out.status === 0 && Number.isFinite(seconds) && seconds > 0 ? (Date.now() / 1000 - seconds) / 86_400 : null;
 }

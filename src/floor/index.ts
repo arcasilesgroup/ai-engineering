@@ -8,7 +8,7 @@ import { basename, dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { repoRoot } from "../env.ts";
 import { namedBase, namedBaseTrackingRef } from "../git/context.ts";
-import { runGit } from "../git/run.ts";
+import { isolatedGit, runGit } from "../git/run.ts";
 
 type FloorResult = { ok: boolean; lines: string[] };
 
@@ -130,11 +130,11 @@ function stageSecrets(cwd: string): FloorResult {
       // A materialised .gitleaksignore is an exemption the reviewed baseline never
       // carried: when the commit edits the dials, they never reach the scan at all.
       if (isEditingAllowlist && ALLOWLIST_FILES.has(basename(file))) continue;
-      const blob = spawnSync("git", ["-C", cwd, "show", `:${file}`], { encoding: "buffer" });
-      if (blob.status !== 0) continue;
+      const blob = isolatedGit(cwd, ["show", `:${file}`], { binary: true });
+      if (blob.status !== 0 || blob.stdoutBytes === undefined) continue;
       const copy = join(scratch, file);
       mkdirSync(dirname(copy), { recursive: true });
-      writeFileSync(copy, blob.stdout);
+      writeFileSync(copy, blob.stdoutBytes);
       present.push(copy);
     }
     if (present.length === 0) return { ok: true, lines: [] };

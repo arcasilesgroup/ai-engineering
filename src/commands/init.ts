@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, writeFileSync, chmodSync } from "node:fs";
-import { spawnSync, execFileSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
+import { isolatedGit } from "../git/run.ts";
 import { PassThrough } from "node:stream";
 // `ai-eng init` — one verb, two phases. Outside a repo: phase 1, the
 // machine (canon + mirrors). Inside a repo: both phases — first the canon (missing
@@ -42,8 +43,8 @@ type InitFlags = { yes?: boolean; global?: boolean; surface?: string[]; ci?: str
 /** Where the origin remote is hosted — a suggestion for the CI question, never a
  *  decision: a GitHub repository can build on Azure Pipelines and the other way round. */
 function detectedCiProvider(cwd: string): CiProvider {
-  const origin = spawnSync("git", ["-C", cwd, "remote", "get-url", "origin"], { encoding: "utf8" });
-  const url = (origin.stdout ?? "").trim();
+  const origin = isolatedGit(cwd, ["remote", "get-url", "origin"]);
+  const url = origin.stdout.trim();
   return /dev\.azure\.com|visualstudio\.com/.test(url) ? "azure-pipelines" : "github-actions";
 }
 
@@ -98,11 +99,11 @@ function scaffoldProject(surfaces: string[], ci: CiProvider, contract: PlanEntry
   // the one line that fixes it, and a value we set ourselves in an older release is
   // cleaned up because it IS ours. `--local` so an environment or global value is not
   // mistaken for this repo's. A path that merely contains "ai-eng" is still the user's.
-  const hooksPath = spawnSync("git", ["-C", cwd, "config", "--local", "--get", "core.hooksPath"], { encoding: "utf8" });
-  const hooksPathValue = (hooksPath.stdout ?? "").trim();
+  const hooksPath = isolatedGit(cwd, ["config", "--local", "--get", "core.hooksPath"]);
+  const hooksPathValue = hooksPath.stdout.trim();
   if (hooksPathValue.length > 0) {
     if (isLegacyHooksPath(hooksPathValue)) {
-      spawnSync("git", ["-C", cwd, "config", "--local", "--unset", "core.hooksPath"]);
+      isolatedGit(cwd, ["config", "--local", "--unset", "core.hooksPath"]);
       rows.push(ui.fileRow("updated", "core.hooksPath", `unset — was ${hooksPathValue}`));
     } else {
       rows.push({ mark: "warn", text: `core.hooksPath is yours (${hooksPathValue}): git will not read .git/hooks, so the ai-eng floor does not run. Keep it and call \`ai-eng git pre-commit\` from your hook, or unset it.` });
@@ -187,6 +188,8 @@ async function ensureRepo(
       return 0;
     }
     try {
+      // Not the isolated runner: this run creates the repository, and the person's
+      // init.defaultBranch is the branch they asked for here.
       execFileSync("git", ["init", "-q"], { cwd });
       ui.ok("git init -q");
     } catch {
@@ -341,8 +344,8 @@ async function scaffoldAndCarriers(
   if (agents !== undefined && existsSync(agentsPath) && readFileSync(agentsPath, "utf8") !== agents.ours) {
     let overwrite = false;
     if (flags.yes !== true) {
-      const lsFiles = spawnSync("git", ["-C", cwd, "ls-files", "--", "AGENTS.md"], { encoding: "utf8" });
-      const untrackedHint = lsFiles.status === 0 && (lsFiles.stdout ?? "").trim() === "" ? " Not in git: overwriting loses it for good." : "";
+      const lsFiles = isolatedGit(cwd, ["ls-files", "--", "AGENTS.md"]);
+      const untrackedHint = lsFiles.status === 0 && lsFiles.stdout.trim() === "" ? " Not in git: overwriting loses it for good." : "";
       overwrite = await confirmWithInput(`AGENTS.md already exists in this project.${untrackedHint} Overwrite it with the ai-engineering contract file?`, false);
     }
     contract = contract.filter((entry) => entry.path !== "AGENTS.md");
