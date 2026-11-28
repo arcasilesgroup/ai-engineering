@@ -126,12 +126,12 @@ SECURITY.md                    How to report a vulnerability
 CODE_OF_CONDUCT.md             Contributor Covenant: how we treat each other in issues, PRs and reviews
 LICENSE                        Apache-2.0: the terms this project ships under
 package.json                   Version, scripts, the two runtime dependencies, published files
-tsconfig.json                  Type checked paths: src and tests
+tsconfig.json                  Type checked paths: src, tests and scripts
 .gitattributes                 Keeps LF line endings on every checkout, Windows included
 .gitignore                     What git must never ship: build output, installs, local state
 .gitleaksrc.toml               The secret scan's rules: what gitleaks lets through
 .no-mistakes.yaml              Settings for the no-mistakes gate this repo runs on its own changes
-.snyk                          Snyk's exclusions: one named rule, for the offline eval scorer
+.snyk                          Snyk's two named code exclusions: the offline eval scorer and src/chain/mod.ts
 bunfig.toml                    Bun's runtime settings for this repo's scripts and tests
 bun.lock                       The dependency lockfile: one resolved version per package
 sonar-project.properties       SonarCloud scope and quality gate settings
