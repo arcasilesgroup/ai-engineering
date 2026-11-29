@@ -19,7 +19,7 @@ import {
 import { EXIT_STATUS_DEFAULT, isOurs, parseLock } from "../install.ts";
 import { SURFACES, machineCarrier, repoCarrier, carrierDefinition, carrierFiles, carrierPath, hookLauncher, isOnPath, surfaceEnforcement, surfaceStanding, type Surface } from "../surfaces/adapters.ts";
 import { machineStateUnavailable, readMachineState } from "../surfaces/machine-state.ts";
-import { hasWebFloorConfig, looksLikeFrontend, refuseText } from "./init-shared.ts";
+import { declaredScripts, hasWebFloorConfig, looksLikeFrontend, refuseText } from "./init-shared.ts";
 import { FLOOR_HOOKS } from "../floor/hooks.ts";
 import { VERSION, compareVersions } from "../version.ts";
 import { runChain } from "../chain/mod.ts";
@@ -441,11 +441,25 @@ function checkArch(root: string | null): CheckResult {
   return { name: "arch", status: "warn", detail: "no layer rules — run /ai-refresh-project to propose them" };
 }
 
+/** The scripts a project can declare to measure its rendered pages, in the gate's order. */
+const WEB_FLOOR_SCRIPTS = ["a11y", "web:floor", "web-floor"];
+
 function checkWebFloor(root: string | null): CheckResult {
-  // 9b. The floor is opt-in through the project's own config, and its CI job rides with
-  //     that file. A project that publishes pages is told about the opt-in; nothing else is.
+  // 9b. The floor is opt-in through the project's own config, and the CI job runs the same
+  //     command. A config with nothing that can run it is a warning, never a green row.
   if (!root) return { name: "web floor", status: "ok", detail: "no repo" };
-  if (hasWebFloorConfig(root)) return { name: "web floor", status: "ok", detail: "opted in with web-floor.config.*" };
+  const optedIn = hasWebFloorConfig(root);
+  const declared = declaredScripts(root).find((name) => WEB_FLOOR_SCRIPTS.includes(name));
+  if (optedIn && declared !== undefined) {
+    return { name: "web floor", status: "ok", detail: `opted in with web-floor.config.* and ${declared}` };
+  }
+  if (optedIn) {
+    return {
+      name: "web floor",
+      status: "warn",
+      detail: "web-floor.config.* exists but no a11y or web:floor script runs it — add the script that measures the built pages",
+    };
+  }
   if (!looksLikeFrontend(root)) return { name: "web floor", status: "ok", detail: "no frontend yet — the floor arrives with a page" };
   return {
     name: "web floor",

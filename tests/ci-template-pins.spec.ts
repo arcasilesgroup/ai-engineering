@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { ciEntries } from "../src/commands/init-shared.ts";
@@ -177,7 +177,8 @@ function gateOf(provider: Provider, root: string): string {
   return ciEntries(provider, root)[0]?.ours ?? "";
 }
 
-type GateJob = { steps?: Array<{ uses?: string }> };
+type GateStep = { name?: string; displayName?: string; uses?: string; run?: string; bash?: string };
+type GateJob = { steps?: GateStep[] };
 
 function parsedJobs(provider: Provider, gate: string): GateJob[] {
   const parsed = Bun.YAML.parse(gate) as { jobs?: Record<string, GateJob> | GateJob[] };
@@ -225,6 +226,72 @@ describe("the a11y job is generated only for a project that opted in", () => {
     const root = optedIn(null, "web-floor.config.ts");
     expect(jobsOf("github-actions", gateOf("github-actions", root))).toContain("a11y");
   });
+
+  test("only the names the engine can load opt in", () => {
+    for (const name of ["web-floor.config.json.example", "web-floor.config.mts", "web-floor.config.cjs"]) {
+      const root = project({ dependencies: { react: "19.0.0" } });
+      writeFileSync(join(root, name), "{}");
+      expect(jobsOf("github-actions", gateOf("github-actions", root)), name).not.toContain("a11y");
+    }
+  });
+});
+
+/** The floor step a generated gate runs, exactly as the gate declares it. */
+function floorCommand(provider: Provider, gate: string): string {
+  const steps = parsedJobs(provider, gate).flatMap((job) => job.steps ?? []);
+  const step = steps.find((candidate) => `${candidate.name ?? ""}${candidate.displayName ?? ""}`.includes("web floor"));
+  if (step === undefined) throw new Error("the gate declares no floor step");
+  return step.run ?? step.bash ?? "";
+}
+
+/** Run the gate's own floor step with a stand-in for `bunx`, so its outcome is observable. */
+function runFloorStep(
+  provider: Provider,
+  root: string,
+  bunxStatus: number,
+): { status: number | null; stdout: string; stderr: string; bunx: string } {
+  const stub = mkdtempSync(join(tmpdir(), "a11y-bunx-"));
+  scratchRoots.push(stub);
+  const log = join(stub, "bunx.log");
+  writeFileSync(join(stub, "bunx"), `#!/bin/sh\nprintf '%s\\n' "$*" >> "${log}"\nexit ${bunxStatus}\n`);
+  chmodSync(join(stub, "bunx"), 0o755);
+  const result = spawnSync("sh", ["-c", floorCommand(provider, gateOf(provider, root))], {
+    cwd: root,
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      PATH: `${stub}${delimiter}${dirname(process.execPath)}${delimiter}${process.env.PATH ?? ""}`,
+    },
+  });
+  return {
+    status: result.status,
+    stdout: result.stdout ?? "",
+    stderr: result.stderr ?? "",
+    bunx: existsSync(log) ? readFileSync(log, "utf8") : "",
+  };
+}
+
+describe("the generated floor step runs something, or fails naming the gap", () => {
+  for (const provider of ["github-actions", "azure-pipelines"] as const) {
+    test(`${provider}: the project's own script runs the floor`, () => {
+      const run = runFloorStep(provider, optedIn({ scripts: { "web:floor": "echo ran-the-floor" } }), 0);
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.stdout).toContain("ran-the-floor");
+      expect(run.bunx).toBe("");
+    });
+
+    test(`${provider}: the engine runs from the config when no script is declared`, () => {
+      const run = runFloorStep(provider, optedIn({ name: "site" }), 0);
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.bunx).toContain("@arcasiles/web-floor");
+    });
+
+    test(`${provider}: nothing to run fails, naming what is missing`, () => {
+      const run = runFloorStep(provider, optedIn(null), 1);
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain("no a11y or web:floor script is declared");
+    });
+  }
 });
 
 // The fix is only a fix if the release runs it. The command comes from the changesets/action

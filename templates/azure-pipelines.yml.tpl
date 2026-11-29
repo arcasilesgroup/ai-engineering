@@ -142,10 +142,21 @@ jobs:
           else echo "no package.json — the project brings its own runtime"; fi
         displayName: Dependencies (only when the project is a JavaScript one)
       # Chrome is preinstalled on ubuntu-latest, and the floor downloads no browser of its own.
+      # An opted-in project declares the script that measures it; without one the engine runs
+      # itself from the config. Nothing to run is a failure, never a green job.
       - bash: |
           set -euo pipefail
-          bun run --if-present a11y
-          bun run --if-present web:floor
-          bun run --if-present web-floor
-        displayName: a11y and the web floor — only when declared
+          declared=""
+          if [ -f package.json ]; then
+            declared="$(bun -e 'const scripts = require("./package.json").scripts ?? {}; process.stdout.write(["a11y", "web:floor", "web-floor"].find((name) => scripts[name]) ?? "")')"
+          fi
+          if [ -n "$declared" ]; then
+            echo "→ bun run $declared"
+            bun run "$declared"
+            exit 0
+          fi
+          if bunx @arcasiles/web-floor; then exit 0; fi
+          echo "web-floor: no a11y or web:floor script is declared and @arcasiles/web-floor could not run — add the script that measures the built pages" >&2
+          exit 1
+        displayName: The web floor — the project's script, or the engine itself
 # ai-eng:a11y-end

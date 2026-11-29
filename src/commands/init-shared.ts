@@ -152,13 +152,27 @@ export function looksLikeFrontend(root: string = repoTemplateRoot()): boolean {
   }
 }
 
+/** The names the engine loads (packages/web-floor/src/config.ts), and nothing else: an
+ *  example file or an extension it cannot import is not an opt-in. */
+const FLOOR_CONFIG_NAMES = new Set([
+  "web-floor.config.json",
+  "web-floor.config.js",
+  "web-floor.config.mjs",
+  "web-floor.config.ts",
+]);
+
 /** The explicit opt-in: the file that declares the base URL and the routes the floor measures. */
 export function hasWebFloorConfig(root: string = repoTemplateRoot()): boolean {
   try {
-    return readdirSync(root).some((name) => name.startsWith("web-floor.config."));
+    return readdirSync(root).some((name) => FLOOR_CONFIG_NAMES.has(name));
   } catch {
     return false;
   }
+}
+
+/** The script names a project declares in its manifest. */
+export function declaredScripts(root: string = repoTemplateRoot()): string[] {
+  return Object.keys(objectAt(manifestOf(root)["scripts"]));
 }
 
 /** Commands for the tree being governed. The default is this framework's own

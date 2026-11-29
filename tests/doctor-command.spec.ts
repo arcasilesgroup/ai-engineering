@@ -918,7 +918,7 @@ describe("doctor · arch", () => {
 });
 
 describe("doctor · the web floor", () => {
-  test("a project that publishes pages is told the floor is opt-in, and its config clears the warning", async () => {
+  test("the opt-in is the config, and it is only green once a script can run it", async () => {
     const { root } = sandbox();
     let run = await doctor();
     expect(row(run, "web floor")).toContain("✓");
@@ -933,8 +933,24 @@ describe("doctor · the web floor", () => {
 
     writeFileSync(join(root, "web-floor.config.json"), JSON.stringify({ base: "http://127.0.0.1:4399/", routes: ["/"] }));
     run = await doctor();
+    expect(row(run, "web floor")).toContain("▲");
+    expect(detail(run, "web floor")).toBe(
+      "web-floor.config.* exists but no a11y or web:floor script runs it — add the script that measures the built pages",
+    );
+
+    writeFileSync(join(root, "package.json"), JSON.stringify({ dependencies: { react: "19.0.0" }, scripts: { "web:floor": "web-floor" } }));
+    run = await doctor();
     expect(row(run, "web floor")).toContain("✓");
-    expect(detail(run, "web floor")).toBe("opted in with web-floor.config.*");
+    expect(detail(run, "web floor")).toBe("opted in with web-floor.config.* and web:floor");
+  });
+
+  test("a config the engine cannot load is not an opt-in", async () => {
+    const { root } = sandbox();
+    writeFileSync(join(root, "package.json"), JSON.stringify({ dependencies: { react: "19.0.0" } }));
+    writeFileSync(join(root, "web-floor.config.json.example"), "{}");
+    const run = await doctor();
+    expect(row(run, "web floor")).toContain("▲");
+    expect(detail(run, "web floor")).toContain("declares no web-floor.config.*");
   });
 
   test("a classic static-site config is the hint too", async () => {

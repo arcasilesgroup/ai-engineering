@@ -117,10 +117,21 @@ jobs:
           elif [ -f package.json ]; then echo "package.json without a bun lockfile — install with your own package manager step"
           else echo "no package.json — the project brings its own runtime"; fi
       # Chrome is preinstalled on ubuntu-latest, and the floor downloads no browser of its own.
-      - name: a11y and the web floor — only when declared
+      # An opted-in project declares the script that measures it; without one the engine runs
+      # itself from the config. Nothing to run is a failure, never a green job.
+      - name: The web floor — the project's script, or the engine itself
         run: |
           set -euo pipefail
-          bun run --if-present a11y
-          bun run --if-present web:floor
-          bun run --if-present web-floor
+          declared=""
+          if [ -f package.json ]; then
+            declared="$(bun -e 'const scripts = require("./package.json").scripts ?? {}; process.stdout.write(["a11y", "web:floor", "web-floor"].find((name) => scripts[name]) ?? "")')"
+          fi
+          if [ -n "$declared" ]; then
+            echo "→ bun run $declared"
+            bun run "$declared"
+            exit 0
+          fi
+          if bunx @arcasiles/web-floor; then exit 0; fi
+          echo "web-floor: no a11y or web:floor script is declared and @arcasiles/web-floor could not run — add the script that measures the built pages" >&2
+          exit 1
 # ai-eng:a11y-end

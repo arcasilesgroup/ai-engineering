@@ -37,6 +37,9 @@ and Python repository for a check about the web.
 - In a governed project, through the script the project declares in its `package.json` — the
   same seam as `typecheck`, `lint`, `test` and `arch`. The floor is opt-in: `ai-eng init`
   writes an `a11y` job into the generated gate only when the project declares a
-  `web-floor.config.*`, and every other project's CI stays byte for byte what it was.
+  `web-floor.config.*`, and every other project's CI stays byte for byte what it was. That
+  job runs the project's declared script, or the engine itself from the same config, and
+  fails with a message naming what is missing when neither can run — never green on nothing.
   `ai-eng doctor` names the opt-in when a project looks like a frontend (a rendering
-  dependency or a static site's config) and has no `web-floor.config.*` yet.
+  dependency or a static site's config) and has no `web-floor.config.*` yet, and warns when
+  the config exists but no `a11y` or `web:floor` script runs it.
