@@ -217,11 +217,11 @@ function boundedSubject(prefix: string, detail: string): string {
  *  its hooks ask a person, so a landing, an invalidation or a requested-changes commit can
  *  never be refused by the floor that writes it. One table, so the next generated commit
  *  starts from a bounded subject and a test can hold each one to the rule. */
-export const floorSubjects: Record<string, (detail: string) => string> = {
+export const floorSubjects = {
   merge: (branch: string) => boundedSubject("chore: merge ", branch),
   invalidateReview: (branch: string) => boundedSubject("chore: invalidate review ", branch),
   requestedChanges: (slug: string) => boundedSubject("chore: request changes ", slug),
-};
+} satisfies Record<string, (detail: string) => string>;
 
 /** commit-msg: convention + Receipt-Id trailer. No Override-Reason: the floor has no
  *  guard an override can excuse, so any stamped reason would be false history (T19). */
