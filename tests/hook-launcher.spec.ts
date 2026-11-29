@@ -163,8 +163,11 @@ describe("withLauncher — only the call is renamed", () => {
 
   // Judged by the status alone, so the child's output is dropped: on Linux Bun returns from
   // spawnSync only once the output pipes reach EOF, and this child's answer outlived them on
-  // ubuntu-latest (status null at the limit). The child's own limit stays under the test's
-  // budget, so a PowerShell that never answers fails here instead of timing the test out.
+  // ubuntu-latest (status null at the limit). The limits below are hang guards, not a speed
+  // assertion: a cold PowerShell start took 2.65 s on an idle runner and was still unanswered
+  // at 10 s on a contended one for this same commit, so a tight clock reports a slow machine as
+  // a wrong status. The child's limit stays under the test's, so a PowerShell that never answers
+  // is reported here instead of timing the test out.
   test("PowerShell exits 2 when the shim is not on PATH, so onFailure: block fires", () => {
     if (POWER_SHELL === null) return; // no PowerShell on this machine: nothing to observe
     const command = windowsEvents("settings.claude.json.tpl")["PreToolUse"]![0]!;
@@ -175,10 +178,12 @@ describe("withLauncher — only the call is renamed", () => {
       env: envWithPath(process.env, withoutShim),
       input: JSON.stringify({ tool_name: "Bash", tool_input: { command: "git commit --no-verify -m probe" } }),
       stdio: ["pipe", "ignore", "ignore"],
-      timeout: 10_000,
+      timeout: 90_000,
     });
-    expect(refused.status).toBe(2);
-  }, { timeout: 20_000 });
+    // A child Bun had to kill never answered, which is a machine too slow to observe, not a
+    // status: the signal in the message says which one happened.
+    expect({ status: refused.status, signal: refused.signal ?? null }).toEqual({ status: 2, signal: null });
+  }, { timeout: 120_000 });
 
   test("the same line in the POSIX shell keeps the chain's status, and a shim that cannot start never answers 0", () => {
     if (process.platform === "win32") return; // Git Bash and PowerShell are the Windows pair
