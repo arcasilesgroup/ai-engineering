@@ -340,7 +340,7 @@ export function missingPlanArtifacts(checkpoint: Checkpoint, repoPath: string): 
  *  does not; anything else shaped like a tag is reported instead of read as ordinary text. */
 const PARALLEL_TAG = /^\s*\[P\]\s*/i;
 const DEPENDS_ON_TAG = /^\s*\[depends-on:([^\]]*)\]\s*/i;
-const TAG_LIKE = /\[\s*(?:p|depends[-\s]?on)\b[^\]]*\]/i;
+const TAG_LIKE = /\[\s*(?:p|depends[-_.\s]?on)\b[^\]]*\]/i;
 
 interface TaskMarkers {
   parallel: boolean;

@@ -489,6 +489,8 @@ describe("task markers are checked against the plan, not believed", () => {
       "add the lexer [P]",
       "[P ] add the lexer",
       "[depends on: 1] add the lexer",
+      "[depends_on: 1] add the lexer",
+      "[depends.on: 1] add the lexer",
     ];
 
     for (const task of unread) {
