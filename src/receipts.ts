@@ -209,6 +209,28 @@ export function summarizeReceipts(dir?: string | null): ReceiptSummary {
   return summaryOf(tally);
 }
 
+/** Every receipt the store holds, unvalidated: the files are repo-controlled, so a reader
+ *  that prints anything checks each field's shape first. gc's own summary and ledger are
+ *  not receipts, and a torn write is data, not a crash. */
+export function readReceipts(dir: string): Receipt[] {
+  let names: string[] = [];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    /* no receipts yet */
+  }
+  const receipts: Receipt[] = [];
+  for (const name of names) {
+    if (!name.endsWith(".json") || name === "summary.json" || name === "denies.json") continue;
+    try {
+      receipts.push(JSON.parse(readFileSync(join(dir, name), "utf8")) as Receipt);
+    } catch {
+      /* torn */
+    }
+  }
+  return receipts;
+}
+
 function emptyTally(): ReceiptTally {
   return { total: 0, denies: 0, friction_calls: 0, friction_denies: 0, false_positives: 0, latencies: [], per: { per_guard: {}, per_tool: {}, per_surface: {} }, daily: {} };
 }

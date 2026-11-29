@@ -11,6 +11,7 @@ import {
 import { basename, dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { printable } from "../env.ts";
+import { floorSubjects } from "../floor/index.ts";
 import { assertCheckpointTransition, checkpointFileIdentity, parseCheckpoint, readCheckpoint, serializeCheckpoint, type Checkpoint, type CheckpointContext } from "../workflow/checkpoint.ts";
 import { resolveContext } from "./context.ts";
 import { MERGED_KEY } from "./lanes.ts";
@@ -361,7 +362,7 @@ function invalidateReview(repo: string, source: ReadySource, context: Checkpoint
     const cleanup = cleanupTemporary(repo, transaction, source.featureTip, source.featureTip);
     return `could not stage only ${source.checkpointPath}${writeError ? ` (${writeError})` : ""}${cleanup ? `; ${cleanup}` : ""}`;
   }
-  const committed = isolatedGit(transaction, ["commit", "-m", `chore(${source.branch}): invalidate stale review`], { env: identity });
+  const committed = isolatedGit(transaction, ["commit", "-m", floorSubjects.invalidateReview(source.branch)], { env: identity });
   const transition = fullCommit(transaction, "HEAD");
   const parents = transition === null ? null : mergeParents(repo, transition);
   const changed = transition === null
@@ -641,7 +642,7 @@ export function worktreeMerge(slug: string, cwd = process.cwd()): { code: number
     const cleanup = cleanupTemporary(repo, transaction, source.reviewedBase, source.featureTip);
     return { code: 1, out: "", err: `worktree merge: temporary merge tree or parent differs from the reviewed feature${cleanup ? `; ${cleanup}` : ""}; rerun \`ai-eng worktree merge ${slug}\` after review.\n` };
   }
-  const committed = isolatedGit(transaction, ["commit", "-m", `chore(${slug}): merge ${source.branch}`], { env: identity });
+  const committed = isolatedGit(transaction, ["commit", "-m", floorSubjects.merge(source.branch)], { env: identity });
   const mergeCommit = fullCommit(transaction, "HEAD");
   const parents = mergeCommit === null ? null : mergeParents(repo, mergeCommit);
   const committedTree = mergeCommit === null ? null : fullObject(repo, `${mergeCommit}^{tree}`);
