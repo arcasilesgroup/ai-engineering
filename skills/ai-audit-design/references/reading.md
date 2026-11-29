@@ -29,6 +29,11 @@ the reader saw it. The fix is a `font-display` and a size-adjusted fallback, not
 pass already skips, and nothing else. A 20px icon in a row of 20px icons is a real finding
 even when it looks tidy.
 
+**A link to a page the run was not asked to measure.** The floor never crawls: a same-origin
+link that lands on no page in the route list is reported, because the route list is the site
+it was asked to prove. If the page exists, name it in `web-floor.config.*`; if it does not,
+the link is broken.
+
 ## The shapes that are almost always real
 
 **Two containers in one row starting to read at different heights.** Bottom-anchored content

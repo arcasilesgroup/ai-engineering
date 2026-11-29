@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
+import { ciEntries, isFrontendProject } from "../src/commands/init-shared.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const TEMPLATE = resolve(ROOT, "templates/ci.yml.tpl");
@@ -147,6 +148,58 @@ describe("the version bump rewrites the template pins", () => {
     expect(run.status).toBe(2);
     expect(run.stderr).toContain(orphan);
     expect(run.stderr).toContain("AI_ENG_VERSION");
+  });
+});
+
+// The job that measures a rendered page is generated only for a project that renders one.
+// The bytes in tests/fixtures/ci are the gate ai-eng has already installed in every
+// non-frontend repository: update must never move them, so they are the contract here.
+type Provider = "github-actions" | "azure-pipelines";
+const BASE_GATES: Readonly<Record<Provider, string>> = {
+  "github-actions": resolve(ROOT, "tests/fixtures/ci/non-frontend-ci.yml"),
+  "azure-pipelines": resolve(ROOT, "tests/fixtures/ci/non-frontend-azure-pipelines.yml"),
+};
+
+function project(manifest: Record<string, unknown> | null): string {
+  const root = mkdtempSync(join(tmpdir(), "a11y-gate-"));
+  scratchRoots.push(root);
+  if (manifest !== null) writeFileSync(join(root, "package.json"), JSON.stringify(manifest));
+  return root;
+}
+
+function gateOf(provider: Provider, root: string): string {
+  return ciEntries(provider, root)[0]?.ours ?? "";
+}
+
+/** The jobs a YAML gate declares, through a parser rather than a search of its text. */
+function jobsOf(provider: Provider, gate: string): string[] {
+  if (provider === "azure-pipelines") return ((Bun.YAML.parse(gate) as { jobs?: Array<{ job: string }> }).jobs ?? []).map((job) => job.job);
+  return Object.keys((Bun.YAML.parse(gate) as { jobs?: Record<string, unknown> }).jobs ?? {});
+}
+
+describe("the a11y job lands only in a frontend project's gate", () => {
+  for (const provider of ["github-actions", "azure-pipelines"] as const) {
+    const base = readFileSync(BASE_GATES[provider], "utf8");
+    const withoutJob = jobsOf(provider, base);
+
+    test(`${provider}: a frontend project gets one more job, pinned like the rest`, () => {
+      const gate = gateOf(provider, project({ dependencies: { react: "19.0.0" } }));
+      expect(jobsOf(provider, gate)).toEqual([...withoutJob, "a11y"]);
+      const unpinned = gate.split("\n").filter((line) => line.includes("uses: ") && !/@[0-9a-f]{40}/.test(line));
+      expect(unpinned).toEqual([]);
+    });
+
+    test(`${provider}: a project that renders nothing keeps the bytes already installed`, () => {
+      expect(withoutPinValue(gateOf(provider, project(null)))).toBe(withoutPinValue(base));
+    });
+  }
+
+  test("the floor's own config names a frontend even with no framework in the manifest", () => {
+    const root = project({ dependencies: { express: "4.21.2" } });
+    expect(isFrontendProject(root)).toBe(false);
+    writeFileSync(join(root, "web-floor.config.ts"), "export default {};\n");
+    expect(isFrontendProject(root)).toBe(true);
+    expect(jobsOf("github-actions", gateOf("github-actions", root))).toContain("a11y");
   });
 });
 

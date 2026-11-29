@@ -3,14 +3,15 @@
 // the orchestrator and the tests cannot drift apart on the shape they exchange.
 
 /** One deterministic pass. A pass measures; it never judges whether a page is good. */
-export type CheckName = "alignment" | "axe" | "contrast" | "overlap" | "reflow" | "touch-target" | "vitals";
+export type CheckName = "alignment" | "axe" | "contrast" | "links" | "overlap" | "reflow" | "touch-target" | "vitals";
 
-export const CHECKS: readonly CheckName[] = ["alignment", "contrast", "overlap", "touch-target", "reflow", "vitals", "axe"];
+export const CHECKS: readonly CheckName[] = ["alignment", "contrast", "links", "overlap", "touch-target", "reflow", "vitals", "axe"];
 
 /** One line per pass, for `--help`: what it measures, never what it prefers. */
 export const CHECK_SUMMARY: Readonly<Record<CheckName, string>> = {
   alignment: "containers in one row start reading on the same line",
   contrast: "text against the ground actually painted behind it, sampled from a screenshot",
+  links: "same-origin links that land on no measured page, and anchors no element carries",
   overlap: "glyph rectangles of one element printed over another's",
   "touch-target": "controls smaller than the WCAG 2.5.8 minimum",
   reflow: "sideways scroll at 320px, with and without text spacing, and text clipped under overflow",
@@ -73,14 +74,6 @@ export interface FloorOptions {
 export interface FloorResult {
   readonly pages: readonly PageReport[];
   readonly findings: readonly Finding[];
-}
-
-/** A rectangle in CSS pixels, in document coordinates. */
-export interface Rect {
-  readonly x: number;
-  readonly y: number;
-  readonly w: number;
-  readonly h: number;
 }
 
 export const DEFAULT_WIDTHS: readonly number[] = [320, 390, 820, 1440];

@@ -1,7 +1,7 @@
 // Shared between init and update: the install entries for one surface set. One
 // definition — the payload init installs is exactly the payload update re-installs.
 
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { PlanEntry } from "../install.ts";
 import type { Row } from "../ui.ts";
@@ -93,6 +93,55 @@ function render(template: string, vars: Record<string, string>): string {
   return out;
 }
 
+function objectAt(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
+
+function manifestOf(root: string): Record<string, unknown> {
+  try {
+    return objectAt(JSON.parse(readFileSync(join(root, "package.json"), "utf8")));
+  } catch {
+    return {};
+  }
+}
+
+/** The packages that put a page in a browser. A project that declares one is a frontend. */
+const FRONTEND_PACKAGES = new Set([
+  "@angular/core",
+  "@builder.io/qwik",
+  "@remix-run/react",
+  "@sveltejs/kit",
+  "astro",
+  "gatsby",
+  "lit",
+  "next",
+  "nuxt",
+  "preact",
+  "react",
+  "react-dom",
+  "solid-js",
+  "svelte",
+  "vue",
+]);
+
+/** A project that renders in a browser: a UI framework in its manifest, or the floor's
+ *  own config — the file that declares the routes and viewports it measures. */
+export function isFrontendProject(root: string = repoTemplateRoot()): boolean {
+  const manifest = manifestOf(root);
+  const declared = ["dependencies", "devDependencies"].flatMap((field) => Object.keys(objectAt(manifest[field])));
+  if (declared.some((name) => FRONTEND_PACKAGES.has(name))) return true;
+  try {
+    return readdirSync(root).some((name) => name.startsWith("web-floor.config."));
+  } catch {
+    return false;
+  }
+}
+
+/** The script names a project declares in its manifest. */
+export function declaredScripts(root: string = repoTemplateRoot()): string[] {
+  return Object.keys(objectAt(manifestOf(root)["scripts"]));
+}
+
 /** Commands for the tree being governed. The default is this framework's own
  *  checkout, which is what the unit seam asserts. `init` passes the target cwd:
  *  a Python project must not inherit this repo's bun/oxlint line. */
@@ -144,16 +193,24 @@ export const AZURE_PORTAL_STEPS: Row[] = [
   { mark: "sub", text: "Repos → Branches → default branch → Branch policies → Build validation → this pipeline, Required" },
 ];
 
+/** The a11y/web-floor job is generated only for a project that renders in a browser:
+ *  every other project's gate stays byte-for-byte what it always was. */
+function ciGate(templateName: string, root: string): string {
+  const template = embeddedTemplate(templateName);
+  if (isFrontendProject(root)) return template.replace(/^# ai-eng:a11y-(?:start|end)\n/gm, "");
+  return template.replace(/^# ai-eng:a11y-start\n[\s\S]*?\n# ai-eng:a11y-end\n/m, "");
+}
+
 /** The merge gate for one CI provider. It belongs to the project, not to one editor:
  *  it once hung off the claude-code case, so choosing any other surface installed
  *  guards and adapters with no workflow at all, and nothing said so. */
-export function ciEntries(provider: CiProvider): PlanEntry[] {
-  if (provider === "github-actions") return [{ path: ".github/workflows/ai-eng-check.yml", ours: embeddedTemplate("ci.yml.tpl") }];
-  if (provider === "azure-pipelines") return [{ path: AZURE_PIPELINE_PATH, ours: embeddedTemplate("azure-pipelines.yml.tpl") }];
+export function ciEntries(provider: CiProvider, root: string = repoTemplateRoot()): PlanEntry[] {
+  if (provider === "github-actions") return [{ path: ".github/workflows/ai-eng-check.yml", ours: ciGate("ci.yml.tpl", root) }];
+  if (provider === "azure-pipelines") return [{ path: AZURE_PIPELINE_PATH, ours: ciGate("azure-pipelines.yml.tpl", root) }];
   return [];
 }
 
-export function planEntries(surfaces: string[], ci: CiProvider): PlanEntry[] {
+export function planEntries(surfaces: string[], ci: CiProvider, root: string = repoTemplateRoot()): PlanEntry[] {
   return [
     { path: ".ai-engineering/overrides.toml", ours: embeddedTemplate("overrides.toml.tpl") },
     {
@@ -166,7 +223,7 @@ export function planEntries(surfaces: string[], ci: CiProvider): PlanEntry[] {
     // A review report quotes the vulnerable code it found, and templates/gitignore.tpl is the
     // person's file once init has written it: the folder ignores itself instead.
     { path: ".ai-engineering/reviews/.gitignore", ours: "*\n" },
-    ...ciEntries(ci),
+    ...ciEntries(ci, root),
     ...gitHookEntries(),
     ...surfaces.flatMap(surfaceEntries),
   ];

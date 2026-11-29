@@ -31,11 +31,14 @@ function groundUnder(
   topInDocument: number,
   scale: number,
 ): Channels | null {
-  const left = Math.round(run.box.x * scale);
-  const right = Math.round((run.box.x + run.box.w) * scale);
-  const top = Math.round((run.box.y - topInDocument) * scale);
-  const bottom = Math.round((run.box.y - topInDocument + run.box.h) * scale);
-  if (right - left < 4 || bottom - top < 4 || top < 0) return null;
+  // The crop is intersected with the bitmap: a run can cross the band the screenshot
+  // covers, and a page that scrolls sideways puts part of its text past the viewport.
+  // Reading outside would invent black ground or wrap into the next row.
+  const left = Math.max(0, Math.round(run.box.x * scale));
+  const right = Math.min(bitmap.width, Math.round((run.box.x + run.box.w) * scale));
+  const top = Math.max(0, Math.round((run.box.y - topInDocument) * scale));
+  const bottom = Math.min(bitmap.height, Math.round((run.box.y - topInDocument + run.box.h) * scale));
+  if (right - left < 4 || bottom - top < 4) return null;
 
   const counts = new Map<number, number>();
   let total = 0;

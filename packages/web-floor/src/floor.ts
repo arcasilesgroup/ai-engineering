@@ -8,7 +8,7 @@ import { axeSource, openBrowser } from "./browser.ts";
 import { collectLayout, type LayoutData, type RunRow } from "./collect.ts";
 import { contrastFindings } from "./contrast.ts";
 import { decodePng } from "./png.ts";
-import { alignmentFindings, overlapFindings, reflowFindings, targetFindings } from "./rules.ts";
+import { alignmentFindings, linkFindings, overlapFindings, pageKey, reflowFindings, targetFindings } from "./rules.ts";
 import {
   CHECKS,
   DEFAULT_TARGET_SIZE,
@@ -42,6 +42,8 @@ interface Settings {
   readonly targetSize: number;
   readonly contrastLevel: "aa" | "aaa";
   readonly axe: string | null;
+  /** The pages this run measures: a same-origin link to anything else is broken. */
+  readonly audited: ReadonlySet<string>;
 }
 
 function anchors(data: LayoutData): TextAnchor[] {
@@ -112,7 +114,7 @@ async function walk(page: Page): Promise<void> {
 /** Paint-only: the boxes and coordinates stay, the glyphs stop covering the ground. */
 async function hideGlyphPaint(page: Page): Promise<void> {
   await page.evaluate(() => {
-    for (const element of document.querySelectorAll("body *")) {
+    for (const element of [document.body, ...document.querySelectorAll("body *")]) {
       const own = [...element.childNodes].some((node) => node.nodeType === 3 && (node.textContent ?? "").trim().length > 1);
       if (!own || !(element instanceof HTMLElement)) continue;
       element.style.setProperty("-webkit-text-fill-color", "transparent", "important");
@@ -129,7 +131,7 @@ async function hideGlyphPaint(page: Page): Promise<void> {
  */
 async function hidePinned(page: Page): Promise<void> {
   await page.evaluate(() => {
-    for (const element of document.querySelectorAll("body *")) {
+    for (const element of [document.body, ...document.querySelectorAll("body *")]) {
       if (!(element instanceof HTMLElement)) continue;
       const position = getComputedStyle(element).position;
       if (position === "fixed") element.style.setProperty("visibility", "hidden", "important");
@@ -180,7 +182,6 @@ async function measurePage(browser: Browser, target: FloorTarget, width: number,
   const page = await open(browser, target, width);
   const where = { page: target.label, width };
   try {
-    await page.addInitScript(VITALS_INIT);
     await settle(page);
     const vitals = await readVitals(page);
     await walk(page);
@@ -190,6 +191,7 @@ async function measurePage(browser: Browser, target: FloorTarget, width: number,
     if (settings.checks.has("overlap")) findings.push(...overlapFindings(data, where));
     if (settings.checks.has("touch-target")) findings.push(...targetFindings(data, where, settings.targetSize));
     if (settings.checks.has("alignment")) findings.push(...alignmentFindings(data, where));
+    if (settings.checks.has("links")) findings.push(...linkFindings(data, settings.audited, where));
     if (settings.checks.has("vitals")) findings.push(...vitalsFindings(vitals, where));
     if (settings.checks.has("axe") && settings.axe) {
       findings.push(...(await axeFindings(page, settings.axe, { ...where, forcedColours: false })));
@@ -242,6 +244,7 @@ export async function runFloor(options: FloorOptions): Promise<FloorResult> {
     targetSize: options.targetSize ?? DEFAULT_TARGET_SIZE,
     contrastLevel: options.contrastLevel ?? "aa",
     axe: checks.has("axe") ? axeSource() : null,
+    audited: new Set(options.targets.map((target) => pageKey(target.url))),
   };
   if (options.targets.length === 0) throw new Error("no page to measure");
   if (options.widths.length === 0) throw new Error("no width to measure at");

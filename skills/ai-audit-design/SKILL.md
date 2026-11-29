@@ -64,6 +64,10 @@ differing across a row.
 spacing; and horizontal clipping under `overflow: hidden`, which never makes a document
 scroll and so hides from the sideways check.
 
+**links** — every same-origin page link, resolved against the pages this run measures, and
+every fragment, resolved against the ids of the page it names. Another origin is never
+fetched: the floor measures what it was given, and an external link is not its business.
+
 **vitals** — cumulative layout shift for the load, and the one Core Web Vital a shared runner
 measures the same way twice. LCP is printed and never gated: a runner's CPU jitter makes a
 millisecond budget red on Tuesday and green on Wednesday.

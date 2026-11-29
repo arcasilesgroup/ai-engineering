@@ -20,6 +20,71 @@ export function overlapFindings(data: LayoutData, where: Where): Finding[] {
   }));
 }
 
+/** A URL without the parts that do not name a page: the query, the fragment, the
+ *  trailing slash, and the `index.html` that sits in the directory it names. */
+export function pageKey(url: string): string {
+  const parsed = new URL(url);
+  const path = parsed.pathname.replace(/\/index\.html?$/i, "/").replace(/\/+$/, "");
+  return `${parsed.origin}${path}`;
+}
+
+/** A link that names a page rather than an asset, and that the floor can resolve. */
+function isPageLink(target: URL): boolean {
+  if (!/^(?:https?|file):$/.test(target.protocol)) return false;
+  const name = target.pathname.slice(target.pathname.lastIndexOf("/") + 1);
+  return name === "" || !name.includes(".") || /\.html?$/i.test(name);
+}
+
+function hashNames(hash: string): string[] {
+  const name = hash.slice(1);
+  try {
+    const decoded = decodeURIComponent(name);
+    return decoded === name ? [name] : [name, decoded];
+  } catch {
+    return [name];
+  }
+}
+
+/**
+ * Broken links: a same-origin page link that lands on no page this run measures, and a
+ * fragment no element on the page carries. Another origin is never fetched — the floor
+ * measures the pages it was given, and nothing else.
+ */
+export function linkFindings(data: LayoutData, audited: ReadonlySet<string>, where: Where): Finding[] {
+  const findings: Finding[] = [];
+  const here = new URL(data.url);
+  const own = pageKey(data.url);
+  const anchors = new Set(data.ids);
+  for (const link of data.links) {
+    let target: URL;
+    try {
+      target = new URL(link.url);
+    } catch {
+      continue;
+    }
+    if (!isPageLink(target) || target.origin !== here.origin) continue;
+    const key = pageKey(link.url);
+    if (key !== own && !audited.has(key)) {
+      findings.push({
+        check: "links",
+        page: where.page,
+        width: where.width,
+        message: `${link.selector} links to "${link.href}", which is not one of the pages this run measures`,
+      });
+      continue;
+    }
+    if (key === own && target.hash.length > 1 && !hashNames(target.hash).some((name) => anchors.has(name))) {
+      findings.push({
+        check: "links",
+        page: where.page,
+        width: where.width,
+        message: `${link.selector} links to "${link.href}", and no element on this page carries that anchor`,
+      });
+    }
+  }
+  return findings;
+}
+
 /** Controls a finger cannot hit, named with the box it actually got. */
 export function targetFindings(data: LayoutData, where: Where, targetSize: number): Finding[] {
   return data.smallTargets.map((row) => ({

@@ -917,6 +917,31 @@ describe("doctor · arch", () => {
   });
 });
 
+describe("doctor · the web floor", () => {
+  test("a frontend project declares its own measurement script, and doctor says so when it does not", async () => {
+    const { root } = sandbox();
+    let run = await doctor();
+    expect(row(run, "web floor")).toContain("✓");
+    expect(detail(run, "web floor")).toBe("no frontend yet — the floor arrives with a page");
+
+    writeFileSync(join(root, "package.json"), JSON.stringify({ dependencies: { react: "19.0.0" } }));
+    run = await doctor();
+    expect(row(run, "web floor")).toContain("▲");
+    expect(detail(run, "web floor")).toBe("a frontend project declares no a11y or web:floor script — add one that measures the built pages");
+
+    writeFileSync(join(root, "package.json"), JSON.stringify({ dependencies: { react: "19.0.0" }, scripts: { "web:floor": "web-floor --dir dist" } }));
+    run = await doctor();
+    expect(row(run, "web floor")).toContain("✓");
+    expect(detail(run, "web floor")).toBe("declared as web:floor");
+  });
+
+  test("a repository that renders nothing is held to nothing", async () => {
+    const { root } = sandbox();
+    writeFileSync(join(root, "package.json"), JSON.stringify({ dependencies: { express: "4.21.2" }, scripts: { test: "node test.js" } }));
+    expect(detail(await doctor(), "web floor")).toBe("no frontend yet — the floor arrives with a page");
+  });
+});
+
 describe("doctor · surface carriers", () => {
   test("a core machine carrier missing is a FAIL; the bytes this binary ships are ok", async () => {
     const { home } = sandbox();

@@ -90,7 +90,7 @@ function swapGate(root: string, next: CiProvider): ui.Row[] {
   const rows: ui.Row[] = [];
   const lockPath = join(root, ".ai-engineering", "ai-eng.lock");
   const lock: Lock | null = existsSync(lockPath) ? parseLock(readFileSync(lockPath, "utf8")) : null;
-  const entries = ciEntries(next);
+  const entries = ciEntries(next, root);
   const report = install(root, entries, (path) => {
     const recorded = lock?.assets[path];
     return recorded ? `sha256:${recorded}` : null;
@@ -100,7 +100,7 @@ function swapGate(root: string, next: CiProvider): ui.Row[] {
   for (const path of report.yours) rows.push({ mark: "warn", text: `${path} kept`, dim: "already here and not written by ai-eng — yours; no ai-eng gate was written" });
   for (const refused of report.refused) rows.push(installLineRow(refuseLine(refused)));
 
-  const others: PlanEntry[] = CI_PROVIDERS.filter((provider) => provider !== next).flatMap(ciEntries);
+  const others: PlanEntry[] = CI_PROVIDERS.filter((provider) => provider !== next).flatMap((provider) => ciEntries(provider, root));
   // Without a lock, only bytes identical to ai-eng's say a file is ai-eng's.
   const assets = lock?.assets ?? Object.fromEntries(others.map((entry) => [entry.path, sha256(entry.ours)]));
   const retiring = others.map((entry) => entry.path).filter((path) => {

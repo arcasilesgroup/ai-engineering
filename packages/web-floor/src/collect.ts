@@ -67,7 +67,16 @@ export interface ClippedRow {
   readonly visible: number;
 }
 
+export interface LinkRow {
+  readonly selector: string;
+  /** The attribute as the page wrote it, for the finding to quote. */
+  readonly href: string;
+  /** The same link resolved against the page's own base: absolute, fragment included. */
+  readonly url: string;
+}
+
 export interface LayoutData {
+  readonly url: string;
   readonly viewportWidth: number;
   readonly scrollWidth: number;
   readonly runs: readonly RunRow[];
@@ -75,6 +84,8 @@ export interface LayoutData {
   readonly smallTargets: readonly SmallTargetRow[];
   readonly misalignedRows: readonly RowRow[];
   readonly clipped: readonly ClippedRow[];
+  readonly links: readonly LinkRow[];
+  readonly ids: readonly string[];
 }
 
 export interface CollectSettings {
@@ -192,8 +203,10 @@ const COLLECT = (settings: CollectSettings): LayoutData => {
     return lines;
   };
 
+  const walkedElements: Element[] = [document.body, ...document.querySelectorAll("body *")];
+
   const runs: RunRow[] = [];
-  for (const element of document.querySelectorAll("body *")) {
+  for (const element of walkedElements) {
     if (runs.length >= maxTextRuns) break;
     if (isDecorative(element) || !isShown(element) || !ownText(element)) continue;
     const lines = linesOf(element);
@@ -269,7 +282,9 @@ const COLLECT = (settings: CollectSettings): LayoutData => {
   const controls = "a[href],button,summary,[role=button],input,select,textarea,label[for]";
   for (const element of document.querySelectorAll(controls)) {
     if (!isShown(element)) continue;
-    if (element.closest("p, li, blockquote, dd, figcaption, .prose")) continue;
+    // WCAG 2.5.8 exempts a target inline in a sentence: its size is the line of words
+    // around it. A block, flex or inline-block control is its own target and is measured.
+    if (getComputedStyle(element).display === "inline") continue;
     const box = element.getBoundingClientRect();
     let width = box.width;
     let height = box.height;
@@ -302,14 +317,18 @@ const COLLECT = (settings: CollectSettings): LayoutData => {
   // containers sit in one row, those numbers have to agree or the row reads ragged.
   const firstInkTop = (element: Element, top: number): number | null => {
     let least = Number.POSITIVE_INFINITY;
+    const consider = (node: Element): void => {
+      const style = getComputedStyle(node);
+      if (style.userSelect === "none" || style.pointerEvents === "none") return;
+      for (const line of linesOf(node)) least = Math.min(least, line.y);
+      if (/^(IMG|SVG|VIDEO|CANVAS|PICTURE)$/.test(node.tagName)) {
+        least = Math.min(least, node.getBoundingClientRect().top + scrollY);
+      }
+    };
+    if (!isDecorative(element)) consider(element);
     for (const run of element.querySelectorAll("*")) {
       if (isDecorative(run) || !isShown(run)) continue;
-      const style = getComputedStyle(run);
-      if (style.userSelect === "none" || style.pointerEvents === "none") continue;
-      for (const line of linesOf(run)) least = Math.min(least, line.y);
-      if (/^(IMG|SVG|VIDEO|CANVAS|PICTURE)$/.test(run.tagName)) {
-        least = Math.min(least, run.getBoundingClientRect().top + scrollY);
-      }
+      consider(run);
     }
     return least === Number.POSITIVE_INFINITY ? null : least - top;
   };
@@ -318,7 +337,7 @@ const COLLECT = (settings: CollectSettings): LayoutData => {
     `${element.tagName}|${typeof element.className === "string" ? element.className.trim().split(/\s+/).sort().join(".") : ""}`;
 
   const misalignedRows: RowRow[] = [];
-  for (const parent of document.querySelectorAll("body *")) {
+  for (const parent of walkedElements) {
     if (!isShown(parent)) continue;
     const children = [...parent.children].filter(isShown);
     if (children.length < 2) continue;
@@ -372,7 +391,7 @@ const COLLECT = (settings: CollectSettings): LayoutData => {
   // overflow is not measured: a box that crops a picture on purpose is far more common
   // than one that crops a line of text, and a finding nobody trusts is worse than none.
   const clipped: ClippedRow[] = [];
-  for (const element of document.querySelectorAll("body *")) {
+  for (const element of walkedElements) {
     const style = getComputedStyle(element);
     if (style.overflowX !== "hidden" && style.overflowX !== "clip") continue;
     if (!isShown(element) || isDecorative(element)) continue;
@@ -381,7 +400,27 @@ const COLLECT = (settings: CollectSettings): LayoutData => {
     if (hidden > 1) clipped.push({ selector: labelOf(element), hidden, visible: element.clientWidth });
   }
 
+  /* links and anchors ----------------------------------------------------- */
+  // Only what the browser itself resolved: a fragment is checked against this page,
+  // and the caller checks a page link against the pages it was asked to measure.
+  const links: LinkRow[] = [];
+  for (const element of document.querySelectorAll("a[href], area[href]")) {
+    if (isDecorative(element) || !isShown(element)) continue;
+    links.push({
+      selector: labelOf(element),
+      href: element.getAttribute("href") ?? "",
+      url: (element as HTMLAnchorElement | HTMLAreaElement).href,
+    });
+  }
+  const ids: string[] = [];
+  for (const element of document.querySelectorAll("[id]")) if (element.id !== "") ids.push(element.id);
+  for (const anchor of document.querySelectorAll("a[name]")) {
+    const name = anchor.getAttribute("name") ?? "";
+    if (name !== "") ids.push(name);
+  }
+
   return {
+    url: location.href,
     viewportWidth,
     scrollWidth: documentElement.scrollWidth,
     runs,
@@ -389,6 +428,8 @@ const COLLECT = (settings: CollectSettings): LayoutData => {
     smallTargets,
     misalignedRows,
     clipped,
+    links,
+    ids,
   };
 };
 

@@ -4,13 +4,14 @@
 //
 // The rules the template must satisfy live here rather than in a proof script: this
 // file runs on every push through `bun test`, and scripts/proof-installed-ci.sh proves
-// (P2) that what `init` installs is byte-identical to templates/ci.yml.tpl.
+// (P2) that what `init` installs is the template with the conditional a11y job removed for
+// a project that renders no page — the same bytes every non-frontend repo already carries.
 import { test, expect, beforeAll, afterAll } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { hasAdapter } from "../src/commands/init-shared.ts";
+import { ciEntries, hasAdapter } from "../src/commands/init-shared.ts";
 import { SURFACES, surfaceCanGovern } from "../src/surfaces/adapters.ts";
 
 const WORKFLOW = ".github/workflows/ai-eng-check.yml";
@@ -74,7 +75,7 @@ test("--ci azure-pipelines installs the Azure gate, byte-identical to its templa
   const dir = join(sandbox, "repos", "ci-azure");
   const run = init("claude-code", dir, ["--ci", "azure-pipelines"]);
   expect(run.status, run.stderr).toBe(0);
-  expect(readFileSync(join(dir, PIPELINE), "utf8")).toBe(readFileSync(AZURE_TEMPLATE, "utf8"));
+  expect(readFileSync(join(dir, PIPELINE), "utf8")).toBe(ciEntries("azure-pipelines", dir)[0]?.ours ?? "");
   expect(existsSync(join(dir, WORKFLOW))).toBe(false);
   expect(readFileSync(join(dir, ".ai-engineering", "config.toml"), "utf8")).toContain('provider = "azure-pipelines"');
 });
@@ -111,7 +112,7 @@ test("the Azure template parses, runs on push, and pins what the GitHub one pins
   const github = readFileSync(TEMPLATE, "utf8");
   const parsed = Bun.YAML.parse(azure) as { trigger?: unknown; jobs?: Array<{ job: string }> };
   expect(parsed.trigger).toBeDefined();
-  expect((parsed.jobs ?? []).map((job) => job.job)).toEqual(["check", "security"]);
+  expect((parsed.jobs ?? []).map((job) => job.job)).toEqual(["check", "security", "a11y"]);
   // No marketplace task: a task version floats, and an organization may not allow it.
   expect(azure).not.toMatch(/^\s*-?\s*task:/m);
   expect(azure).not.toMatch(/--source-ref\s+\S/);

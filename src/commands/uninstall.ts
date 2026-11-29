@@ -63,9 +63,9 @@ function readAssetsFromLock(
     // Every provider's gate, not only the declared one: config.toml may already be gone,
     // and a file is swept only when its bytes are still exactly ai-eng's.
     // The declared provider still renders config.toml's bytes, so an untouched one matches.
-    const everyGate = CI_PROVIDERS.flatMap(ciEntries);
+    const everyGate = CI_PROVIDERS.flatMap((provider) => ciEntries(provider, root));
     const declaredCi = ciProvider(root);
-    const shipped = planEntries(declared, typeof declaredCi === "string" ? declaredCi : "none");
+    const shipped = planEntries(declared, typeof declaredCi === "string" ? declaredCi : "none", root);
     assets = Object.fromEntries(
       [...shipped, ...everyGate].map((entry) => [entry.path, sha256(entry.ours)]),
     );

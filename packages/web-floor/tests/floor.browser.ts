@@ -48,7 +48,7 @@ function soundPage(): string {
 </style>
 </head>
 <body>
-<main>
+<main id="top">
   <h1>Reading the floor</h1>
   <p class="lead">A stylesheet is a claim. The painted pixel is the evidence.</p>
   <div class="cards">
@@ -86,6 +86,14 @@ const DEFECTS: Readonly<Record<string, { edit: (page: string) => string; check: 
       ),
     check: "overlap",
   },
+  "anchor.html": {
+    edit: (page) => page.replace('href="#top"', 'href="#nowhere"'),
+    check: "links",
+  },
+  "link.html": {
+    edit: (page) => page.replace('href="#top"', 'href="missing.html"'),
+    check: "links",
+  },
   "vitals.html": {
     edit: (page) =>
       page.replace(
@@ -96,6 +104,18 @@ const DEFECTS: Readonly<Record<string, { edit: (page: string) => string; check: 
     check: "vitals",
   },
 };
+
+/**
+ * The sound page with one run of text placed across the 900px band boundary the contrast
+ * pass screenshots in. The crop has to be clamped to the capture, or the rows below it
+ * read as black ground and readable text is reported as failing.
+ */
+function tallPage(): string {
+  return soundPage().replace(
+    "</main>",
+    '<p style="position: absolute; top: 890px; left: 24px; margin: 0; background: #ffffff">Straddling the band</p>\n</main>',
+  );
+}
 
 const AXE_DEFECT = {
   name: "axe.html",
@@ -163,6 +183,14 @@ describe("each defect fires, and nothing else fires with it", () => {
   }
 });
 
+describe("a page measured across a band boundary", () => {
+  test("the crop is clamped to the capture, so readable text is not read against black", async () => {
+    writeFileSync(join(root, "tall.html"), tallPage());
+    const result = await runFloor({ targets: [target("tall.html")], widths: [390], checks: ["contrast", "links"] });
+    expect(result.findings).toEqual([]);
+  }, 180_000);
+});
+
 describe("what each finding says", () => {
   test("misalignment names both containers and the gap between them", () => {
     const [finding] = broken.get("misaligned.html") ?? [];
@@ -195,6 +223,18 @@ describe("what each finding says", () => {
   test("layout shift reports the number during load", () => {
     const [finding] = broken.get("vitals.html") ?? [];
     expect(finding?.message).toMatch(/cumulative layout shift is \d+\.\d+ during load; the floor is 0/);
+  });
+
+  test("a broken anchor names the link and says no element carries it", () => {
+    const [finding] = broken.get("anchor.html") ?? [];
+    expect(finding?.message).toContain('links to "#nowhere"');
+    expect(finding?.message).toContain("no element on this page carries that anchor");
+  });
+
+  test("a link to a page the run does not measure names the link and the page", () => {
+    const [finding] = broken.get("link.html") ?? [];
+    expect(finding?.message).toContain('links to "missing.html"');
+    expect(finding?.message).toContain("which is not one of the pages this run measures");
   });
 
   test("every accessibility finding names the rule and the node", () => {

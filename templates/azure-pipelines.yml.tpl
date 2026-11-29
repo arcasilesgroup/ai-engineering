@@ -123,3 +123,29 @@ jobs:
           tar -xzf trivy.tgz trivy
           ./trivy fs --scanners vuln,misconfig --severity HIGH,CRITICAL --exit-code 1 --quiet .
         displayName: trivy (version + sha256)
+# ai-eng:a11y-start
+
+  - job: a11y
+    pool:
+      vmImage: ubuntu-latest
+    steps:
+      - checkout: self
+      - bash: |
+          set -euo pipefail
+          npm install -g --prefix "$HOME/.local" bun@1.4.4
+          echo "##vso[task.prependpath]$HOME/.local/bin"
+        displayName: Bun (from npm, version-pinned)
+      - bash: |
+          set -euo pipefail
+          if [ -f bun.lock ] || [ -f bun.lockb ]; then bun install --frozen-lockfile
+          elif [ -f package.json ]; then echo "package.json without a bun lockfile — install with your own package manager step"
+          else echo "no package.json — the project brings its own runtime"; fi
+        displayName: Dependencies (only when the project is a JavaScript one)
+      # Chrome is preinstalled on ubuntu-latest, and the floor downloads no browser of its own.
+      - bash: |
+          set -euo pipefail
+          bun run --if-present a11y
+          bun run --if-present web:floor
+          bun run --if-present web-floor
+        displayName: a11y and the web floor — only when declared
+# ai-eng:a11y-end

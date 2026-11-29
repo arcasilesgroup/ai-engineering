@@ -20,6 +20,7 @@ floor it missed.
 | Pass | What it measures | Floor |
 |---|---|---|
 | `contrast` | text against the ground actually painted behind it, sampled from a screenshot taken with the glyphs made transparent | WCAG 2.2 AA: 4.5:1, or 3:1 when large (`--aaa` asks 7:1) |
+| `links` | every same-origin page link and fragment, resolved against the pages this run measures; another origin is never fetched | every same-origin page link lands on a measured page, and every fragment on an id that page carries |
 | `overlap` | glyph rectangles of one run printed over another's | none: any shared paper is a finding |
 | `touch-target` | the box a finger actually gets, stretched links included, inline text links exempt | WCAG 2.5.8: 24×24 CSS px (`--target`) |
 | `alignment` | like containers in one row, by where their first ink starts relative to their own top edge | 1px of tolerance across a row |
@@ -65,10 +66,11 @@ bun run web-floor:test     # from the repository root
 ```
 
 The suite measures one sound fixture page and one page per defect — a misaligned row, a small
-touch target, low contrast, overlapping text, a layout shift, an image with no alt — through the
-package's own interface in a real browser. Each defect page is the sound page with exactly one
-edit, so a passing run proves the defect fires and that nothing else fired with it. Not part of
-`bun test`: that suite has to pass on a machine with no Chrome.
+touch target, low contrast, overlapping text, a layout shift, an image with no alt, a broken
+fragment and a link to a page the run does not measure — through the package's own interface
+in a real browser. Each defect page is the sound page with exactly one edit, so a passing run
+proves the defect fires and that nothing else fired with it. Not part of `bun test`: that
+suite has to pass on a machine with no Chrome.
 
 ## Licence
 
