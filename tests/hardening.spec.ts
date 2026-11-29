@@ -582,19 +582,19 @@ describe("loop counts failures from OpenCode, OMP, and Pi without firing on non-
   test("five string or structured failures deny the next call; non-error outputs pass", () => {
     const failCmd = "bun run hardening-loop-fail-" + Math.random().toString(16).slice(2);
     const stringFail = { _event: "PostToolUse", tool_name: "Bash", tool_input: { command: failCmd }, tool_response: "{\"isError\":true}" };
-    for (let n = 0; n < 5; n += 1) runLoopGuard(stringFail, false);
-    expect(runLoopGuard({ _event: "PreToolUse", tool_name: "Bash", tool_input: { command: failCmd + " --next" } }, false)?.deny).toBe(true);
+    for (let n = 0; n < 5; n += 1) runLoopGuard(stringFail);
+    expect(runLoopGuard({ _event: "PreToolUse", tool_name: "Bash", tool_input: { command: failCmd + " --next" } })?.deny).toBe(true);
 
     const pluginCmd = "bun run hardening-loop-plugin-" + Math.random().toString(16).slice(2);
     const pluginFail = { _event: "PostToolUse", tool_name: "Bash", tool_input: { command: pluginCmd }, tool_response: { text: "command failed", isError: true } };
-    for (let n = 0; n < 5; n += 1) runLoopGuard(pluginFail, false);
-    expect(runLoopGuard({ _event: "PreToolUse", tool_name: "Bash", tool_input: { command: pluginCmd + " --next" } }, false)?.deny).toBe(true);
+    for (let n = 0; n < 5; n += 1) runLoopGuard(pluginFail);
+    expect(runLoopGuard({ _event: "PreToolUse", tool_name: "Bash", tool_input: { command: pluginCmd + " --next" } })?.deny).toBe(true);
 
     // Benign: five passing runs (even with the word "error" in text) never trigger the failure arm.
     const okCmd = "bun run hardening-loop-ok-" + Math.random().toString(16).slice(2);
     const pluginOk = { _event: "PostToolUse", tool_name: "Bash", tool_input: { command: okCmd }, tool_response: { text: "0 error(s)", isError: false } };
-    for (let n = 0; n < 5; n += 1) runLoopGuard(pluginOk, false);
-    expect(runLoopGuard({ _event: "PreToolUse", tool_name: "Bash", tool_input: { command: okCmd + " --next" } }, false)).toBeUndefined();
+    for (let n = 0; n < 5; n += 1) runLoopGuard(pluginOk);
+    expect(runLoopGuard({ _event: "PreToolUse", tool_name: "Bash", tool_input: { command: okCmd + " --next" } })).toBeUndefined();
   });
 
   // Each plugin template runs as the host loads it, against a chain that is only the loop
@@ -623,7 +623,7 @@ export function chain(event: string, payload: Record<string, unknown>) {
   if (event === "PostToolUse" && typeof response?.text === "string" && response.text.includes("leak-marker")) {
     return { action: "deny", by: "injection", reason: "the tool returned content carrying instructions addressed to you" };
   }
-  const verdict = runLoopGuard({ _event: event, ...payload } as never, false);
+  const verdict = runLoopGuard({ _event: event, ...payload } as never);
   return verdict?.deny ? { action: "deny", by: "loop", reason: verdict.reason } : { action: "allow" };
 }
 `,

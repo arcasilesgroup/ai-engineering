@@ -845,7 +845,7 @@ describe("doctor · receipts and overrides", () => {
     run = await doctor();
     expect(row(run, "overrides")).toContain("▲");
     expect(detail(run, "overrides")).toContain("no-verify — migration window (expires in ");
-    expect(detail(run, "overrides")).toContain("loop — long refactor (no expiry — add an until)");
+    expect(detail(run, "overrides")).toContain("loop — long refactor (refused: no until date — add an until)");
     expect(detail(run, "overrides")).toContain(`injection — expired ${past} → remove it from .ai-engineering/overrides.toml`);
     expect(run.code).toBe(0);
   });

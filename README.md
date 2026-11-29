@@ -32,7 +32,7 @@ The agent can't edit its own rules, and every refusal it gets is saved as a file
 - `git commit --no-verify`: **deny** from `no-verify`. "--no-verify skips the git hooks, which every commit here goes through, from an agent or a person. … Run the command without it."
 - `git commit -n -m fix`: **deny** from `no-verify`. "git commit -n skips the git hooks, which every commit here goes through, from an agent or a person. … Run the command without it."
 - `HUSKY=0 git commit -m fix`: **deny** from `no-verify`. "an environment flag skips the git hooks, which every commit here goes through, from an agent or a person. … Run the command without it."
-- An edit that adds a comment silencing ESLint: **deny** from `no-verify`. "this silences a check (eslint-disable / @ts-ignore / noqa / nosec / NOLINT / allow-list). Silencing a check is skipping a hook. No override covers this guard: fix what it flags, or ask a person to change the rule in a reviewed diff."
+- An edit that adds a comment silencing ESLint: **deny** from `no-verify`. "this silences a check (eslint-disable / @ts-ignore / noqa / nosec / NOLINT / allow-list). Silencing a check is skipping a hook: fix what it flags, or ask a person to change the rule in a reviewed diff."
 - `bun test`: **rewrite** from `wrap`. `ai-eng wrap test --base64 …`
 
 <sub>Source: <a href="src/guards/no-verify.ts"><code>src/guards/no-verify.ts</code></a> and <a href="src/guards/wrap.ts"><code>src/guards/wrap.ts</code></a>. A denial reaches the agent on stderr with exit status 2.</sub>
@@ -189,8 +189,8 @@ None of this is required to get the refusals above. The triggers that send a cha
 
 - **Crash means refuse.** A guard that crashes refuses the call.
 - **Unsure means refuse.** A guard that cannot decide refuses it too.
-- **One written bypass.** The loop guard reads `.ai-engineering/overrides.toml`; an entry there needs a `reason` and an `until` date. No other guard reads that file.
-- **Expiry turns it back on.** `ai-eng doctor` lists every active entry with its time left. When the date passes, the loop guard is on again.
+- **One written bypass.** Every guard that can refuse reads `.ai-engineering/overrides.toml`; an entry there names one guard, a `reason`, and an `until` date at most 30 days away. The receipt and the next commit's `Governance-Override:` trailer record each one used.
+- **Expiry turns it back on.** `ai-eng doctor` lists every entry with its time left. When the date passes, the guard is on again.
 
 The exceptions are real. The Copilot adapter (CLI and VS Code) fails open on a timeout and when `ai-eng` is not on `PATH`, and Codex fails open on a hook error. Both are in [Where the agent still can](#where-it-stops), next to the dated host matrix.
 
@@ -339,7 +339,7 @@ Yes, and we list how. It is not a sandbox: command checks read the visible comma
 <details>
 <summary><b>Can I turn a check off?</b></summary>
 
-For one guard, yes. The loop guard reads `.ai-engineering/overrides.toml`: add an entry there with a reason and an end date and the repeated call goes through. The agent cannot write to that file, and `ai-eng doctor` shows every active entry with its time left. When the date passes, the loop guard is on again. Every other guard has no override today: the way out is to run the call another way, or to ask a person to change the rule in a reviewed diff. To remove everything, run `ai-eng uninstall`; it keeps your own files.
+Yes, one guard at a time, for at most 30 days. Add an entry to `.ai-engineering/overrides.toml` with the guard's name, a reason and an end date, and the call that guard refused goes through. The agent cannot write to that file. Each call let through this way is named in its receipt, the next commit carries a `Governance-Override:` trailer, and `ai-eng doctor` shows every entry with its time left. When the date passes, the guard is on again. No entry reaches the files that decide whether a guard runs. The keys are in [Configuration](docs/configuration.md#exceptions). To remove everything, run `ai-eng uninstall`; it keeps your own files.
 
 </details>
 
@@ -374,7 +374,7 @@ Here is what works today. <!-- host line 8 -->Measured on 2026-11-23, it enforce
 <details>
 <summary><b>What happens when it is wrong?</b></summary>
 
-When it refuses something harmless, it tells you which check fired and why. Only the loop guard takes a dated override; for any other guard, run the call another way or ask a person to change the rule in a reviewed diff. `ai-eng doctor` warns if refusals climb above 50 per 1,000 calls. Every false alarm we have fixed is kept in a test, paired with the attack it looks like. When it misses something, report it: on an enforced host, a way past a check that our list does not already name is a security bug.
+When it refuses something harmless, it tells you which check fired and why. A person can grant a dated exception for that one guard in `.ai-engineering/overrides.toml`, or change the rule in a reviewed diff. `ai-eng doctor` warns if refusals climb above 50 per 1,000 calls. Every false alarm we have fixed is kept in a test, paired with the attack it looks like. When it misses something, report it: on an enforced host, a way past a check that our list does not already name is a security bug.
 
 </details>
 

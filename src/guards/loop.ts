@@ -1,7 +1,7 @@
 // The same call repeated, or the same tool failing over and over with the arguments
 // tweaked each time. Window 6 / repeats 3 / failures 5, thresholds in config.toml.
-// The only bypass is a written override — never a recipe printed to the model that
-// may be obeying injected text.
+// The only bypass is a written override, which the chain applies after this guard
+// denies — never a recipe printed to the model that may be obeying injected text.
 
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -100,8 +100,7 @@ function failed(payload: Payload): boolean {
   return false;
 }
 
-export function runLoopGuard(payload: Payload, overridesActiveLoop: boolean): GuardResult {
-  if (overridesActiveLoop) return undefined; // written exception: reason already visible in commit+receipt
+export function runLoopGuard(payload: Payload): GuardResult {
   // Reading the same file or reporting progress twice is not a stuck loop; acting twice is.
   if (isReadOrControl(payload.tool_name)) return undefined;
   const limits = guardLimits();

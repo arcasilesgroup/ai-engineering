@@ -22,7 +22,13 @@ export type Receipt = {
   session_id?: string;
   /** True when a denial was later marked as a false positive for friction tracking. */
   false_positive?: boolean;
+  /** Every guard denial a written exception (`.ai-engineering/overrides.toml`) let through
+   *  on this call, one entry per guard: a list, because one call can meet two. */
+  override?: OverrideUse[];
 };
+
+/** One exception that excused a denial: the guard key, and the reason and date a person wrote. */
+export type OverrideUse = { key: string; reason: string; until: string };
 
 const AI_DIR = ".ai-engineering";
 const RECEIPTS_REL = `${AI_DIR}/receipts`;
@@ -393,6 +399,35 @@ export function receiptsTtlDays(config: Config): number {
 const RECEIPT_NAME = /^(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z)-[A-Za-z0-9_-]+-[0-9a-f]{8}\.json$/;
 const WRAP_LOG_NAME = /^[0-9a-f]{8}\.log$/;
 const stampOf = (ms: number): string => new Date(ms).toISOString().replace(/[:.]/g, "-");
+
+/** Every exception that excused a denial since `sinceMs` (the last commit's time; null =
+ *  every receipt kept), once per key, the latest entry winning: what a commit made now was
+ *  made under. A receipt's name carries its stamp, so only the receipts since are opened. */
+export function overridesUsedSince(dir: string | null, sinceMs: number | null): OverrideUse[] {
+  if (dir === null) return [];
+  let names: string[];
+  try {
+    names = readdirSync(dir).sort();
+  } catch {
+    return []; // no receipts yet
+  }
+  const since = sinceMs === null ? "" : stampOf(sinceMs);
+  const byKey = new Map<string, OverrideUse>();
+  for (const name of names) {
+    const stamp = RECEIPT_NAME.exec(name)?.[1];
+    if (stamp === undefined || stamp < since) continue;
+    try {
+      const receipt = JSON.parse(readFileSync(join(dir, name), "utf8")) as Receipt;
+      for (const use of Array.isArray(receipt.override) ? receipt.override : []) {
+        if (typeof use?.key !== "string" || typeof use.reason !== "string") continue;
+        byKey.set(use.key, { key: use.key, reason: use.reason, until: typeof use.until === "string" ? use.until : "" });
+      }
+    } catch {
+      /* a torn write is data, not a crash */
+    }
+  }
+  return [...byKey.values()];
+}
 
 /** Fold the receipts this pass collected into summary.json. The daily series is the
  *  gc's long-term memory and is additive — each receipt is tallied once, on the pass
