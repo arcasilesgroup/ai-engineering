@@ -248,7 +248,8 @@ export function runChain(rawPayload: Record<string, unknown>, event: string, opt
         // that guard is excused now, the call is judged live instead: every guard the live
         // path runs still decides it, so a later denial is never replayed as an allow.
         if (excusingOverride(verdict.by as GuardName, payload, ctx) === null) {
-          return denyOutcome(verdict.by ?? "chain", verdict.message ?? "denied", [], event, options, started, root, tool);
+          const by = verdict.by ?? "chain";
+          return denyOutcome(by, denialReason(by, verdict.message ?? "denied", ctx.overrides), [], event, options, started, root, tool);
         }
       } else if (verdict.review !== undefined) {
         return { action: "review", by: verdict.review.by ?? "chain", reason: verdict.review.reason, rule: verdict.review.rule, guards: [], receiptId: null };
@@ -273,17 +274,16 @@ export function runChain(rawPayload: Record<string, unknown>, event: string, opt
       }
     }
     if (outcome !== undefined && outcome.deny === true) {
-      const refused = overrideRefusal(ctx.overrides, row.name);
-      const reason = refused === null ? outcome.reason : `${outcome.reason} (the "${row.name}" entry in .ai-engineering/overrides.toml excuses nothing: ${refused})`;
       // A rewrite must never be cached as a hard denial: the verdict-cache shape only
       // knows deny/allow, and a replayed rewrite entry would flip the second delivery
       // of the same physical call from rewrite to deny (audit run-1). Uncached, the
-      // redelivery simply re-runs the guards and rewrites again.
-      if (dedup && outcome.rewriteTo === undefined) rememberVerdict(cacheFile, fp, { deny: true, by: row.name, message: reason });
+      // redelivery simply re-runs the guards and rewrites again. The cache keeps the
+      // guard's own words: the entry clause is composed on every path that speaks.
+      if (dedup && outcome.rewriteTo === undefined) rememberVerdict(cacheFile, fp, { deny: true, by: row.name, message: outcome.reason });
       if (outcome.rewriteTo) {
         return rewriteOutcome(outcome.rewriteTo, ran, event, options, started, root, excused);
       }
-      return denyOutcome(row.name, reason, ran, event, options, started, root, tool, loopExact(payload));
+      return denyOutcome(row.name, denialReason(row.name, outcome.reason, ctx.overrides), ran, event, options, started, root, tool, loopExact(payload));
     }
     // Phase 1: review outcomes are logged but do not block. The first review
     // match (highest risk, block-priority sorted) is recorded; subsequent
@@ -361,12 +361,13 @@ function excusingOverride(name: GuardName, payload: Payload, ctx: ChainContext):
   }
 }
 
-/** Why the entry a person wrote for this guard excuses nothing, or null when there is no
- *  such entry: an exception the chain refuses is said on the denial that needed it, not
- *  only in doctor, where nobody looks at the moment it matters. */
-function overrideRefusal(overrides: Override[], guard: string): string | null {
+/** The words a denial reaches a person with: the guard's own, plus why the entry
+ *  overrides.toml holds for that guard excuses nothing — so a refused entry is said by the
+ *  call that needed it, on the first delivery and on a replay, not only by doctor. */
+function denialReason(guard: string, reason: string, overrides: Override[]): string {
   const entry = overrides.find((row) => row.name === guard);
-  return entry === undefined ? null : overrideProblem(entry);
+  const refused = entry === undefined ? null : overrideProblem(entry);
+  return refused === null ? reason : `${reason} (the "${guard}" entry in .ai-engineering/overrides.toml excuses nothing: ${refused})`;
 }
 
 function dispatchGuard(name: GuardName, payload: Payload, ctx: ChainContext): GuardOutcome {

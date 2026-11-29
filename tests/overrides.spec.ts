@@ -206,6 +206,17 @@ describe("every guard that can deny takes its own dated exception", () => {
     expect(outcome.action).toBe("deny");
     if (outcome.action === "deny") expect(outcome.reason).toContain("more than 30 days out");
   });
+
+  test("a replay of a cached denial names the entry written since, and why it excuses nothing", () => {
+    const call = tool("Bash", { command: "git stash" }, `cached-refusal-${randomUUID()}`, "cached-refused-call");
+    const first = runChain(call, "PreToolUse", { inProcess: true });
+    expect(first.action).toBe("deny");
+    if (first.action === "deny") expect(first.reason).not.toContain("overrides.toml");
+    writeOverride("no-stash", "too long", isoDay(45));
+    const second = runChain(call, "PreToolUse", { inProcess: true });
+    expect(second.action).toBe("deny");
+    if (second.action === "deny") expect(second.reason).toContain("more than 30 days out");
+  });
 });
 
 describe("a self-protect exception never reaches what decides whether a guard runs", () => {
