@@ -81,7 +81,7 @@ function suggest(root: string): number {
   }
   const lines = [`${suggestions.length} suggestion${suggestions.length === 1 ? "" : "s"}`, ""];
   suggestions.forEach((cause, index) => {
-    const ids = [...cause.sessions.values()].map((entry) => entry.id).sort();
+    const ids = [...cause.sessions.values()].map((entry) => entry.id).sort((left, right) => left.localeCompare(right));
     lines.push(`${index + 1}. \`${cause.guard}\` refused \`${cause.tool}\` in ${cause.sessions.size} sessions`, `   receipts: ${ids.join(" ")}`, "   add to AGENTS.md:", `   ${ruleFor(cause)}`, "");
   });
   lines.push("nothing was written: add a line yourself if you agree with it");

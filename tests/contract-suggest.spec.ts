@@ -1,8 +1,12 @@
-// tests/contract-suggest.spec.ts — `ai-eng contract suggest` through the spawned binary.
+// tests/contract-suggest.spec.ts — `ai-eng contract suggest` through the spawned binary and
+// through its own entry point.
 //
 // The verb reads the receipts a repo already holds and prints the AGENTS.md lines the
 // refusals argue for. Every world below is a mkdtemp() repo with receipts written by hand;
-// the assertions are on what a person sees on stdout and on what stayed on disk.
+// the assertions are on what a person sees on stdout and on what stayed on disk. The spawns
+// prove the verb end to end; the in-process runs reach the same function with bytes a spawn
+// cannot shape and are what the parent run's coverage measures — a subprocess reports
+// nothing back into it.
 
 import { afterEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
@@ -10,6 +14,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
+import { contractMain } from "../src/commands/contract.ts";
 
 const CLI = join(import.meta.dir, "..", "src", "cli.ts");
 const GOVERNED = '[surfaces]\nenabled = ["claude-code"]\n';
@@ -59,6 +64,37 @@ function suggest(world: { repo: string; home: string }, args: string[] = ["contr
   return { status: run.status, stdout: stripVTControlCharacters(run.stdout ?? ""), stderr: stripVTControlCharacters(run.stderr ?? "") };
 }
 
+/** The verb's own entry point — the function cli.ts dispatches to — with the cwd and the
+ *  machine home this test owns, and both streams captured. */
+function inProcess(world: { repo: string; home: string }, args: string[] = ["suggest"]): { status: number; stdout: string; stderr: string } {
+  const chunks = (chunk: string | Uint8Array, sink: string[]): boolean => {
+    sink.push(typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8"));
+    return true;
+  };
+  const out: string[] = [];
+  const err: string[] = [];
+  const writeOut = process.stdout.write.bind(process.stdout);
+  const writeErr = process.stderr.write.bind(process.stderr);
+  const savedCwd = process.cwd();
+  const savedHome = process.env["AI_ENG_HOME"];
+  process.stdout.write = ((chunk: string | Uint8Array) => chunks(chunk, out)) as typeof process.stdout.write;
+  process.stderr.write = ((chunk: string | Uint8Array) => chunks(chunk, err)) as typeof process.stderr.write;
+  try {
+    process.chdir(world.repo);
+    process.env["AI_ENG_HOME"] = world.home;
+    const status = contractMain(args);
+    return { status, stdout: stripVTControlCharacters(out.join("")), stderr: stripVTControlCharacters(err.join("")) };
+  } finally {
+    process.stdout.write = writeOut;
+    process.stderr.write = writeErr;
+    process.chdir(savedCwd);
+    if (savedHome === undefined) delete process.env["AI_ENG_HOME"];
+    else process.env["AI_ENG_HOME"] = savedHome;
+  }
+}
+
+/** A repo that was never governed: a .git and nothing else, so repoRoot() finds it and
+ *  receiptsDir() finds no store to read. */
 describe("ai-eng contract suggest", () => {
   test("no receipts gives a '0 suggestions' line", () => {
     const run = suggest(repoWith([]));
@@ -186,5 +222,70 @@ describe("ai-eng contract suggest", () => {
       expect(run.status).toBe(2);
       expect(run.stderr).toContain("usage: ai-eng contract suggest");
     }
+  });
+});
+
+describe("ai-eng contract suggest, called in process", () => {
+  test("a receipt it cannot use is skipped, and its own ledgers are not receipts", () => {
+    const world = repoWith([{ session: "s-one", id: "aaaaaaaa" }, { session: "s-two", id: "bbbbbbbb" }]);
+    const folder = join(world.repo, ".ai-engineering", "receipts");
+    const body = (over: Record<string, unknown>) => JSON.stringify({ schema: "urn:ai-eng:receipt:2", operation_id: "cccccccc", event: "PreToolUse", surface: "claude-code", tool: "Bash", guards: { ran: [], denied_by: "self-protect" }, latency_ms: 1, outcome: "deny", ts: "2026-11-01T00:00:00.000Z", session_id: "s-three", ...over });
+    writeFileSync(join(folder, "torn.json"), '{"schema":');
+    writeFileSync(join(folder, "summary.json"), body({}));
+    writeFileSync(join(folder, "denies.json"), body({}));
+    writeFileSync(join(folder, "notes.txt"), body({}));
+    writeFileSync(join(folder, "null.json"), "null");
+    writeFileSync(join(folder, "allow.json"), body({ outcome: "allow" }));
+    writeFileSync(join(folder, "short-id.json"), body({ operation_id: "abc" }));
+    writeFileSync(join(folder, "no-ts.json"), body({ ts: 7 }));
+    writeFileSync(join(folder, "guard-number.json"), body({ guards: { denied_by: 5 } }));
+    writeFileSync(join(folder, "tool-number.json"), body({ tool: 5 }));
+    const run = inProcess(world);
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain("1 suggestion\n");
+    expect(run.stdout).toContain("`self-protect` refused `Bash` in 2 sessions");
+    expect(run.stdout).not.toContain("cccccccc");
+  });
+
+  test("a session's earliest refusal is the one cited", () => {
+    const run = inProcess(repoWith([
+      { session: "s-one", id: "aaaaaaaa", extra: { ts: "2026-11-20T10:00:00.000Z" } },
+      { session: "s-one", id: "bbbbbbbb", extra: { ts: "2026-11-05T10:00:00.000Z" } },
+      { session: "s-two", id: "cccccccc" },
+    ]));
+    expect(run.stdout).toContain("in 2 sessions");
+    expect(run.stdout).toContain("bbbbbbbb");
+    expect(run.stdout).toContain("cccccccc");
+    expect(run.stdout).not.toContain("aaaaaaaa");
+  });
+
+  test("a governed repo with no receipts yet and no AGENTS.md is told its evidence is thin", () => {
+    const world = repoWith([]);
+    rmSync(join(world.repo, ".ai-engineering", "receipts"), { recursive: true, force: true });
+    rmSync(join(world.repo, "AGENTS.md"));
+    const run = inProcess(world);
+    expect(run.status).toBe(0);
+    expect(run.stdout).toBe("0 suggestions — a cause needs the same refusal in at least 2 sessions\n");
+  });
+
+  test("outside git it refuses; a repo that was never governed is told which command governs it", () => {
+    const home = mkdtempSync(join(tmpdir(), "ai-eng-contract-home-"));
+    const outside = mkdtempSync(join(tmpdir(), "ai-eng-contract-outside-"));
+    const raw = mkdtempSync(join(tmpdir(), "ai-eng-contract-raw-"));
+    temps.push(home, outside, raw);
+    mkdirSync(join(raw, ".git"));
+    const refused = inProcess({ repo: outside, home });
+    expect(refused.status).toBe(2);
+    expect(refused.stderr).toContain("not inside a git repository");
+    const ungoverned = inProcess({ repo: raw, home });
+    expect(ungoverned.status).toBe(0);
+    expect(ungoverned.stdout).toContain("not governed");
+    expect(ungoverned.stdout).toContain("ai-eng init");
+  });
+
+  test("in process, anything but `suggest` answers with the usage and exit 2", () => {
+    const run = inProcess(repoWith([]), ["apply"]);
+    expect(run.status).toBe(2);
+    expect(run.stderr).toContain("usage: ai-eng contract suggest");
   });
 });
