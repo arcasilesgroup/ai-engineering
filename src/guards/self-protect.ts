@@ -931,7 +931,7 @@ export function protectedPaths(repoRoot: string | null): ProtectedPaths {
   const literals: string[] = [];
   // The machine side is protected whether or not this call happens inside a governed
   // repo: the canon and its mirrors govern every session on this machine, and a repo-less
-  // call is exactly the one an injected instruction would use to unprotect them (R4).
+  // call is exactly the one an injected instruction would use to unprotect them (LEARNINGS R4).
   const globalHome = join(home(), "");
   literals.push(join(home(), "skills"));
   literals.push(join(machineBase(), ".claude", "skills"));
@@ -944,8 +944,8 @@ export function protectedPaths(repoRoot: string | null): ProtectedPaths {
   }
   if (!repoRoot) return { literals: literals.filter((p) => p.length > 0), specPinned: false, terminal: [] };
 
-  // Prose contracts the user owns: editable by the governed agent (blueprint §9.2
-  // "AGENTS.md no es sagrado" / §13.3 "tú lo editas"), so they are NOT literals.
+  // Prose contracts the user owns: editable by the governed agent (the blueprint's
+  // "AGENTS.md no es sagrado" and "tú lo editas"), so they are NOT literals.
   // Only the machinery below stays protected.
   //
   // The directory is protected as a TERMINAL match — the last segment, never a prefix: a
@@ -961,7 +961,7 @@ export function protectedPaths(repoRoot: string | null): ProtectedPaths {
   for (const name of ["config.toml", "overrides.toml", "ai-eng.lock", "arch.rules.json"]) {
     literals.push(join(aiEng, name));
   }
-  // The git floor itself. The shims live in .git/hooks/ (marker-managed, §13.2),
+  // The git floor itself. The shims live in .git/hooks/ (marker-managed),
   // NOT under .ai-engineering/git/ — protecting a ghost there while the real shims
   // stay writable lets a session overwrite the hook with `exit 0`
   // (Write/Edit/redirect all allowed).
@@ -974,7 +974,7 @@ export function protectedPaths(repoRoot: string | null): ProtectedPaths {
   // delete to reset a gate. The guards themselves still write them.
   literals.push(join(repoRoot, ".ai-engineering", "cache", "checkpoint-stop"));
   literals.push(leaseFile(repoRoot));
-  // spec.html is protected ONLY once approved: its sha256 sits in the lock (§9.3).
+  // spec.html is protected ONLY once approved: its sha256 sits in the lock.
   // The fence is that file, not the word. Matching the substring "spec.html" also denied
   // `templates/spec.html.tpl` — the payload `init` generates every project's contract
   // from — and any future `docs/spec.html.md`, while the rule's own criterion is the
@@ -1046,8 +1046,8 @@ function carrierFilePattern(path: string): string {
 /** The governed file or path this text offends, or null.
  *
  *  The prose contracts the user owns (AGENTS.md, DECISIONS.md) are
- *  EDITABLE by the governed agent (blueprint §9.2: "AGENTS.md no es sagrado";
- *  §13.3: "tú lo editas") — they are instructions, not wiring, and are simply not
+ *  EDITABLE by the governed agent (the blueprint: "AGENTS.md no es sagrado",
+ *  "tú lo editas") — they are instructions, not wiring, and are simply not
  *  in the protected literal list. What must never change from inside a session is
  *  the machinery: the four files the chain reads, surface settings, git hooks, the
  *  global canon, and spec.html once approved. Bare names match as whole path

@@ -1,8 +1,8 @@
-// src/git/context.ts — where am I and what does my work merge into (brainstorm 6.7).
+// src/git/context.ts — where am I and what does my work merge into.
 // The base order is: explicit argument, then `[git] base` in config.toml, then the
 // default branch of the current branch's upstream remote (or origin) read from local
-// refs, else ask. A base equal to the current branch also asks. The forge step (6.7
-// step 4) lives in ai-pr, never here: this module does not touch the network.
+// refs, else ask. A base equal to the current branch also asks. Resolving the base
+// through the forge lives in ai-pr, never here: this module does not touch the network.
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { type GitResult, runGit } from "./run.ts";
@@ -28,7 +28,7 @@ const HEADS = "refs/heads/";
 const REMOTES = "refs/remotes/";
 const FALLBACK_REMOTE = "origin";
 
-/** Every read is isolated from global and system config: only the repo decides (R8). */
+/** Every read is isolated from global and system config: only the repo decides (LEARNINGS R8). */
 function git(cwd: string, args: string[]): GitResult {
   return runGit(args, { cwd, isolated: true });
 }
@@ -71,7 +71,7 @@ function requireBranchName(root: string, name: string, origin: string, fix: stri
 }
 
 /** The parsed config.toml, or undefined when there is none. loadConfig reads a file it
- *  cannot parse as {}, which would silently drop a declared base: this read throws (R8). */
+ *  cannot parse as {}, which would silently drop a declared base: this read throws (LEARNINGS R8). */
 function readConfig(path: string): unknown {
   if (!existsSync(path)) return undefined;
   try {
@@ -81,7 +81,7 @@ function readConfig(path: string): unknown {
   }
 }
 
-/** `[git] base`, or undefined when config.toml or the key is absent; a file that exists but cannot be read throws (R8). */
+/** `[git] base`, or undefined when config.toml or the key is absent; a file that exists but cannot be read throws (LEARNINGS R8). */
 function configuredBase(root: string): string | undefined {
   const path = join(root, ".ai-engineering", "config.toml");
   const config = readConfig(path);
@@ -172,7 +172,7 @@ export function resolveContext(cwd: string, opts: { explicitBase?: string } = {}
 /** The base the repository names — config or the remote default — even when it is the
  *  branch cwd has checked out; null when nothing names one. Worktree creation, branch
  *  removal and the pre-push guard need this: the checkout sitting on its base still has
- *  that base, and a checked-out branch alone never stands in for one (R4, R36). */
+ *  that base, and a checked-out branch alone never stands in for one (LEARNINGS R4, R36). */
 export function namedBase(cwd: string): string | null {
   const { root } = locate(cwd);
   return detectBase(root, currentBranch(root), undefined)?.base ?? null;

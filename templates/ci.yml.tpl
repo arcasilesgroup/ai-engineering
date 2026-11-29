@@ -5,7 +5,7 @@ name: ai-eng-check
 #   · the governor is the *released binary*, pinned by version + sha256, so the
 #     project needs no runtime for it and the version is bumped deliberately;
 #   · every action is pinned by commit SHA — a tag is mutable, a SHA is not, and
-#     this workflow is the one an agent is told not to touch (§17).
+#     this workflow is the one an agent is told not to touch.
 on: [push, pull_request]
 
 # The client's job needs to read its own repository and nothing else: the governor is

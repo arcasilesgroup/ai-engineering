@@ -391,3 +391,26 @@ Three guards read the shell their own way. `shell.ts` owned the grammar, and `po
 
 - **Fix the two allow-paths in the classifier and leave the copies:** that is what had already been done twice before the audit, and each fix moved the divergence rather than removing it. Rejected.
 - **A shared lint rule instead of a test:** an unused import is invisible to lint when the copy is still used inside its module. Only a test that reads the tree and fails on the declaration catches it. Rejected.
+
+## D-018: FILEMAP's source tree is generated from the tree
+
+Status: Accepted · Date: 2026-11-28
+
+### Context
+
+FILEMAP.md asked to be updated whenever files are added, moved or removed, and the list it promised fell 47 files behind `src/` and `scripts/`. A list copied by hand is a cache of the tree (LEARNINGS R7), and the quality review of 2026-11-27 named the drift. Two entries also survived that no longer existed.
+
+### Decision
+
+`scripts/filemap.ts` generates the tree between FILEMAP.md's two markers from the files on disk under those folders, with one hand-written description per file. Installs, build output, dot files and dot directories, and the local files a toolchain drops are skipped, which is what stands in for git's ignore rules. `bun run filemap` rewrites it, refusing to write while a file is undescribed or a description names something removed; `tests/filemap.spec.ts` compares the block it renders byte for byte with the committed file. Everything outside the markers stays hand-written.
+
+### Consequences
+
+- A source file added without a description fails the suite instead of silently missing from the map.
+- The source half of FILEMAP.md can no longer drift from the tree, and the description table is the one place to read what a module is for.
+- The hand-written half (docs, tests, skills, templates) still needs a person, and the suite does not check it.
+
+### Alternatives considered
+
+- **Complete the list by hand:** it drifts again on the next file, which is the failure this decision answers. Rejected.
+- **Keep only folders:** loses the per-file detail that made the map worth reading. Rejected.

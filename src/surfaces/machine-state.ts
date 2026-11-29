@@ -1,7 +1,7 @@
 // src/surfaces/machine-state.ts — custody of machine.json: the machine-side record of what
 // wrote each carrier. Three guards depend on it, none of which the files themselves answer:
 // a DOWNGRADE (an old binary's chain without the gate), Codex's definition hash and the
-// doctor's "read failure is not absence" (R8). The bytes are staged under a private name and
+// doctor's "read failure is not absence" (LEARNINGS R8). The bytes are staged under a private name and
 // linked in only where no name exists, never written through an existing inode, and the
 // commit is held under a lock whose owner a dead run proves gone. The settings snapshot
 // machinery lives here too: an install or a removal must act on the exact bytes it read,
@@ -477,7 +477,7 @@ export function readMachineStateRecord(): MachineStateRecord {
 /** Why readMachineState() is not the whole truth right now, or null when it is: a lock (a
  *  run mid-commit, or one that stopped there), an interrupted run's copy while machine.json
  *  is missing, or a machine.json that cannot be read. Read-only: the next init, update,
- *  config or uninstall is what recovers. A read failure is not absence (R8). */
+ *  config or uninstall is what recovers. A read failure is not absence (LEARNINGS R8). */
 export function machineStateUnavailable(): MachineRefusal | null {
   const directory = home();
   let names: string[];

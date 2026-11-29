@@ -681,7 +681,7 @@ describe("ui · the frame layer", () => {
   });
 });
 
-describe("the rewrite never turns a governed repo ungoverned (§09.2 regression)", () => {
+describe("the rewrite never turns a governed repo ungoverned (regression)", () => {
   // A second [surfaces] table appended to a file that already had one is not cosmetic:
   // the file stops parsing, declaration() reports the repo undeclared, and the verb whose
   // whole job is the declaration switches governance off at exit 0 — a fail-open.

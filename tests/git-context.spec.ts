@@ -1,14 +1,14 @@
 // tests/git-context.spec.ts — the one Git runner (src/git/run.ts) and the one Git
 // context resolver (src/git/context.ts), floating-core checkpoint 3 (U8, U9, I9–I19).
-// Brainstorm 6.7 fixes the base order: explicit, then `[git] base`, then the default
+// The brainstorm fixes the base order: explicit, then `[git] base`, then the default
 // branch of the current branch's upstream remote (or origin) read from local refs, else
 // ask — and a base equal to the current branch also asks. The forge step lives in ai-pr.
 //
 // Every case runs real git in a throwaway repo under os.tmpdir(). GIT_CONFIG_GLOBAL and
 // GIT_CONFIG_SYSTEM point at an empty file for the whole suite (and are handed back as
-// found), so the machine's own config can never decide what a case sees (R8). Each case
+// found), so the machine's own config can never decide what a case sees (LEARNINGS R8). Each case
 // proves its fixture first — branch, HEAD, remote HEAD — before it asserts what the
-// resolver derives from it (R5).
+// resolver derives from it (LEARNINGS R5).
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
@@ -272,7 +272,7 @@ const cases: ContextCase[] = [
   },
   {
     id: "I14",
-    name: "[git] base beats refs/remotes/origin/HEAD (6.7 step 2 before step 3)",
+    name: "[git] base beats refs/remotes/origin/HEAD",
     arrange: () => {
       const { work } = developClone();
       git(work, "checkout", "--quiet", "-b", "feature");
@@ -447,7 +447,7 @@ function view(context: ContextView): ContextView {
 
 const MAX_RESOLVE_MS = 5_000;
 
-describe("resolveContext — root, branch, worktree and base in the 6.7 order", () => {
+describe("resolveContext — root, branch, worktree and base in the recorded order", () => {
   for (const contextCase of cases) {
     test(`${contextCase.id}: ${contextCase.name}`, () => {
       const arranged = contextCase.arrange();
@@ -493,7 +493,7 @@ function featureClone(): string {
 
 const configFile = (root: string): string => join(root, ".ai-engineering", "config.toml");
 
-describe("resolveContext — every refusal fails closed and names the next step (R8, P8)", () => {
+describe("resolveContext — every refusal fails closed and names the next step (LEARNINGS R8, P8)", () => {
   test("F1: a config.toml that declares [git] base but does not parse throws naming the file, never falls through to remote-head", () => {
     const work = featureClone();
     writeConfig(work, '[git]\nbase = "release"\n\n[broken\n');
@@ -549,7 +549,7 @@ describe("resolveContext — every refusal fails closed and names the next step 
   });
 });
 
-describe("isolated runs ignore the repository-discovery environment a hook inherits (R8)", () => {
+describe("isolated runs ignore the repository-discovery environment a hook inherits (LEARNINGS R8)", () => {
   function withEnv(vars: Record<string, string>, run: () => void): void {
     const prior = Object.fromEntries(Object.keys(vars).map((name) => [name, process.env[name]]));
     Object.assign(process.env, vars);
@@ -609,7 +609,7 @@ describe("runGit — one runner, status and output, never a throw", () => {
     expect(succeeded).toEqual({ status: 0, stdout: "trunk\n", stderr: "" });
   });
 
-  test("I19: isolated mode sees no value that only the global or system config sets (R8)", () => {
+  test("I19: isolated mode sees no value that only the global or system config sets (LEARNINGS R8)", () => {
     const repo = initRepo("trunk");
     const globalFile = join(freshDir("global-"), "gitconfig");
     const systemFile = join(freshDir("system-"), "gitconfig");

@@ -330,7 +330,7 @@ describe("adversarial · carrier merge (a settings file is the user's)", () => {
   test("a file this installer would have to reformat is refused, not reformatted", () => {
     // Compact JSON is valid and mergeable in principle — but merging it means
     // re-serializing the user's own lines, and the rule is that nothing foreign is
-    // touched OR reformatted (§03). So it is refused, and the refusal names the cost.
+    // touched OR reformatted. So it is refused, and the refusal names the cost.
     useHome();
     const repo = repoWithUserSettings('{"env":{"A":"1"},"hooks":{}}\n');
     const settings = join(home, ".claude", "settings.json");

@@ -227,7 +227,7 @@ function checkChainTest(gap: string | null): CheckResult {
   return { name: "chain test", status, detail };
 }
 
-/** The deviation rule (R1): the last 7 days of denies over 3x the preceding 7. Both
+/** The deviation rule (LEARNINGS R1): the last 7 days of denies over 3x the preceding 7. Both
  *  windows are 7 days, so comparing sums is comparing daily means; 3x is fixed in
  *  code — a knob needs a band to calibrate against and there is one.
  *  The series comes from the RAW receipts (their 30-day TTL always covers the

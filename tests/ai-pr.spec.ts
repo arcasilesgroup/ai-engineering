@@ -15,7 +15,7 @@ describe("ai-pr skill — the full pull-request loop", () => {
     expect(existsSync(skillFile)).toBe(true);
   });
 
-  test("resolves the PR base in 6.7 precedence order", () => {
+  test("resolves the PR base in the recorded precedence order", () => {
     const precedence = [
       skill.search(/explicit (?:base|ref|branch)/i),
       skill.search(/\[git\]\s*base/i),
