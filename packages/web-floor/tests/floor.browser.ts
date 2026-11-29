@@ -165,12 +165,21 @@ function stackedPage(): string {
   );
 }
 
-/** The sound page with an unstyled checkbox and its label, a size the user agent set, on a
- *  page that carries the usual reset those controls get. */
+/**
+ * The sound page with an unstyled checkbox — a size the user agent set — beside a label
+ * sized as a proper target. Both boxes are pinned, so neither verdict depends on the
+ * platform's text metrics: the checkbox is the one finding under test, and the label is
+ * the neighbour whose box defeats the checkbox's 24px spacing exemption. A label left to
+ * its own font width is reported instead of the checkbox as soon as the font renders it
+ * narrow enough to lose its own spacing exemption.
+ */
 function checkboxPage(): string {
   return soundPage()
-    .replace("</style>", "  input, select, textarea { font-size: 100%; padding: 0; }\n</style>")
-    .replace("</main>", '<div><input type="checkbox" id="agree"><label for="agree">I agree</label></div>\n</main>');
+    .replace("</style>", "  input, select, textarea { font-size: 100%; padding: 0; margin: 0; }\n</style>")
+    .replace(
+      "</main>",
+      '<div><input type="checkbox" id="agree"><label for="agree" style="display: inline-block; width: 120px; height: 24px; line-height: 24px; margin-left: 4px">I agree</label></div>\n</main>',
+    );
 }
 
 /** The sound page with a sentence's link next to an undersized button: the link is exempt,
