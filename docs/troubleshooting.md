@@ -7,5 +7,6 @@
 | `ai-eng: bun not found` | The launcher runs the source under Bun | Install Bun (>= 1.4.4) |
 | `ai-eng.ps1 cannot be loaded` on Windows | npm wrote the `.ps1` again, and PowerShell's default policy refuses it | Run `ai-eng.cmd update` once: it removes that file |
 | `ai-eng doctor` reports canon drift | The installed skills differ from this version's | Run `ai-eng update` |
+| Claude Code refuses every tool call | The guard hook cannot run: `ai-eng` is not on `PATH`, or a crash keeps the hook from answering, and `onFailure: block` turns that into a refusal | Run `npx ai-engineering@latest update`, or remove the ai-eng hook entries from `~/.claude/settings.json`; then run `ai-eng doctor`, whose `kill test` row says which of the two it is |
 | You want no update notice | The notice is on by default | Set `AI_ENG_NO_UPDATE_NOTICES=1` |
 | You want it gone | | Run `ai-eng uninstall`: it removes what it wrote and keeps your contract files |

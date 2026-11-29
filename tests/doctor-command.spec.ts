@@ -142,6 +142,31 @@ function gitleaks(status: number): void {
   process.env.PATH = `${dir}${delimiter}${ORIGINAL.path}`;
 }
 
+/** An `ai-eng` the test owns, first on PATH, so the kill test talks to a stand-in instead of
+ *  whatever the developer's machine happens to have installed. */
+function hookStandIn(body: string): void {
+  const dir = tempDir("ai-eng-doc-hook-bin-");
+  const path = join(dir, "ai-eng");
+  writeFileSync(path, `#!/bin/sh\n${body}\n`);
+  chmodSync(path, 0o755);
+  process.env.PATH = `${dir}${delimiter}${process.env.PATH ?? ""}`;
+}
+
+/** A hook that records that it started, then blocks on stdin the way the chain does while it
+ *  waits for its payload. The mark is the oracle the kill test needs: a row that says
+ *  "killed" has to come from a hook that was running. */
+function blockingHook(mark: string): void {
+  hookStandIn(`echo started >> "${mark}"\ncat > /dev/null`);
+}
+
+/** A `claude` the test owns, first on PATH: the kill test reads the host version, so no case
+ *  may depend on the developer's real Claude Code. `null` is a host that answers nothing. */
+function claudeHost(version: string | null): void {
+  const dir = tempDir("ai-eng-doc-claude-");
+  writeFakeCommand(dir, "claude", version === null ? { exitCode: 1 } : { exitCode: 0, stdout: version });
+  process.env.PATH = `${dir}${delimiter}${process.env.PATH ?? ""}`;
+}
+
 function receipt(latency: number, outcome: "allow" | "deny", event = "PreToolUse"): string {
   return JSON.stringify({
     schema: "urn:ai-eng:receipt:2",
@@ -156,12 +181,16 @@ function receipt(latency: number, outcome: "allow" | "deny", event = "PreToolUse
   });
 }
 
-/** Write the machine carrier this binary ships for claude-code, where the host reads it. */
+/** Write the machine carrier this binary ships for claude-code, where the host reads it, and
+ *  put a test-owned hook first on PATH: shipping the carrier is what makes the kill row reach
+ *  `killHook`, so no case may reach it with whatever `ai-eng` this machine happens to have. A
+ *  case that needs a mark or a quicker death prepends its own stand-in, so it still wins. */
 function shipClaudeCarrier(_home: string): void {
   const placement = machineCarrier(SURFACES.find((surface) => surface.id === "claude-code")!)!;
   const target = carrierPath(placement);
   mkdirSync(join(target, ".."), { recursive: true });
   writeFileSync(target, carrierFiles("claude-code")!.main);
+  blockingHook(join(tempDir("ai-eng-doc-kill-"), "started"));
 }
 
 /** A repo where every check the caller did not deliberately break is green: the
@@ -896,12 +925,144 @@ describe("doctor · surface carriers", () => {
     expect(detail(run, "surface claude-code")).toBe("machine carrier ~/.claude/settings.json missing → ai-eng update · enforced");
     expect(run.code).toBe(2);
 
-    const placement = machineCarrier(SURFACES.find((surface) => surface.id === "claude-code")!)!;
-    mkdirSync(join(home, ".claude"), { recursive: true });
-    writeFileSync(carrierPath(placement), carrierFiles("claude-code")!.main);
+    shipClaudeCarrier(home);
     run = await doctor();
     expect(row(run, "surface claude-code")).toContain("✓");
     expect(detail(run, "surface claude-code")).toBe("machine carrier ~/.claude/settings.json carries the ai-eng entries · enforced");
+  });
+
+  test("the kill test kills a running Claude Code hook and reports that the host refuses the call", async () => {
+    healthy();
+    claudeHost("2.1.330");
+    const mark = join(tempDir("ai-eng-doc-kill-"), "started");
+    if (process.platform !== "win32") blockingHook(mark);
+    const run = await doctor();
+    expect(row(run, "kill test")).toContain("✓");
+    const refuses = "Claude Code refuses the call (the PreToolUse hook sets onFailure: block)";
+    const host = "Claude Code 2.1.330 reads it";
+    if (process.platform === "win32") {
+      expect(detail(run, "kill test")).toBe(`${refuses} · the Windows line answers non-zero when the shim cannot start: 2 under PowerShell, 127 in Git Bash · ${host}; the kill itself is a live-host follow-up`);
+      return;
+    }
+    expect(readFileSync(mark, "utf8")).toBe("started\n");
+    expect(detail(run, "kill test")).toBe(`killed ai-eng chain PreToolUse mid-call → no verdict · ${refuses} · ${host}`);
+  });
+
+  test("the row is green only where the host honors onFailure: an older Claude Code warns and names 2.1.295", async () => {
+    healthy();
+    claudeHost("2.1.100");
+    const run = await doctor();
+    expect(row(run, "kill test")).toContain("▲");
+    // The row may not claim a refusal and its opposite in one sentence: on this host it says
+    // the flag is set and the version decides.
+    expect(detail(run, "kill test")).not.toContain("refuses the call");
+    expect(detail(run, "kill test")).toContain("the PreToolUse hook sets onFailure: block; whether this host blocks a crash on it is not established");
+    expect(detail(run, "kill test")).toContain("Claude Code 2.1.100 predates 2.1.295, the first release that blocks on a crash → update Claude Code");
+    expect(run.code).toBe(0);
+  });
+
+  test("a host that cannot say which version it is warns, and names the minimum", async () => {
+    healthy();
+    claudeHost(null);
+    const run = await doctor();
+    expect(row(run, "kill test")).toContain("▲");
+    expect(detail(run, "kill test")).not.toContain("refuses the call");
+    expect(detail(run, "kill test")).toContain("the PreToolUse hook sets onFailure: block; whether this host blocks a crash on it is not established");
+    expect(detail(run, "kill test")).toContain("this host's Claude Code version could not be read, and a crash blocks on 2.1.295 and later only → update Claude Code, then run ai-eng doctor");
+    expect(run.code).toBe(0);
+  });
+
+  test("a hook that dies before the kill is a warning that proves nothing and names the recovery", async () => {
+    healthy();
+    if (process.platform === "win32") return;
+    hookStandIn("exit 127");
+    const run = await doctor();
+    expect(row(run, "kill test")).toContain("▲");
+    expect(detail(run, "kill test")).toBe(
+      "the PreToolUse hook exited 127 before the kill, so this row proves nothing → run npx ai-engineering@latest update, or remove the ai-eng hook entries from ~/.claude/settings.json",
+    );
+    expect(run.code).toBe(0);
+  });
+
+  test("an older settings file without onFailure is a warning that names the fix, not a failure", async () => {
+    healthy();
+    claudeHost("2.1.330");
+    const settings = JSON.parse(carrierFiles("claude-code")!.main) as { hooks: Record<string, Array<{ hooks: Array<Record<string, unknown>> }>> };
+    for (const matchers of Object.values(settings.hooks)) for (const matcher of matchers) for (const hook of matcher.hooks) delete hook["onFailure"];
+    const placement = machineCarrier(SURFACES.find((surface) => surface.id === "claude-code")!)!;
+    writeFileSync(carrierPath(placement), `${JSON.stringify(settings, null, 2)}\n`);
+
+    const run = await doctor();
+    expect(row(run, "kill test")).toContain("▲");
+    expect(detail(run, "kill test")).toContain("Claude Code lets the call through (an older settings file: the PreToolUse hook has no onFailure: block)");
+    expect(detail(run, "kill test")).toContain("run npx ai-engineering@latest update, or remove the ai-eng hook entries from ~/.claude/settings.json");
+    expect(run.code).toBe(0);
+  });
+
+  test("a settings file with the PreToolUse line gone warns that the guard is missing, never green", async () => {
+    healthy();
+    const settings = JSON.parse(carrierFiles("claude-code")!.main) as { hooks: Record<string, Array<{ hooks: Array<Record<string, unknown>> }>> };
+    settings.hooks["PreToolUse"] = [];
+    const placement = machineCarrier(SURFACES.find((surface) => surface.id === "claude-code")!)!;
+    writeFileSync(carrierPath(placement), `${JSON.stringify(settings, null, 2)}\n`);
+
+    const run = await doctor();
+    expect(row(run, "kill test")).toContain("▲");
+    expect(detail(run, "kill test")).toBe(
+      "the ai-eng PreToolUse hook is missing from ~/.claude/settings.json, so every tool call goes unguarded → run npx ai-engineering@latest update, or remove the ai-eng hook entries from ~/.claude/settings.json",
+    );
+    expect(run.code).toBe(0);
+  });
+
+  test("a hook of your own that only mentions ai-eng is neither counted nor run", async () => {
+    healthy();
+    // Nothing of ours in the PreToolUse event, and one line of the user's that wraps our
+    // command: the guard is missing, and doctor neither runs that line nor reads it as ours.
+    const settings = JSON.parse(carrierFiles("claude-code")!.main) as { hooks: Record<string, Array<{ hooks: Array<Record<string, unknown>> }>> };
+    settings.hooks["PreToolUse"] = [{ hooks: [{ type: "command", command: "my-wrapper.sh -- ai-eng chain PreToolUse", timeout: 5 }] }];
+    const placement = machineCarrier(SURFACES.find((surface) => surface.id === "claude-code")!)!;
+    writeFileSync(carrierPath(placement), `${JSON.stringify(settings, null, 2)}\n`);
+
+    const run = await doctor();
+    expect(detail(run, "kill test")).toContain("the ai-eng PreToolUse hook is missing from ~/.claude/settings.json");
+  });
+
+  test("a settings file with no ai-eng hook at all still warns that the guard is gone", async () => {
+    healthy();
+    // The recovery this change names is to remove our entries: doctor must then say the guard
+    // is gone, not drop the row and leave the change looking installed.
+    const settings = JSON.parse(carrierFiles("claude-code")!.main) as { hooks: Record<string, Array<{ hooks: Array<Record<string, unknown>> }>> };
+    for (const event of Object.keys(settings.hooks)) settings.hooks[event] = [];
+    const placement = machineCarrier(SURFACES.find((surface) => surface.id === "claude-code")!)!;
+    writeFileSync(carrierPath(placement), `${JSON.stringify(settings, null, 2)}\n`);
+
+    const run = await doctor();
+    expect(row(run, "kill test")).toContain("▲");
+    expect(detail(run, "kill test")).toBe(
+      "the ai-eng PreToolUse hook is missing from ~/.claude/settings.json, so every tool call goes unguarded → run npx ai-engineering@latest update, or remove the ai-eng hook entries from ~/.claude/settings.json",
+    );
+    expect(run.code).toBe(0);
+  });
+
+  test("a settings file that does not parse warns, never vanishes", async () => {
+    healthy();
+    // A hand-edit Claude Code cannot read is a file nothing guards: the row says so instead of
+    // printing nothing and leaving the surface row's text probe to look green.
+    const placement = machineCarrier(SURFACES.find((surface) => surface.id === "claude-code")!)!;
+    writeFileSync(carrierPath(placement), '{ "hooks": { "PreToolUse": [ }\n');
+
+    const run = await doctor();
+    expect(row(run, "kill test")).toContain("▲");
+    expect(detail(run, "kill test")).toBe(
+      "~/.claude/settings.json cannot be read as settings, so no ai-eng guard is in the host's hands → run npx ai-engineering@latest update, or remove the ai-eng hook entries from ~/.claude/settings.json",
+    );
+    expect(run.code).toBe(0);
+  });
+
+  test("a repo that does not use Claude Code has no kill test row", async () => {
+    sandbox('[surfaces]\nenabled = ["cursor"]\n');
+    const run = await doctor();
+    expect(run.out).not.toContain("kill test");
   });
 
   test("agy is reported advisory, never enforced, and its row closes with the marker", async () => {

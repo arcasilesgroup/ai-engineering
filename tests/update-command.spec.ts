@@ -22,7 +22,7 @@ import { initMain } from "../src/commands/init.ts";
 import { canonDrift } from "../src/embed.ts";
 import { planEntries } from "../src/commands/init-shared.ts";
 import { carrierDefinition, carrierFiles } from "../src/surfaces/adapters.ts";
-import { mergeSharedText, sha256, stripSharedText } from "../src/install.ts";
+import { isOurs, mergeSharedText, sha256, stripSharedText } from "../src/install.ts";
 import { VERSION } from "../src/version.ts";
 import type { PlanEntry } from "../src/install.ts";
 import { recordGitCommands } from "./fixtures/git-recorder.ts";
@@ -421,6 +421,33 @@ describe("updateMain · rewriting this repo's assets from the binary", () => {
     expect(second.value).toBe(0);
     for (const [, path] of carriers) expect(second.out).toInclude(`~/${path} · machine carrier already current`);
     expect(second.out).not.toInclude("machine carrier · written");
+  });
+
+  test("an install from before onFailure gains it on update: the PreToolUse line blocks on a crash, and your own hook keeps its bytes", async () => {
+    const home = join(SANDBOX, "home-old-onfailure");
+    mkdirSync(join(home, ".claude"), { recursive: true });
+    process.env.AI_ENG_HOME = home;
+    const repo = governedRepo("repo-old-onfailure");
+    process.chdir(repo);
+    type Settings = { hooks: Record<string, Array<{ matcher?: string; hooks: Array<Record<string, unknown>> }>> };
+    const older = JSON.parse(carrierFiles("claude-code")!.main) as Settings;
+    for (const matchers of Object.values(older.hooks)) for (const matcher of matchers) for (const hook of matcher.hooks) delete hook["onFailure"];
+    const mine = { type: "command", command: "my-own-audit.sh", timeout: 5 };
+    older.hooks["PreToolUse"]!.push({ matcher: "Bash", hooks: [mine] });
+    writeFileSync(join(home, ".claude", "settings.json"), `${JSON.stringify(older, null, 2)}\n`);
+
+    const run = await captured(() => updateMain({ yes: true }));
+
+    expect(run.value).toBe(0);
+    const updated = JSON.parse(readFileSync(join(home, ".claude", "settings.json"), "utf8")) as Settings;
+    const hooks = Object.entries(updated.hooks).flatMap(([event, matchers]) =>
+      matchers.flatMap((matcher) => matcher.hooks.map((hook) => ({ event, hook }))),
+    );
+    const ours = hooks.filter((entry) => isOurs(entry.hook));
+    expect(ours).toHaveLength(6);
+    expect(ours.filter((entry) => entry.hook["onFailure"] === "block").map((entry) => entry.event)).toEqual(["PreToolUse"]);
+    const all = Object.values(updated.hooks).flatMap((matchers) => matchers.flatMap((matcher) => matcher.hooks));
+    expect(all.filter((hook) => hook["command"] === "my-own-audit.sh")).toEqual([mine]);
   });
 
   for (const { name, bytes } of [

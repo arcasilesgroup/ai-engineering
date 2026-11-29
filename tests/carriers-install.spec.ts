@@ -30,7 +30,7 @@ import {
 } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { basename, dirname, join, relative, sep } from "node:path";
-import { buildLock, install, lockText, mergeSharedText, parseLock, sha256, stripSharedText, type PlanEntry } from "../src/install.ts";
+import { buildLock, install, isOurs, lockText, mergeSharedText, parseLock, sha256, stripSharedText, type PlanEntry } from "../src/install.ts";
 import {
   SURFACES,
   carrierBase,
@@ -1187,6 +1187,16 @@ describe("carriers on the machine", () => {
     expect(pi.chain).toInclude("function chain(");
     expect(pi.main).toInclude('from "./.ai-eng-chain.ts"');
     expect(carrierFiles("cursor")!.main).toInclude('"failClosed": true');
+    // Claude Code lets a hook that dies, cannot start or times out go on to the action unless
+    // the hook says so, so the line that judges a tool call carries the flag — and only that
+    // line: a session that cannot start or end must not be blocked by the same missing binary.
+    type ClaudeSettings = { hooks: Record<string, Array<{ hooks: Array<{ command?: string; onFailure?: string }> }>> };
+    const claude = JSON.parse(carrierFiles("claude-code")!.main) as ClaudeSettings;
+    const ourLines = Object.entries(claude.hooks).flatMap(([event, matchers]) =>
+      matchers.flatMap((matcher) => matcher.hooks.filter((hook) => isOurs(hook)).map((hook) => ({ event, ...hook }))),
+    );
+    expect(ourLines).toHaveLength(6);
+    expect(ourLines.filter((hook) => hook.onFailure === "block").map((hook) => hook.event)).toEqual(["PreToolUse"]);
   });
 
   test("installMachineCarriers: a missing settings carrier and its folder are created; a dangling link at that name is refused", () => {

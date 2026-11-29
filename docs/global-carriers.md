@@ -35,7 +35,7 @@ The merge rules, from the source:
 
 ## What `doctor` reports
 
-Three questions, and they are separate on purpose.
+Four questions, and they are separate on purpose.
 
 | Check | Question | Rows |
 |---|---|---|
@@ -43,6 +43,7 @@ Three questions, and they are separate on purpose.
 | `surface <id>` (check 11, row a) | the machine carrier: is it where that host actually reads, and is it the one this binary ships? | missing (fail when it is the only carrier of a verified host, warn otherwise) · `module` bytes that do not match the shipped ones (warn) · `settings` with no ai-eng entries (warn) |
 | `surface <id>` (check 11, row b) | the repo carrier: for the hosts whose readers live in the checkout, is their carrier in the repo? | present, or missing (fail when it is the only carrier of a verified host, warn otherwise) |
 | `machine state` (check 11b) | which binary wrote the carriers, and is this one older than that record? | a downgrade warns; a changed definition warns and names the surfaces |
+| `kill test` (check 11c) | does Claude Code still refuse a tool call when its guard dies? | the `PreToolUse` hook is started and killed mid-call on macOS and Linux; on Windows that kill is a follow-up, so the row reads the line there — it answers non-zero when the shim cannot start: 2 under PowerShell, 127 in Git Bash. `ok` only when the hook dies without answering, its line sets `onFailure: "block"`, and `claude --version` reports 2.1.295 or later; `warn` when that version is older or could not be read (the row names 2.1.295), when the flag is missing (an older settings file), when the `PreToolUse` line is gone, when the Windows line lacks the fail-closed status default, when the settings file cannot be read, or when the hook could not be started to kill — each warn row names the recovery that works without the binary |
 
 Every `surface <id>` row ends with `enforced` or `advisory`, from `surfaceEnforcement` in `src/surfaces/adapters.ts`; [the capability matrix](surface-capability-matrix.md) records why, host by host.
 
