@@ -663,6 +663,47 @@ describe("checkpoint guard G5 — passed requires closed gates", () => {
   });
 });
 
+describe("checkpoint guard G9 — plan task markers", () => {
+  function withTasks(value: CheckpointPlan, id: number, tasks: string[], files: string[]): CheckpointPlan {
+    const next = copyPlan(value);
+    const item = next.checkpoints.find((candidate) => candidate.id === id);
+    if (!item) throw new Error(`missing checkpoint ${id}`);
+    item.tasks = tasks;
+    item.files = files;
+    return next;
+  }
+
+  test("a [P] checkpoint that shares a file with another is refused, and the denial names the way out", () => {
+    withFixture((fixture) => {
+      const current = plan(fixture.slug);
+      writePlan(fixture, current);
+      const updated = withTasks(withTasks(current, 1, ["[P] write the lexer"], ["src/lexer.ts"]), 2, ["[P] write the parser"], ["src/lexer.ts"]);
+
+      expectDenied(
+        run(fixture, writePayload(fixture, updated)),
+        "plan task markers",
+        "CP1 and CP2 both declare a [P] task and share src/lexer.ts",
+        "ai-eng worktree request-changes",
+      );
+    });
+  });
+
+  test("tags the plan can honour are allowed", () => {
+    withFixture((fixture) => {
+      const current = plan(fixture.slug);
+      writePlan(fixture, current);
+      const updated = withTasks(
+        withTasks(withTasks(current, 1, ["[P] write the lexer"], ["src/lexer.ts"]), 2, ["[P] write the parser"], ["src/parser.ts"]),
+        3,
+        ["[depends-on: 2] wire them up"],
+        ["src/app.ts"],
+      );
+
+      expectAllowed(run(fixture, writePayload(fixture, updated)));
+    });
+  });
+});
+
 describe("checkpoint guard G2 path safety — symlinked first plans", () => {
   test.each(["alias plan", "symlinked target file", "symlinked directory component"])(
     "%s cannot initialize lifecycle",

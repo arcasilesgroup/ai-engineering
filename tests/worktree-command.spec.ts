@@ -370,6 +370,7 @@ function writeCanonicalCheckpoint(
   worktree: string,
   slug: string,
   lifecycle: Record<string, unknown>,
+  editPlan?: (plan: Record<string, unknown>) => void,
 ): string {
   const checkpoint = join(worktree, ".ai-engineering", "workflow", "checkpoints", `${slug}.json`);
   const plan = rebasePlan(slug, "passed", "passed");
@@ -381,6 +382,7 @@ function writeCanonicalCheckpoint(
     changed_files: [],
     ui: null,
   }));
+  editPlan?.(plan);
   plan.lifecycle = lifecycle;
   mkdirSync(dirname(checkpoint), { recursive: true });
   writeFileSync(checkpoint, `${JSON.stringify(plan, null, 2)}\n`);
@@ -565,6 +567,7 @@ function prepareCanonicalMergeFixture(
     source?: "checkout" | "worktree";
     branch?: string;
     worktreePath?: string;
+    editPlan?: (plan: Record<string, unknown>) => void;
   } = {},
 ): CanonicalMergeFixture {
   const baseBranch = options.baseBranch ?? "main";
@@ -594,7 +597,7 @@ function prepareCanonicalMergeFixture(
     base_ref: null,
     reviewed_base: null,
     reviewed_feature: null,
-  });
+  }, options.editPlan);
   git(["add", checkpointPath], feature);
   git(["commit", "-q", "-m", `${slug} approved implementation plan`], feature);
   const reviewedFeature = commitRebaseFixtureFile(
@@ -611,13 +614,13 @@ function prepareCanonicalMergeFixture(
     reviewed_base: reviewedBase,
     reviewed_feature: reviewedFeature,
   };
-  writeCanonicalCheckpoint(feature, slug, reviewedLifecycle);
+  writeCanonicalCheckpoint(feature, slug, reviewedLifecycle, options.editPlan);
   git(["commit", "-q", "-m", `${slug} checkpoint awaiting app review`, "--", checkpointPath], feature);
   writeCanonicalCheckpoint(feature, slug, {
     ...reviewedLifecycle,
     phase: "ready-to-merge",
     app_review: "approved",
-  });
+  }, options.editPlan);
   git(["commit", "-q", "-m", `${slug} checkpoint approved`, "--", checkpointPath], feature);
 
   const featureTip = git(["rev-parse", "HEAD"], feature).trim();
@@ -3061,6 +3064,30 @@ describe("ai-eng worktree merge (checkpoint 7)", () => {
     expect(git(["symbolic-ref", "--short", "HEAD"], repo).trim()).toBe(approved.branch);
     expect(existsSync(approved.checkpoint)).toBe(true);
     expectWorktrees(repo, [repo]);
+  });
+
+  test("merges a plan without tags whose checkpoint names a file outside the repository", () => {
+    const repo = tempRepo();
+    const root = defaultRoot(repo);
+    cleanups.push(root);
+    const approved = prepareCanonicalMergeFixture(repo, "absolute-files-entry", {
+      editPlan: (plan) => {
+        const first = (plan.checkpoints as Array<Record<string, unknown>>)[0];
+        if (!first) throw new Error("merge fixture needs a checkpoint");
+        first.files = ["/Users/someone/src/approved.ts", "./src/approved.ts"];
+      },
+    });
+    expectCanonicalMergePremise(approved);
+    const reviewedPlan = JSON.parse(git(["show", `${approved.reviewedFeature}:${approved.checkpointPath}`], repo)) as {
+      checkpoints: Array<{ files: string[] }>;
+    };
+    expect(reviewedPlan.checkpoints[0]?.files).toContain("/Users/someone/src/approved.ts");
+
+    const run = runCli(["worktree", "merge", approved.slug], repo);
+
+    expect(run.status).toBe(0);
+    expect(`${run.stdout}${run.stderr}`).not.toContain("malformed");
+    expect(git(["rev-parse", approved.baseRef], repo).trim()).not.toBe(approved.reviewedBase);
   });
 
   test("I31: merges a linked feature without deleting or switching its checkout", () => {

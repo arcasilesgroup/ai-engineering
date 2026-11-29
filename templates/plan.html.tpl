@@ -394,9 +394,9 @@ footer{font-size:12px;letter-spacing:.02em}
   <div class="tbl-wrap">
   <table class="is-stackable">
     <caption>Each step and the gate that closes it</caption>
-    <thead><tr><th scope="col">#</th><th scope="col">Step</th><th scope="col">Closes</th><th scope="col">State</th></tr></thead>
+    <thead><tr><th scope="col">#</th><th scope="col">Step</th><th scope="col">Markers</th><th scope="col">Closes</th><th scope="col">State</th></tr></thead>
     <tbody>
-      <tr><td>1</td><td>…</td><td>G1</td><td>🟡</td></tr>
+      <tr><td>1</td><td>…</td><td><code>[P]</code></td><td>G1</td><td>🟡</td></tr>
     </tbody>
   </table>
   </div>
@@ -405,7 +405,11 @@ footer{font-size:12px;letter-spacing:.02em}
 <section id="s2">
   <h2><span class="num">02</span>Risk &amp; parallelism</h2>
   <div class="card">
-    <p><code>Jobs:</code> marks steps that must never run in parallel (shared files, migrations, lock contention). Risky steps carry their rollback one line below.</p>
+    <p>A task that can run beside another opens with <code>[P]</code>: different files, no dependency. A task that waits opens with <code>[depends-on: 2]</code>, naming the checkpoints it waits for. The <code>checkpoint-planner</code> contract lists every tag the checkpoint hook refuses. Risky steps carry their rollback one line below.</p>
+    <pre><code>"checkpoints": [
+  { "id": 1, "files": ["src/pricing.ts"], "tasks": ["[P] add the discount rule to src/pricing.ts"] },
+  { "id": 2, "files": ["src/order.ts"], "tasks": ["[depends-on: 1] show the discount on the order page"] }
+]</code></pre>
   </div>
 </section>
 

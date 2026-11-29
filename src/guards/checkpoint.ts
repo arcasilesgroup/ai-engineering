@@ -17,7 +17,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { isDeepStrictEqual } from "node:util";
 import { resolveContext } from "../git/context.ts";
 import { isolatedGit } from "../git/run.ts";
-import { readNoFollowFile, writeNoFollowFile } from "../shared-project-fs.ts";
+import { isCaseInsensitive, readNoFollowFile, writeNoFollowFile } from "../shared-project-fs.ts";
 import { inlineShellPrograms, jsonToolOperands, readCommands, readCommandsLenient, readsOperandsOnly, type ShellCommand, type ShellWord } from "./shell.ts";
 import {
   assertCheckpointTransition,
@@ -27,6 +27,7 @@ import {
   parseCheckpoint,
   readCheckpoint,
   readCheckpointText,
+  taskMarkerProblems,
   type Checkpoint,
   type CheckpointContext,
   type CheckpointItem,
@@ -128,20 +129,6 @@ function realTarget(path: string, hops = 0): string {
     if (parent === current) return path;
     rest.unshift(basename(current));
     current = parent;
-  }
-}
-
-/** True when the filesystem holding `path` ignores case (macOS and Windows defaults):
- *  the same folder answers under the case-swapped name. */
-function isCaseInsensitive(path: string): boolean {
-  const swapped = path.replace(/[a-z]/gi, (letter) => (letter === letter.toLowerCase() ? letter.toUpperCase() : letter.toLowerCase()));
-  if (swapped === path) return false;
-  try {
-    const named = statSync(path, { bigint: true });
-    const other = statSync(swapped, { bigint: true });
-    return named.dev === other.dev && named.ino === other.ino;
-  } catch {
-    return false;
   }
 }
 
@@ -383,6 +370,14 @@ function planArtifactError(
   return deny(`Checkpoint ${next.slug}`, gate, `cannot be ready-to-merge: the plan declares ${missing.join(", ")}, which ${missing.length === 1 ? "is" : "are"} not in the working tree`, "create the missing files, or return to implementation");
 }
 
+/** A `[P]` or `depends-on` tag is the writer's claim about the plan; the check holds it against
+ *  the plan's own checkpoints, so an impossible tag is refused instead of believed. */
+function planTaskMarkerError(next: Checkpoint, repoPath: string): CheckpointGuardResult | undefined {
+  const problems = taskMarkerProblems(next, repoPath);
+  if (problems.length === 0) return undefined;
+  return deny(`Checkpoint ${next.slug}`, "plan task markers", `are impossible in this plan: ${problems.join("; ")}`, "drop the impossible tag, or change the plan to match it: both tags open the task, [P] tasks touch different files and wait on nothing, and depends-on names checkpoints that exist and run before it; when app review already froze the tasks, ai-eng worktree request-changes <slug> <PENDING_REVIEW_SHA> first, then fix the tag");
+}
+
 function checkPlanWrite(payload: Payload, repoRoot: string): CheckpointGuardResult {
   const filePath = writtenPath(payload.tool_input);
   const target = checkpointTarget(repoRoot, filePath);
@@ -444,6 +439,8 @@ function checkPlanWrite(payload: Payload, repoRoot: string): CheckpointGuardResu
 
   const artifactError = planArtifactError(previous, next, context.repoPath);
   if (artifactError !== undefined) return artifactError;
+  const markerError = planTaskMarkerError(next, context.repoPath);
+  if (markerError !== undefined) return markerError;
 
   if (previous === null) {
     return checkFirstPlan(context.repoPath, next) ?? { deny: false };
