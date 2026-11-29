@@ -127,17 +127,12 @@ const FRONTEND_PACKAGES = new Set([
   "vue",
 ]);
 
-/** A static site's own config, in the root where Hugo and Jekyll read it: the modern names
- *  and the classic ones, which existing sites still carry. */
-const STATIC_SITE_FILES = new Set([
-  "hugo.toml",
-  "hugo.yaml",
-  "hugo.json",
-  "config.toml",
-  "config.yaml",
-  "config.json",
-  "_config.yml",
-]);
+/** A static site's own config, by names only a site uses: Hugo's modern ones and Jekyll's. */
+const STATIC_SITE_FILES = new Set(["hugo.toml", "hugo.yaml", "hugo.json", "_config.yml"]);
+
+/** A config name a service also uses: it only names a site when the site's folders sit beside it. */
+const GENERIC_SITE_CONFIGS = new Set(["config.toml", "config.yaml", "config.json"]);
+const SITE_DIRECTORIES = new Set(["content", "_posts", "layouts", "_includes"]);
 
 /** A project that publishes pages: a rendering stack in its manifest, or a static site's own
  *  config. A hint for doctor only; the CI gate is selected by `hasWebFloorConfig` alone. */
@@ -146,7 +141,10 @@ export function looksLikeFrontend(root: string = repoTemplateRoot()): boolean {
   const declared = ["dependencies", "devDependencies"].flatMap((field) => Object.keys(objectAt(manifest[field])));
   if (declared.some((name) => FRONTEND_PACKAGES.has(name))) return true;
   try {
-    return readdirSync(root).some((name) => STATIC_SITE_FILES.has(name));
+    const entries = readdirSync(root, { withFileTypes: true });
+    if (entries.some((entry) => STATIC_SITE_FILES.has(entry.name))) return true;
+    const hasSiteFolder = entries.some((entry) => entry.isDirectory() && SITE_DIRECTORIES.has(entry.name));
+    return hasSiteFolder && entries.some((entry) => GENERIC_SITE_CONFIGS.has(entry.name));
   } catch {
     return false;
   }

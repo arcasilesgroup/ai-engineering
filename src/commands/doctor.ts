@@ -457,7 +457,7 @@ function checkWebFloor(root: string | null): CheckResult {
     return {
       name: "web floor",
       status: "warn",
-      detail: "web-floor.config.* exists but no a11y or web:floor script runs it — add the script that measures the built pages",
+      detail: "web-floor.config.* exists but no a11y, web:floor or web-floor script runs it — add the script that measures the built pages",
     };
   }
   if (!looksLikeFrontend(root)) return { name: "web floor", status: "ok", detail: "no frontend yet — the floor arrives with a page" };

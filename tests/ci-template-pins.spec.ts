@@ -289,7 +289,7 @@ describe("the generated floor step runs something, or fails naming the gap", () 
     test(`${provider}: nothing to run fails, naming what is missing`, () => {
       const run = runFloorStep(provider, optedIn(null), 1);
       expect(run.status).toBe(1);
-      expect(run.stderr).toContain("no a11y or web:floor script is declared");
+      expect(run.stderr).toContain("no a11y, web:floor or web-floor script is declared");
     });
   }
 });

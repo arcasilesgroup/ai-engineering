@@ -156,7 +156,7 @@ jobs:
             exit 0
           fi
           if bunx @arcasiles/web-floor; then exit 0; fi
-          echo "web-floor: no a11y or web:floor script is declared and @arcasiles/web-floor could not run — add the script that measures the built pages" >&2
+          echo "web-floor: no a11y, web:floor or web-floor script is declared and @arcasiles/web-floor could not run — add the script that measures the built pages" >&2
           exit 1
         displayName: The web floor — the project's script, or the engine itself
 # ai-eng:a11y-end

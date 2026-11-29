@@ -95,7 +95,7 @@ export interface CollectSettings {
   readonly colours: boolean;
 }
 
-/** A ceiling on the pairwise overlap scan: a pathological page must not hang the run. */
+/** The measurement pass for one page: what the browser actually laid out and painted. */
 const COLLECT = (settings: CollectSettings): LayoutData => {
   const documentElement = document.documentElement;
   const viewportWidth = documentElement.clientWidth;

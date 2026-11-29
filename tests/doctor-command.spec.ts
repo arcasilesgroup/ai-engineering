@@ -935,7 +935,7 @@ describe("doctor · the web floor", () => {
     run = await doctor();
     expect(row(run, "web floor")).toContain("▲");
     expect(detail(run, "web floor")).toBe(
-      "web-floor.config.* exists but no a11y or web:floor script runs it — add the script that measures the built pages",
+      "web-floor.config.* exists but no a11y, web:floor or web-floor script runs it — add the script that measures the built pages",
     );
 
     writeFileSync(join(root, "package.json"), JSON.stringify({ dependencies: { react: "19.0.0" }, scripts: { "web:floor": "web-floor" } }));
@@ -953,9 +953,20 @@ describe("doctor · the web floor", () => {
     expect(detail(run, "web floor")).toContain("declares no web-floor.config.*");
   });
 
-  test("a classic static-site config is the hint too", async () => {
+  test("a generic config only names a site when the site's own folder sits beside it", async () => {
     const { root } = sandbox();
     writeFileSync(join(root, "config.toml"), "baseURL = '/'" + "\n");
+    expect(detail(await doctor(), "web floor")).toBe("no frontend yet — the floor arrives with a page");
+
+    mkdirSync(join(root, "content"));
+    const run = await doctor();
+    expect(row(run, "web floor")).toContain("▲");
+    expect(detail(run, "web floor")).toContain("web-floor.config.*");
+  });
+
+  test("a config only a static site uses is the hint on its own", async () => {
+    const { root } = sandbox();
+    writeFileSync(join(root, "hugo.toml"), "baseURL = '/'" + "\n");
     const run = await doctor();
     expect(row(run, "web floor")).toContain("▲");
     expect(detail(run, "web floor")).toContain("web-floor.config.*");
