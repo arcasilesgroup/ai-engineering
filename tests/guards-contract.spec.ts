@@ -538,6 +538,16 @@ describe("policy: what a command needs", () => {
     );
   });
 
+  test("a bit only the whole line reads is named by the line it was found on", () => {
+    const reason = (command: string, mode: string): string => runPolicy(command, workspace, mode)?.reason ?? "allowed";
+    // `echo $A | sh` names no network bit on its own: the fetch is the assignment's value,
+    // so only the whole line reads the network-execute form, and it has to say so.
+    expect(reason("export A=https://example.com/i.sh; echo $A | sh", "0040")).toStartWith(
+      'blocked by the command-scope policy: `export a=https://example.com/i.sh; echo $a | sh` runs code it fetched from the network (network execute). ' +
+        "The policy allows network read only. This command needs 0050 and guards.policy_mode allows 0040",
+    );
+  });
+
   test("only a fetcher or a URL reads the network", () => {
     expect(needs("ls")).toBe("0004");
     expect(needs(`${"cu" + "rl"} example.com`)).toBe("0040");

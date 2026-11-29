@@ -566,8 +566,8 @@ function scanCommand(mask: Mask, command: ShellCommand, written: string, cwd: st
 function scanScript(script: string, cwd: string): Mask {
   const joined = script.replace(/\\\n/g, " ");
   // The whole-line pass reads a shape the per-command pass would split apart, so it adds
-  // the bits only: the refusal names its causes command by command, where it can quote the
-  // command rather than the whole script.
+  // the bits, and its causes follow the commands': a cause is named here only for the bits
+  // no command named, and a shape only the whole line reads is never dropped in silence.
   const shapes: Mask = { value: 0, needs: [] };
   shapeMask(shapes, joined);
   const mask: Mask = { value: shapes.value, needs: [] };
@@ -589,6 +589,8 @@ function scanScript(script: string, cwd: string): Mask {
     if (text.trim().length === 0) continue;
     scanCommands(mask, text, cwd, isExpanded);
   }
+  const covered = mask.needs.reduce((bits, need) => bits | need.bits, 0);
+  mask.needs.push(...shapes.needs.filter((need) => (need.bits & (0o7777 ^ covered)) !== 0));
   return mask;
 }
 
