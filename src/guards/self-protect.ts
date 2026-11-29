@@ -34,7 +34,6 @@ const WRITERS: Record<string, true> = {
  *  absolute-path rewrite cannot see, and therefore the form that evaded it. */
 const RELATIVE_PATH = /(^|[\s"'=<>|;&(])((?:\.\.?\/)?[\w.@+-]+(?:\/[\w.@+-]+)+)/g;
 
-
 export type ProtectedPaths = {
   literals: string[]; // substring-matched against commands and resolved paths
   specPinned: boolean; // spec.html approved (sha256 in lock) → protected

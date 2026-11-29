@@ -13,7 +13,7 @@ import { readNoFollowFile, writeNoFollowFile } from "../shared-project-fs.ts";
 import type { Payload } from "../payload.ts";
 import { deny, allow, allowRewrite, review, readOverrides, overrideActive, type Dialect } from "./dialect.ts";
 import { runNoVerify } from "../guards/no-verify.ts";
-import type { GuardResult, InjectionGuardResult } from "../guards/result.ts";
+import type { GuardResult } from "../guards/result.ts";
 import { runNoStash } from "../guards/no-stash.ts";
 import { leaseMinutes, readLease, releaseLease, runLease } from "../guards/lease.ts";
 import { runSelfProtect } from "../guards/self-protect.ts";
@@ -346,7 +346,7 @@ function dispatchGuard(name: GuardName, payload: Payload, ctx: ChainContext): Gu
     }
     // self-protect, no-verify, injection and loop answer in one shape.
     // injection can also return { review: true, ... } — handled below.
-    const result: GuardResult | InjectionGuardResult = (() => {
+    const result: GuardResult = (() => {
       switch (name) {
         case "self-protect":
           return runSelfProtect(payload, ctx.repoRoot);

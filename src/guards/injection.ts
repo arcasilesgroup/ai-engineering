@@ -18,7 +18,7 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Payload } from "../payload.ts";
 import { collectStrings, evaluateLocalRules, localRuleReason, type LocalRule } from "./local-rules.ts";
-import type { InjectionGuardResult } from "./result.ts";
+import type { GuardResult } from "./result.ts";
 import { isNetworkPath } from "./self-protect.ts";
 import { inlineShellPrograms, printsFileContent, readCommands, readCommandsLenient } from "./shell.ts";
 
@@ -261,10 +261,10 @@ function passiveShellAnnotation(found: { path: string; advisory: string }): { re
   };
 }
 
-export function runInjection(payload: Payload, repoRoot?: string | null): InjectionGuardResult {
+export function runInjection(payload: Payload, repoRoot?: string | null): GuardResult {
   // Phase 1: evaluate local rules from config.toml. Block rules deny immediately;
   // review rules are kept and returned only if no built-in external deny fires.
-  let localReview: InjectionGuardResult;
+  let localReview: GuardResult;
   const localRules = (payload as Record<string, unknown>)["localRules"];
   if (Array.isArray(localRules) && localRules.length > 0) {
     const matches = evaluateLocalRules(payload, localRules as LocalRule[]);
@@ -283,8 +283,8 @@ export function runInjection(payload: Payload, repoRoot?: string | null): Inject
     if (SHELL_TOOLS.test(payload.tool_name)) {
       const command = args["command"];
       if (typeof command !== "string") return localReview;
-      let firstPartyReview: InjectionGuardResult;
-      let passiveReview: InjectionGuardResult;
+      let firstPartyReview: GuardResult;
+      let passiveReview: GuardResult;
       let scannedFiles = 0;
       for (const target of readTargets(command)) {
         const found = scanPath(target, payload.cwd, repoRoot);
