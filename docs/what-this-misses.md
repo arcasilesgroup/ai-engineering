@@ -1,6 +1,6 @@
 # What this misses
 
-Last verified: 2026-11-29 · `main` at `1fffacc` · ai-eng 4.0.0 on npm, 4.0.1 pending · macOS arm64.
+Last verified: 2026-11-29 · `main` at `772dd432` · ai-eng 4.0.0 on npm, 4.0.1 pending · macOS arm64.
 Every row names a test, a line of code, or a command you can run. If a row here is wrong, that is a bug: open an issue or a pull request.
 
 ai-eng catches an agent's visible shortcuts. It does not lock the agent in. This page lists the ways past it that we know of, the worst first, so you do not have to find them yourself. The shorter version, with the host matrix, is [Where the agent still can](../README.md#where-it-stops).
@@ -22,7 +22,7 @@ How to read a row: **open** means the way past works today. **closed** means it 
 | id | The way past | What covers it instead | Evidence |
 |---|---|---|---|
 | M-06 | A script written in one call and run in a later call. | Nothing in the chain. Use a container, a VM or an OS sandbox for untrusted code. | `README.md:274-276`. |
-| M-07 | A push that skips the hooks (`git push --no-verify`), a clone where the git shims were never installed, a commit written on the forge, or a merge commit made elsewhere. | Branch protection, review and the CI workflows. No local hook can see these. | `docs/git-floor.md:140-146` (merge commits), `docs/git-floor.md:153-158` (the two bypasses). |
+| M-07 | A push that skips the hooks (`git push --no-verify`), a clone where the git shims were never installed, a commit written on the forge, or a merge commit made elsewhere. | Branch protection, review and the CI workflows. No local hook can see these. | `docs/git-floor.md:142-147` (merge commits), `docs/git-floor.md:155-161` (the two bypasses). |
 | M-10 | An agent that deletes a failing test or weakens an assertion. | External review. ai-eng does not read test content, so every layer here passes it. | `README.md:278`; figure 3 in the README. |
 | M-11 | The hosts `zed` and `agy`. They are advisory: skills and advice, never a refusal. | Nothing yet. `zed` has no hook API; no mapping of ours judges an `agy` call. | `README.md:263`; `src/surfaces/surfaces.json` (the `agy` and `zed` entries and their `can.deny`). |
 
