@@ -217,6 +217,20 @@ describe("every guard that can deny takes its own dated exception", () => {
     expect(second.action).toBe("deny");
     if (second.action === "deny") expect(second.reason).toContain("more than 30 days out");
   });
+
+  test("a refusal names the entry the chain considered, not an earlier invalid duplicate", () => {
+    writeFileSync(
+      join(repo, ".ai-engineering", "overrides.toml"),
+      `[[guard.off]]\nname = "self-protect"\nreason = "layer rules rework"\n\n[[guard.off]]\nname = "self-protect"\nreason = "layer rules rework"\nuntil = "${isoDay(7)}"\n`,
+    );
+    const outcome = runChain(
+      tool("Write", { file_path: join(repo, ".ai-engineering", "overrides.toml"), content: "x" }, `duplicate-${randomUUID()}`),
+      "PreToolUse",
+      { inProcess: true },
+    );
+    expect(outcome.action).toBe("deny");
+    if (outcome.action === "deny") expect(outcome.reason).not.toContain("no until date");
+  });
 });
 
 describe("a self-protect exception never reaches what decides whether a guard runs", () => {

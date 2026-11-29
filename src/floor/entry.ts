@@ -5,7 +5,7 @@ import { repoRoot, isGoverned, receiptsDir } from "../env.ts";
 import { preCommit, commitMsg, prePush } from "./index.ts";
 import { createHash } from "node:crypto";
 import { overridesUsedSince, receiptId, writeReceipt, type OverrideUse } from "../receipts.ts";
-import { readOverrides, overrideProblem } from "../chain/dialect.ts";
+import { readOverrides, overrideActive } from "../chain/dialect.ts";
 import { isolatedGit } from "../git/run.ts";
 
 /** The exceptions this commit travelled under: an entry `overrides.toml` grants right now
@@ -14,13 +14,11 @@ import { isolatedGit } from "../git/run.ts";
  *  file a person wrote, so a forged or edited receipt cannot put a date nobody granted
  *  into git history (T19). */
 function overridesInForce(root: string, sinceMs: number | null): OverrideUse[] {
-  const active = new Map(readOverrides(root).map((entry) => [entry.name, entry]));
+  const entries = readOverrides(root);
   const inForce: OverrideUse[] = [];
   for (const use of overridesUsedSince(receiptsDir(root), sinceMs)) {
-    const entry = active.get(use.key);
-    if (entry !== undefined && overrideProblem(entry) === null) {
-      inForce.push({ key: entry.name, reason: entry.reason, until: entry.until ?? "" });
-    }
+    const entry = overrideActive(entries, use.key);
+    if (entry !== null) inForce.push({ key: entry.name, reason: entry.reason, until: entry.until ?? "" });
   }
   return inForce;
 }

@@ -365,6 +365,9 @@ function excusingOverride(name: GuardName, payload: Payload, ctx: ChainContext):
  *  overrides.toml holds for that guard excuses nothing — so a refused entry is said by the
  *  call that needed it, on the first delivery and on a replay, not only by doctor. */
 function denialReason(guard: string, reason: string, overrides: Override[]): string {
+  // The chain's own reader decides which entry counts, so a valid entry with an invalid
+  // duplicate before it is never reported as the one that excuses nothing.
+  if (overrideActive(overrides, guard) !== null) return reason;
   const entry = overrides.find((row) => row.name === guard);
   const refused = entry === undefined ? null : overrideProblem(entry);
   return refused === null ? reason : `${reason} (the "${guard}" entry in .ai-engineering/overrides.toml excuses nothing: ${refused})`;
