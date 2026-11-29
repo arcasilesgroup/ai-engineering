@@ -339,7 +339,7 @@ export function missingPlanArtifacts(checkpoint: Checkpoint, repoPath: string): 
  *  same way, in any case and only at the start, so neither spelling gets a pass the other
  *  does not; anything else shaped like a tag is reported instead of read as ordinary text. */
 const PARALLEL_TAG = /^\s*\[P\]\s*/i;
-const DEPENDS_ON_TAG = /^\s*\[depends-on:\s*([^\]]*)\]\s*/i;
+const DEPENDS_ON_TAG = /^\s*\[depends-on:([^\]]*)\]\s*/i;
 const TAG_LIKE = /\[\s*(?:p|depends[-\s]?on)\b[^\]]*\]/i;
 
 interface TaskMarkers {
@@ -378,12 +378,13 @@ function readTaskMarkers(task: string): TaskMarkers {
  *  separators, and case folded where the filesystem folds it — or null when it names no file
  *  inside the repository. */
 function comparableFile(path: string, caseInsensitive: boolean): string | null {
-  const slashed = path.trim().replace(/\\/g, "/");
+  const slashed = path.trim().replaceAll("\\", "/");
   const normalized = posix.normalize(slashed);
   if (isAbsolute(slashed) || normalized === ".." || normalized.startsWith("../")) {
     return null;
   }
-  const trimmed = normalized.replace(/\/+$/, "");
+  // posix.normalize keeps at most one trailing slash, and one is what a directory declares.
+  const trimmed = normalized.endsWith("/") ? normalized.slice(0, -1) : normalized;
   if (trimmed === "" || trimmed === ".") return null;
   return caseInsensitive ? trimmed.toLowerCase() : trimmed;
 }
@@ -397,54 +398,92 @@ function fileOverlap(left: string, right: string): string | null {
   return null;
 }
 
-/** What the tasks' own tags claim, read against the plan they sit in — because a tag is an
- *  assertion and the plan is the reality: a tag the plan does not read, a `[P]` checkpoint that
- *  shares a file with another `[P]` one or names no file inside the repository, a `[P]` checkpoint
- *  that also waits on something, and a dependency on a checkpoint the plan does not have or that
- *  does not run before this one. An empty list means every tag holds. */
-export function taskMarkerProblems(checkpoint: Checkpoint, repoPath: string): string[] {
-  const caseInsensitive = isCaseInsensitive(repoPath);
-  const items = checkpoint.checkpoints;
-  const known = new Set(items.map((item) => item.id));
+/** Why an id a task `depends-on` names cannot be honoured — not a number, its own checkpoint,
+ *  one the plan does not have, or a later one, which this checkpoint can never wait for
+ *  because checkpoints run in order — or null when it can. */
+function dependencyProblem(where: string, declared: string, item: CheckpointItem, known: Set<number>): string | null {
+  if (!/^\d+$/.test(declared)) {
+    return `${where} depends-on ${declared}, which is not a checkpoint id`;
+  }
+  const id = Number(declared);
+  if (id === item.id) {
+    return `${where} depends-on ${declared}, its own checkpoint`;
+  }
+  if (!known.has(id)) {
+    return `${where} depends-on ${declared}, which is not a checkpoint in this plan`;
+  }
+  if (id > item.id) {
+    return `${where} depends-on ${declared}, but checkpoints run in order, so CP${item.id} cannot wait for a later one`;
+  }
+  return null;
+}
+
+/** One task's tags, judged against the plan's ids: what it declares, the problems it raises on
+ *  its own, and the dependencies the checkpoint it belongs to waits for. */
+function taskProblems(item: CheckpointItem, index: number, task: string, known: Set<number>): { markers: TaskMarkers; problems: string[]; waits: string[] } {
+  const where = `CP${item.id} task ${index + 1}`;
+  const markers = readTaskMarkers(task);
   const problems: string[] = [];
-  const parallel = new Set<number>();
-  // What a checkpoint waits for, as written, from tasks that are not themselves [P].
-  const waits = new Map<number, string[]>();
+  const waits: string[] = [];
+  if (markers.unread !== null) {
+    problems.push(`${where} carries ${markers.unread}, which is not a tag the plan reads: open the task with [P] or [depends-on: 2]`);
+  }
+  if (markers.empty !== null) {
+    problems.push(`${where} carries ${markers.empty}, which names no checkpoint`);
+  }
+  for (const declared of markers.dependsOn) {
+    if (markers.parallel) {
+      problems.push(`${where} carries [P] and depends-on ${declared}, but a task that runs in parallel waits on nothing`);
+    } else {
+      waits.push(`task ${index + 1} depends-on ${declared}`);
+    }
+    const problem = dependencyProblem(where, declared, item, known);
+    if (problem !== null) problems.push(problem);
+  }
+  return { markers, problems, waits };
+}
+
+interface MarkerScan {
+  problems: string[];
+  /** The checkpoints carrying at least one [P] task. */
+  parallel: Set<number>;
+  /** What each checkpoint waits for, worded, from tasks that are not themselves [P]. */
+  waits: Map<number, string[]>;
+}
+
+/** Every task tag in the plan, read against the plan's own checkpoint ids. */
+function scanTaskTags(items: CheckpointItem[]): MarkerScan {
+  const known = new Set(items.map((item) => item.id));
+  const scan: MarkerScan = { problems: [], parallel: new Set(), waits: new Map() };
   for (const item of items) {
     for (const [index, task] of (item.tasks ?? []).entries()) {
-      const where = `CP${item.id} task ${index + 1}`;
-      const markers = readTaskMarkers(task);
-      if (markers.unread !== null) {
-        problems.push(`${where} carries ${markers.unread}, which is not a tag the plan reads: open the task with [P] or [depends-on: 2]`);
-      }
-      if (markers.empty !== null) {
-        problems.push(`${where} carries ${markers.empty}, which names no checkpoint`);
-      }
-      if (markers.parallel) parallel.add(item.id);
-      for (const declared of markers.dependsOn) {
-        if (markers.parallel) {
-          problems.push(`${where} carries [P] and depends-on ${declared}, but a task that runs in parallel waits on nothing`);
-        } else {
-          waits.set(item.id, [...(waits.get(item.id) ?? []), `task ${index + 1} depends-on ${declared}`]);
-        }
-        const id = Number(declared);
-        if (!/^\d+$/.test(declared)) {
-          problems.push(`${where} depends-on ${declared}, which is not a checkpoint id`);
-        } else if (id === item.id) {
-          problems.push(`${where} depends-on ${declared}, its own checkpoint`);
-        } else if (!known.has(id)) {
-          problems.push(`${where} depends-on ${declared}, which is not a checkpoint in this plan`);
-        } else if (id > item.id) {
-          problems.push(`${where} depends-on ${declared}, but checkpoints run in order, so CP${item.id} cannot wait for a later one`);
-        }
+      const judged = taskProblems(item, index, task, known);
+      scan.problems.push(...judged.problems);
+      if (judged.markers.parallel) scan.parallel.add(item.id);
+      if (judged.waits.length > 0) {
+        scan.waits.set(item.id, [...(scan.waits.get(item.id) ?? []), ...judged.waits]);
       }
     }
   }
-  for (const [id, declared] of waits) {
-    if (!parallel.has(id)) continue;
+  return scan;
+}
+
+/** A checkpoint that runs in parallel waits on nothing, whatever else its tasks say. */
+function parallelWaitsProblems(scan: MarkerScan): string[] {
+  const problems: string[] = [];
+  for (const [id, declared] of scan.waits) {
+    if (!scan.parallel.has(id)) continue;
     problems.push(`CP${id} declares a [P] task and ${declared.join(", ")}, but a checkpoint that runs in parallel waits on nothing`);
   }
+  return problems;
+}
+
+/** The files every [P] checkpoint says it will touch, in comparable form — and a problem for the
+ *  one that names no file inside the repository or no file at all, because such a checkpoint
+ *  shows nothing it runs beside, which is the whole claim a [P] tag makes. */
+function parallelFileEvidence(items: CheckpointItem[], parallel: Set<number>, caseInsensitive: boolean): { evidence: Map<number, Set<string>>; problems: string[] } {
   const evidence = new Map<number, Set<string>>();
+  const problems: string[] = [];
   for (const item of items) {
     if (!parallel.has(item.id)) continue;
     const files = new Set<string>();
@@ -464,19 +503,52 @@ export function taskMarkerProblems(checkpoint: Checkpoint, repoPath: string): st
     }
     evidence.set(item.id, files);
   }
+  return { evidence, problems };
+}
+
+/** The files two [P] checkpoints both declare, once each, as the overlap report names them. */
+function sharedFiles(left: Set<string>, right: Set<string> | undefined): string[] {
+  if (right === undefined) return [];
+  const shared = new Set<string>();
+  for (const first of left) {
+    for (const second of right) {
+      const overlap = fileOverlap(first, second);
+      if (overlap !== null) shared.add(overlap);
+    }
+  }
+  return [...shared];
+}
+
+/** Two [P] checkpoints cannot share a file, because they are claimed to run at the same time. */
+function overlapProblems(items: CheckpointItem[], evidence: Map<number, Set<string>>): string[] {
+  const problems: string[] = [];
   for (const [index, first] of items.entries()) {
     const firstFiles = evidence.get(first.id);
     if (firstFiles === undefined) continue;
     for (const second of items.slice(index + 1)) {
-      const theirFiles = evidence.get(second.id);
-      if (theirFiles === undefined) continue;
-      const shared = [...new Set([...firstFiles].flatMap((left) =>
-        [...theirFiles].map((right) => fileOverlap(left, right)).filter((overlap): overlap is string => overlap !== null)))];
+      const shared = sharedFiles(firstFiles, evidence.get(second.id));
       if (shared.length === 0) continue;
       problems.push(`CP${first.id} and CP${second.id} both declare a [P] task and share ${shared.join(", ")}, so they cannot run in parallel`);
     }
   }
   return problems;
+}
+
+/** What the tasks' own tags claim, read against the plan they sit in — because a tag is an
+ *  assertion and the plan is the reality: a tag the plan does not read, a `[P]` checkpoint that
+ *  shares a file with another `[P]` one or names no file inside the repository, a `[P]` checkpoint
+ *  that also waits on something, and a dependency on a checkpoint the plan does not have or that
+ *  does not run before this one. An empty list means every tag holds. */
+export function taskMarkerProblems(checkpoint: Checkpoint, repoPath: string): string[] {
+  const items = checkpoint.checkpoints;
+  const scan = scanTaskTags(items);
+  const files = parallelFileEvidence(items, scan.parallel, isCaseInsensitive(repoPath));
+  return [
+    ...scan.problems,
+    ...parallelWaitsProblems(scan),
+    ...files.problems,
+    ...overlapProblems(items, files.evidence),
+  ];
 }
 
 function normalizeCheckpoint(value: unknown, context: CheckpointContext): Checkpoint {

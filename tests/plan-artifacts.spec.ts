@@ -3,13 +3,15 @@
  * the working tree. Its tasks may also carry `[P]` and `[depends-on: …]` tags, which the plan
  * itself has to hold up: a shared file or a dependency that cannot be satisfied is refused.
  * These run through the public CLI, `ai-eng chain PreToolUse`, because that is the path a real
- * checkpoint write takes: the refusal a person reads is the guard's own.
+ * checkpoint write takes: the refusal a person reads is the guard's own. The closing block
+ * reads the same verdict in process, where one table can cover every shape a tag takes.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { parseCheckpoint, taskMarkerProblems } from "../src/workflow/checkpoint.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const SLUG = "plan-artifacts";
@@ -272,26 +274,30 @@ describe("a checkpoint written before plans declared artifacts finishes under th
 
 type PlanTask = { tasks: string[]; files: string[] };
 
+/** One pending checkpoint carrying the tasks and files a case gives it. */
+function markedItem(id: number, item: PlanTask): Json {
+  return {
+    id,
+    title: `Checkpoint ${id}`,
+    goal: `Checkpoint ${id}`,
+    tasks: item.tasks,
+    files: item.files,
+    acceptance: [],
+    verify: [],
+    ui: null,
+    status: "pending",
+    changed_files: [],
+    gates: {
+      behavior: { status: "pending", attempts: 0, findings: [] },
+      ui: { status: "n/a", attempts: 0, findings: [] },
+      review: { status: "pending", attempts: 0, findings: [] },
+    },
+  };
+}
+
 /** A plan of two or three pending checkpoints, each with its own tasks and files. */
 function marked(fixture: Fixture, ...items: PlanTask[]): Json {
-  const checkpoints = items.map((item, index) => {
-    const built = checkpointJson(fixture, "implementation", "not-started").checkpoints as Json[];
-    const first = built[0] ?? {};
-    return {
-      ...first,
-      id: index + 1,
-      title: `Checkpoint ${index + 1}`,
-      tasks: item.tasks,
-      files: item.files,
-      status: "pending",
-      changed_files: [],
-      gates: {
-        behavior: { status: "pending", attempts: 0, findings: [] },
-        ui: { status: "n/a", attempts: 0, findings: [] },
-        review: { status: "pending", attempts: 0, findings: [] },
-      },
-    };
-  });
+  const checkpoints = items.map((item, index) => markedItem(index + 1, item));
   return checkpointJson(fixture, "implementation", "not-started", { schema: 2, plan: PLAN, checkpoints });
 }
 
@@ -567,5 +573,130 @@ describe("task markers are checked against the plan, not believed", () => {
 
     expect(result.status).toBe(2);
     expect(result.stderr).toContain("CP1 task 1 depends-on first, which is not a checkpoint id");
+  });
+});
+
+/** The marker verdict for a plan, read the way a write reads one: parsed against the plan's
+ *  context, then judged. No host sits in between, so the whole shape table runs in one place. */
+function markerVerdict(items: PlanTask[], repoPath = ROOT): string[] {
+  const plan: Json = {
+    slug: SLUG,
+    lifecycle: { phase: "implementation", plan_approval: "approved", app_review: "not-started", base_ref: null },
+    schema: 2,
+    plan: PLAN,
+    checkpoints: items.map((item, index) => markedItem(index + 1, item)),
+  };
+  const checkpoint = parseCheckpoint(text(plan), { repoPath, slug: SLUG, baseRef: "refs/heads/main" });
+  return taskMarkerProblems(checkpoint, repoPath);
+}
+
+describe("the marker verdict, read in process", () => {
+  const cases: Array<{ what: string; items: PlanTask[]; problems: string[] }> = [
+    {
+      what: "every tag the plan can honour passes: apart files, earlier ids, a list, any case",
+      items: [
+        { tasks: ["[P] add the lexer"], files: ["src/lexer.ts"] },
+        { tasks: ["[p] add the parser"], files: ["src/parser.ts"] },
+        { tasks: ["[Depends-On: 1, 2] show both"], files: ["src/app.ts"] },
+      ],
+      problems: [],
+    },
+    {
+      what: "two [P] checkpoints that name the same file",
+      items: [
+        { tasks: ["[P] add the lexer"], files: ["src/lexer.ts"] },
+        { tasks: ["[P] add the parser"], files: ["src/lexer.ts"] },
+      ],
+      problems: ["CP1 and CP2 both declare a [P] task and share src/lexer.ts, so they cannot run in parallel"],
+    },
+    {
+      what: "the same file spelled with padding, a backslash, a detour or a trailing slash",
+      items: [
+        { tasks: ["[P] add the discount"], files: ["src/pricing.ts"] },
+        { tasks: ["[P] add the display"], files: [" src/pricing.ts ", "src\\pricing.ts", "src/pricing/../pricing.ts", "src/pricing.ts/"] },
+      ],
+      problems: ["CP1 and CP2 both declare a [P] task and share src/pricing.ts, so they cannot run in parallel"],
+    },
+    {
+      what: "a declared directory and a file inside it, named from either side",
+      items: [
+        { tasks: ["[P] add the discount"], files: ["src/pricing"] },
+        { tasks: ["[P] add the display"], files: ["src/pricing/display.ts"] },
+        { tasks: ["[P] add the label"], files: ["src/pricing"] },
+      ],
+      problems: [
+        "CP1 and CP2 both declare a [P] task and share src/pricing and src/pricing/display.ts, so they cannot run in parallel",
+        "CP1 and CP3 both declare a [P] task and share src/pricing, so they cannot run in parallel",
+        "CP2 and CP3 both declare a [P] task and share src/pricing and src/pricing/display.ts, so they cannot run in parallel",
+      ],
+    },
+    {
+      what: "a tag that waits inside the parallel task itself",
+      items: [
+        { tasks: ["add the lexer"], files: ["src/lexer.ts"] },
+        { tasks: ["[P] [depends-on: 1] add the parser"], files: ["src/parser.ts"] },
+      ],
+      problems: ["CP2 task 1 carries [P] and depends-on 1, but a task that runs in parallel waits on nothing"],
+    },
+    {
+      what: "a [P] task beside one that waits: the checkpoint cannot both run in parallel and wait",
+      items: [
+        { tasks: ["add the lexer"], files: ["src/lexer.ts"] },
+        { tasks: ["[P] add the parser", "[depends-on: 1] wire it in"], files: ["src/parser.ts"] },
+      ],
+      problems: ["CP2 declares a [P] task and task 2 depends-on 1, but a checkpoint that runs in parallel waits on nothing"],
+    },
+    {
+      what: "a tag written where the plan does not read one",
+      items: [{ tasks: ["- [P] add the lexer", "add the parser [P]", "[P ] add the app", "[depends on: 1] wire it in"], files: ["src/lexer.ts"] }],
+      problems: [
+        "CP1 task 1 carries [P], which is not a tag the plan reads: open the task with [P] or [depends-on: 2]",
+        "CP1 task 2 carries [P], which is not a tag the plan reads: open the task with [P] or [depends-on: 2]",
+        "CP1 task 3 carries [P ], which is not a tag the plan reads: open the task with [P] or [depends-on: 2]",
+        "CP1 task 4 carries [depends on: 1], which is not a tag the plan reads: open the task with [P] or [depends-on: 2]",
+      ],
+    },
+    {
+      what: "a depends-on that names nothing",
+      items: [{ tasks: ["[depends-on:] add the lexer"], files: ["src/lexer.ts"] }],
+      problems: ["CP1 task 1 carries [depends-on:], which names no checkpoint"],
+    },
+    {
+      what: "ids the plan cannot honour: its own, not a number, not in the plan, or later",
+      items: [
+        { tasks: ["[depends-on: 1] add the lexer"], files: ["src/lexer.ts"] },
+        { tasks: ["[depends-on: one] add the parser", "[depends-on: 9] add the app", "[depends-on: 3] add the label"], files: ["src/parser.ts"] },
+        { tasks: ["add the viewer"], files: ["src/viewer.ts"] },
+      ],
+      problems: [
+        "CP1 task 1 depends-on 1, its own checkpoint",
+        "CP2 task 1 depends-on one, which is not a checkpoint id",
+        "CP2 task 2 depends-on 9, which is not a checkpoint in this plan",
+        "CP2 task 3 depends-on 3, but checkpoints run in order, so CP2 cannot wait for a later one",
+      ],
+    },
+    {
+      what: "[P] checkpoints with no file the plan can hold them to",
+      items: [
+        { tasks: ["[P] add the lexer"], files: [] },
+        { tasks: ["[P] add the parser"], files: ["/Users/someone/src/lexer.ts", "./", "../elsewhere.ts"] },
+      ],
+      problems: [
+        "CP1 declares a [P] task and no files, so the plan cannot show what it runs beside",
+        "CP2 declares a [P] task and a files entry that names no file inside the repository: /Users/someone/src/lexer.ts, ./, ../elsewhere.ts",
+      ],
+    },
+    {
+      what: "an untagged checkpoint is held to nothing: its files may be odd or shared",
+      items: [
+        { tasks: ["[P] add the lexer"], files: ["src/lexer.ts"] },
+        { tasks: ["add the parser"], files: ["src/lexer.ts", "/Users/someone/src/parser.ts"] },
+      ],
+      problems: [],
+    },
+  ];
+
+  test.each(cases)("$what", ({ items, problems }) => {
+    expect(markerVerdict(items)).toEqual(problems);
   });
 });
