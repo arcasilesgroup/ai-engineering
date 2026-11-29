@@ -17,6 +17,7 @@
 // commit; this guard's surface is the PROMPT, the one place gitleaks cannot see).
 
 import type { Payload } from "../payload.ts";
+import type { GuardResult } from "./result.ts";
 
 export const MIN_BYTES = 8; // a rule shorter than this matches inside unrelated words
 export const SHORT_FLOOR = 4; // below this no rule should exist at all
@@ -186,8 +187,6 @@ export function candidates(prompt: string): Candidates {
   if (hasRawToken(prompt, seen)) auto.push({ value: "raw-token", label: "raw token" });
   return { auto, manual };
 }
-
-export type GuardResult = { deny: true; reason: string } | { deny: false } | undefined;
 
 /** Chain entry: the UserPromptSubmit arm. Reads the host's `prompt` field (Claude
  *  Code and Codex both send it; Copilot CLI's `userPromptSubmitted` names it the same).

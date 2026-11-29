@@ -18,6 +18,7 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Payload } from "../payload.ts";
 import { collectStrings, evaluateLocalRules, localRuleReason, type LocalRule } from "./local-rules.ts";
+import type { GuardResult } from "./result.ts";
 import { isNetworkPath } from "./self-protect.ts";
 import { inlineShellPrograms, printsFileContent, readCommands, readCommandsLenient } from "./shell.ts";
 
@@ -158,8 +159,6 @@ function responseText(response: unknown): string {
   collectStrings(response, parts);
   return parts.reverse().join("\n");
 }
-
-export type GuardResult = { deny: true; reason: string } | { deny: false } | { review: true; deny: false; reason: string; rule: LocalRule } | undefined;
 
 /** Tools that run a command line: a `cat` through one of these reads exactly what the
  *  Read tool reads, so it gets the same pre-read scan. */

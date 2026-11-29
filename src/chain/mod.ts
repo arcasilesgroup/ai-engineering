@@ -12,12 +12,13 @@ import { normalise, deduplicable, fingerprint, loopExact } from "../payload.ts";
 import { readNoFollowFile, writeNoFollowFile } from "../shared-project-fs.ts";
 import type { Payload } from "../payload.ts";
 import { deny, allow, allowRewrite, review, readOverrides, overrideActive, type Dialect } from "./dialect.ts";
-import { runNoVerify, type GuardResult } from "../guards/no-verify.ts";
+import { runNoVerify } from "../guards/no-verify.ts";
+import type { GuardResult } from "../guards/result.ts";
 import { runNoStash } from "../guards/no-stash.ts";
 import { leaseMinutes, readLease, releaseLease, runLease } from "../guards/lease.ts";
 import { runSelfProtect } from "../guards/self-protect.ts";
 import { policyModeFor, runPolicy } from "../guards/policy.ts";
-import { runInjection, type GuardResult as InjectionGuardResult } from "../guards/injection.ts";
+import { runInjection } from "../guards/injection.ts";
 import { runSpokenSecret } from "../guards/spoken-secret.ts";
 import { runLoopGuard } from "../guards/loop.ts";
 import { runCheckpointGuard } from "../guards/checkpoint.ts";
@@ -345,7 +346,7 @@ function dispatchGuard(name: GuardName, payload: Payload, ctx: ChainContext): Gu
     }
     // self-protect, no-verify, injection and loop answer in one shape.
     // injection can also return { review: true, ... } — handled below.
-    const result: GuardResult | InjectionGuardResult = (() => {
+    const result: GuardResult = (() => {
       switch (name) {
         case "self-protect":
           return runSelfProtect(payload, ctx.repoRoot);

@@ -3,7 +3,7 @@
 // it ends. Reading and restoring a stash stays allowed: that is how one gets out of it.
 
 import type { Payload } from "../payload.ts";
-import type { GuardResult } from "./no-verify.ts";
+import type { GuardResult } from "./result.ts";
 import { commandIndex, inlineShellPrograms, shellSegments, shellWords } from "./shell.ts";
 
 /** The subcommands that read a stash or bring it back. Everything else makes or drops one. */

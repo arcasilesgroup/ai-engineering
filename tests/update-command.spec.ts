@@ -8,7 +8,7 @@
 // syncPlan is pure — a directory of prepared files plus a lock's asset map in, the
 // verdict out. updateMain runs in-process (its lines are what coverage counts). The
 // `--yes` runs need nobody; the prompt runs carry a scripted stdin — the key queue
-// tests/cli-ux.test.ts documents and scripts/proof-cli-ux.sh drives through the real CLI.
+// tests/cli-ux.spec.ts documents and scripts/proof-cli-ux.sh drives through the real CLI.
 
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";

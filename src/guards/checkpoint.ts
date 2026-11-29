@@ -32,8 +32,8 @@ import {
 } from "../workflow/checkpoint.ts";
 import type { Payload } from "../payload.ts";
 import { embeddedPatchPaths } from "../payload.ts";
-
-type CheckpointGuardResult = { deny: true; reason: string } | { deny: false } | undefined;
+// The shared verdict, under the name this module's readers know; result.ts declares it once.
+import type { GuardResult as CheckpointGuardResult } from "./result.ts";
 
 const GATES = ["behavior", "ui", "review"] as const;
 const STAGES = new Set(["tests", "implement", "behavior", "ui", "review", "fix"]);
