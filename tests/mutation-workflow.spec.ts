@@ -144,8 +144,15 @@ describe("mutation.yml — each job runs under the ceiling its preflight was tol
     expect(fullTimeout).toBeGreaterThan(measuredFullMinutes);
     expect(fullTimeout).toBeGreaterThan(plannedFullMinutes);
     // The largest governance file in that run's report, self-protect.ts at 2,569 mutants,
-    // estimates 47 minutes at the conservative rate; the pull-request ceiling holds it.
-    expect(jobs[PR_JOB]?.["timeout-minutes"]).toBe(60);
+    // estimates 47 minutes at the conservative rate. Run 46207069806 measured a pull
+    // request that rewrites policy, no-verify, floor and self-protect together: 4,940
+    // mutants over four files, and the plan for that surface estimates 87 to 94 minutes
+    // depending on the restored report. That is the widest surface a pull request can
+    // carry here, and the ceiling has to hold it with room to spare.
+    const plannedPrMinutes = 94;
+    const prTimeout = jobs[PR_JOB]?.["timeout-minutes"] ?? 0;
+    expect(prTimeout).toBe(120);
+    expect(prTimeout).toBeGreaterThan(plannedPrMinutes);
   });
 
   test("the preflight runs after the results are restored and before the campaign, in both jobs", () => {

@@ -536,9 +536,12 @@ describe("doctor · the git floor", () => {
     const outside = tempDir("ai-eng-doc-hookspath-");
     expect(spawnSync("git", ["config", "core.hooksPath", outside], { cwd: root }).status).toBe(0);
     run = await doctor();
-    // git answers with the folder it reads, symlinks resolved — /var is /private/var on macOS.
-    expect(detail(run, "git floor")).toBe(`marker hooks missing from ${realpathSync(outside).replaceAll("\\", "/")}/ — run ai-eng init`);
+    // A hookspath outside the repo is named in full, and the row promises the folder git
+    // reads — so compare the folders, not their spelling: git, the filesystem and Windows
+    // each resolve a temp path their own way (/var is /private/var on macOS).
+    const shown = detail(run, "git floor").replace("marker hooks missing from ", "").replace(" — run ai-eng init", "");
     expect(detail(run, "git floor")).not.toContain(".git/hooks/");
+    expect(realpathSync(shown.replace(/\/$/, ""))).toBe(realpathSync(outside));
   });
 });
 

@@ -2,8 +2,8 @@
 // EXECUTES an adversarial payload and measures real latency. A hook that does not
 // deny, or denies slow, is FAIL — not WARN.
 import { canonDrift } from "../embed.ts";
-import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync, unlinkSync, rmSync, writeFileSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative } from "node:path";
+import { existsSync, lstatSync, readFileSync, readdirSync, statSync, unlinkSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { safeProjectPath } from "../shared-project-fs.ts";
 import { spawnSync } from "node:child_process";
 import { isolatedGit, personalGit } from "../git/run.ts";
@@ -124,9 +124,17 @@ function checkAssets(root: string | null): CheckResult | null {
 /** The hooks folder git reads, as the row prints it: relative inside the repo, absolute
  *  outside it (a custom core.hooksPath, or a linked worktree's shared git dir). */
 function shownHooksDir(root: string, hooksDir: string): string {
-  const inRepo = relative(realpathSync(root), existsSync(hooksDir) ? realpathSync(hooksDir) : hooksDir);
-  const isInside = inRepo.length > 0 && !inRepo.startsWith("..") && !isAbsolute(inRepo);
-  return `${(isInside ? inRepo : hooksDir).replaceAll("\\", "/")}/`;
+  // Asked without `--path-format`, git answers in its own spelling: relative exactly when
+  // it reads the folder from inside the work tree. Letting git say which case this is
+  // keeps the row the same on every platform — comparing its answer against a
+  // re-resolved root instead disagreed on Windows, where the two spell the drive, the
+  // separators and a short temp name differently.
+  const spelled = spawnSync("git", ["rev-parse", "--git-path", "hooks"], { cwd: root, encoding: "utf8" });
+  const own = spelled.status === 0 ? spelled.stdout.trim() : "";
+  // No repository to answer from: the floor's own folder under the root is the one the
+  // row has always named, and the one `ai-eng init` would fill.
+  const shown = own === "" ? ".git/hooks" : isAbsolute(own) ? hooksDir : own;
+  return `${shown.replaceAll("\\", "/")}/`;
 }
 
 function checkGitFloor(root: string | null): CheckResult | null {
