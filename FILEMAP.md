@@ -163,6 +163,9 @@ docs/
   configuration.md             config.toml tables, the command-scope policy, the guard exceptions, the per-host standing table
   git-floor.md                 Every commit route, which ones the subject rule (convention and length) judges, and the bypasses it writes down
   troubleshooting.md           Symptom, cause, fix
+  what-this-misses.md          Every known way past the guards, open, by design and closed, each with a test, a line or a command
+  demo-30-seconds.md           The script for the 30-second recording: a dead guard still refuses, and the control where it does not
+  issues-draft/                Good-first-issue drafts, written and checked, not yet opened on GitHub
   skills.md                    The build loop, its triggers and the catalogue of all 27 skills
   history/                     Records, never rewritten: the early blueprint, the recap, the learnings log
 .ai-engineering/
