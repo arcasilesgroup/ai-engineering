@@ -92,12 +92,14 @@ export function readmeFaqLine(): string {
   return sentences.join(" ");
 }
 
-/** The README's host lines, word for word as the README prints them. */
+/** The README's host lines, word for word as the README prints them, in the order the reader meets them. */
 export function readmeHostLines(): string[] {
   const { hosts, verified, unverified, advisory } = hostCounts();
   const advisoryNames = spokenList(labelsByStanding().advisory);
   return [
     `${verified} of ${hosts} agent hosts enforced and verified on ${verifiedOn()}`,
+    `On the ${verified} hosts enforced and verified.`,
+    advisoryNames,
     `${verified} of the ${hosts} agents we list ${plural(verified, "is", "are")} enforced and tested`,
     `${verified} of ${hosts} agent hosts enforced and verified; ${unverified} enforced but unverified, ${advisory} advisory only`,
     `${capitalised(numberWord(verified + unverified))} of the agent tools we list ${plural(verified + unverified, "asks", "ask")} the same small program before each action; we have tested ${numberWord(verified)}.`,

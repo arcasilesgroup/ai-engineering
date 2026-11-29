@@ -11,27 +11,25 @@ import {
   guardLaneLine,
   HERO,
   heroFile,
-  loadQuickstartFacts,
   OUT_DIR,
-  quickstartPosterAlt,
-  quickstartPosterFile,
-  receiptFilename,
-  receiptsLedgerAlt,
-  receiptsLedgerFile,
+  receiptLine,
   renderedFiles,
   SAMPLE_RECEIPTS,
   SKILL_GROUPS,
-  skillsGridAlt,
-  skillsGridFile,
   THEMES,
   verifyGuardLane,
 } from "../scripts/readme-assets.ts";
 import { TABLE } from "../src/chain/mod.ts";
 import { DIAGRAM_VARS, FIGURES, figureFile, figureSvg } from "../scripts/readme-figures.ts";
+import type { QuickstartFacts } from "../scripts/quickstart-video.ts";
 import { readmeHostLines } from "../scripts/surface-docs.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const README = readFileSync(join(ROOT, "README.md"), "utf8");
+
+const QUICKSTART_FACTS_PATH = join(ROOT, ".github", "assets", "tapes", "quickstart-facts.json");
+
+const loadQuickstartFacts = (): QuickstartFacts => JSON.parse(readFileSync(QUICKSTART_FACTS_PATH, "utf8")) as QuickstartFacts;
 
 const referenced = (): string[] => [...README.matchAll(/(?:src|srcset)="(\.github\/assets\/[^"#]+)/g)].map((match) => match[1] as string);
 
@@ -107,8 +105,8 @@ describe("README structure is text a phone can read", () => {
     for (const stat of ["2,600+ tests in the suite.", "12 false alarms we fixed", "Under 3 ms added to a tool call"]) {
       expect(README, stat).toContain(`- **${stat}`);
     }
-    // The hosts figure is rendered from the registry between the markers it owns, so it stays a line.
-    expect(README, "agent hosts").toContain(`- <!-- host line 3 -->${readmeHostLines()[2]}<!-- end of host line 3 -->`);
+    // The host-coverage figure is rendered from the registry between the markers it owns, so it stays a line.
+    expect(README, "host coverage").toContain(`- **Host coverage.** <!-- host line 5 -->${readmeHostLines()[4]}<!-- end of host line 5 -->`);
   });
 });
 
@@ -240,11 +238,9 @@ function inspectMp4(buf: Buffer): {
       expect(existsSync(join(tapesDir, file)), `tapes/${file}`).toBe(true);
     }
 
-    // The dark/light poster is the section's inline figure inside a link to the MP4, so it never
-    // autoplays and a reader opens the recording from the image itself.
-    expect(README).toMatch(/<a href="\.github\/assets\/quickstart\.mp4">\s*<picture>[\s\S]*?quickstart-poster-dark\.webp[\s\S]*?quickstart-poster-light\.webp[\s\S]*?<\/picture>\s*<\/a>/);
-    expect(altFor(quickstartPosterFile("light"))).toBe(quickstartPosterAlt());
-    expect(README).toContain(quickstartPosterFile("dark"));
+    // The walkthrough is a text link to the MP4, so a phone reads the sentence and no poster shrinks it.
+    expect(README).toMatch(/<a href="\.github\/assets\/quickstart\.mp4"><b>Watch the walkthrough<\/b><\/a>/);
+    expect(README).not.toContain("quickstart-poster-");
 
     // Real MP4 metadata: 16:9 H.264, faststart (moov before mdat), silent (no audio track), sensible size, human-paced duration.
     const mp4Bytes = readFileSync(join(assetsDir, "quickstart.mp4"));
@@ -293,27 +289,26 @@ function inspectMp4(buf: Buffer): {
     expect(README).toContain('href="src/guards/wrap.ts"');
   });
 
-  test("the receipts ledger panel matches real receipt filenames and per-tool guard counts, keeps the log-not-proof caveat, and carries its claim in alt text", () => {
+  test("the receipts the README lists are the chain's own guard counts, and the log-not-proof caveat stays", () => {
     expect(SAMPLE_RECEIPTS.length).toBeGreaterThanOrEqual(2);
-    const receiptNamePattern = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z-[A-Za-z0-9_-]+-[0-9a-f]{8}\.json$/;
     for (const receipt of SAMPLE_RECEIPTS) {
-      expect(receiptFilename(receipt), `filename of ${receipt.operation_id}`).toMatch(receiptNamePattern);
       const matching = (TABLE[receipt.event] ?? []).filter((row) => row.matcher.test(receipt.tool)).map((row) => row.name);
       expect(guardCountFor(receipt.event, receipt.tool), `guard count for ${receipt.tool}`).toBe(matching.length);
       expect(receipt.guards.ran).toEqual(matching.slice(0, receipt.guards.ran.length));
+      expect(README.split("\n"), receipt.operation_id).toContain(receiptLine(receipt));
     }
     expect(guardCountFor("PreToolUse", "Edit")).toBe(5);
     expect(guardCountFor("PreToolUse", "Bash")).toBe(9);
-    expect(altFor(receiptsLedgerFile("light"))).toBe(receiptsLedgerAlt());
-    expect(README).toContain(receiptsLedgerFile("dark"));
-    expect(README).not.toMatch(/<a\s+href="src\/receipts\.ts"><picture>/);
-    expect(altFor(receiptsLedgerFile("light")).toLowerCase()).toContain("a receipt is a log, not proof");
+    expect(README).toContain("A receipt is a log, not proof.");
   });
 
-  test("the skills grid names exactly the skills in skills/, once each, and its alt text lists them", () => {
+  test("the skills list names exactly the skills in skills/, once each, in the README's own groups", () => {
     const onDisk = readdirSync(join(ROOT, "skills")).filter((name) => existsSync(join(ROOT, "skills", name, "SKILL.md"))).sort();
     expect(SKILL_GROUPS.flatMap((group) => group.skills).sort()).toEqual(onDisk);
-    expect(altFor(skillsGridFile("light"))).toBe(skillsGridAlt());
+    for (const group of SKILL_GROUPS) {
+      expect(README, group.title).toContain(`**${group.title}**`);
+      for (const skill of group.skills) expect(README, skill).toContain(`\`${skill}\`: `);
+    }
     expect(README).toContain(`${onDisk.length} skills, grouped by job.`);
   });
 
@@ -356,24 +351,14 @@ describe("the figures stay legible in both modes", () => {
     }
   });
 
-  test("hero, button and showcase panel text clear their contrast floors", () => {
+  test("hero and button text clear their contrast floors", () => {
     for (const mode of ["dark", "light"] as const) {
       const theme = THEMES[mode];
-      for (const text of [theme.ink, theme.muted, theme.panelMuted, theme.accent, theme.badText, theme.goodText, theme.warnText]) {
+      for (const text of [theme.ink, theme.muted, theme.accent]) {
         expect(contrast(text, theme.field), `${mode} ${text} on field`).toBeGreaterThanOrEqual(4.5);
-        expect(contrast(text, theme.well), `${mode} ${text} on well`).toBeGreaterThanOrEqual(4.5);
-      }
-      for (const text of [theme.ink, theme.muted, theme.badText, theme.goodText, theme.warnText]) {
-        expect(contrast(text, theme.raised), `${mode} ${text} on card`).toBeGreaterThanOrEqual(4.5);
-        expect(contrast(text, theme.termWell), `${mode} ${text} on termWell`).toBeGreaterThanOrEqual(4.5);
-        expect(contrast(text, theme.denyWell), `${mode} ${text} on denyWell`).toBeGreaterThanOrEqual(4.5);
-      }
-      for (const text of [theme.ink, theme.panelMuted, theme.goodText, theme.badText]) {
-        expect(contrast(text, theme.chrome), `${mode} ${text} on chrome`).toBeGreaterThanOrEqual(4.5);
       }
       expect(contrast(theme.buttonInk, theme.fill), `${mode} button text on fill`).toBeGreaterThanOrEqual(4.5);
       expect(contrast(theme.border, theme.field), `${mode} outline button border on field`).toBeGreaterThanOrEqual(3);
-      expect(contrast(theme.warn, theme.field), `${mode} caveat dashed border on field`).toBeGreaterThanOrEqual(3);
     }
   });
 });

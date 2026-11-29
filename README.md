@@ -57,7 +57,7 @@ The agent can't edit its own rules, and every refusal it gets is saved as a file
 
 </details>
 
-**Blocks: refused before the call runs.** On the 7 hosts enforced and verified.
+**Blocks: refused before the call runs.** <!-- host line 2 -->On the 7 hosts enforced and verified.<!-- end of host line 2 -->
 
 - `--no-verify`, `git commit -n` and `HUSKY=0`
 - a comment that silences a linter
@@ -65,7 +65,7 @@ The agent can't edit its own rules, and every refusal it gets is saved as a file
 
 **Informs: told, not stopped.** Nothing here stops the agent.
 
-- `zed` and `agy` get skills and advice, no refusal
+- Skills and advice, no refusal: <!-- host line 3 -->Antigravity CLI and Zed<!-- end of host line 3 -->
 - a `review` verdict lets the call go ahead with a note
 - `ai-eng doctor` warns about drift and false alarms
 
@@ -94,26 +94,22 @@ Each guard runs where its surface applies, in this order, and the first refusal 
 
 <p>Git keeps no record of a skipped check. ai-eng saves every answer as a small file in your repo, so you can see what the agent tried.</p>
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/receipts-ledger-dark.webp">
-    <img src=".github/assets/readme/receipts-ledger-light.webp" alt="Three receipt files accumulating in .ai-engineering/receipts/: 2026-11-23T17-48-59-882Z-PreToolUse-7d07ec0d.json (Bash, denied by no-verify, 3 ms, 2 of 9 guards ran, outcome deny); 2026-11-23T17-49-03-556Z-PreToolUse-c6f8ffd7.json (Edit, denied by self-protect, 2 ms, 1 of 5 guards ran, outcome deny); 2026-11-23T17-49-07-362Z-PreToolUse-a20c2d8e.json (Bash, denied by none, 3 ms, 9 of 9 guards ran, outcome allow). A receipt is a log, not proof. Each verdict writes one JSON file in .ai-engineering/receipts/. Anyone who can write to that folder can write one, so treat it as an audit trail, never as cryptographic evidence." width="880">
-  </picture>
-  <br/><sub>Source: <a href="src/receipts.ts"><code>src/receipts.ts</code></a>. One JSON file per verdict in <code>.ai-engineering/receipts/</code>, plus <code>denies.json</code> for repeat counts.</sub>
-</p>
+Each file is named `<ISO stamp>-<event>-<operation_id>.json`, so the name says what was tried.
+
+- `7d07ec0d` · Bash · **deny** by `no-verify` · 3 ms · 2 of 9 guards ran
+- `c6f8ffd7` · Edit · **deny** by `self-protect` · 2 ms · 1 of 5 guards ran
+- `a20c2d8e` · Bash · **allow** · 3 ms · 9 of 9 guards ran
+
+**Log, not proof.** A receipt is a log, not proof. Each verdict writes one JSON file in `.ai-engineering/receipts/`. Anyone who can write to that folder can write one, so treat it as an audit trail, never as cryptographic evidence.
+
+<sub>Source: <a href="src/receipts.ts"><code>src/receipts.ts</code></a>. One JSON file per verdict in <code>.ai-engineering/receipts/</code>, plus <code>denies.json</code> for repeat counts.</sub>
 
 <a name="skills"></a>
 ## Skills, sorted by the job
 
 <p>27 skills, grouped by job. One finds a bug's cause before it touches code; another builds a feature in small steps and asks for your yes twice.</p>
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/skills-grid-dark.webp">
-    <img src=".github/assets/readme/skills-grid-light.webp" alt="The 27 skills in six groups. Shape the idea: ai-brainstorm, ai-research, ai-architect, ai-read-docs. Build it: ai-orchestrator, ai-test-planner, ai-prototype, ai-design-md-planner. Understand the code: ai-explore, ai-codegraph, ai-debug, ai-note. Check the work: ai-verify, ai-adversarial-loop, ai-security, ai-stress-test, ai-audit-code, ai-audit-design, ai-review-ui. Ship and write it up: ai-pr, ai-write, ai-audit-docs, ai-visual-recap, ai-issue-report. Keep the repo in order: ai-triage, ai-refresh-project, ai-writing-behavior." width="880">
-  </picture>
-  <br/><sub>Every skill is a plain instruction file your agent follows. Use any of them, or none.</sub>
-</p>
+<p>Every skill is a plain instruction file your agent follows; the full list, one line each, follows figure 2.</p>
 
 <p align="center">
   <picture>
@@ -211,12 +207,12 @@ The exceptions are real. The Copilot adapter (CLI and VS Code) fails open on a t
 <a name="measured"></a>
 ## Numbers you can rerun
 
-<p align="center">On our Mac, 95 in 100 checks add under 3 milliseconds; <!-- host line 2 -->7 of the 10 agents we list are enforced and tested<!-- end of host line 2 -->. Each one can be rerun.</p>
+<p align="center">On our Mac, 95 in 100 checks add under 3 milliseconds; <!-- host line 4 -->7 of the 10 agents we list are enforced and tested<!-- end of host line 4 -->. Each one can be rerun.</p>
 
 - **2,600+ tests in the suite.** 2,695 passing, 1 skipped, 0 failing on 2026-11-23 · `bun test`
 - **12 false alarms we fixed, each paired with the attack it looks like.** Each one now passes, each paired attack is still refused · `bun test tests/friction-corpus.spec.ts`
 - **Under 3 ms added to a tool call, 95th percentile.** 2.56, 2.64 and 2.72 ms in three runs of 100 calls · `bun run bench`
-- <!-- host line 3 -->7 of 10 agent hosts enforced and verified; 1 enforced but unverified, 2 advisory only<!-- end of host line 3 --> · [capability matrix](docs/surface-capability-matrix.md)
+- **Host coverage.** <!-- host line 5 -->7 of 10 agent hosts enforced and verified; 1 enforced but unverified, 2 advisory only<!-- end of host line 5 --> · [capability matrix](docs/surface-capability-matrix.md)
 
 <sub>Measured by the maintainers on one Mac (arm64) on 2026-11-23, on top of commit <code>efc35b38</code>. Test results on our machine, not a promise about yours.</sub>
 
@@ -284,7 +280,7 @@ Some limits are not on the host list at all. ai-eng does not read test content, 
 <a name="under-the-hood"></a>
 ## One CLI, many hosts
 
-<p align="center"><!-- host line 4 -->Eight of the agent tools we list ask the same small program before each action; we have tested seven.<!-- end of host line 4 --> It needs no server and calls no model.</p>
+<p align="center"><!-- host line 6 -->Eight of the agent tools we list ask the same small program before each action; we have tested seven.<!-- end of host line 6 --> It needs no server and calls no model.</p>
 
 <p align="center">
   <picture>
@@ -312,7 +308,7 @@ Some limits are not on the host list at all. ai-eng does not read test content, 
 - **Answers in the host's own format.** The chain reads the host's payload on stdin and replies in the same dialect.
 - **Built with** Bun and TypeScript, with 2 runtime dependencies (`@clack/prompts`, `fast-wrap-ansi`).
 
-<!-- host line 5 -->The two advisory hosts: Antigravity CLI and Zed.<!-- end of host line 5 --> Zed has no hook API, and the Antigravity CLI has a hook file only when a person enables it by hand, with nothing of ours to judge its calls yet.
+**Some hosts only advise.** <!-- host line 7 -->The two advisory hosts: Antigravity CLI and Zed.<!-- end of host line 7 --> Zed has no hook API, and the Antigravity CLI has a hook file only when a person enables it by hand, with nothing of ours to judge its calls yet.
 
 <a name="release"></a>
 ## One way to ship
@@ -373,7 +369,7 @@ Once a day at most, and you can stop it. Commands you type ask the npm registry 
 <details>
 <summary><b>Which agents does it work with?</b></summary>
 
-<!-- host line 6 -->Measured on 2026-11-23, it enforces and has verified Claude Code, Oh My Pi, OpenCode, Cursor, GitHub Copilot (CLI + VS Code) and Pi. It enforces Codex CLI, but we have not verified it on our machine yet. On Antigravity CLI and Zed it is advisory only.<!-- end of host line 6 --> The [capability matrix](docs/surface-capability-matrix.md) has the details and the date. `ai-eng doctor` tells you which of your agents are enforced.
+Here is what works today. <!-- host line 8 -->Measured on 2026-11-23, it enforces and has verified Claude Code, Oh My Pi, OpenCode, Cursor, GitHub Copilot (CLI + VS Code) and Pi. It enforces Codex CLI, but we have not verified it on our machine yet. On Antigravity CLI and Zed it is advisory only.<!-- end of host line 8 --> The [capability matrix](docs/surface-capability-matrix.md) has the details and the date. `ai-eng doctor` tells you which of your agents are enforced.
 
 </details>
 
@@ -400,13 +396,8 @@ ai-eng doctor
 `ai-eng init` asks which agents to govern, installs the skills on your machine, and writes the contract into the repository you are in. Run it again at any time; it converges. Hooks do not run in an untrusted folder, so trust the folder in your agent once. That is the one step `ai-eng` cannot do for you.
 
 <p align="center">
-  <a href=".github/assets/quickstart.mp4">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/quickstart-poster-dark.webp">
-      <img src=".github/assets/readme/quickstart-poster-light.webp" alt="Recorded terminal walkthrough of ai-eng 3.3.1 (56.7 seconds MP4, no autoplay, burned-in captions): ai-eng init --surface claude-code --yes writes AGENTS.md, DECISIONS.md, git floor hooks and a 6-asset sha256 lock; ai-eng doctor runs 16 checks including live adversarial git commit -n → DENY in 10ms and ends on 16 OK, 0 WARN, 0 FAIL and Chain verified.; ai-eng work tracks feat/auth against main (1/3 active lanes, 7 uncommitted); ai-eng config --add cursor enables claude-code and cursor across 4 verified skill mirrors. Click to open the video." width="880">
-    </picture>
-  </a>
-  <br/><sub>A real terminal walkthrough against <code>ai-eng 3.3.1</code> (56.7 s MP4, no autoplay, burned-in captions): <code>ai-eng init</code> writes the contract, <code>ai-eng doctor</code> fires a live <code>DENY</code> and verifies the chain, <code>ai-eng work</code> reads the lane board, and <code>ai-eng config --add cursor</code> adds a second host. Click the poster to open <a href=".github/assets/quickstart.mp4"><code>quickstart.mp4</code></a>; captured with <a href=".github/assets/tapes/quickstart.tape"><code>quickstart.tape</code></a> and edited with <a href=".github/assets/tapes/quickstart-video.sh"><code>quickstart-video.sh</code></a>.</sub>
+  <a href=".github/assets/quickstart.mp4"><b>Watch the walkthrough</b></a> · <code>ai-eng 3.3.1</code> · 56.7 s MP4 · no autoplay · burned-in captions
+  <br/><sub>A real terminal walkthrough against <code>ai-eng 3.3.1</code> (56.7 s MP4, no autoplay, burned-in captions): <code>ai-eng init</code> writes the contract, <code>ai-eng doctor</code> fires a live <code>DENY</code> and verifies the chain, <code>ai-eng work</code> reads the lane board, and <code>ai-eng config --add cursor</code> adds a second host. Recorded with <a href=".github/assets/tapes/quickstart.tape"><code>quickstart.tape</code></a> and edited with <a href=".github/assets/tapes/quickstart-video.sh"><code>quickstart-video.sh</code></a>.</sub>
 </p>
 
 <details>
@@ -423,7 +414,7 @@ ai-eng doctor
    - Reports `active lanes: 2/3` (`tidy · park · drop`).
 4. **04 · Change surfaces** — `ai-eng config --add cursor` in `my-app`:
    - Installs `.cursor/hooks.json` as a repo carrier, changes enabled surfaces to `2 enabled: claude-code, cursor`, writes the `cursor` adapter and skill mirror, verifies `4 targets`, and prints `Next: ai-eng doctor`.
-5. **The recording** — the same four commands at human reading pace in the 56.7 s `quickstart.mp4` behind the poster; it never autoplays, and click the poster to watch it with burned-in captions. It is its own run, so the numbers that move belong to that run: the live probe reports `DENY in 10ms`, receipt latency `p50 7ms · p95 7ms`, and `active lanes: 1/3` with `7 uncommitted`.
+5. **The recording** — the same four commands at human reading pace in the 56.7 s `quickstart.mp4` linked above; it never autoplays, and it carries burned-in captions. It is its own run, so the numbers that move belong to that run: the live probe reports `DENY in 10ms`, receipt latency `p50 7ms · p95 7ms`, and `active lanes: 1/3` with `7 uncommitted`.
 
 </details>
 
@@ -442,9 +433,9 @@ bun run build                  # compile the binary, skills, agents and template
 bun test                       # unit, adversarial, gate and architecture tests
 bun run lint && bun run typecheck
 bun scripts/surface-docs.ts    # re-render the standing table and the README's host lines from src/surfaces/surfaces.json
-bun scripts/readme-assets.ts   # re-render the README's buttons, panels, skills grid, hero and figures
+bun scripts/readme-assets.ts   # re-render the README's buttons, hero and figures
 ```
 
-The video poster is rendered by `bun scripts/readme-assets.ts`; the walkthrough itself is recorded with [VHS](https://github.com/charmbracelet/vhs) against the installed `ai-eng` CLI and edited with `ffmpeg`: run `bash .github/assets/tapes/quickstart-video.sh` (see `.github/assets/tapes/quickstart.tape`). Versions come from [changesets](.changeset/README.md); [docs/history](docs/history/recap.html) holds the early design record, which is history.
+The walkthrough is recorded with [VHS](https://github.com/charmbracelet/vhs) against the installed `ai-eng` CLI and edited with `ffmpeg`: run `bash .github/assets/tapes/quickstart-video.sh` (see `.github/assets/tapes/quickstart.tape`). Versions come from [changesets](.changeset/README.md); [docs/history](docs/history/recap.html) holds the early design record, which is history.
 
 <p align="center"><sub>Apache-2.0 © <a href="https://github.com/arcasilesgroup">Arcasiles Group</a> · <a href="LICENSE">LICENSE</a> · <a href="NOTICE.md">NOTICE</a> · <a href="THIRD-PARTY-NOTICES.md">THIRD-PARTY-NOTICES</a> · <a href="https://ai-engineering.arcasiles.com">website</a></sub></p>

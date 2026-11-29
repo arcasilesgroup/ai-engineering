@@ -87,5 +87,3 @@ writeFileSync(factsPath!, `${JSON.stringify(facts, null, 2)}\n`, "utf8");
 
 SIZE_BYTES=$(wc -c < "$OUT_MP4" | tr -d ' ')
 echo "ok  .github/assets/quickstart.mp4 (${SIZE_BYTES} bytes, ${ACTUAL_DURATION}s)"
-
-bun "$REPO_ROOT/scripts/readme-assets.ts" quickstart-poster
