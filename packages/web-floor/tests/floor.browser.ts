@@ -86,6 +86,24 @@ const DEFECTS: Readonly<Record<string, { edit: (page: string) => string; check: 
         ),
     check: "touch-target",
   },
+  "crowded.html": {
+    // Two undersized targets side by side: neither has a 24px circle to itself.
+    edit: (page) =>
+      page.replace(
+        "</main>",
+        '<div style="margin-top: 160px"><button type="button" aria-label="One" style="padding: 0; width: 20px; height: 20px; border: 0"></button><button type="button" aria-label="Two" style="padding: 0; width: 20px; height: 20px; border: 0"></button></div>\n</main>',
+      ),
+    check: "touch-target",
+  },
+  "svg-contrast.html": {
+    // SVG glyphs paint with `fill`, and the ground is only the ground once they are hidden.
+    edit: (page) =>
+      page.replace(
+        "</main>",
+        '<svg width="240" height="48"><text x="0" y="32" font-size="16" fill="#8a8a8a">Faint axis</text></svg>\n</main>',
+      ),
+    check: "contrast",
+  },
   "contrast.html": {
     edit: (page) => page.replace('<p class="lead">', '<p class="lead" style="color: #8a8a8a">'),
     check: "contrast",
@@ -271,6 +289,43 @@ describe("the optional DTCG token check", () => {
   }, 60_000);
 });
 
+describe("the targets WCAG 2.5.8 exempts", () => {
+  test("an inline-block link in a sentence is exempt", async () => {
+    writeFileSync(
+      join(root, "sentence.html"),
+      soundPage().replace(
+        "</main>",
+        '<p>Read <a href="#top" style="display: inline-block; line-height: 1; padding: 2px 4px">the method</a> before the numbers.</p>\n</main>',
+      ),
+    );
+    const result = await runFloor({ targets: [target("sentence.html")], widths: [390], checks: ["touch-target"] });
+    expect(result.findings).toEqual([]);
+  }, 60_000);
+
+  test("an undersized target with room for its 24px circle is exempt", async () => {
+    writeFileSync(
+      join(root, "spacing.html"),
+      soundPage().replace(
+        "</main>",
+        '<div style="margin-top: 160px"><button type="button" aria-label="Open" style="padding: 0; width: 20px; height: 20px; border: 0"></button></div>\n</main>',
+      ),
+    );
+    const result = await runFloor({ targets: [target("spacing.html")], widths: [390], checks: ["touch-target"] });
+    expect(result.findings).toEqual([]);
+  }, 60_000);
+});
+
+describe("SVG text", () => {
+  test("is measured from its fill, and its glyphs are hidden from the ground", async () => {
+    writeFileSync(
+      join(root, "svg-sound.html"),
+      soundPage().replace("</main>", '<svg width="240" height="48"><text x="0" y="32" font-size="16" fill="#111111">Acme</text></svg>\n</main>'),
+    );
+    const result = await runFloor({ targets: [target("svg-sound.html")], widths: [390], checks: ["contrast"] });
+    expect(result.findings).toEqual([]);
+  }, 60_000);
+});
+
 describe("what each finding says", () => {
   test("misalignment names both containers and the gap between them", () => {
     const [finding] = broken.get("misaligned.html") ?? [];
@@ -287,6 +342,17 @@ describe("what each finding says", () => {
   test("a stretched link is measured as the chip it covers, not as the words in the sentence", () => {
     const [finding] = broken.get("stretched.html") ?? [];
     expect(finding?.message).toMatch(/measures 20×20px/);
+  });
+
+  test("SVG text names its fill as the ink and the page as the ground", () => {
+    const [finding] = broken.get("svg-contrast.html") ?? [];
+    expect(finding?.message).toContain("#8a8a8a");
+    expect(finding?.message).toContain("on #ffffff");
+  });
+
+  test("two undersized targets with no room between them are both reported", () => {
+    const findings = (broken.get("crowded.html") ?? []).filter((finding) => finding.check === "touch-target");
+    expect(findings.length).toBe(2 * WIDTHS.length);
   });
 
   test("contrast reports the measured ratio, both colours and the floor", () => {
@@ -412,8 +478,9 @@ describe("the command line", () => {
     expect(run.stdout).toContain("Exit codes: 0 no finding · 1 one or more findings · 2 usage error");
   });
 
-  test("an unknown flag, or no page at all, exits 2 without measuring", () => {
+  test("an unknown flag, a waived standard, or no page at all exits 2 without measuring", () => {
     expect(cli("--nope").status).toBe(2);
+    expect(cli("--target", "8").status).toBe(2);
     expect(cli().status).toBe(2);
   });
 });

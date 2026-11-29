@@ -54,8 +54,10 @@ is measured as painted. Text over an image is where this earns its keep. The flo
 nothing; two runs of text sharing a patch of paper do not.
 
 **touch-target** — WCAG 2.5.8's 24×24px, measured on the box a finger actually gets, so a
-stretched link counts as the card it covers. A link inside a sentence is exempt, because its
-size is the size of the words around it.
+stretched link counts as the card it covers. Two exemptions are applied and no others: a
+target inline in a sentence (its size is the size of the words around it, and an inline-block
+link inside a paragraph qualifies), and an undersized target placed so its 24px circle reaches
+no other target.
 
 **alignment** — like containers in one row must start reading on the same line. The number
 is the first ink's distance from the container's own top edge; the defect is two of those

@@ -91,7 +91,6 @@ export interface LayoutData {
 }
 
 export interface CollectSettings {
-  readonly targetSize: number;
   /** Whether to gather the page's own palette for the token check. */
   readonly colours: boolean;
 }
@@ -216,6 +215,9 @@ const COLLECT = (settings: CollectSettings): LayoutData => {
     const lines = linesOf(element);
     if (lines.length === 0) continue;
     const style = getComputedStyle(element);
+    // SVG glyphs paint with `fill`, not `color`; a paint server names no single colour.
+    const svg = element instanceof SVGElement;
+    if (svg && !CSS.supports("color", style.fill)) continue;
     let top = Number.POSITIVE_INFINITY;
     let left = Number.POSITIVE_INFINITY;
     let bottom = Number.NEGATIVE_INFINITY;
@@ -238,7 +240,7 @@ const COLLECT = (settings: CollectSettings): LayoutData => {
       lines,
       // `-webkit-text-fill-color` wins over `color` where both are set, and a gradient
       // headline declares its colour nowhere else.
-      ink: toRgba(style.webkitTextFillColor || style.color),
+      ink: toRgba(svg ? style.fill : style.webkitTextFillColor || style.color),
       fontSize: Number.parseFloat(style.fontSize),
       fontWeight: Number.parseInt(style.fontWeight, 10) || 400,
       fixed,
@@ -280,13 +282,38 @@ const COLLECT = (settings: CollectSettings): LayoutData => {
   }
 
   /* touch targets ------------------------------------------------------- */
-  // WCAG 2.5.8 exempts a control inside a sentence: its size is the size of the words
-  // around it. Everything else has to be big enough for a finger.
-  const smallTargets: SmallTargetRow[] = [];
+  // WCAG 2.5.8: 24×24, unless the target is inline in a sentence (its size is the size of
+  // the words around it) or it is undersized but spaced so a 24px circle around it reaches
+  // no other target. Everything else has to be big enough for a finger.
+  const TARGET_SIZE = 24;
+  const INLINE_LEVEL = new Set(["inline", "inline-block", "inline-flex", "inline-grid"]);
+
+  /** Inline-level, with the block that carries it saying something around it. A control in
+   *  a row of controls shares no text with its neighbours and is not in a sentence. */
+  const isInSentence = (element: Element): boolean => {
+    if (!INLINE_LEVEL.has(getComputedStyle(element).display)) return false;
+    let container = element.parentElement;
+    while (container && INLINE_LEVEL.has(getComputedStyle(container).display)) container = container.parentElement;
+    if (!container) return false;
+    return [...container.childNodes].some((node) => node.nodeType === 3 && (node.textContent ?? "").trim().length > 1);
+  };
+
+  interface TargetRow {
+    readonly selector: string;
+    readonly text: string;
+    readonly left: number;
+    readonly top: number;
+    readonly width: number;
+    readonly height: number;
+  }
+
+  const targets: TargetRow[] = [];
   const controls = "a[href],button,summary,[role=button],input,select,textarea,label[for]";
   for (const element of document.querySelectorAll(controls)) {
     if (!isShown(element)) continue;
     const box = element.getBoundingClientRect();
+    let left = box.left + scrollX;
+    let top = box.top + scrollY;
     let width = box.width;
     let height = box.height;
     let stretched = false;
@@ -302,19 +329,40 @@ const COLLECT = (settings: CollectSettings): LayoutData => {
       stretched = true;
       const ancestorBox = ancestor.getBoundingClientRect();
       if (ancestorBox.width >= width && ancestorBox.height >= height) {
+        left = ancestorBox.left + scrollX;
+        top = ancestorBox.top + scrollY;
         width = ancestorBox.width;
         height = ancestorBox.height;
       }
     }
-    // WCAG 2.5.8 exempts a target inline in a sentence: its size is the line of words
-    // around it. A target stretched over a box is not in a sentence, inline or not.
-    if (!stretched && getComputedStyle(element).display === "inline") continue;
-    if (width >= settings.targetSize && height >= settings.targetSize) continue;
+    if (!stretched && isInSentence(element)) continue;
+    targets.push({ selector: labelOf(element), text: (element.textContent ?? "").trim().slice(0, 32), left, top, width, height });
+  }
+
+  /** The spacing exemption, from the target's own 24px circle: it must reach no other
+   *  target's box and no other undersized target's circle. */
+  const hasRoom = (target: TargetRow, other: TargetRow): boolean => {
+    const centreX = target.left + target.width / 2;
+    const centreY = target.top + target.height / 2;
+    if (other.width < TARGET_SIZE || other.height < TARGET_SIZE) {
+      const otherX = other.left + other.width / 2;
+      const otherY = other.top + other.height / 2;
+      if (Math.hypot(centreX - otherX, centreY - otherY) < TARGET_SIZE) return false;
+    }
+    const nearestX = Math.min(Math.max(centreX, other.left), other.left + other.width);
+    const nearestY = Math.min(Math.max(centreY, other.top), other.top + other.height);
+    return Math.hypot(centreX - nearestX, centreY - nearestY) >= TARGET_SIZE / 2;
+  };
+
+  const smallTargets: SmallTargetRow[] = [];
+  for (const target of targets) {
+    if (target.width >= TARGET_SIZE && target.height >= TARGET_SIZE) continue;
+    if (targets.every((other) => other === target || hasRoom(target, other))) continue;
     smallTargets.push({
-      selector: labelOf(element),
-      text: (element.textContent ?? "").trim().slice(0, 32),
-      w: Math.round(width * 10) / 10,
-      h: Math.round(height * 10) / 10,
+      selector: target.selector,
+      text: target.text,
+      w: Math.round(target.width * 10) / 10,
+      h: Math.round(target.height * 10) / 10,
     });
   }
 

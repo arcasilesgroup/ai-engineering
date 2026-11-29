@@ -19,7 +19,7 @@ import {
 import { EXIT_STATUS_DEFAULT, isOurs, parseLock } from "../install.ts";
 import { SURFACES, machineCarrier, repoCarrier, carrierDefinition, carrierFiles, carrierPath, hookLauncher, isOnPath, surfaceEnforcement, surfaceStanding, type Surface } from "../surfaces/adapters.ts";
 import { machineStateUnavailable, readMachineState } from "../surfaces/machine-state.ts";
-import { declaredScripts, isFrontendProject, refuseText } from "./init-shared.ts";
+import { hasWebFloorConfig, looksLikeFrontend, refuseText } from "./init-shared.ts";
 import { FLOOR_HOOKS } from "../floor/hooks.ts";
 import { VERSION, compareVersions } from "../version.ts";
 import { runChain } from "../chain/mod.ts";
@@ -441,20 +441,16 @@ function checkArch(root: string | null): CheckResult {
   return { name: "arch", status: "warn", detail: "no layer rules — run /ai-refresh-project to propose them" };
 }
 
-/** The scripts a frontend project declares to measure its rendered pages. */
-const WEB_FLOOR_SCRIPTS = ["a11y", "web:floor", "web-floor"];
-
 function checkWebFloor(root: string | null): CheckResult {
-  // 9b. A frontend project measures its rendered pages, through a script it declares:
-  //     nothing here can invent one, so the row says which seam is missing.
+  // 9b. The floor is opt-in through the project's own config, and its CI job rides with
+  //     that file. A project that publishes pages is told about the opt-in; nothing else is.
   if (!root) return { name: "web floor", status: "ok", detail: "no repo" };
-  if (!isFrontendProject(root)) return { name: "web floor", status: "ok", detail: "no frontend yet — the floor arrives with a page" };
-  const declared = declaredScripts(root).filter((name) => WEB_FLOOR_SCRIPTS.includes(name));
-  if (declared.length > 0) return { name: "web floor", status: "ok", detail: `declared as ${declared.join(" + ")}` };
+  if (hasWebFloorConfig(root)) return { name: "web floor", status: "ok", detail: "opted in with web-floor.config.*" };
+  if (!looksLikeFrontend(root)) return { name: "web floor", status: "ok", detail: "no frontend yet — the floor arrives with a page" };
   return {
     name: "web floor",
     status: "warn",
-    detail: "a frontend project declares no a11y or web:floor script — add one that measures the built pages",
+    detail: "a frontend project declares no web-floor.config.* — add one to opt into the floor and its CI job",
   };
 }
 

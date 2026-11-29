@@ -918,7 +918,7 @@ describe("doctor · arch", () => {
 });
 
 describe("doctor · the web floor", () => {
-  test("a frontend project declares its own measurement script, and doctor says so when it does not", async () => {
+  test("a project that publishes pages is told the floor is opt-in, and its config clears the warning", async () => {
     const { root } = sandbox();
     let run = await doctor();
     expect(row(run, "web floor")).toContain("✓");
@@ -927,12 +927,22 @@ describe("doctor · the web floor", () => {
     writeFileSync(join(root, "package.json"), JSON.stringify({ dependencies: { react: "19.0.0" } }));
     run = await doctor();
     expect(row(run, "web floor")).toContain("▲");
-    expect(detail(run, "web floor")).toBe("a frontend project declares no a11y or web:floor script — add one that measures the built pages");
+    expect(detail(run, "web floor")).toBe(
+      "a frontend project declares no web-floor.config.* — add one to opt into the floor and its CI job",
+    );
 
-    writeFileSync(join(root, "package.json"), JSON.stringify({ dependencies: { react: "19.0.0" }, scripts: { "web:floor": "web-floor --dir dist" } }));
+    writeFileSync(join(root, "web-floor.config.json"), JSON.stringify({ base: "http://127.0.0.1:4399/", routes: ["/"] }));
     run = await doctor();
     expect(row(run, "web floor")).toContain("✓");
-    expect(detail(run, "web floor")).toBe("declared as web:floor");
+    expect(detail(run, "web floor")).toBe("opted in with web-floor.config.*");
+  });
+
+  test("a classic static-site config is the hint too", async () => {
+    const { root } = sandbox();
+    writeFileSync(join(root, "config.toml"), "baseURL = '/'" + "\n");
+    const run = await doctor();
+    expect(row(run, "web floor")).toContain("▲");
+    expect(detail(run, "web floor")).toContain("web-floor.config.*");
   });
 
   test("a repository that renders nothing is held to nothing", async () => {

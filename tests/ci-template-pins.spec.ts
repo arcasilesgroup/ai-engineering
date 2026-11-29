@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
-import { ciEntries, isFrontendProject } from "../src/commands/init-shared.ts";
+import { ciEntries } from "../src/commands/init-shared.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const TEMPLATE = resolve(ROOT, "templates/ci.yml.tpl");
@@ -151,9 +151,9 @@ describe("the version bump rewrites the template pins", () => {
   });
 });
 
-// The job that measures a rendered page is generated only for a project that renders one.
-// The bytes in tests/fixtures/ci are the gate ai-eng has already installed in every
-// non-frontend repository: update must never move them, so they are the contract here.
+// The a11y job is opt-in through the project's own floor config. The bytes in
+// tests/fixtures/ci are the gate ai-eng has already installed in every repository that did
+// not opt in: update must never move them, so they are the contract here.
 type Provider = "github-actions" | "azure-pipelines";
 const BASE_GATES: Readonly<Record<Provider, string>> = {
   "github-actions": resolve(ROOT, "tests/fixtures/ci/non-frontend-ci.yml"),
@@ -167,55 +167,63 @@ function project(manifest: Record<string, unknown> | null): string {
   return root;
 }
 
+function optedIn(manifest: Record<string, unknown> | null = null, name = "web-floor.config.json"): string {
+  const root = project(manifest);
+  writeFileSync(join(root, name), JSON.stringify({ base: "http://127.0.0.1:4399/", routes: ["/"] }));
+  return root;
+}
+
 function gateOf(provider: Provider, root: string): string {
   return ciEntries(provider, root)[0]?.ours ?? "";
 }
 
-/** The jobs a YAML gate declares, through a parser rather than a search of its text. */
-function jobsOf(provider: Provider, gate: string): string[] {
-  if (provider === "azure-pipelines") return ((Bun.YAML.parse(gate) as { jobs?: Array<{ job: string }> }).jobs ?? []).map((job) => job.job);
-  return Object.keys((Bun.YAML.parse(gate) as { jobs?: Record<string, unknown> }).jobs ?? {});
+type GateJob = { steps?: Array<{ uses?: string }> };
+
+function parsedJobs(provider: Provider, gate: string): GateJob[] {
+  const parsed = Bun.YAML.parse(gate) as { jobs?: Record<string, GateJob> | GateJob[] };
+  const jobs = parsed.jobs ?? {};
+  return Array.isArray(jobs) ? jobs : Object.values(jobs);
 }
 
-describe("the a11y job lands only in a frontend project's gate", () => {
+/** The jobs a YAML gate declares, through a parser rather than a search of its text. */
+function jobsOf(provider: Provider, gate: string): string[] {
+  const parsed = Bun.YAML.parse(gate) as { jobs?: Record<string, unknown> | Array<{ job: string }> };
+  const jobs = parsed.jobs ?? {};
+  return Array.isArray(jobs) ? jobs.map((job) => job.job) : Object.keys(jobs);
+}
+
+/** Every `uses:` the gate really declares, read from its parsed steps. */
+function actionRefs(provider: Provider, gate: string): string[] {
+  return parsedJobs(provider, gate).flatMap((job) => (job.steps ?? []).flatMap((step) => (step.uses === undefined ? [] : [step.uses])));
+}
+
+describe("the a11y job is generated only for a project that opted in", () => {
   for (const provider of ["github-actions", "azure-pipelines"] as const) {
     const base = readFileSync(BASE_GATES[provider], "utf8");
     const withoutJob = jobsOf(provider, base);
 
-    test(`${provider}: a frontend project gets one more job, pinned like the rest`, () => {
-      const gate = gateOf(provider, project({ dependencies: { react: "19.0.0" } }));
+    test(`${provider}: web-floor.config.* adds one job, pinned like the rest`, () => {
+      const gate = gateOf(provider, optedIn({ dependencies: { react: "19.0.0" } }));
       expect(jobsOf(provider, gate)).toEqual([...withoutJob, "a11y"]);
-      const unpinned = gate.split("\n").filter((line) => line.includes("uses: ") && !/@[0-9a-f]{40}/.test(line));
-      expect(unpinned).toEqual([]);
+      const refs = actionRefs(provider, gate);
+      // Azure uses no `uses:` at all: its steps are bash and a checkout shorthand.
+      if (provider === "github-actions") expect(refs.length).toBeGreaterThan(0);
+      expect(refs.filter((ref) => !/@[0-9a-f]{40}/.test(ref))).toEqual([]);
     });
 
-    test(`${provider}: a project that renders nothing keeps the bytes already installed`, () => {
+    test(`${provider}: a project that did not opt in keeps the bytes already installed`, () => {
       expect(withoutPinValue(gateOf(provider, project(null)))).toBe(withoutPinValue(base));
+    });
+
+    test(`${provider}: a rendering stack alone does not select the job`, () => {
+      const gate = gateOf(provider, project({ dependencies: { "@docusaurus/core": "3.7.0" } }));
+      expect(jobsOf(provider, gate)).toEqual(withoutJob);
     });
   }
 
-  test("the floor's own config names a frontend even with no framework in the manifest", () => {
-    const root = project({ dependencies: { express: "4.21.2" } });
-    expect(isFrontendProject(root)).toBe(false);
-    writeFileSync(join(root, "web-floor.config.ts"), "export default {};\n");
-    expect(isFrontendProject(root)).toBe(true);
+  test("a .ts config opts in too", () => {
+    const root = optedIn(null, "web-floor.config.ts");
     expect(jobsOf("github-actions", gateOf("github-actions", root))).toContain("a11y");
-  });
-
-  test("the rendering stacks and static-site configs named for the gate are frontends too", () => {
-    for (const name of ["@docusaurus/core", "vitepress", "@11ty/eleventy", "astro", "nuxt", "@sveltejs/kit"]) {
-      const root = project({ dependencies: { [name]: "1.0.0" } });
-      expect(jobsOf("github-actions", gateOf("github-actions", root)), name).toContain("a11y");
-    }
-    for (const file of ["hugo.toml", "hugo.yaml", "hugo.json", "_config.yml"]) {
-      const root = project(null);
-      writeFileSync(join(root, file), "");
-      expect(jobsOf("github-actions", gateOf("github-actions", root)), file).toContain("a11y");
-    }
-    // A generic config.toml is not a site: a server-side project must not get a browser job.
-    const plain = project({ dependencies: { express: "4.21.2" } });
-    writeFileSync(join(plain, "config.toml"), "");
-    expect(jobsOf("github-actions", gateOf("github-actions", plain))).not.toContain("a11y");
   });
 });
 

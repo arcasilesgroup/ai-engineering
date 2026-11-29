@@ -127,25 +127,38 @@ const FRONTEND_PACKAGES = new Set([
   "vue",
 ]);
 
-/** A static site's own config, in the root where Hugo and Jekyll read it. */
-const STATIC_SITE_FILES = new Set(["hugo.toml", "hugo.yaml", "hugo.json", "_config.yml"]);
+/** A static site's own config, in the root where Hugo and Jekyll read it: the modern names
+ *  and the classic ones, which existing sites still carry. */
+const STATIC_SITE_FILES = new Set([
+  "hugo.toml",
+  "hugo.yaml",
+  "hugo.json",
+  "config.toml",
+  "config.yaml",
+  "config.json",
+  "_config.yml",
+]);
 
-/** A project that renders in a browser: a rendering stack in its manifest, a static site's
- *  config, or the floor's own config — the file that declares the routes it measures. */
-export function isFrontendProject(root: string = repoTemplateRoot()): boolean {
+/** A project that publishes pages: a rendering stack in its manifest, or a static site's own
+ *  config. A hint for doctor only; the CI gate is selected by `hasWebFloorConfig` alone. */
+export function looksLikeFrontend(root: string = repoTemplateRoot()): boolean {
   const manifest = manifestOf(root);
   const declared = ["dependencies", "devDependencies"].flatMap((field) => Object.keys(objectAt(manifest[field])));
   if (declared.some((name) => FRONTEND_PACKAGES.has(name))) return true;
   try {
-    return readdirSync(root).some((name) => name.startsWith("web-floor.config.") || STATIC_SITE_FILES.has(name));
+    return readdirSync(root).some((name) => STATIC_SITE_FILES.has(name));
   } catch {
     return false;
   }
 }
 
-/** The script names a project declares in its manifest. */
-export function declaredScripts(root: string = repoTemplateRoot()): string[] {
-  return Object.keys(objectAt(manifestOf(root)["scripts"]));
+/** The explicit opt-in: the file that declares the base URL and the routes the floor measures. */
+export function hasWebFloorConfig(root: string = repoTemplateRoot()): boolean {
+  try {
+    return readdirSync(root).some((name) => name.startsWith("web-floor.config."));
+  } catch {
+    return false;
+  }
 }
 
 /** Commands for the tree being governed. The default is this framework's own
@@ -199,11 +212,11 @@ export const AZURE_PORTAL_STEPS: Row[] = [
   { mark: "sub", text: "Repos → Branches → default branch → Branch policies → Build validation → this pipeline, Required" },
 ];
 
-/** The a11y/web-floor job is generated only for a project that renders in a browser:
- *  every other project's gate stays byte-for-byte what it always was. */
+/** The a11y/web-floor job is generated only for a project that opted in with a floor
+ *  config: every other project's gate stays byte-for-byte what it always was. */
 function ciGate(templateName: string, root: string): string {
   const template = embeddedTemplate(templateName);
-  if (isFrontendProject(root)) return template.replace(/^# ai-eng:a11y-(?:start|end)\n/gm, "");
+  if (hasWebFloorConfig(root)) return template.replace(/^# ai-eng:a11y-(?:start|end)\n/gm, "");
   return template.replace(/^# ai-eng:a11y-start\n[\s\S]*?\n# ai-eng:a11y-end\n/m, "");
 }
 

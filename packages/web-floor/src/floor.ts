@@ -12,7 +12,6 @@ import { resolveLinks } from "./links.ts";
 import { alignmentFindings, linkFindings, overlapFindings, reflowFindings, targetFindings, tokenFindings } from "./rules.ts";
 import {
   CHECKS,
-  DEFAULT_TARGET_SIZE,
   REFLOW_WIDTH,
   type CheckName,
   type Finding,
@@ -40,7 +39,6 @@ const SETTLE_MS = 250;
 
 interface Settings {
   readonly checks: ReadonlySet<CheckName>;
-  readonly targetSize: number;
   readonly contrastLevel: "aa" | "aaa";
   readonly axe: string | null;
   /** The colours the tokens file defines, or null when no file is configured. */
@@ -117,10 +115,15 @@ async function hideGlyphPaint(page: Page): Promise<void> {
   await page.evaluate(() => {
     for (const element of [document.body, ...document.querySelectorAll("body *")]) {
       const own = [...element.childNodes].some((node) => node.nodeType === 3 && (node.textContent ?? "").trim().length > 1);
-      if (!own || !(element instanceof HTMLElement)) continue;
-      element.style.setProperty("-webkit-text-fill-color", "transparent", "important");
-      element.style.setProperty("text-shadow", "none", "important");
-      element.style.setProperty("text-decoration-color", "transparent", "important");
+      if (!own) continue;
+      if (element instanceof HTMLElement) {
+        element.style.setProperty("-webkit-text-fill-color", "transparent", "important");
+        element.style.setProperty("text-shadow", "none", "important");
+        element.style.setProperty("text-decoration-color", "transparent", "important");
+      } else if (element instanceof SVGElement) {
+        element.style.setProperty("fill", "transparent", "important");
+        element.style.setProperty("stroke", "transparent", "important");
+      }
     }
   });
 }
@@ -187,13 +190,10 @@ async function measurePage(browser: Browser, target: FloorTarget, width: number,
     const vitals = await readVitals(page);
     await walk(page);
 
-    const data = await page.evaluate(collectLayout, {
-      targetSize: settings.targetSize,
-      colours: settings.tokenColours !== null,
-    });
+    const data = await page.evaluate(collectLayout, { colours: settings.tokenColours !== null });
     const findings: Finding[] = [];
     if (settings.checks.has("overlap")) findings.push(...overlapFindings(data, where));
-    if (settings.checks.has("touch-target")) findings.push(...targetFindings(data, where, settings.targetSize));
+    if (settings.checks.has("touch-target")) findings.push(...targetFindings(data, where));
     if (settings.checks.has("alignment")) findings.push(...alignmentFindings(data, where));
     if (settings.checks.has("tokens") && settings.tokenColours !== null) {
       findings.push(...tokenFindings(data.colours, settings.tokenColours, where));
@@ -217,7 +217,7 @@ async function measurePage(browser: Browser, target: FloorTarget, width: number,
 }
 
 /** WCAG 1.4.10 and 1.4.12 at their own width, whatever `--widths` asked for. */
-async function measureReflow(browser: Browser, target: FloorTarget, settings: Settings): Promise<PageReport> {
+async function measureReflow(browser: Browser, target: FloorTarget): Promise<PageReport> {
   const page = await open(browser, target, REFLOW_WIDTH);
   const where = { page: target.label, width: REFLOW_WIDTH };
   try {
@@ -227,7 +227,7 @@ async function measureReflow(browser: Browser, target: FloorTarget, settings: Se
     // The collector measures everything in one pass; the reflow check reads only what it
     // found clipped, and pays for the rest rather than growing a second collector to keep
     // in step with the first.
-    const data = await page.evaluate(collectLayout, { targetSize: settings.targetSize, colours: false });
+    const data = await page.evaluate(collectLayout, { colours: false });
     await page.addStyleTag({ content: TEXT_SPACING });
     const scrollsWithTextSpacing = await page.evaluate(
       () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
@@ -250,7 +250,6 @@ export async function runFloor(options: FloorOptions): Promise<FloorResult> {
   const checks = new Set<CheckName>(options.checks ?? CHECKS);
   const settings: Settings = {
     checks,
-    targetSize: options.targetSize ?? DEFAULT_TARGET_SIZE,
     contrastLevel: options.contrastLevel ?? "aa",
     axe: checks.has("axe") ? axeSource() : null,
     tokenColours:
@@ -271,7 +270,7 @@ export async function runFloor(options: FloorOptions): Promise<FloorResult> {
         options.onPage?.(report);
       }
       if (checks.has("reflow")) {
-        const report = await measureReflow(browser, target, settings);
+        const report = await measureReflow(browser, target);
         pages.push(report);
         options.onPage?.(report);
       }

@@ -3,7 +3,7 @@
 // a pure measurement.
 
 import type { ClippedRow, LayoutData } from "./collect.ts";
-import type { Finding } from "./types.ts";
+import { TARGET_SIZE, type Finding } from "./types.ts";
 
 export interface Where {
   readonly page: string;
@@ -122,12 +122,12 @@ export function tokenFindings(colours: readonly string[], tokens: ReadonlySet<st
 }
 
 /** Controls a finger cannot hit, named with the box it actually got. */
-export function targetFindings(data: LayoutData, where: Where, targetSize: number): Finding[] {
+export function targetFindings(data: LayoutData, where: Where): Finding[] {
   return data.smallTargets.map((row) => ({
     check: "touch-target" as const,
     page: where.page,
     width: where.width,
-    message: `${row.selector}${row.text === "" ? "" : ` "${row.text.slice(0, 24)}"`} measures ${row.w}×${row.h}px; the floor is ${targetSize}×${targetSize}px`,
+    message: `${row.selector}${row.text === "" ? "" : ` "${row.text.slice(0, 24)}"`} measures ${row.w}×${row.h}px; the floor is ${TARGET_SIZE}×${TARGET_SIZE}px`,
   }));
 }
 

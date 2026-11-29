@@ -24,6 +24,12 @@ const FIXTURES = join(import.meta.dir, "fixtures", "ci");
 /** The pin moves with every release; every other byte of the installed gate is the contract. */
 const withoutPinValue = (text: string): string => text.replace(/^( *AI_ENG_VERSION: )v\S+$/m, "$1<value>");
 
+/** Every `uses:` the gate really declares, read from its parsed steps. */
+function actionRefs(gate: string): string[] {
+  const parsed = Bun.YAML.parse(gate) as { jobs?: Record<string, { steps?: Array<{ uses?: string }> }> };
+  return Object.values(parsed.jobs ?? {}).flatMap((job) => (job.steps ?? []).flatMap((step) => (step.uses === undefined ? [] : [step.uses])));
+}
+
 /** The jobs a generated gate declares, read through YAML rather than searched as text. */
 function installedJobs(file: string): string[] {
   const parsed = Bun.YAML.parse(readFileSync(file, "utf8")) as {
@@ -77,8 +83,9 @@ test("the provenance check does not demand a tag ref the release never records",
 });
 
 test("the installed template cannot be skipped anywhere, and names one version", () => {
-  const template = readFileSync(TEMPLATE, "utf8");
-  const unpinned = template.split("\n").filter((line) => line.includes("uses: ") && !/@[0-9a-f]{40}/.test(line));
+  const refs = actionRefs(readFileSync(TEMPLATE, "utf8"));
+  expect(refs.length).toBeGreaterThan(0);
+  const unpinned = refs.filter((ref) => !/@[0-9a-f]{40}/.test(ref));
   expect(unpinned, `unpinned actions: ${unpinned.join(" | ")}`).toEqual([]);
 });
 
@@ -104,16 +111,16 @@ test("the GitHub gate a non-frontend project receives is the bytes ai-eng alread
   );
 });
 
-// The condition is decided from the project's own root, so a real init — not a second call
-// to the renderer — is the only place the root threading can be falsified.
-test("a project that renders pages receives the a11y job from a real init, on either host", () => {
+// The opt-in is decided from the project's own root, so a real init — not a second call to
+// the renderer — is the only place the root threading can be falsified.
+test("a project that opted in receives the a11y job from a real init, on either host", () => {
   for (const [provider, file] of [
     ["github-actions", WORKFLOW],
     ["azure-pipelines", PIPELINE],
   ] as const) {
-    const dir = join(sandbox, "repos", `gate-frontend-${provider}`);
+    const dir = join(sandbox, "repos", `gate-optin-${provider}`);
     mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, "package.json"), JSON.stringify({ dependencies: { "@docusaurus/core": "3.7.0" } }));
+    writeFileSync(join(dir, "web-floor.config.json"), JSON.stringify({ base: "http://127.0.0.1:4399/", routes: ["/"] }));
     const run = init("claude-code", dir, ["--ci", provider]);
     expect(run.status, run.stderr).toBe(0);
     expect(installedJobs(join(dir, file))).toContain("a11y");

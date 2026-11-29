@@ -34,9 +34,9 @@ and Python repository for a check about the web.
 - Locally, before a change that touches UI, through the `ai-audit-design` skill.
 - In CI, through the `a11y` job in `.github/workflows/check.yml`, which drives the Chrome the
   hosted runner already has.
-- In a governed project, through an `a11y` or `web:floor` script the project declares in its
-  `package.json` — the same seam as `typecheck`, `lint`, `test` and `arch`. `ai-eng init`
-  writes an `a11y` job into the generated gate only for a project that renders in a browser
-  (a UI framework or a static-site generator in its manifest, a Hugo or Jekyll config, or a
-  `web-floor.config.*`); every other project's CI stays byte for byte what it was.
-  `ai-eng doctor` warns when a frontend project declares neither script.
+- In a governed project, through the script the project declares in its `package.json` — the
+  same seam as `typecheck`, `lint`, `test` and `arch`. The floor is opt-in: `ai-eng init`
+  writes an `a11y` job into the generated gate only when the project declares a
+  `web-floor.config.*`, and every other project's CI stays byte for byte what it was.
+  `ai-eng doctor` names the opt-in when a project looks like a frontend (a rendering
+  dependency or a static site's config) and has no `web-floor.config.*` yet.

@@ -27,7 +27,7 @@ floor it missed.
 | `contrast` | text against the ground actually painted behind it, sampled from a screenshot taken with the glyphs made transparent | WCAG 2.2 AA: 4.5:1, or 3:1 when large (`--aaa` asks 7:1) |
 | `links` | every same-origin page link, asked for the answer it gives, plus every fragment; another origin is never fetched | no HTTP 4xx or 5xx, no missing file, and every fragment on an id the page carries |
 | `overlap` | glyph rectangles of one run printed over another's | none: any shared paper is a finding |
-| `touch-target` | the box a finger actually gets, stretched links included, inline text links exempt | WCAG 2.5.8: 24×24 CSS px (`--target`) |
+| `touch-target` | the box a finger actually gets, stretched links included; targets inline in a sentence and undersized targets with a clear 24px circle are exempt | WCAG 2.5.8: 24×24 CSS px |
 | `alignment` | like containers in one row, by where their first ink starts relative to their own top edge | 1px of tolerance across a row |
 | `reflow` | sideways scroll at 320px, with and without WCAG 1.4.12 text spacing; horizontal clipping under `overflow: hidden` | none: a document that scrolls sideways is a finding |
 | `tokens` | the colours the page declares, when `--tokens` names a DTCG 2025.10 file; the pass is off without one | every colour the page paints is in the tokens file |
@@ -73,10 +73,11 @@ bun run web-floor:test     # from the repository root
 ```
 
 The suite measures one sound fixture page and one page per defect — a misaligned row, a small
-touch target, an inline anchor stretched over a small chip, low contrast, overlapping text, a
+touch target, two undersized targets with no room between them, an inline anchor stretched
+over a small chip, low contrast (including SVG text painted with `fill`), overlapping text, a
 layout shift, an image with no alt, a broken fragment, a link to a file that is not there, an
 HTTP 404, and a colour the token file does not define — through the package's own interface
-in a real browser. Each defect page is the sound page with exactly one edit, so a passing run
+in a real browser, plus the two WCAG 2.5.8 exemptions a clean page relies on. Each defect page is the sound page with exactly one edit, so a passing run
 proves the defect fires and that nothing else fired with it. Not part of `bun test`: that
 suite has to pass on a machine with no Chrome.
 

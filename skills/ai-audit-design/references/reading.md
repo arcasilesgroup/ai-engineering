@@ -25,9 +25,10 @@ check works; when a variant genuinely starts higher, the row is the argument, no
 **A layout shift during the load of a page whose fonts arrive late.** The shift is real and
 the reader saw it. The fix is a `font-display` and a size-adjusted fallback, not a waiver.
 
-**A touch target inside a table cell or a toolbar.** WCAG 2.5.8 exempts inline text, which the
-pass already skips, and nothing else. A 20px icon in a row of 20px icons is a real finding
-even when it looks tidy.
+**A touch target inside a sentence, or one with room around it.** WCAG 2.5.8 exempts a target
+inline in a sentence, and an undersized target whose 24px circle reaches no other target; the
+pass applies both. A 20px icon in a row of 20px icons is a real finding even when it looks
+tidy, because the circles intersect.
 
 **A link whose server answers 405 to a HEAD request.** The pass asks the target for its
 status; a server that does not allow HEAD is re-asked with GET, and a link that still answers

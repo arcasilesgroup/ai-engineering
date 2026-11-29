@@ -64,8 +64,6 @@ export interface FloorOptions {
   readonly targets: readonly FloorTarget[];
   readonly widths: readonly number[];
   readonly checks?: readonly CheckName[];
-  /** The smallest square a finger must be able to hit, in CSS pixels. WCAG 2.5.8 asks 24. */
-  readonly targetSize?: number;
   /** AA is the floor; AAA is a stricter reading of the same measurement. */
   readonly contrastLevel?: "aa" | "aaa";
   /** The colours a DTCG 2025.10 tokens file defines, as `#rrggbb`. Absent or null turns the
@@ -83,7 +81,7 @@ export interface FloorResult {
 export const DEFAULT_WIDTHS: readonly number[] = [320, 390, 820, 1440];
 
 /** WCAG 2.5.8's minimum, in CSS pixels. The audit used to default to 44; the standard says 24. */
-export const DEFAULT_TARGET_SIZE = 24;
+export const TARGET_SIZE = 24;
 
 /** WCAG 1.4.10's reflow width. The reflow pass runs here whatever `--widths` asked for. */
 export const REFLOW_WIDTH = 320;

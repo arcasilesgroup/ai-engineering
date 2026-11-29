@@ -14,7 +14,6 @@ import { readTokenColours } from "./tokens.ts";
 import {
   CHECKS,
   CHECK_SUMMARY,
-  DEFAULT_TARGET_SIZE,
   DEFAULT_WIDTHS,
   type CheckName,
   type FloorTarget,
@@ -28,7 +27,6 @@ interface Cli {
   routes: string[];
   widths: number[];
   checks: CheckName[];
-  target: number;
   level: "aa" | "aaa";
   json: string | null;
   baseline: string | null;
@@ -51,7 +49,6 @@ Options
   --routes <path…>     routes to measure with --base (default: /)
   --widths <px…>       viewport widths (default: ${DEFAULT_WIDTHS.join(" ")})
   --checks <name…>     passes to run (default: all of them)
-  --target <px>        smallest square a finger must hit (default: ${DEFAULT_TARGET_SIZE}, WCAG 2.5.8)
   --aaa                hold text to AAA (7:1, or 4.5:1 when large) instead of AA
   --json <path>        write every finding and text anchor as JSON
   --baseline <path>    after the run, say how many text runs moved since that JSON was written
@@ -79,7 +76,6 @@ function parse(argv: readonly string[]): Cli {
     routes: [],
     widths: [...DEFAULT_WIDTHS],
     checks: [...CHECKS],
-    target: DEFAULT_TARGET_SIZE,
     level: "aa",
     json: null,
     baseline: null,
@@ -87,7 +83,7 @@ function parse(argv: readonly string[]): Cli {
     quiet: false,
     help: false,
   };
-  const scalar = new Set(["dir", "base", "target", "json", "baseline", "tokens"]);
+  const scalar = new Set(["dir", "base", "json", "baseline", "tokens"]);
   const lists = new Set(["routes", "widths", "checks"]);
   let pending: { name: string; values: string[] } | null = null;
 
@@ -96,7 +92,6 @@ function parse(argv: readonly string[]): Cli {
     if (flag.name === "routes") cli.routes = flag.values;
     else if (flag.name === "widths") cli.widths = flag.values.map(Number);
     else if (flag.name === "checks") cli.checks = flag.values as CheckName[];
-    else if (flag.name === "target") cli.target = Number(flag.values[0]);
     else if (flag.name === "dir") cli.dir = flag.values[0] ?? null;
     else if (flag.name === "base") cli.base = flag.values[0] ?? null;
     else if (flag.name === "json") cli.json = flag.values[0] ?? null;
@@ -131,7 +126,6 @@ function validate(cli: Cli): void {
   if (cli.dir === null && cli.base === null) usageError("pass --dir <folder> or --base <url>");
   if (cli.dir !== null && cli.base !== null) usageError("--dir and --base are two ways to say the same thing; pick one");
   if (cli.widths.some((width) => !Number.isFinite(width) || width < 1)) usageError("--widths takes positive numbers");
-  if (!Number.isFinite(cli.target) || cli.target < 1) usageError("--target takes a positive number");
   const unknown = cli.checks.filter((check) => !CHECKS.includes(check));
   if (unknown.length > 0) usageError(`unknown check(s): ${unknown.join(", ")}. Known: ${CHECKS.join(", ")}`);
   if (cli.base !== null) {
@@ -229,7 +223,6 @@ async function main(): Promise<number> {
     targets,
     widths: cli.widths,
     checks: cli.checks,
-    targetSize: cli.target,
     contrastLevel: cli.level,
     tokens: cli.tokens === null ? null : readTokenColours(cli.tokens),
     onPage: (report) => printPage(report, cli.quiet),

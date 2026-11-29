@@ -13,9 +13,10 @@ import { chromium, type Browser } from "playwright-core";
 export async function openBrowser(): Promise<Browser> {
   try {
     return await chromium.launch({ channel: "chrome" });
-  } catch {
+  } catch (error) {
+    const cause = error instanceof Error ? error.message : String(error);
     throw new Error(
-      'Google Chrome was not found. This floor drives the system Chrome through channel "chrome" and downloads no browser; install Chrome, or run this command on the machine that has it.',
+      `Google Chrome was not found or would not start (${cause}). This floor drives the system Chrome through channel "chrome" and downloads no browser; install Chrome, or run this command on the machine that has it.`,
     );
   }
 }
