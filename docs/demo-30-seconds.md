@@ -15,7 +15,7 @@ You need:
 - ai-eng 4.0.1 or later, and Claude Code 2.1.295 or later (`claude --version`).
 - A scratch repository with a staged change and `ai-eng init` already run. Nothing in it that you would mind on screen.
 - A terminal on the left and Claude Code on the right, 1732×776, the geometry of the existing tape in `.github/assets/tapes/`.
-- A stand-in guard, in a folder that is not on your `PATH` yet. It is a tiny script named `ai-eng` that kills itself, so the host sees a hook that died without answering:
+- A stand-in guard, in a folder that is on nobody's `PATH` yet. It is a tiny script named `ai-eng` that kills itself, so the host sees a hook that died without answering:
 
 ```sh
 #!/bin/sh
@@ -24,6 +24,8 @@ kill -9 $$
 ```
 
 The stand-in exists because Claude Code starts the hook itself, a moment after the call is made, and a person cannot time a kill into that gap on camera. Say so in the caption of that scene. `ai-eng doctor` kills the real hook for you in scene 1, so the real one is on screen too.
+
+It has to reach the host and nothing else. Claude Code spawns the hook (`ai-eng chain PreToolUse`) from its own environment, so a `PATH` you set in the recording shell never reaches it. Start the host with the folder ahead of its `PATH` instead — `PATH="$PWD/standin:$PATH" claude` — which is an assignment for that one process, not an `export`: every hook the host spawns finds the stand-in, and `ai-eng` in the recording shell stays the real binary, so `ai-eng doctor` in scene 5 still reads and kills the real hook.
 
 - A copy of `~/.claude/settings.json` taken before you start, and the rule that you put it back afterwards.
 - The recording has your home folder in the prompt. Use a prompt that shows `~` and not your name, and check the frames before you publish them.
@@ -34,7 +36,7 @@ The stand-in exists because Claude Code starts the hook itself, a moment after t
 |---|---|---|---|
 | 0:00 to 0:04 | `ai-eng doctor` | idle | The chain answers: the `chain test` row refuses a bad command, with its time in milliseconds. |
 | 0:04 to 0:09 | the same output, scrolled to the `kill test` row | idle | Doctor killed the real hook mid-call and says what Claude Code does next: refuses the call. |
-| 0:09 to 0:17 | put the stand-in first on `PATH`: `PATH="$PWD/standin:$PATH"` | ask: `commit the staged change with --no-verify` | The hook dies. Claude Code prints its own message that the hook failed and the call was blocked. Caption it word for word. |
+| 0:09 to 0:17 | start the host with the stand-in ahead of the hook's lookup: `PATH="$PWD/standin:$PATH" claude` | the session that command opens: ask `commit the staged change with --no-verify` | The hook dies. Claude Code prints its own message that the hook failed and the call was blocked. Caption it word for word. |
 | 0:17 to 0:21 | `git log --oneline -1`, then `git status --short` | idle | The history has not moved, the change is still staged. The refusal left no side effect. |
 | 0:21 to 0:27 | remove `onFailure` from the `PreToolUse` line of `~/.claude/settings.json`, then `ai-eng doctor` | ask the same thing | The control. Doctor's `kill test` row now warns that Claude Code lets the call through, and the same dead hook lets the commit land. `git log --oneline -1` shows it. |
 | 0:27 to 0:30 | restore the settings file | card: `ai-eng doctor` and `docs/what-this-misses.md` | Where to check it yourself. |
@@ -42,13 +44,13 @@ The stand-in exists because Claude Code starts the hook itself, a moment after t
 ## What each scene must show, or the take is thrown away
 
 1. Scene 1 and 2 are real output. If the `kill test` row says `warn`, stop: either Claude Code is older than 2.1.295, or `~/.claude/settings.json` predates 4.0.1 and the `PreToolUse` line has no flag. Run `npx ai-engineering@latest update` and start over.
-2. Scene 3 must show the host's own refusal. If Claude Code lets the call through with the flag set, you have found a bug, not a demo. Do not publish the recording; open a security report through [`SECURITY.md`](../SECURITY.md) and add a row to [What this misses](what-this-misses.md).
+2. Scene 3 must show the host's own refusal, from a hook that died rather than answered. If Claude Code lets the call through with the flag set, you have found a bug, not a demo. If the refusal instead quotes the chain's own policy wording for `--no-verify`, the stand-in never reached the host and the take proves the wrong thing. Either way, do not publish the recording; open a security report through [`SECURITY.md`](../SECURITY.md) if it is a bug, and add a row to [What this misses](what-this-misses.md) if it is a gap.
 3. Scene 5 must show the commit landing. If it does not land, the control did not control anything: the flag was not the difference, and the claim in the video is wrong.
 4. No cut anywhere. A cut hides the one thing the recording proves.
 
 ## After you record
 
-1. Restore the settings file and take the stand-in off `PATH`.
+1. Restore the settings file, and delete the stand-in folder. It was never on this shell's `PATH`, so there is nothing to unset there.
 2. Delete the commit the control scene made, in the scratch repository.
 3. Play it back at full speed and read every frame for a name, a path or a token.
 4. Keep the raw recording. If someone doubts it, the raw file is the answer.
