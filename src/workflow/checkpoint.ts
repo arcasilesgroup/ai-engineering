@@ -1,4 +1,4 @@
-import { lstatSync, readFileSync, realpathSync, type Stats } from "node:fs";
+import { existsSync, lstatSync, readFileSync, realpathSync, type Stats } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { resolveContext } from "../git/context.ts";
 import { canonicalize } from "../git/worktree.ts";
@@ -45,10 +45,20 @@ export interface CheckpointItem {
   };
 }
 
+/** The files a phase writes (`generates`) and needs (`requires`), as repository-relative paths. */
+export interface CheckpointPlanPhase {
+  phase: string;
+  generates?: string[];
+  requires?: string[];
+}
+
 export interface Checkpoint {
   slug: string;
   checkpoints: CheckpointItem[];
   lifecycle: CheckpointLifecycle;
+  /** 2 marks a plan that declares its artifacts; a checkpoint without it predates them. */
+  schema?: number;
+  plan?: { phases: CheckpointPlanPhase[] };
   [key: string]: unknown;
 }
 
@@ -62,6 +72,7 @@ const SHA_PATTERN = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const SLUG_PATTERN = /^[a-z0-9][a-z0-9._-]*$/;
 const GATE_STATUSES = ["pending", "failed", "passed", "n/a", "blocked"];
 const CHECKPOINT_STATUSES = ["pending", "in_progress", "passed", "blocked"];
+const PLAN_PHASES = ["awaiting-plan-approval", "implementation", "awaiting-app-review", "ready-to-merge"];
 // A same-base reset is accepted only from a checkpoint already read or transitioned here.
 const verifiedCheckpoints = new WeakSet<object>();
 
@@ -277,6 +288,51 @@ function normalizeLifecycle(
   };
 }
 
+function hasOnly(value: Record<string, unknown>, allowed: string[], field: string): void {
+  const unknown = Object.keys(value).find((key) => !allowed.includes(key));
+  if (unknown !== undefined) fail(field, `${unknown} is not supported`);
+}
+
+function declaredPath(path: string, field: string, context: CheckpointContext): void {
+  const inside = relative(context.repoPath, resolve(context.repoPath, path));
+  if (path === "" || isAbsolute(path) || inside === "" || inside === ".." ||
+    inside.startsWith(`..${sep}`) || isAbsolute(inside)) {
+    fail(field, `${JSON.stringify(path)} must be a path inside the repository`);
+  }
+}
+
+/** A checkpoint with neither `schema` nor `plan` was written before plans declared their
+ *  artifacts and is left as it was; otherwise both must be there and well formed. */
+function checkPlanDeclaration(value: Record<string, unknown>, context: CheckpointContext): void {
+  if (value.schema === undefined && value.plan === undefined) return;
+  if (value.schema !== 2) fail("schema", "must be 2 beside a plan");
+  if (!isRecord(value.plan)) fail("plan", "is required when schema is 2");
+  hasOnly(value.plan, ["phases"], "plan");
+  const phases = value.plan.phases;
+  if (!Array.isArray(phases) || phases.length === 0) fail("plan.phases", "must be a non-empty array");
+  let declared = 0;
+  for (const [index, entry] of phases.entries()) {
+    const prefix = `plan.phases[${index}]`;
+    if (!isRecord(entry)) fail(prefix, "must be an object");
+    hasOnly(entry, ["phase", "generates", "requires"], prefix);
+    if (!PLAN_PHASES.includes(String(entry.phase))) fail(`${prefix}.phase`, "is not a phase a plan declares");
+    for (const list of ["generates", "requires"] as const) {
+      if (entry[list] === undefined) continue;
+      textList(entry[list], `${prefix}.${list}`);
+      for (const path of entry[list] as string[]) declaredPath(path, `${prefix}.${list}`, context);
+      declared += (entry[list] as string[]).length;
+    }
+  }
+  if (declared === 0) fail("plan.phases", "must declare at least one artifact");
+}
+
+/** Every artifact the plan declares that the working tree does not hold. */
+export function missingPlanArtifacts(checkpoint: Checkpoint, repoPath: string): string[] {
+  const declared = (checkpoint.plan?.phases ?? [])
+    .flatMap((entry) => [...(entry.generates ?? []), ...(entry.requires ?? [])]);
+  return [...new Set(declared)].filter((path) => !existsSync(resolve(repoPath, path)));
+}
+
 function normalizeCheckpoint(value: unknown, context: CheckpointContext): Checkpoint {
   if (!SLUG_PATTERN.test(context.slug) || /\p{C}/u.test(context.slug)) {
     fail("slug", "context must contain a valid feature slug");
@@ -352,6 +408,7 @@ function normalizeCheckpoint(value: unknown, context: CheckpointContext): Checkp
   for (const field of ["assumptions", "notes"] as const) {
     if (value[field] !== undefined) textList(value[field], field);
   }
+  checkPlanDeclaration(value, context);
   const lifecycle = normalizeLifecycle(value.lifecycle, context);
   const checkpoints = value.checkpoints.map((checkpoint) => {
     if (!legacyShape || !isRecord(checkpoint)) return checkpoint;

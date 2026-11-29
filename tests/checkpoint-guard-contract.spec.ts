@@ -54,6 +54,8 @@ type Plan = {
   assumptions: string[];
   notes: string[];
   checkpoints: Item[];
+  schema: number;
+  plan: { phases: { phase: string; generates?: string[]; requires?: string[] }[] };
 };
 type Fixture = { root: string; slug: string; planPath: string; folder: string; baseSha: string; featureSha: string; transcriptPath: string };
 
@@ -166,7 +168,12 @@ function lifecycle(phase = "implementation", overrides: Partial<Lifecycle> = {})
 }
 
 function plan(checkpoints: Item[] = [done(1), open(2), open(3)], state = lifecycle(), slug = "demo"): Plan {
-  return { slug, feature: "Demo", summary: "Contract fixture", lifecycle: state, halted: null, assumptions: [], notes: [], checkpoints };
+  // Every fixture repository commits base.txt, so the plan's promises are honest there.
+  const phases = [
+    { phase: "implementation", generates: ["base.txt"] },
+    { phase: "ready-to-merge", requires: ["base.txt"] },
+  ];
+  return { slug, feature: "Demo", summary: "Contract fixture", lifecycle: state, halted: null, assumptions: [], notes: [], checkpoints, schema: 2, plan: { phases } };
 }
 
 function reviewed(fixture: Fixture, phase: string, overrides: Partial<Lifecycle> = {}): Lifecycle {

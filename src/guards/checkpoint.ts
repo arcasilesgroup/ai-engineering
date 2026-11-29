@@ -23,6 +23,7 @@ import {
   assertCheckpointTransition,
   brainstormApprovalProblem,
   checkpointComplete,
+  missingPlanArtifacts,
   parseCheckpoint,
   readCheckpoint,
   readCheckpointText,
@@ -363,6 +364,25 @@ function writtenPath(input: Record<string, unknown>): unknown {
   return input.file_path ?? input.notebook_path ?? input.path;
 }
 
+/** The phase a plan claims is checked against the tree, not taken on the writer's word: a
+ *  plan declares its artifacts, and ready-to-merge needs every one of them to exist. Only a
+ *  checkpoint written before plans declared artifacts may go without; a plan, once declared,
+ *  cannot be left out to get around the check. */
+function planArtifactError(
+  previous: Checkpoint | null,
+  next: Checkpoint,
+  repoPath: string,
+): CheckpointGuardResult | undefined {
+  const gate = "plan artifacts";
+  if (next.schema === undefined && (previous === null || previous.schema !== undefined)) {
+    return deny(`Checkpoint ${next.slug}`, gate, "must declare schema 2 and the artifacts of each phase in plan.phases", "write schema: 2 and plan.phases with the files each phase generates or requires");
+  }
+  if (next.lifecycle.phase !== "ready-to-merge" || next.plan === undefined) return undefined;
+  const missing = missingPlanArtifacts(next, repoPath);
+  if (missing.length === 0) return undefined;
+  return deny(`Checkpoint ${next.slug}`, gate, `cannot be ready-to-merge: the plan declares ${missing.join(", ")}, which ${missing.length === 1 ? "is" : "are"} not in the working tree`, "create the missing files, or return to implementation");
+}
+
 function checkPlanWrite(payload: Payload, repoRoot: string): CheckpointGuardResult {
   const filePath = writtenPath(payload.tool_input);
   const target = checkpointTarget(repoRoot, filePath);
@@ -421,6 +441,9 @@ function checkPlanWrite(payload: Payload, repoRoot: string): CheckpointGuardResu
     const problem = repairProblem(context, previousText ?? "", text);
     return problem === null ? { deny: false } : deny(`Checkpoint ${target.slug}`, "checkpoint gate", problem, "restore the committed plan, then repair it with Edit or Write");
   }
+
+  const artifactError = planArtifactError(previous, next, context.repoPath);
+  if (artifactError !== undefined) return artifactError;
 
   if (previous === null) {
     return checkFirstPlan(context.repoPath, next) ?? { deny: false };

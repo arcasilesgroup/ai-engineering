@@ -218,6 +218,14 @@ function plan(
     halted: null,
     assumptions: [],
     notes: [],
+    // Every fixture repository commits base.txt, so the plan's promises are honest there.
+    schema: 2,
+    plan: {
+      phases: [
+        { phase: "implementation", generates: ["base.txt"] },
+        { phase: "ready-to-merge", requires: ["base.txt"] },
+      ],
+    },
     checkpoints,
   };
 }

@@ -6,8 +6,10 @@ them: [NOTICE.md](../NOTICE.md) and [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTI
 
 One skill is the build loop: `ai-orchestrator`. Give it a feature. It splits the work into
 checkpoints, smallest first, and builds each one through its gates. A checkpoint that fails a
-gate does not move on. The loop stops for you twice: to approve the idea, and to review the
-app.
+gate does not move on, and a new plan cannot claim `ready-to-merge` on its own word: it
+declares the files each phase generates and requires, and the claim is refused while any of
+them is missing from the working tree. The loop stops for you twice: to approve the idea,
+and to review the app.
 
 - **Before the loop (optional):** `ai-brainstorm` pins the idea in plain words,
   `ai-research` brings evidence, `ai-architect` sets the layer rules.
