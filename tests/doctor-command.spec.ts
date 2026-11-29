@@ -991,6 +991,38 @@ describe("doctor · surface carriers", () => {
     expect(detail(run, "kill test")).toContain("the ai-eng PreToolUse hook is missing from ~/.claude/settings.json");
   });
 
+  test("a settings file with no ai-eng hook at all still warns that the guard is gone", async () => {
+    healthy();
+    // The recovery this change names is to remove our entries: doctor must then say the guard
+    // is gone, not drop the row and leave the change looking installed.
+    const settings = JSON.parse(carrierFiles("claude-code")!.main) as { hooks: Record<string, Array<{ hooks: Array<Record<string, unknown>> }>> };
+    for (const event of Object.keys(settings.hooks)) settings.hooks[event] = [];
+    const placement = machineCarrier(SURFACES.find((surface) => surface.id === "claude-code")!)!;
+    writeFileSync(carrierPath(placement), `${JSON.stringify(settings, null, 2)}\n`);
+
+    const run = await doctor();
+    expect(row(run, "kill test")).toContain("▲");
+    expect(detail(run, "kill test")).toBe(
+      "the ai-eng PreToolUse hook is missing from ~/.claude/settings.json, so every tool call goes unguarded → run npx ai-engineering@latest update, or remove the ai-eng hook entries from ~/.claude/settings.json",
+    );
+    expect(run.code).toBe(0);
+  });
+
+  test("a settings file that does not parse warns, never vanishes", async () => {
+    healthy();
+    // A hand-edit Claude Code cannot read is a file nothing guards: the row says so instead of
+    // printing nothing and leaving the surface row's text probe to look green.
+    const placement = machineCarrier(SURFACES.find((surface) => surface.id === "claude-code")!)!;
+    writeFileSync(carrierPath(placement), '{ "hooks": { "PreToolUse": [ }\n');
+
+    const run = await doctor();
+    expect(row(run, "kill test")).toContain("▲");
+    expect(detail(run, "kill test")).toBe(
+      "~/.claude/settings.json cannot be read as settings, so no ai-eng guard is in the host's hands → run npx ai-engineering@latest update, or remove the ai-eng hook entries from ~/.claude/settings.json",
+    );
+    expect(run.code).toBe(0);
+  });
+
   test("a repo that does not use Claude Code has no kill test row", async () => {
     sandbox('[surfaces]\nenabled = ["cursor"]\n');
     const run = await doctor();

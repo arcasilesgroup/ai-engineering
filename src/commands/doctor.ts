@@ -661,10 +661,12 @@ async function checkKillTest(surfaces: string[]): Promise<CheckResult | null> {
   const path = carrierPath(machine);
   if (!existsSync(path)) return null;
   const hooks = claudeHooks(readFileSync(path, "utf8"));
-  if (hooks === null || hooks.length === 0) return null;
-  const preToolUse = hooks.find((hook) => hook.event === "PreToolUse");
+  const preToolUse = hooks?.find((hook) => hook.event === "PreToolUse");
   if (preToolUse === undefined) {
-    return { name: "kill test", status: "warn", detail: `the ai-eng PreToolUse hook is missing from ~/${machine.path}, so every tool call goes unguarded → ${CLAUDE_HOOK_RECOVERY}` };
+    const state = hooks === null
+      ? `~/${machine.path} cannot be read as settings, so no ai-eng guard is in the host's hands`
+      : `the ai-eng PreToolUse hook is missing from ~/${machine.path}, so every tool call goes unguarded`;
+    return { name: "kill test", status: "warn", detail: `${state} → ${CLAUDE_HOOK_RECOVERY}` };
   }
   const verdict = preToolUse.isBlocking
     ? "Claude Code refuses the call (the PreToolUse hook sets onFailure: block)"
@@ -672,7 +674,9 @@ async function checkKillTest(surfaces: string[]): Promise<CheckResult | null> {
   const status: CheckResult["status"] = preToolUse.isBlocking ? "ok" : "warn";
   // The hook line is a POSIX shell command; the Windows render is PowerShell, so the kill waits
   // for a Windows probe and only the flag is read there.
-  if (process.platform === "win32") return { name: "kill test", status, detail: verdict };
+  if (process.platform === "win32") {
+    return { name: "kill test", status, detail: `${verdict} · the Windows line exits 2 when the shim cannot start; the kill itself is a live-host follow-up` };
+  }
   const killed = await killHook(preToolUse.command);
   if (!killed.isKilled) {
     return { name: "kill test", status: "warn", detail: `the PreToolUse hook ${killed.described}, so this row proves nothing → ${CLAUDE_HOOK_RECOVERY}` };

@@ -2,13 +2,15 @@
 // Restricted execution policy a fresh laptop ships with: a bare `ai-eng` resolves to npm's
 // ai-eng.ps1, which that policy refuses to load (first-install probe, windows-latest, 3.0.0).
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { spawnSync } from "node:child_process";
 import { carrierFiles, hookLauncher, retireNpmPowerShellShim, withLauncher } from "../src/surfaces/adapters.ts";
 import { canonicalSurfaceId } from "../src/env.ts";
 import { mergeSharedText, stripSharedText } from "../src/install.ts";
 import { embeddedTemplate } from "../src/embed.ts";
+import { envWithPath } from "./fixtures/fake-command.ts";
 
 const sandbox = mkdtempSync(join(tmpdir(), "hook-launcher-"));
 afterAll(() => rmSync(sandbox, { recursive: true, force: true }));
@@ -19,6 +21,27 @@ function binDir(name: string, files: string[]): string {
   for (const file of files) writeFileSync(join(dir, file), "");
   return dir;
 }
+
+/** The Windows render of a template, parsed the way its host reads it: event → the hook
+ *  lines under it. */
+function windowsEvents(template: string): Record<string, string[]> {
+  const settings = JSON.parse(withLauncher(embeddedTemplate(template), "ai-eng.cmd", true)) as { hooks: Record<string, Array<{ hooks: Array<{ command: string }> }>> };
+  const events: Record<string, string[]> = {};
+  for (const [event, matchers] of Object.entries(settings.hooks)) {
+    events[event] = matchers.flatMap((matcher) => matcher.hooks.map((hook) => hook.command));
+  }
+  return events;
+}
+
+function mergeWith(user: string, ours: string): { text: string; changed: boolean } {
+  const merged = mergeSharedText(user, ours);
+  if ("refused" in merged) throw new Error(merged.refused);
+  return merged;
+}
+
+/** The host's PowerShell, when this machine has one: the only way to observe what the
+ *  Windows render exits with when the shim is not there. */
+const POWER_SHELL = Bun.which("pwsh") ?? Bun.which("powershell");
 
 describe("hookLauncher — the name a hook line calls", () => {
   test("is plain ai-eng off Windows", () => {
@@ -104,18 +127,66 @@ describe("withLauncher — only the call is renamed", () => {
   });
 
   test("a Windows-rendered entry is ours: a re-init replaces it, uninstall takes it out", () => {
-    const template = embeddedTemplate("settings.claude.json.tpl");
-    const windows = withLauncher(template, "ai-eng.cmd", true);
-    // PowerShell would hand Claude exit 1 for the chain's 2: the line passes the status on.
-    expect(windows).toContain('"command": "ai-eng.cmd chain PreToolUse; exit $LASTEXITCODE"');
+    const windows = withLauncher(embeddedTemplate("settings.claude.json.tpl"), "ai-eng.cmd", true);
+    // A shim that was never started leaves $LASTEXITCODE unset, and `exit $null` would answer
+    // 0: no verdict, and the call is allowed. Every line defaults the status first, then
+    // passes the chain's own status on (PowerShell would hand Claude exit 1 for its 2).
+    for (const [event, commands] of Object.entries(windowsEvents("settings.claude.json.tpl"))) {
+      expect(commands).toEqual([`set LASTEXITCODE 2; ai-eng.cmd chain ${event}; exit $LASTEXITCODE`]);
+    }
     expect(withLauncher(embeddedTemplate("settings.codex.json.tpl"), "ai-eng.cmd")).not.toContain("LASTEXITCODE");
+
     const user = `${JSON.stringify({ model: "opus" }, null, 2)}\n`;
-    const installed = mergeSharedText(user, windows);
-    if ("refused" in installed) throw new Error(installed.refused);
-    const reinstalled = mergeSharedText(installed.text, windows);
-    if ("refused" in reinstalled) throw new Error(reinstalled.refused);
+    const installed = mergeWith(user, windows);
+    const reinstalled = mergeWith(installed.text, windows);
     expect(reinstalled.changed).toBe(false);
     expect(stripSharedText(installed.text)).toBe(user);
+  });
+
+  test("the previous Windows render is still ours: update takes the default in and uninstall takes every line out", () => {
+    // The bytes before this change: the same tail, none of the status default. Upgrade and
+    // removal must recognise them by the tail alone, or the shim runs twice or never comes out.
+    const previous = withLauncher(embeddedTemplate("settings.claude.json.tpl"), "ai-eng.cmd", true).replaceAll("set LASTEXITCODE 2; ", "");
+    const current = withLauncher(embeddedTemplate("settings.claude.json.tpl"), "ai-eng.cmd", true);
+    const user = `${JSON.stringify({ model: "opus" }, null, 2)}\n`;
+
+    const updated = mergeWith(mergeWith(user, previous).text, current);
+    const hooks = (JSON.parse(updated.text) as { hooks: Record<string, Array<{ hooks: Array<{ command: string }> }>> }).hooks;
+    const commands = Object.values(hooks).flatMap((matchers) => matchers.flatMap((matcher) => matcher.hooks.map((hook) => hook.command)));
+    expect([...commands].sort()).toEqual(Object.values(windowsEvents("settings.claude.json.tpl")).flat().sort());
+    expect(stripSharedText(updated.text)).toBe(user);
+  });
+
+  test("PowerShell exits 2 when the shim is not on PATH, so onFailure: block fires", () => {
+    if (POWER_SHELL === null) return; // no PowerShell on this machine: nothing to observe
+    const command = windowsEvents("settings.claude.json.tpl")["PreToolUse"]![0]!;
+    // The machine after an npm reinstall that left no .cmd: `ai-eng.cmd` cannot start, and the
+    // delivery requirement is that the call is refused rather than answered with no verdict.
+    const withoutShim = mkdtempSync(join(sandbox, "no-shim-"));
+    const refused = spawnSync(POWER_SHELL, ["-NoProfile", "-NonInteractive", "-Command", command], {
+      env: envWithPath(process.env, withoutShim),
+      input: JSON.stringify({ tool_name: "Bash", tool_input: { command: "git commit --no-verify -m probe" } }),
+      encoding: "utf8",
+      timeout: 5000,
+    });
+    expect({ status: refused.status, stdout: refused.stdout }).toEqual({ status: 2, stdout: "" });
+  });
+
+  test("the same line in the POSIX shell keeps the chain's status, and a shim that cannot start never answers 0", () => {
+    if (process.platform === "win32") return; // Git Bash and PowerShell are the Windows pair
+    const command = windowsEvents("settings.claude.json.tpl")["PreToolUse"]![0]!;
+    // The oracle is the chain's own status: an allow stays an allow, a deny stays a deny.
+    for (const chainStatus of [0, 2]) {
+      const shimDir = binDir(`shim-status-${chainStatus}`, ["ai-eng.cmd"]);
+      const shim = join(shimDir, "ai-eng.cmd");
+      writeFileSync(shim, `#!/bin/sh\nexit ${chainStatus}\n`);
+      chmodSync(shim, 0o755);
+      const ran = spawnSync("/bin/sh", ["-c", command], { env: envWithPath(process.env, shimDir), encoding: "utf8", input: "{}" });
+      expect(ran.status).toBe(chainStatus);
+    }
+    const noShim = mkdtempSync(join(sandbox, "no-shim-posix-"));
+    const missing = spawnSync("/bin/sh", ["-c", command], { env: envWithPath(process.env, noShim), encoding: "utf8", input: "{}" });
+    expect(missing.status).not.toBe(0);
   });
 });
 

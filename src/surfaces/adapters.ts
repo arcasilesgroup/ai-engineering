@@ -10,7 +10,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, unlinkSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { machineBase } from "../env.ts";
-import { AGY_FAIL_SOFT_POSIX, KEEP_EXIT_STATUS, agyFailSoftWindows, portableHookText, sha256 } from "../install.ts";
+import { AGY_FAIL_SOFT_POSIX, EXIT_STATUS_DEFAULT, KEEP_EXIT_STATUS, agyFailSoftWindows, portableHookText, sha256 } from "../install.ts";
 import {
   embeddedTemplate, embeddedChainBundle,
 } from "../embed.ts";
@@ -178,8 +178,9 @@ export function retireNpmPowerShellShim(platform: NodeJS.Platform = process.plat
 
 /** `powershell -Command` turns a native exit 2 into exit 1, and Claude reads exit 1 as a
  *  non-blocking error: the denial becomes an allow (first-install probe, windows-latest).
- *  Passing the status on by hand keeps it 2. Git Bash reads the same text the same way:
- *  `$LASTEXITCODE` is unset there, so `exit` returns the chain's own status. */
+ *  Passing the status on by hand keeps it 2, and a default in front of the call keeps a shim
+ *  that never started from answering 0 (EXIT_STATUS_DEFAULT). Git Bash reads the same text
+ *  the same way: `$LASTEXITCODE` is unset there, so `exit` returns the chain's own status. */
 
 /** A settings template with its hook lines calling `launcher`. Only the call is renamed:
  *  the `command -v ai-eng` / `Get-Command ai-eng` probes look for any form of it. The agy
@@ -189,7 +190,7 @@ export function retireNpmPowerShellShim(platform: NodeJS.Platform = process.plat
 export function withLauncher(template: string, launcher: string = hookLauncher(), isExitStatusRead = false): string {
   if (launcher === "ai-eng") return template;
   const guarded = template.replaceAll(AGY_FAIL_SOFT_POSIX, agyFailSoftWindows(launcher));
-  const renamed = guarded.replaceAll("ai-eng chain ", `${launcher} chain `);
+  const renamed = guarded.replaceAll("ai-eng chain ", `${isExitStatusRead ? EXIT_STATUS_DEFAULT : ""}${launcher} chain `);
   return isExitStatusRead ? renamed.replace(/("command": "[^"]+ chain [A-Za-z]+)"/g, `$1${KEEP_EXIT_STATUS}"`) : renamed;
 }
 
