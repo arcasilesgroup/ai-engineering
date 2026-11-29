@@ -959,6 +959,42 @@ describe("floor — the dispatcher the shims exec into", () => {
     expect(readFileSync(msg, "utf8")).not.toContain("Governance-Override");
   });
 
+  test("commit-msg: an exception excused in the last commit's own second still travels", async () => {
+    const repo = tempRepo(true);
+    process.chdir(repo);
+    const until = dayFrom(7);
+    write(repo, ".ai-engineering/overrides.toml", `[[guard.off]]\nname = "no-stash"\nreason = "rebase drill"\nuntil = "${until}"\n`);
+    // A commit the floor stamped: its commit-msg receipt is the millisecond the commit's
+    // `%ct` cannot give, so a receipt sharing that second can be placed on one side of it.
+    const base = write(repo, "COMMIT_EDITMSG", "chore: base\n");
+    expect(await floor("commit-msg", base)).toBe(0);
+    // Room for a distinct millisecond, so the excused call is unambiguously later.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    writeReceipt({
+      event: "PreToolUse",
+      surface: "claude-code",
+      tool: "Bash",
+      guards: { ran: ["no-stash"], denied_by: null },
+      latency_ms: 1,
+      outcome: "allow",
+      override: [{ key: "no-stash", reason: "rebase drill", until }],
+    }, repo);
+    // The excused call and the last commit land in the same wall-clock second.
+    const stamp = readdirSync(join(repo, ".ai-engineering", "receipts")).find((entry) => entry.includes("-PreToolUse-"))!;
+    const second = /^(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2})/.exec(stamp)![1]!;
+    const sameSecond = `${second.replace(/T(\d{2})-(\d{2})-(\d{2})$/, "T$1:$2:$3")}.000Z`;
+    const done = spawnSync("git", ["commit", "-q", "--allow-empty", "-F", base], {
+      cwd: repo,
+      encoding: "utf8",
+      env: { ...process.env, GIT_COMMITTER_DATE: sameSecond, GIT_AUTHOR_DATE: sameSecond },
+    });
+    expect(done.status, done.stderr).toBe(0);
+    const msg = write(repo, "COMMIT_EDITMSG", "chore: land under the exception\n");
+
+    expect(await floor("commit-msg", msg)).toBe(0);
+    expect(readFileSync(msg, "utf8")).toContain(`Governance-Override: no-stash (until ${until}) — rebase drill`);
+  });
+
   test("commit-msg: a receipt stamped after the last commit still travels", async () => {
     const repo = tempRepo(true);
     process.chdir(repo);
