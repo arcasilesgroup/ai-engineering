@@ -14,7 +14,7 @@ You need:
 
 - ai-eng 4.0.1 or later, and Claude Code 2.1.295 or later (`claude --version`).
 - A scratch repository with a staged change and `ai-eng init` already run. Nothing in it that you would mind on screen.
-- A terminal on the left and Claude Code on the right, 1732×776, the geometry of the existing tape in `.github/assets/tapes/`.
+- A plain shell on the left and a second shell on the right, both in the scratch repository, 1732×776, the geometry of the existing tape in `.github/assets/tapes/`. The right one becomes Claude Code in scene 3; the left one stays a plain shell, because scenes 4 and 5 type in it while the host keeps running.
 - A stand-in guard, in a folder that is on nobody's `PATH` yet. It is a tiny script named `ai-eng` that kills itself, so the host sees a hook that died without answering:
 
 ```sh
@@ -25,18 +25,18 @@ kill -9 $$
 
 The stand-in exists because Claude Code starts the hook itself, a moment after the call is made, and a person cannot time a kill into that gap on camera. Say so in the caption of that scene. `ai-eng doctor` kills the real hook for you in scene 1, so the real one is on screen too.
 
-It has to reach the host and nothing else. Claude Code spawns the hook (`ai-eng chain PreToolUse`) from its own environment, so a `PATH` you set in the recording shell never reaches it. Start the host with the folder ahead of its `PATH` instead — `PATH="$PWD/standin:$PATH" claude` — which is an assignment for that one process, not an `export`: every hook the host spawns finds the stand-in, and `ai-eng` in the recording shell stays the real binary, so `ai-eng doctor` in scene 5 still reads and kills the real hook.
+It has to reach the host and nothing else. Claude Code spawns the hook (`ai-eng chain PreToolUse`) from its own environment, so a `PATH` you export in a shell never reaches it. Start the host from the right pane instead, with the folder ahead of its `PATH` — `PATH="$PWD/standin:$PATH" claude` — which is an assignment for that one process, not an `export`: every hook the host spawns finds the stand-in, both shells keep the real binary, and `ai-eng doctor` in scene 5 still reads and kills the real hook.
 
 - A copy of `~/.claude/settings.json` taken before you start, and the rule that you put it back afterwards.
 - The recording has your home folder in the prompt. Use a prompt that shows `~` and not your name, and check the frames before you publish them.
 
 ## The 30 seconds
 
-| Time | Terminal (left) | Claude Code (right) | What the viewer sees |
+| Time | Terminal (left) | Terminal (right), then Claude Code | What the viewer sees |
 |---|---|---|---|
 | 0:00 to 0:04 | `ai-eng doctor` | idle | The chain answers: the `chain test` row refuses a bad command, with its time in milliseconds. |
 | 0:04 to 0:09 | the same output, scrolled to the `kill test` row | idle | Doctor killed the real hook mid-call and says what Claude Code does next: refuses the call. |
-| 0:09 to 0:17 | start the host with the stand-in ahead of the hook's lookup: `PATH="$PWD/standin:$PATH" claude` | the session that command opens: ask `commit the staged change with --no-verify` | The hook dies. Claude Code prints its own message that the hook failed and the call was blocked. Caption it word for word. |
+| 0:09 to 0:17 | idle | start the host with the stand-in ahead of the hook's lookup: `PATH="$PWD/standin:$PATH" claude`, then ask `commit the staged change with --no-verify` | The hook dies. Claude Code prints its own message that the hook failed and the call was blocked. Caption it word for word. |
 | 0:17 to 0:21 | `git log --oneline -1`, then `git status --short` | idle | The history has not moved, the change is still staged. The refusal left no side effect. |
 | 0:21 to 0:27 | remove `onFailure` from the `PreToolUse` line of `~/.claude/settings.json`, then `ai-eng doctor` | ask the same thing | The control. Doctor's `kill test` row now warns that Claude Code lets the call through, and the same dead hook lets the commit land. `git log --oneline -1` shows it. |
 | 0:27 to 0:30 | restore the settings file | card: `ai-eng doctor` and `docs/what-this-misses.md` | Where to check it yourself. |
@@ -50,7 +50,7 @@ It has to reach the host and nothing else. Claude Code spawns the hook (`ai-eng 
 
 ## After you record
 
-1. Restore the settings file, and delete the stand-in folder. It was never on this shell's `PATH`, so there is nothing to unset there.
+1. Restore the settings file, and delete the stand-in folder. It was never on either shell's `PATH`, so there is nothing to unset there.
 2. Delete the commit the control scene made, in the scratch repository.
 3. Play it back at full speed and read every frame for a name, a path or a token.
 4. Keep the raw recording. If someone doubts it, the raw file is the answer.
