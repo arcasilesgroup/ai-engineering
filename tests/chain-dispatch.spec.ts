@@ -489,9 +489,10 @@ describe("runChain — the verdict cache", () => {
 
 describe("runChain — overrides and context", () => {
   test("a loop override silences only the loop guard: other guards still run", () => {
+    const until = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
     writeFileSync(
       join(scratch, ".ai-engineering", "overrides.toml"),
-      '[[guard.off]]\nname = "loop"\nreason = "nightly"\nuntil = "2030-01-01"\n',
+      `[[guard.off]]\nname = "loop"\nreason = "nightly"\nuntil = "${until}"\n`,
     );
     // no-verify is not overridden: it still denies.
     const outcome = RUN(bash("git commit --no-verify -m x"));

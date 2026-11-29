@@ -162,6 +162,23 @@ describe("every guard that can deny takes its own dated exception", () => {
     writeOverride("no-stash", "planned exception", isoDay(-1));
     expect(runChain(call, "PreToolUse", { inProcess: true }).action).toBe("deny");
   });
+
+  test("a denial cached before the exception was written meets the exception on the repeat delivery", () => {
+    const call = tool("Bash", { command: "git stash" }, `cached-${randomUUID()}`, "repeated-call");
+    expect(runChain(call, "PreToolUse", { inProcess: true }).action).toBe("deny");
+    const until = isoDay(7);
+    writeOverride("no-stash", "planned exception", until);
+    const second = runChain(call, "PreToolUse", { inProcess: true });
+    expect(second.action).toBe("allow");
+    expect(receiptOf(second).override).toEqual([{ key: "no-stash", reason: "planned exception", until }]);
+  });
+
+  test("an exception the chain refuses is named on the denial it would have excused", () => {
+    writeOverride("no-stash", "too long", isoDay(45));
+    const outcome = DENIED["no-stash"]!(`refused-${randomUUID()}`);
+    expect(outcome.action).toBe("deny");
+    if (outcome.action === "deny") expect(outcome.reason).toContain("more than 30 days out");
+  });
 });
 
 describe("a self-protect exception never reaches what decides whether a guard runs", () => {
@@ -185,6 +202,25 @@ describe("a self-protect exception never reaches what decides whether a guard ru
     writeOverride("self-protect", "layer rules rework", isoDay(7));
     const outcome = runChain(tool("Bash", { command: "rm -rf .ai-engineering" }, `core-${randomUUID()}`), "PreToolUse", { inProcess: true });
     expect(outcome.action).toBe("deny");
+  });
+
+  test("the pins, the guard state and the receipts stay denied under a live self-protect exception", () => {
+    mkdirSync(join(repo, ".git", "ai-eng"), { recursive: true });
+    mkdirSync(join(repo, ".ai-engineering", "cache", "checkpoint-stop"), { recursive: true });
+    mkdirSync(join(repo, ".ai-engineering", "receipts"), { recursive: true });
+    writeFileSync(join(repo, ".ai-engineering", "ai-eng.lock"), `spec_sha256 = "${"a".repeat(64)}"\n`);
+    writeOverride("self-protect", "layer rules rework", isoDay(7));
+    for (const path of [
+      join(repo, ".ai-engineering", "ai-eng.lock"),
+      join(repo, ".ai-engineering", "spec.html"),
+      join(repo, ".ai-engineering", "cache", "checkpoint-stop", "a1b2c3.txt"),
+      join(repo, ".git", "ai-eng", "lease.json"),
+      join(repo, ".ai-engineering", "receipts", "20260101T000000-git-pre-commit-deadbeef.json"),
+    ]) {
+      const outcome = write(path);
+      expect(outcome.action, path).toBe("deny");
+      if (outcome.action === "deny") expect(outcome.by, path).toBe("self-protect");
+    }
   });
 });
 

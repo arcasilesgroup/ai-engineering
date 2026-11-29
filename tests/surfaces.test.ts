@@ -495,7 +495,7 @@ test("the generated OpenCode 2.x carrier denies, rewrites and contains through t
     spawnSync("git", ["init", "-q"], { cwd: governed });
     expect(run(["init", "--yes", "--surface", "opencode"], governed).status).toBe(0);
     // The fake host repeats harmless calls; the loop guard is not what this test measures.
-    writeFileSync(join(governed, ".ai-engineering", "overrides.toml"), '[[guard.off]]\nname = "loop"\nreason = "carrier behaviour test"\nuntil = "2999-01-01"\n');
+    writeFileSync(join(governed, ".ai-engineering", "overrides.toml"), `[[guard.off]]\nname = "loop"\nreason = "carrier behaviour test"\nuntil = "${new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10)}"\n`);
     const entry = join(home, ".config", "opencode", "plugins", "ai-eng.ts");
     const plugin = (await import(entry)) as { default: { id: string; setup: (context: never) => Promise<void> } };
     expect(plugin.default.id).toBe("ai-eng");
@@ -577,7 +577,7 @@ test("the generated OpenCode 1.x carrier gates through its host hooks", async ()
     spawnSync("git", ["init", "-q"], { cwd: governed });
     expect(run(["init", "--yes", "--surface", "claude-code"], governed).status).toBe(0);
     // The fake host repeats harmless calls; the loop guard is not what this test measures.
-    writeFileSync(join(governed, ".ai-engineering", "overrides.toml"), '[[guard.off]]\nname = "loop"\nreason = "carrier behaviour test"\nuntil = "2999-01-01"\n');
+    writeFileSync(join(governed, ".ai-engineering", "overrides.toml"), `[[guard.off]]\nname = "loop"\nreason = "carrier behaviour test"\nuntil = "${new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10)}"\n`);
     // The 1.x file is generated here, not installed: the shared home's plugin path already
     // holds the 2.x module and the import cache would hand that one back.
     const pluginDir = join(sandbox, "opencode-v1-files", "plugins");
