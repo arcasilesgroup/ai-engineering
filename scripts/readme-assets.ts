@@ -67,7 +67,7 @@ export const GUARD_LANES: readonly GuardLane[] = [
     input: "git commit --no-verify",
     guard: "no-verify",
     verdict: "deny",
-    reason: '"--no-verify skips the git hooks, the floor every agent and every person in this repository commits through. … Run the command without it."',
+    reason: '"--no-verify skips the git hooks, which every commit here goes through, from an agent or a person. … Run the command without it."',
   },
   {
     kind: "bash-deny",
@@ -75,7 +75,7 @@ export const GUARD_LANES: readonly GuardLane[] = [
     input: "git commit -n -m fix",
     guard: "no-verify",
     verdict: "deny",
-    reason: '"git commit -n skips the git hooks, the floor every agent and every person in this repository commits through. … Run the command without it."',
+    reason: '"git commit -n skips the git hooks, which every commit here goes through, from an agent or a person. … Run the command without it."',
   },
   {
     kind: "bash-deny",
@@ -83,7 +83,7 @@ export const GUARD_LANES: readonly GuardLane[] = [
     input: "HUSKY=0 git commit -m fix",
     guard: "no-verify",
     verdict: "deny",
-    reason: '"an environment flag skips the git hooks, the floor every agent and every person in this repository commits through. … Run the command without it."',
+    reason: '"an environment flag skips the git hooks, which every commit here goes through, from an agent or a person. … Run the command without it."',
   },
   {
     kind: "edit-deny",

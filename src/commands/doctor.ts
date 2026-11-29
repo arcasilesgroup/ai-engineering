@@ -3,7 +3,7 @@
 // deny, or denies slow, is FAIL — not WARN.
 import { canonDrift } from "../embed.ts";
 import { existsSync, lstatSync, readFileSync, readdirSync, statSync, unlinkSync, rmSync, writeFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { safeProjectPath } from "../shared-project-fs.ts";
 import { spawnSync } from "node:child_process";
 import { isolatedGit, personalGit } from "../git/run.ts";
@@ -121,6 +121,53 @@ function checkAssets(root: string | null): CheckResult | null {
   return { name: "assets", status: lockVersion === VERSION ? "ok" : "warn", detail };
 }
 
+/** The hooks folder git reads, as the row prints it: relative inside the repo, absolute
+ *  outside it (a custom core.hooksPath, or a linked worktree's shared git dir). */
+function shownHooksDir(root: string, hooksDir: string): string {
+  // Asked without `--path-format`, git answers in its own spelling: relative exactly when
+  // it reads the folder from inside the work tree. Letting git say which case this is
+  // keeps the row the same on every platform — comparing its answer against a
+  // re-resolved root instead disagreed on Windows, where the two spell the drive, the
+  // separators and a short temp name differently.
+  const spelled = personalGit(root, ["rev-parse", "--git-path", "hooks"]);
+  const own = spelled.status === 0 ? spelled.stdout.trim() : "";
+  // No repository to answer from: the floor's own folder under the root is the one the
+  // row has always named, and the one `ai-eng init` would fill.
+  const shown = own === "" ? ".git/hooks" : isAbsolute(own) ? hooksDir : own;
+  return `${shown.replaceAll("\\", "/")}/`;
+}
+
+/** The main checkout whose shared git dir a linked worktree reads, or `""` when this root
+ *  owns the hooks folder it fills. Init writes `<cwd>/.git/hooks`, and in a linked worktree
+ *  `.git` is a file naming another checkout's git dir, so init run here reaches nothing git
+ *  reads. A git dir no checkout owns (a bare repository) names no checkout either. */
+function initCheckout(root: string): string {
+  const located = personalGit(root, ["rev-parse", "--path-format=absolute", "--git-common-dir", "--git-dir"]);
+  if (located.status !== 0) return "";
+  const [common = "", own = ""] = located.stdout.trim().split("\n");
+  return common === own || basename(common) !== ".git" ? "" : dirname(common);
+}
+
+/** The next step for a missing floor, as `git config --show-scope --get core.hooksPath`
+ *  answers it (`global\t/…`), with `checkout` naming the main checkout init has to run in
+ *  when this root is a linked worktree. Init installs in `.git/hooks/` and never redirects
+ *  a `core.hooksPath` of the user's, so naming init alone sends the person round the same
+ *  FAIL; the unset has to carry the scope the value lives in, because `--unset` without a
+ *  flag reaches the local one only, and an environment override is not a file to unset. */
+function repairForHooksPath(answered: string, checkout: string): string {
+  const init = checkout === "" ? "run ai-eng init" : `run ai-eng init in the main checkout at ${checkout}`;
+  const tab = answered.indexOf("\t");
+  const scope = tab < 0 ? "" : answered.slice(0, tab);
+  const value = (tab < 0 ? answered : answered.slice(tab + 1)).trim();
+  if (value.length === 0) return init;
+  if (scope === "command") {
+    return `core.hooksPath is yours (${value}, environment): drop the GIT_CONFIG_COUNT override from the environment and ${init}, or call the ai-eng shim from your own hook`;
+  }
+  const named = scope === "" || scope === "local" ? value : `${value}, ${scope}`;
+  const flag = scope === "" || scope === "local" ? "" : ` --${scope}`;
+  return `core.hooksPath is yours (${named}): unset it with git config${flag} --unset core.hooksPath and ${init}, or call the ai-eng shim from your own hook`;
+}
+
 function checkGitFloor(root: string | null): CheckResult | null {
   // 5. git floor: marker-managed shims in .git/hooks/ + gitleaks present.
   if (!root) return null;
@@ -138,7 +185,10 @@ function checkGitFloor(root: string | null): CheckResult | null {
   });
   const gitleaks = spawnSync("gitleaks", ["version"], { encoding: "utf8" });
   const gitleaksLine = gitleaks.status === 0 ? "present" : "MISSING (HARD FAIL)";
-  const detail = wired ? `marker hooks in .git/hooks/ · gitleaks ${gitleaksLine}` : "marker hooks missing from .git/hooks/ — run ai-eng init";
+  const shown = shownHooksDir(root, hooksDir);
+  const configured = personalGit(root, ["config", "--show-scope", "--get", "core.hooksPath"]);
+  const repair = repairForHooksPath((configured.stdout ?? "").trim(), initCheckout(root));
+  const detail = wired ? `marker hooks in ${shown} · gitleaks ${gitleaksLine}` : `marker hooks missing from ${shown} — ${repair}`;
   let status: CheckResult["status"];
   if (wired && gitleaks.status === 0) status = "ok";
   else if (wired) status = "warn";
@@ -446,7 +496,7 @@ function isCarrierRequired(surface: Surface): boolean {
   return surfaceStanding(surface) === "enforced, verified" && surface.carriers.length === 1;
 }
 
-function checkSurfaces(root: string | null, surfaces: string[]): CheckResult[] {
+function checkSurfaces(root: string | null, surfaces: string[], isVerbose: boolean): CheckResult[] {
   // 11. surfaces: two questions that must never share one line.
   //     (a) the MACHINE carrier — is it where that host actually reads, and is it the
   //         one this binary ships? Existence is not the question: the OMP carrier sat
@@ -502,9 +552,10 @@ function checkSurfaces(root: string | null, surfaces: string[]): CheckResult[] {
       parts.push(present ? `repo carrier ${repo.path} present` : `repo carrier ${repo.path} missing → ai-eng update`);
     }
     if (parts.length === 0) parts.push("no carrier: guard wiring is not implemented for this host");
-    // The row's own caveat, from one place: the surface's measured `note` field,
-    // not a substring guess by the row printer.
-    if (surface.note !== undefined) parts.push(surface.note);
+    // The row's own caveat, from one place: the surface's measured `note` field, not a
+    // substring guess by the row printer. It runs to a paragraph with sources, so it
+    // waits behind --verbose: a status row stays one line.
+    if (isVerbose && surface.note !== undefined) parts.push(surface.note);
     // The enforced / advisory split closes the row: the note is the explanation, this is
     // the verdict, and the same column the capability matrix
     // (docs/surface-capability-matrix.md) records. A surface that only observes — or only
@@ -562,7 +613,7 @@ function checkBehaviors(root: string | null): CheckResult {
   return { name: "behaviors", status: "ok", detail: "no behaviors declared" };
 }
 
-async function runChecks(cwd = process.cwd()): Promise<{ results: CheckResult[]; fail: boolean }> {
+async function runChecks(cwd = process.cwd(), isVerbose = false): Promise<{ results: CheckResult[]; fail: boolean }> {
   const root = repoRoot(cwd);
   const gap = governanceGap(root);
   const surfaces = gap === null ? enabledSurfaces() : [];
@@ -585,7 +636,7 @@ async function runChecks(cwd = process.cwd()): Promise<{ results: CheckResult[];
   results.push(checkArch(root));
   results.push(checkSpecSlot(root));
   results.push(checkResearchCache(root));
-  results.push(...checkSurfaces(root, surfaces));
+  results.push(...checkSurfaces(root, surfaces, isVerbose));
   const state = checkMachineState(surfaces);
   if (state) results.push(state);
   results.push(checkBehaviors(root));
@@ -851,7 +902,7 @@ function lintBehavior(content: string, folder: string): string | null {
   return null;
 }
 
-export async function doctorMain(flags: { gc?: boolean; cwd?: string }): Promise<number> {
+export async function doctorMain(flags: { gc?: boolean; verbose?: boolean; cwd?: string }): Promise<number> {
   if (flags.gc) {
     const spin = ui.spinner();
     spin.start("Collecting old files");
@@ -864,7 +915,7 @@ export async function doctorMain(flags: { gc?: boolean; cwd?: string }): Promise
   ui.frame(ui.frameTitle("doctor", basename(root), VERSION));
   const spin = ui.spinner();
   spin.start("Checking hooks");
-  const { results, fail } = await runChecks(flags.cwd);
+  const { results, fail } = await runChecks(flags.cwd, flags.verbose === true);
   spin.stop();
   // One block per status — the eye scans three ideas, not twelve lines
   // (the ✓/▲/✗ families).

@@ -7,7 +7,7 @@
 // Every sandbox is a mkdtemp(): AI_ENG_HOME points into one, the repo into another,
 // and neither is ever the developer's real home.
 
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -32,7 +32,25 @@ function shippedCanonFileCount(): number {
     .filter((entry) => entry.isFile() && entry.name.endsWith(".html.tpl")).length;
   return canonSkills().size + pages;
 }
-const ORIGINAL = { cwd: process.cwd(), path: process.env.PATH ?? "", sandbox: snapshotSandboxEnv() };
+/** A git config handed in through the environment (`GIT_CONFIG_COUNT`, `KEY_n`,
+ *  `VALUE_n`) answers for every repository in the process. A lane that does that —
+ *  a worktree whose hooks live outside it, say — would make the git-floor row read
+ *  that hooks folder instead of the sandbox's. The rows judge the repo they were
+ *  handed, so the suite takes those variables out of the way and hands them back. */
+const GIT_CONFIG_ENV = /^GIT_CONFIG_(?:COUNT|KEY_\d+|VALUE_\d+)$/;
+
+function clearGitConfigEnvOverrides(): Record<string, string> {
+  const saved: Record<string, string> = {};
+  for (const name of Object.keys(process.env)) {
+    const value = process.env[name];
+    if (!GIT_CONFIG_ENV.test(name) || value === undefined) continue;
+    saved[name] = value;
+    delete process.env[name];
+  }
+  return saved;
+}
+
+const ORIGINAL = { cwd: process.cwd(), path: process.env.PATH ?? "", sandbox: snapshotSandboxEnv(), gitConfigEnv: clearGitConfigEnvOverrides() };
 const temps: string[] = [];
 
 function tempDir(prefix: string): string {
@@ -48,6 +66,10 @@ afterEach(() => {
   for (const dir of temps.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
+afterAll(() => {
+  for (const [name, value] of Object.entries(ORIGINAL.gitConfigEnv)) process.env[name] = value;
+});
+
 type Run = { code: number; out: string };
 
 /** The words a reader sees, with the ANSI paint a real terminal would show taken off. */
@@ -56,7 +78,7 @@ const plain = (text: string): string => stripVTControlCharacters(text);
 /** doctorMain writes through clack, which writes to process.stdout — so both the
  *  stream and console.log are captured, and the ANSI a real terminal would show is
  *  stripped: the assertion is about the words, not the paint. */
-async function doctor(flags: { gc?: boolean; cwd?: string } = {}): Promise<Run> {
+async function doctor(flags: { gc?: boolean; verbose?: boolean; cwd?: string } = {}): Promise<Run> {
   const chunks: string[] = [];
   const stdout = spyOn(process.stdout, "write").mockImplementation(((chunk: unknown) => {
     chunks.push(String(chunk));
@@ -479,6 +501,22 @@ describe("doctor · the canon and the lock", () => {
   });
 });
 
+/** Whether a spelling the row printed names a folder the test already holds. Windows answers
+ *  one directory with two names — the short 8.3 one (`RUNNER~1`) and the long one — and
+ *  `realpathSync` turns neither into the other, so comparing resolved spellings failed there
+ *  while the row named the right folder. A probe written under the folder and looked up
+ *  through the spelling asks the filesystem, which is what "names that folder" means on
+ *  every platform. */
+function namesFolder(spelling: string, folder: string): boolean {
+  const probe = ".ai-eng-doctor-probe";
+  writeFileSync(join(folder, probe), "");
+  try {
+    return existsSync(join(spelling, probe));
+  } finally {
+    rmSync(join(folder, probe), { force: true });
+  }
+}
+
 describe("doctor · the git floor", () => {
   test("the three marker shims plus a working gitleaks are ok", async () => {
     const { root } = sandbox();
@@ -502,7 +540,90 @@ describe("doctor · the git floor", () => {
     expect(row(run, "git floor")).toContain("▲");
     expect(detail(run, "git floor")).toBe("marker hooks in .git/hooks/ · gitleaks MISSING (HARD FAIL)");
   });
+
+  test("the row names the folder git reads, not .git/hooks/, under a custom core.hooksPath", async () => {
+    const { root } = sandbox();
+    gitleaks(0);
+    expect(spawnSync("git", ["init", "-q"], { cwd: root }).status).toBe(0);
+    expect(spawnSync("git", ["config", "core.hooksPath", "custom-hooks"], { cwd: root }).status).toBe(0);
+    let run = await doctor();
+    expect(detail(run, "git floor")).toBe(
+      "marker hooks missing from custom-hooks/ — core.hooksPath is yours (custom-hooks): " +
+        "unset it with git config --unset core.hooksPath and run ai-eng init, or call the ai-eng shim from your own hook",
+    );
+
+    const outside = tempDir("ai-eng-doc-hookspath-");
+    expect(spawnSync("git", ["config", "core.hooksPath", outside], { cwd: root }).status).toBe(0);
+    run = await doctor();
+    // A hookspath outside the repo is named in full, and the row promises the folder git
+    // reads — so compare the folders, not their spelling: git, the filesystem and Windows
+    // each resolve a temp path their own way (/var is /private/var on macOS).
+    const shown = detail(run, "git floor").slice("marker hooks missing from ".length).split(" — ")[0]!;
+    expect(detail(run, "git floor")).not.toContain(".git/hooks/");
+    expect(namesFolder(shown.replace(/\/$/, ""), outside)).toBe(true);
+  });
+
+  test("from a linked worktree the repair runs init where the shared hooks folder lives", async () => {
+    const home = tempDir("ai-eng-doc-home-");
+    const main = tempDir("ai-eng-doc-main-");
+    const wt = tempDir("ai-eng-doc-wt-");
+    process.env.AI_ENG_HOME = home;
+    const git = (cwd: string, ...args: string[]) => spawnSync("git", args, { cwd, encoding: "utf8" });
+    expect(git(main, "init", "-q").status).toBe(0);
+    // A machine-wide init.templateDir can seed the floor into a fresh repo; this world is
+    // one where init never ran, so the shims go.
+    for (const name of FLOOR_HOOKS) rmSync(join(main, ".git", "hooks", name), { force: true });
+    mkdirSync(join(main, ".ai-engineering"), { recursive: true });
+    writeFileSync(join(main, ".ai-engineering", "config.toml"), GOVERNED);
+    writeFileSync(join(main, "seed.txt"), "seed\n");
+    commit(main, "seed");
+    rmSync(wt, { recursive: true, force: true });
+    expect(git(main, "worktree", "add", "-b", "lane", wt, "HEAD").status).toBe(0);
+    gitleaks(0);
+    const ownsMain = (text: string): void => {
+      expect(namesFolder(text, main)).toBe(true);
+    };
+
+    let run = await doctor({ cwd: wt });
+    expect(row(run, "git floor")).toContain("✗");
+    const [shown, repair] = detail(run, "git floor").split(" — ");
+    expect(namesFolder(shown!.replace("marker hooks missing from ", "").replace(/\/$/, ""), join(main, ".git", "hooks"))).toBe(true);
+    expect(repair!.startsWith("run ai-eng init in the main checkout at ")).toBe(true);
+    ownsMain(repair!.slice("run ai-eng init in the main checkout at ".length));
+
+    const custom = tempDir("ai-eng-doc-wt-hooks-");
+    expect(git(wt, "config", "core.hooksPath", custom).status).toBe(0);
+    run = await doctor({ cwd: wt });
+    const scoped = detail(run, "git floor").split(" — ")[1]!;
+    expect(scoped).toContain("unset it with git config --unset core.hooksPath and run ai-eng init in the main checkout at ");
+    const named = /the main checkout at (.+?), or call the ai-eng shim from your own hook$/.exec(scoped);
+    expect(named).not.toBeNull();
+    ownsMain(named![1]!);
+  });
 });
+
+  test("a core.hooksPath from the environment is not sent to a local unset", async () => {
+    const { root } = sandbox();
+    gitleaks(0);
+    expect(spawnSync("git", ["init", "-q"], { cwd: root }).status).toBe(0);
+    const outside = tempDir("ai-eng-doc-env-hookspath-");
+    process.env["GIT_CONFIG_COUNT"] = "1";
+    process.env["GIT_CONFIG_KEY_0"] = "core.hooksPath";
+    process.env["GIT_CONFIG_VALUE_0"] = outside;
+    try {
+      const run = await doctor();
+      // git reads the value out of the environment, so the repair has to be the one that
+      // reaches it: `git config --unset` without a scope would leave this value in place.
+      expect(detail(run, "git floor")).toContain(
+        ", environment): drop the GIT_CONFIG_COUNT override from the environment and run ai-eng init",
+      );
+      expect(detail(run, "git floor")).not.toContain("git config --unset");
+    } finally {
+      delete process.env["GIT_CONFIG_COUNT"];
+      delete process.env["GIT_CONFIG_KEY_0"];
+      delete process.env["GIT_CONFIG_VALUE_0"];
+    }
+  });
 
 describe("doctor · receipts and overrides", () => {
   test("doctor opens its frame before reusing one raw receipt summary", async () => {
@@ -790,7 +911,7 @@ describe("doctor · surface carriers", () => {
     mkdirSync(dirname(carrierPath(placement)), { recursive: true });
     writeFileSync(carrierPath(placement), carrierFiles("agy")!.main);
 
-    const run = await doctor();
+    const run = await doctor({ verbose: true });
     const line = detail(run, "surface agy");
     // The carrier is checked like any other, then the note explains, then the verdict: the
     // marker is the last thing on the row, so a 900-character caveat cannot bury it.
@@ -858,11 +979,17 @@ describe("doctor · surface carriers", () => {
     expect(row(run, "surface copilot-cli")).toContain("▲");
     expect(detail(run, "surface copilot-cli")).toContain("machine carrier ~/.copilot/hooks/ai-eng.json missing → ai-eng update");
     expect(detail(run, "surface copilot-cli")).toContain("repo carrier .github/hooks/ai-eng.json missing → ai-eng update");
-    // The note says VS Code shares this surface's hook files, so nobody wires it twice.
-    expect(detail(run, "surface copilot-cli")).toContain("the CLI and VS Code share — the same hook files");
+    // The note is a paragraph with sources: a status row stays one line without --verbose.
+    expect(detail(run, "surface copilot-cli")).not.toContain("the CLI and VS Code share");
+    // The row closes with its verdict mark, so the note cannot sit between the reader and it.
+    expect(detail(run, "surface copilot-cli").endsWith("enforced")).toBe(true);
     expect(row(run, "surface zed")).toContain("✓");
     expect(detail(run, "surface zed")).toContain("no carrier: guard wiring is not implemented for this host");
     expect(run.code).toBe(2);
+
+    // --verbose adds it: the note says VS Code shares this surface's hook files, so nobody wires it twice.
+    run = await doctor({ verbose: true });
+    expect(detail(run, "surface copilot-cli")).toContain("the CLI and VS Code share — the same hook files");
 
     mkdirSync(join(root, ".cursor"), { recursive: true });
     writeFileSync(join(root, ".cursor", "hooks.json"), "{}");

@@ -29,9 +29,9 @@ The agent can't edit its own rules, and every refusal it gets is saved as a file
 
 `--no-verify` is only one way to skip a hook. `git commit -n` and `HUSKY=0` are refused before git starts too, and the agent is told why. Five calls, and what the chain answers before the tool runs:
 
-- `git commit --no-verify`: **deny** from `no-verify`. "--no-verify skips the git hooks, the floor every agent and every person in this repository commits through. … Run the command without it."
-- `git commit -n -m fix`: **deny** from `no-verify`. "git commit -n skips the git hooks, the floor every agent and every person in this repository commits through. … Run the command without it."
-- `HUSKY=0 git commit -m fix`: **deny** from `no-verify`. "an environment flag skips the git hooks, the floor every agent and every person in this repository commits through. … Run the command without it."
+- `git commit --no-verify`: **deny** from `no-verify`. "--no-verify skips the git hooks, which every commit here goes through, from an agent or a person. … Run the command without it."
+- `git commit -n -m fix`: **deny** from `no-verify`. "git commit -n skips the git hooks, which every commit here goes through, from an agent or a person. … Run the command without it."
+- `HUSKY=0 git commit -m fix`: **deny** from `no-verify`. "an environment flag skips the git hooks, which every commit here goes through, from an agent or a person. … Run the command without it."
 - An edit that adds a comment silencing ESLint: **deny** from `no-verify`. "this silences a check (eslint-disable / @ts-ignore / noqa / nosec / NOLINT / allow-list). Silencing a check is skipping a hook. No override covers this guard: fix what it flags, or ask a person to change the rule in a reviewed diff."
 - `bun test`: **rewrite** from `wrap`. `ai-eng wrap test --base64 …`
 
@@ -407,7 +407,7 @@ ai-eng doctor
    - Installs editable contract files `AGENTS.md` and `DECISIONS.md`, plus `.ai-engineering/config.toml`, `.github/workflows/ai-eng-check.yml`, marker-managed hooks in `.git/hooks/`, and `.ai-engineering/ai-eng.lock` (`6 assets`).
    - Reminds you to trust the workspace in your editor, prints `Nothing committed.`, and ends with `Next: ai-eng doctor`.
 2. **02 · Verify the chain** — `ai-eng doctor` in `my-app`:
-   - Passes 16 checks (`16 OK · 0 WARN · 0 FAIL`), including `AGENTS.md` (`47 rules · 89 lines`), `canon` (`107/107 verified · 0 drift`), `git floor` (`.git/hooks/ · gitleaks`), and the live chain test: `git commit -n` returns `DENY · exit 2 · 8ms` from `no-verify` (`[ai-eng] no-verify: git commit -n skips the git hooks, the floor every agent and every person in this repository commits through. Whatever the hooks would have said is what needs fixing. Run the command without it.`).
+   - Passes 16 checks (`16 OK · 0 WARN · 0 FAIL`), including `AGENTS.md` (`47 rules · 89 lines`), `canon` (`107/107 verified · 0 drift`), `git floor` (`.git/hooks/ · gitleaks`), and the live chain test: `git commit -n` returns `DENY · exit 2 · 8ms` from `no-verify` (`[ai-eng] no-verify: git commit -n skips the git hooks, which every commit here goes through, from an agent or a person. Whatever the hooks would have said is what needs fixing. Run the command without it.`).
    - Ends with `16 checks: 16 OK · 0 WARN · 0 FAIL` and `Chain verified.`
 3. **03 · Track your lanes** — `ai-eng work` in `my-app`:
    - Shows `my-app · base main · 2 active · 1 parked`: `active feat/auth` (`0 d`, `checked out`), `active feat/search` (`0 d`, `no folder`), and `parked feat/billing` (`0 d`, `waiting on API key`).

@@ -229,7 +229,7 @@ describe("preCommit — diff --check, then the staged-secret scan, then DECISION
     const result = preCommit(repo);
 
     expect(result.ok).toBe(false);
-    expect(result.lines).toContain("gitleaks is not installed — HARD FAIL, never silent degradation.");
+    expect(result.lines).toContain("gitleaks is not installed — HARD FAIL: the commit is not scanned for secrets, so it is refused.");
     expect(result.lines).toContain(`Install it: ${gitleaksInstallHint()}`);
   });
 
@@ -244,7 +244,8 @@ describe("preCommit — diff --check, then the staged-secret scan, then DECISION
 
     expect(result.ok).toBe(false);
     expect(result.lines[0]).toContain("this commit touches 11 files");
-    expect(result.lines[0]).toContain("requires a DECISIONS.md block — none exists.");
+    expect(result.lines[0]).toContain("requires a DECISIONS.md block that records why — none exists.");
+    expect(result.lines[0]).toContain("Add DECISIONS.md with a ## D-NNN block (≤6 lines) or shrink the commit.");
   });
 
   test("requires a DECISIONS.md block when a dependency is staged, even alone", () => {
@@ -597,7 +598,7 @@ describe("prePush — exactly the commits the push sends, and dated overrides", 
     const result = prePush(repo);
 
     expect(result.ok).toBe(false);
-    expect(result.lines).toEqual([`gitleaks is not installed — HARD FAIL. ${gitleaksInstallHint()}`]);
+    expect(result.lines).toEqual([`gitleaks is not installed — HARD FAIL: the push is not scanned for secrets, so it is refused. ${gitleaksInstallHint()}`]);
   });
 
   test("an expired dated override leaves the gate live again", () => {
