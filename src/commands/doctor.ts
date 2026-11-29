@@ -16,7 +16,7 @@ import {
   type DenyLedger,
   type ReceiptSummary,
 } from "../receipts.ts";
-import { isOurs, parseLock } from "../install.ts";
+import { EXIT_STATUS_DEFAULT, isOurs, parseLock } from "../install.ts";
 import { SURFACES, machineCarrier, repoCarrier, carrierDefinition, carrierFiles, carrierPath, hookLauncher, isOnPath, surfaceEnforcement, surfaceStanding, type Surface } from "../surfaces/adapters.ts";
 import { machineStateUnavailable, readMachineState } from "../surfaces/machine-state.ts";
 import { refuseText } from "./init-shared.ts";
@@ -673,8 +673,12 @@ async function checkKillTest(surfaces: string[]): Promise<CheckResult | null> {
     : `Claude Code lets the call through (an older settings file: the PreToolUse hook has no onFailure: block) → ${CLAUDE_HOOK_RECOVERY}`;
   const status: CheckResult["status"] = preToolUse.isBlocking ? "ok" : "warn";
   // The hook line is a POSIX shell command; the Windows render is PowerShell, so the kill waits
-  // for a Windows probe and only the flag is read there.
+  // for a Windows probe. The row then reads the installed line instead: PowerShell answers 0
+  // for a shim that never started unless the line defaults the status before the call.
   if (process.platform === "win32") {
+    if (!preToolUse.command.includes(EXIT_STATUS_DEFAULT)) {
+      return { name: "kill test", status: "warn", detail: `the Windows line answers 0 when the shim cannot start, so an older settings file lets the call through (onFailure: block ${preToolUse.isBlocking ? "set" : "missing"}) → ${CLAUDE_HOOK_RECOVERY}; the kill itself is a live-host follow-up` };
+    }
     return { name: "kill test", status, detail: `${verdict} · the Windows line exits 2 when the shim cannot start; the kill itself is a live-host follow-up` };
   }
   const killed = await killHook(preToolUse.command);

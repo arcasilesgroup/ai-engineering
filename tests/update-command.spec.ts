@@ -22,7 +22,7 @@ import { initMain } from "../src/commands/init.ts";
 import { canonDrift } from "../src/embed.ts";
 import { planEntries } from "../src/commands/init-shared.ts";
 import { carrierDefinition, carrierFiles } from "../src/surfaces/adapters.ts";
-import { mergeSharedText, sha256, stripSharedText } from "../src/install.ts";
+import { isOurs, mergeSharedText, sha256, stripSharedText } from "../src/install.ts";
 import { VERSION } from "../src/version.ts";
 import type { PlanEntry } from "../src/install.ts";
 import { recordGitCommands } from "./fixtures/git-recorder.ts";
@@ -441,11 +441,11 @@ describe("updateMain · rewriting this repo's assets from the binary", () => {
     expect(run.value).toBe(0);
     const updated = JSON.parse(readFileSync(join(home, ".claude", "settings.json"), "utf8")) as Settings;
     const hooks = Object.entries(updated.hooks).flatMap(([event, matchers]) =>
-      matchers.flatMap((matcher) => matcher.hooks.map((hook) => ({ event, command: hook["command"], onFailure: hook["onFailure"] }))),
+      matchers.flatMap((matcher) => matcher.hooks.map((hook) => ({ event, hook }))),
     );
-    const ours = hooks.filter((hook) => String(hook.command).startsWith("ai-eng chain "));
+    const ours = hooks.filter((entry) => isOurs(entry.hook));
     expect(ours).toHaveLength(6);
-    expect(ours.filter((hook) => hook.onFailure === "block").map((hook) => hook.event)).toEqual(["PreToolUse"]);
+    expect(ours.filter((entry) => entry.hook["onFailure"] === "block").map((entry) => entry.event)).toEqual(["PreToolUse"]);
     const all = Object.values(updated.hooks).flatMap((matchers) => matchers.flatMap((matcher) => matcher.hooks));
     expect(all.filter((hook) => hook["command"] === "my-own-audit.sh")).toEqual([mine]);
   });

@@ -929,7 +929,7 @@ describe("doctor · surface carriers", () => {
     expect(row(run, "kill test")).toContain("✓");
     const refuses = "Claude Code refuses the call (the PreToolUse hook sets onFailure: block)";
     if (process.platform === "win32") {
-      expect(detail(run, "kill test")).toBe(refuses);
+      expect(detail(run, "kill test")).toBe(`${refuses} · the Windows line exits 2 when the shim cannot start; the kill itself is a live-host follow-up`);
       return;
     }
     expect(readFileSync(mark, "utf8")).toBe("started\n");

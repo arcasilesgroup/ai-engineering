@@ -30,7 +30,7 @@ import {
 } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { basename, dirname, join, relative, sep } from "node:path";
-import { buildLock, install, lockText, mergeSharedText, parseLock, sha256, stripSharedText, type PlanEntry } from "../src/install.ts";
+import { buildLock, install, isOurs, lockText, mergeSharedText, parseLock, sha256, stripSharedText, type PlanEntry } from "../src/install.ts";
 import {
   SURFACES,
   carrierBase,
@@ -1193,7 +1193,7 @@ describe("carriers on the machine", () => {
     type ClaudeSettings = { hooks: Record<string, Array<{ hooks: Array<{ command?: string; onFailure?: string }> }>> };
     const claude = JSON.parse(carrierFiles("claude-code")!.main) as ClaudeSettings;
     const ourLines = Object.entries(claude.hooks).flatMap(([event, matchers]) =>
-      matchers.flatMap((matcher) => matcher.hooks.filter((hook) => hook.command?.startsWith("ai-eng chain ") === true).map((hook) => ({ event, ...hook }))),
+      matchers.flatMap((matcher) => matcher.hooks.filter((hook) => isOurs(hook)).map((hook) => ({ event, ...hook }))),
     );
     expect(ourLines).toHaveLength(6);
     expect(ourLines.filter((hook) => hook.onFailure === "block").map((hook) => hook.event)).toEqual(["PreToolUse"]);
