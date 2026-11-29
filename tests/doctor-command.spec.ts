@@ -196,6 +196,10 @@ function healthy(config = GOVERNED): { home: string } {
   writeFileSync(join(box.root, "AGENTS.md"), agentsMd(6, 20));
   writeFloor(box.root);
   gitleaks(0);
+  // A hook the test owns, waiting for its payload the way the chain does: no case may reach
+  // `killHook` with whatever `ai-eng` this machine happens to have. A case that needs a mark
+  // or a quicker death prepends its own stand-in, so it still wins.
+  blockingHook(join(tempDir("ai-eng-doc-kill-"), "started"));
   installCanon(VERSION);
   writeFileSync(join(box.root, ".ai-engineering", "ai-eng.lock"), lockText({ version: VERSION, assets: {} }));
   mkdirSync(join(box.root, "src"));
@@ -979,7 +983,6 @@ describe("doctor · surface carriers", () => {
   test("an older settings file without onFailure is a warning that names the fix, not a failure", async () => {
     healthy();
     claudeHost("2.1.330");
-    if (process.platform !== "win32") blockingHook(join(tempDir("ai-eng-doc-kill-"), "started"));
     const settings = JSON.parse(carrierFiles("claude-code")!.main) as { hooks: Record<string, Array<{ hooks: Array<Record<string, unknown>> }>> };
     for (const matchers of Object.values(settings.hooks)) for (const matcher of matchers) for (const hook of matcher.hooks) delete hook["onFailure"];
     const placement = machineCarrier(SURFACES.find((surface) => surface.id === "claude-code")!)!;
