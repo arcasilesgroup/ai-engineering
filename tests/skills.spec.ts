@@ -76,7 +76,10 @@ function parseFrontmatter(content: string): { fields: Record<string, string>; bo
   return { fields, body: content.slice(m[0]!.length) };
 }
 
-const SPDX = ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "0BSD", "Unlicense", "CC0-1.0", "LicenseRef-Attributed"];
+// `LicenseRef-Attributed` used to stand in for "we integrated this and cannot say under
+// what": ai-audit-design was its only holder, and its unlicensed measurement script was
+// replaced by `packages/web-floor` (Apache-2.0). Nothing may claim it again.
+const SPDX = ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "0BSD", "Unlicense", "CC0-1.0"];
 
 function expectedSkillName(dir: string): string {
   return basename(dir);

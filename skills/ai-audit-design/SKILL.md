@@ -4,57 +4,85 @@ description: >-
   Use when a web interface needs its visual defects found and fixed with
   measurements rather than opinions — misaligned rows, ragged card interiors,
   touch targets, rendered contrast over gradients and images, text printing
-  over text, Gestalt proximity, divider lines that should be space, and
-  type-scale drift — measured in a real browser across widths, and proved
-  unchanged afterwards. Not for electing a lead or sequencing design work.
-license: LicenseRef-Attributed
+  over text, a page that scrolls sideways at 320px, or content that jumps while
+  it loads — measured in a real browser across widths, and proved unchanged
+  afterwards. Not for electing a lead or sequencing design work.
+license: Apache-2.0
 ---
 
 # ai-audit-design
 
-A stylesheet is a claim. A painted pixel is the evidence. Everything here measures the second, because the defects that survive review are exactly the ones no declaration predicts: contrast against a gradient with grain over it, a row whose two cards start reading 68px apart, a label printing over another label at 320px, a card grid that groups the wrong things.
+Measure the built page before you change anything.
 
-Serve the **built** output and point the audit at it. A dev server with hot reload measures a page nobody visits.
+A stylesheet is a claim. A painted pixel is the evidence. Everything here measures the second, because the defects that survive review are exactly the ones no declaration predicts: contrast against a gradient with grain over it, a row whose two cards start reading 12px apart, a label printing over another label at 320px.
 
-```bash
-node <skill-dir>/scripts/audit.mjs --base http://127.0.0.1:4399 \
-  --routes / /about /projects --widths 320 390 820 1440
-```
+Serve the **built** output and point the floor at it. A dev server with hot reload measures a page nobody visits.
 
-`<skill-dir>` is this skill's installed directory — wherever your host keeps skills, not a path in the project under audit. `--checks` selects passes (`geometry contrast collision proximity type interior a11y`); `--aa` relaxes the contrast target from AAA to AA; `--json out.json` writes findings and text anchors. Run it before touching anything.
+1. Run the floor the project declares:
 
-## What each pass is asking
+   ```bash
+   bun run web-floor -- --base http://127.0.0.1:4399 \
+     --routes / /about /projects --widths 320 390 820 1440 --json before.json
+   ```
 
-**geometry** — does the page fit, can a thumb hit it, does a heading follow the one above it. Sub-pixel borders on a pill radius, images shipping more resolution than their box can use, missing dimensions.
+   `web-floor` is a script in the project's `package.json`, backed by the `@arcasiles/web-floor`
+   package. A repository without that script has no floor: say so and stop, rather than
+   measuring by hand and calling the result evidence.
 
-**contrast** — the ink is read from the element's own `color`; only the *ground* is sampled, because that is the part no token knows. Text over a photograph is where this earns its keep.
+2. Judge every finding against the code beside it. [reading.md](references/reading.md) names
+   the shapes that look like defects and are not; a report that lists them next to the real
+   defects is worth nothing.
+3. Fix, one change per commit. [fixes.md](references/fixes.md) carries the patterns that
+   change a target or a gap without moving a single glyph.
+4. Prove it: `--baseline before.json` says how many text runs moved. For a fix that is meant
+   to be invisible, the answer is zero.
 
-**collision** — glyph rects, not element boxes. Boxes overlap constantly and mean nothing.
+Screenshots come last and answer one question — *does this read right?* — which no number
+answers. Capture in bands, not one full page: a tall page times a 2× scale runs past the
+compositor's texture limit and the capture comes back stitched, with every coordinate
+silently wrong.
 
-**proximity** — for a set of like siblings, the gap between them against the largest gap inside one. Below 1.0 the space is grouping the wrong things and something else — usually a border — is arguing against it. Also inventories every stroke that is not a container edge.
+## What each pass measures
 
-**type** — one role, one answer. Two roles at the same size, face, weight and case whose leading differs by a hundredth is a typed value, not a decision.
+**contrast** — the ink is read from the element's own `color`; the *ground* is sampled from a
+screenshot taken with the glyphs made transparent, so a gradient, a photograph or a texture
+is measured as painted. Text over an image is where this earns its keep. The floor is WCAG
+2.2 AA (4.5:1, or 3:1 when large); `--aaa` asks 7:1 instead.
 
-**interior** — do containers in one row start reading on the same line, and does a component's inset scale with the type it holds.
+**overlap** — glyph rectangles, not element boxes. Boxes overlap constantly and mean
+nothing; two runs of text sharing a patch of paper do not.
 
-**a11y** — structural and semantic checks: valid semantic markup, ARIA attribute validity and required attributes, heading / landmark / skip-link / lang / title structure, zoom disabled, deprecated elements, list-integrity (ul/ol/li, dt/dd/dl), focusable-aria-hidden mismatch, duplicate ids and accesskeys, form label coverage, and caption requirements. The a11y pass runs once per unique route across all widths; it is not width-dependent.
+**touch-target** — WCAG 2.5.8's 24×24px, measured on the box a finger actually gets, so a
+stretched link counts as the card it covers. A link inside a sentence is exempt, because its
+size is the size of the words around it.
 
-Read [how to judge the output](references/reading.md) before acting on it: several shapes look like defects and are not, and the difference is usually written in the code beside them.
+**alignment** — like containers in one row must start reading on the same line. The number
+is the first ink's distance from the container's own top edge; the defect is two of those
+differing across a row.
 
-## The loop
+**reflow** — 320px, the WCAG 1.4.10 width, with and without a reader's own 1.4.12 text
+spacing; and horizontal clipping under `overflow: hidden`, which never makes a document
+scroll and so hides from the sideways check.
 
-1. Measure. `--json before.json`.
-2. Judge each finding against [reading.md](references/reading.md). Kill the false positives out loud; a report that lists them next to real defects is worth nothing.
-3. Fix, one change per commit. [fixes.md](references/fixes.md) carries the patterns that change a target or a gap without moving a single glyph.
-4. Prove it: `--baseline before.json` reports how many text runs moved. For a fix that is meant to be invisible, the answer is zero.
+**vitals** — cumulative layout shift for the load, and the one Core Web Vital a shared runner
+measures the same way twice. LCP is printed and never gated: a runner's CPU jitter makes a
+millisecond budget red on Tuesday and green on Wednesday.
 
-Screenshots come last and answer one question — *does this read right?* — which no number answers. Capture in bands, not one full page: a tall page times a 2× scale runs past the compositor's texture limit and the capture comes back stitched, with every coordinate silently wrong.
+**axe** — axe-core's WCAG 2.0, 2.1 and 2.2 A and AA rules, at every width and again in
+forced colours. It overlaps this floor on purpose: its contrast and target-size rules see
+some of the same defects, and two measurements agreeing is cheaper than one being wrong.
 
 ## What the numbers cannot see
 
-Whether the thing is any good. The audit finds a gap that contradicts itself, never a page that is correct and lifeless. When a finding and the design disagree, the design has the floor — but it has to say why, next to the value, or it is drift wearing a justification.
+Whether the thing is any good. The floor finds a gap that contradicts itself, never a page
+that is correct and lifeless. When a finding and the design disagree, the design has the
+floor — but it has to say why, next to the value, or it is drift wearing a justification.
 
-Downloadable documents — PDFs, Word files, PPTX decks — cannot be audited inside a browser. See the [accessibility-checklist](references/accessibility-checklist.md) for the manual checklists that cover tagged text, reading order, alt text, heading structure, contrast, and encrypted/malformed files. Run Ally or an equivalent tool for batch checks; this audit only covers HTML.
+Downloadable documents — PDFs, Word files, PPTX decks — cannot be audited inside a browser.
+See the [accessibility-checklist](references/accessibility-checklist.md) for the manual
+checklists that cover tagged text, reading order, alt text, heading structure, contrast, and
+encrypted/malformed files. Run Ally or an equivalent tool for batch checks; this floor only
+covers HTML.
 
 ## The ai-engineering seam
 
@@ -78,4 +106,5 @@ Read by: the human, the milestone gate
 Dies: immune while a permanent governor cites it; doctor --gc after older_than when nothing cites it
 Next: none
 
-Source: installed skill lineage, integrated with attribution. NOTICE.md is the one record of the author, the licence and the source URL.
+Source: original. The measurement engine ships as `@arcasiles/web-floor` in this repository,
+under the same Apache-2.0 licence as everything else here.
