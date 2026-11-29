@@ -23,6 +23,7 @@ import { machineStateFile } from "../surfaces/machine-state.ts";
 import { retireNpmPowerShellShim } from "../surfaces/adapters.ts";
 import { isolatedGit } from "../git/run.ts";
 import { updateBinary } from "./update-binary.ts";
+import { FLOOR_HOOKS } from "../floor/hooks.ts";
 import { installLineRow, planEntries, refuseText } from "./init-shared.ts";
 import { retiredPaths, retiredPlanNote, sweepRetiredAssets } from "./uninstall.ts";
 import { VERSION } from "../version.ts";
@@ -277,7 +278,7 @@ export async function updateMain(opts: { yes?: boolean; binary?: boolean } = {})
   const retiredKept = sweepRetiredAssets(root, retired, previous.assets, retiredRows);
   // Freshly written git shims must stay executable or git silently ignores them.
   const shimRefusals: ui.Row[] = [];
-  for (const shim of ["pre-commit", "commit-msg", "pre-push"]) {
+  for (const shim of FLOOR_HOOKS) {
     const shimPath = join(root, ".git", "hooks", shim);
     try {
       if (existsSync(shimPath)) chmodSync(shimPath, 0o755);

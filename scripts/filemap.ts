@@ -41,6 +41,7 @@ const TREE_DESCRIPTIONS: Record<string, string> = {
   "src/floor/": "What the three-line git shims exec into: commits and pushes judged without an agent",
   "src/floor/entry.ts": "`ai-eng git <hook>`: the entry the three-line shims exec into",
   "src/floor/index.ts": "The git floor itself: the DECISIONS.md gate, the secret scan and the push rules",
+  "src/floor/hooks.ts": "The hooks the floor answers, named once: the shims to install, check and remove",
   "src/floor/template.ts": "Uninstall's restore of global Git template state recorded by older versions",
   "src/git/": "Git: the one runner, the context resolver, lanes, merges and worktree reads",
   "src/git/context.ts": "resolveContext: root, branch or detached head, linked worktree, and the base with where it came from",

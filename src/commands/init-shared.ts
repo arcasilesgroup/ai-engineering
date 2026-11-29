@@ -9,6 +9,7 @@ import { VERSION } from "../version.ts";
 import { embeddedTemplate } from "../embed.ts";
 import { SURFACES, surfaceCanGovern, repoCarrier, carrierFiles, type Surface } from "../surfaces/adapters.ts";
 import { CI_PROVIDERS, type CiProvider } from "../env.ts";
+import { FLOOR_HOOKS } from "../floor/hooks.ts";
 
 export function repoTemplateRoot(): string {
   // src/commands → repo root is three up.
@@ -114,12 +115,9 @@ export function isLegacyHooksPath(value: string): boolean {
 
 export function gitHookEntries(): PlanEntry[] {
   // Marker-managed shims land directly in .git/hooks/ — one copy, standard
-  // location, no core.hooksPath redirect, no .ai-engineering/git duplicate.
-  return [
-    { path: ".git/hooks/pre-commit", ours: embeddedTemplate("git-pre-commit.tpl") },
-    { path: ".git/hooks/commit-msg", ours: embeddedTemplate("git-commit-msg.tpl") },
-    { path: ".git/hooks/pre-push", ours: embeddedTemplate("git-pre-push.tpl") },
-  ];
+  // location, no core.hooksPath redirect, no .ai-engineering/git duplicate. One template
+  // per hook, named after it, so the list and the payload cannot drift apart.
+  return FLOOR_HOOKS.map((hook) => ({ path: `.git/hooks/${hook}`, ours: embeddedTemplate(`git-${hook}.tpl`) }));
 }
 
 /** Not the root azure-pipelines.yml: an Azure DevOps project usually already has one,

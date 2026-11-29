@@ -17,8 +17,8 @@ One predicate, asked by two hooks, over the shape of a subject and its length:
 | the 50-character limit on the subject, from `AGENTS.md` | [`src/floor/index.ts:178`](../src/floor/index.ts#L178) |
 | the verdict both hooks share: the cause, and the fix it prints | [`src/floor/index.ts:193`](../src/floor/index.ts#L193) |
 | the subjects `ai-eng` writes for the commits it makes itself, cut to the same limit | [`src/floor/index.ts:221`](../src/floor/index.ts#L221) |
-| asked when a commit message is written | [`src/floor/index.ts:243`](../src/floor/index.ts#L243) |
-| asked again over the commits a push introduces | [`src/floor/index.ts:338`](../src/floor/index.ts#L338) |
+| asked when a commit message is written | [`src/floor/index.ts:244`](../src/floor/index.ts#L244) |
+| asked again over the commits a push introduces | [`src/floor/index.ts:339`](../src/floor/index.ts#L339) |
 
 The push asks about the commits that push introduces: the new tips, minus what the remote
 already has, minus the base the branch inherits, merge commits excepted. Judging the
@@ -56,7 +56,9 @@ for a branch name that would not fit and asks both hooks.
 The shims that carry the hooks into a repository are
 [`templates/git-commit-msg.tpl:10`](../templates/git-commit-msg.tpl#L10) and its pre-push
 sibling; `ai-eng` installs all three from one list in
-[`src/commands/init-shared.ts:115`](../src/commands/init-shared.ts#L115).
+[`src/floor/hooks.ts:7`](../src/floor/hooks.ts#L7). `commit-msg` is also the hook that
+stamps the `Governance-Override:` trailer; which uses it collects belongs to the exception
+contract, spelled once in [Exceptions](configuration.md#exceptions).
 
 ## The routes, and which ones run the rule
 

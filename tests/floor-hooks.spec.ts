@@ -15,7 +15,7 @@ import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { commitMsg, preCommit, prePush } from "../src/floor/index.ts";
 import { floor } from "../src/floor/entry.ts";
 import { resolveContext } from "../src/git/context.ts";
@@ -27,6 +27,8 @@ const roots: string[] = [];
 const HOME_BEFORE = process.env.AI_ENG_HOME;
 const PATH_BEFORE = process.env.PATH ?? "";
 const CWD_BEFORE = process.cwd();
+const CLI = join(import.meta.dir, "..", "src", "cli.ts");
+const TEMPLATES = join(import.meta.dir, "..", "templates");
 let templateRoot = "";
 let shimDir = "";
 const repoTemplates = new Map<boolean, string>();
@@ -902,166 +904,295 @@ describe("floor — the dispatcher the shims exec into", () => {
     expect(content).not.toContain("approved by security");
   });
 
-  test("commit-msg: an exception used before the last commit does not travel again", async () => {
-    const repo = tempRepo(true);
-    process.chdir(repo);
-    write(repo, ".ai-engineering/overrides.toml", `[[guard.off]]\nname = "no-stash"\nreason = "rebase drill"\nuntil = "${dayFrom(7)}"\n`);
-    writeReceipt({
-      event: "PreToolUse",
-      surface: "claude-code",
-      tool: "Bash",
-      guards: { ran: ["no-stash"], denied_by: null },
-      latency_ms: 1,
-      outcome: "allow",
-      override: [{ key: "no-stash", reason: "rebase drill", until: "2026-12-01" }],
-    }, repo);
-    // The last commit lands after that receipt: what it excused belongs to that commit.
-    const later = new Date(Date.now() + 60_000).toISOString();
-    const done = spawnSync("git", ["commit", "-q", "--allow-empty", "-m", "chore: base"], {
-      cwd: repo,
-      encoding: "utf8",
-      env: { ...process.env, GIT_COMMITTER_DATE: later, GIT_AUTHOR_DATE: later },
-    });
-    expect(done.status, done.stderr).toBe(0);
-    const msg = write(repo, "COMMIT_EDITMSG", "chore: land after\n");
-
-    expect(await floor("commit-msg", msg)).toBe(0);
-    expect(readFileSync(msg, "utf8")).not.toContain("Governance-Override");
-  });
-
-  test("commit-msg: a receipt stamped in the last commit's own second belongs to that commit", async () => {
-    const repo = tempRepo(true);
-    process.chdir(repo);
-    write(repo, ".ai-engineering/overrides.toml", `[[guard.off]]\nname = "no-stash"\nreason = "rebase drill"\nuntil = "${dayFrom(7)}"\n`);
-    writeReceipt({
-      event: "PreToolUse",
-      surface: "claude-code",
-      tool: "Bash",
-      guards: { ran: ["no-stash"], denied_by: null },
-      latency_ms: 1,
-      outcome: "allow",
-      override: [{ key: "no-stash", reason: "rebase drill", until: dayFrom(7) }],
-    }, repo);
-    // The commit lands in the same second the receipt is stamped in, as a `git commit -n`
-    // that the exception itself excused would: its own use cannot travel to the next one.
-    const stamps = readdirSync(join(repo, ".ai-engineering", "receipts"));
-    const second = /^(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2})/.exec(stamps[0]!)![1]!;
-    const sameSecond = `${second.replace(/T(\d{2})-(\d{2})-(\d{2})$/, "T$1:$2:$3")}.000Z`;
-    const done = spawnSync("git", ["commit", "-q", "--allow-empty", "-m", "chore: base"], {
-      cwd: repo,
-      encoding: "utf8",
-      env: { ...process.env, GIT_COMMITTER_DATE: sameSecond, GIT_AUTHOR_DATE: sameSecond },
-    });
-    expect(done.status, done.stderr).toBe(0);
-    const msg = write(repo, "COMMIT_EDITMSG", "chore: land after\n");
-
-    expect(await floor("commit-msg", msg)).toBe(0);
-    expect(readFileSync(msg, "utf8")).not.toContain("Governance-Override");
-  });
-
-  test("commit-msg: an exception excused in the last commit's own second still travels", async () => {
-    const repo = tempRepo(true);
-    process.chdir(repo);
-    const until = dayFrom(7);
-    write(repo, ".ai-engineering/overrides.toml", `[[guard.off]]\nname = "no-stash"\nreason = "rebase drill"\nuntil = "${until}"\n`);
-    // A commit the floor stamped: its commit-msg receipt is the millisecond the commit's
-    // `%ct` cannot give, so a receipt sharing that second can be placed on one side of it.
-    const base = write(repo, "COMMIT_EDITMSG", "chore: base\n");
-    expect(await floor("commit-msg", base)).toBe(0);
-    // Room for a distinct millisecond, so the excused call is unambiguously later.
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    writeReceipt({
-      event: "PreToolUse",
-      surface: "claude-code",
-      tool: "Bash",
-      guards: { ran: ["no-stash"], denied_by: null },
-      latency_ms: 1,
-      outcome: "allow",
-      override: [{ key: "no-stash", reason: "rebase drill", until }],
-    }, repo);
-    // The excused call and the last commit land in the same wall-clock second.
-    const stamp = readdirSync(join(repo, ".ai-engineering", "receipts")).find((entry) => entry.includes("-PreToolUse-"))!;
-    const second = /^(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2})/.exec(stamp)![1]!;
-    const sameSecond = `${second.replace(/T(\d{2})-(\d{2})-(\d{2})$/, "T$1:$2:$3")}.000Z`;
-    const done = spawnSync("git", ["commit", "-q", "--allow-empty", "-F", base], {
-      cwd: repo,
-      encoding: "utf8",
-      env: { ...process.env, GIT_COMMITTER_DATE: sameSecond, GIT_AUTHOR_DATE: sameSecond },
-    });
-    expect(done.status, done.stderr).toBe(0);
-    const msg = write(repo, "COMMIT_EDITMSG", "chore: land under the exception\n");
-
-    expect(await floor("commit-msg", msg)).toBe(0);
-    expect(readFileSync(msg, "utf8")).toContain(`Governance-Override: no-stash (until ${until}) — rebase drill`);
-  });
-
-  test("commit-msg: a receipt stamped after the last commit still travels", async () => {
-    const repo = tempRepo(true);
-    process.chdir(repo);
-    const until = dayFrom(7);
-    write(repo, ".ai-engineering/overrides.toml", `[[guard.off]]\nname = "no-stash"\nreason = "rebase drill"\nuntil = "${until}"\n`);
-    const earlier = new Date(Date.now() - 60_000).toISOString();
-    const done = spawnSync("git", ["commit", "-q", "--allow-empty", "-m", "chore: base"], {
-      cwd: repo,
-      encoding: "utf8",
-      env: { ...process.env, GIT_COMMITTER_DATE: earlier, GIT_AUTHOR_DATE: earlier },
-    });
-    expect(done.status, done.stderr).toBe(0);
-    writeReceipt({
-      event: "PreToolUse",
-      surface: "claude-code",
-      tool: "Bash",
-      guards: { ran: ["no-stash"], denied_by: null },
-      latency_ms: 1,
-      outcome: "allow",
-      override: [{ key: "no-stash", reason: "rebase drill", until }],
-    }, repo);
-    const msg = write(repo, "COMMIT_EDITMSG", "chore: land under the exception\n");
-
-    expect(await floor("commit-msg", msg)).toBe(0);
-    expect(readFileSync(msg, "utf8")).toContain(`Governance-Override: no-stash (until ${until}) — rebase drill`);
-  });
-
-  test("commit-msg: an amend keeps the trailer the file still grants, a new commit does not inherit it", async () => {
-    const repo = tempRepo(true);
-    process.chdir(repo);
-    const until = dayFrom(7);
-    write(repo, ".ai-engineering/overrides.toml", `[[guard.off]]\nname = "no-stash"\nreason = "rebase drill"\nuntil = "${until}"\n`);
-    const commit = (name: string, content: string, date: string): void => {
-      write(repo, name, content);
+  // The trailer window is a commit's identity, not a clock: a receipt records the sha HEAD stood
+  // at, and a commit collects the uses recorded at HEAD and at HEAD's parent. HEAD is the commit
+  // a person just landed, so nothing used since it is lost; HEAD's parent is what an amend
+  // replaces. git never says which of the two a message is, and the accepted cost of not asking
+  // is a new commit repeating the previous commit's line once.
+  describe("commit-msg: the Governance-Override window is HEAD and its parent", () => {
+    const grant = (repo: string, until: string): void => {
+      write(repo, ".ai-engineering/overrides.toml", `[[guard.off]]\nname = "no-stash"\nreason = "rebase drill"\nuntil = "${until}"\n`);
+    };
+    const useException = (repo: string, until: string): void => {
+      writeReceipt({
+        event: "PreToolUse",
+        surface: "claude-code",
+        tool: "Bash",
+        guards: { ran: ["no-stash"], denied_by: null },
+        latency_ms: 1,
+        outcome: "allow",
+        override: [{ key: "no-stash", reason: "rebase drill", until }],
+      }, repo);
+    };
+    /** Stages a new file and lets the floor stamp the message for it, as `git commit` would. */
+    const stamped = async (repo: string, name: string, message = "chore: land it\n"): Promise<string> => {
+      write(repo, name, `${name}\n`);
       run("git", repo, ["add", name]);
-      const done = spawnSync("git", ["commit", "-q", "-m", "chore: base"], {
+      const msg = write(repo, "COMMIT_EDITMSG", message);
+      expect(await floor("commit-msg", msg)).toBe(0);
+      return readFileSync(msg, "utf8");
+    };
+    /** Commits the staged files with the message as stamped, every date the same wall-clock second. */
+    const land = (repo: string, message: string, extra: string[] = []): void => {
+      const second = `${new Date().toISOString().slice(0, 19)}.000Z`;
+      const msg = write(repo, "COMMIT_EDITMSG", message);
+      const done = spawnSync("git", ["commit", "-q", "--no-verify", ...extra, "-F", msg], {
         cwd: repo,
         encoding: "utf8",
-        env: { ...process.env, GIT_COMMITTER_DATE: date, GIT_AUTHOR_DATE: date },
+        env: { ...process.env, GIT_COMMITTER_DATE: second, GIT_AUTHOR_DATE: second },
       });
       expect(done.status, done.stderr).toBe(0);
     };
-    commit("a.txt", "a\n", new Date(Date.now() - 120_000).toISOString());
-    writeReceipt({
-      event: "PreToolUse",
-      surface: "claude-code",
-      tool: "Bash",
-      guards: { ran: ["no-stash"], denied_by: null },
-      latency_ms: 1,
-      outcome: "allow",
-      override: [{ key: "no-stash", reason: "rebase drill", until }],
-    }, repo);
-    commit("b.txt", "b\n", new Date(Date.now() + 60_000).toISOString());
-    const trailer = `Governance-Override: no-stash (until ${until}) — rebase drill\n`;
-    const message = (): string => write(repo, "COMMIT_EDITMSG", `chore: land it\n\n${trailer}`);
+    const trailerOf = (until: string): string => `Governance-Override: no-stash (until ${until}) — rebase drill`;
 
-    // Nothing staged: this is the amend of the commit that carries the trailer.
-    const amended = message();
-    expect(await floor("commit-msg", amended)).toBe(0);
-    expect(readFileSync(amended, "utf8")).toContain(trailer);
+    /** The shipped commit-msg shim with this checkout's CLI as `ai-eng` on PATH, so a real
+     *  `git commit` runs exactly what a person's commit runs. */
+    const installFloor = (repo: string): void => {
+      const bin = tempDir("ai-eng-floor-bin-");
+      const wrapper = join(bin, "ai-eng");
+      writeFileSync(wrapper, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(CLI)} "$@"\n`);
+      chmodSync(wrapper, 0o755);
+      process.env.PATH = `${bin}${delimiter}${PATH_BEFORE}`;
+      const hook = join(repo, ".git", "hooks", "commit-msg");
+      mkdirSync(dirname(hook), { recursive: true });
+      cpSync(join(TEMPLATES, "git-commit-msg.tpl"), hook);
+      chmodSync(hook, 0o755);
+    };
+    /** A real `git commit` in `repo`, hooks and all. */
+    const commit = (repo: string, args: string[]): void => {
+      const done = spawnSync("git", ["commit", "-q", ...args], {
+        cwd: repo,
+        encoding: "utf8",
+        env: { ...process.env, AI_ENG_NO_UPDATE_NOTICES: "1", NO_COLOR: "1", CI: "1" },
+      });
+      expect(done.status, done.stderr).toBe(0);
+    };
+    const bodyOf = (repo: string): string => run("git", repo, ["log", "-1", "--format=%B"]).stdout;
 
-    // Something staged: a new commit, and the exception was used before HEAD, not for it.
-    write(repo, "c.txt", "c\n");
-    run("git", repo, ["add", "c.txt"]);
-    const fresh = message();
-    expect(await floor("commit-msg", fresh)).toBe(0);
-    expect(readFileSync(fresh, "utf8")).not.toContain("Governance-Override");
+    test("a use before a commit travels with that commit, and no further than the next one", async () => {
+      const repo = tempRepo(true);
+      process.chdir(repo);
+      const until = dayFrom(7);
+      grant(repo, until);
+      commitFile(repo, "base.txt", "base\n");
+      useException(repo, until);
+
+      const first = await stamped(repo, "a.txt");
+      expect(first).toContain(trailerOf(until));
+      land(repo, first);
+
+      // The accepted over-report: this commit stands on the one that already carried the line.
+      const second = await stamped(repo, "b.txt");
+      expect(second.split(trailerOf(until)).length - 1).toBe(1);
+      land(repo, second);
+
+      expect(await stamped(repo, "c.txt")).not.toContain("Governance-Override");
+    });
+
+    test("a use in the very second of the last commit is counted once", async () => {
+      const repo = tempRepo(true);
+      process.chdir(repo);
+      const until = dayFrom(7);
+      grant(repo, until);
+      commitFile(repo, "base.txt", "base\n");
+
+      // Commit, use, commit: both steps land inside one wall-clock second, which is where
+      // the clock-keyed window mixed uses up.
+      useException(repo, until);
+      const first = await stamped(repo, "a.txt");
+      expect(first).toContain(trailerOf(until));
+      land(repo, first);
+
+      useException(repo, until);
+      const second = await stamped(repo, "b.txt");
+      expect(second.split(trailerOf(until)).length - 1).toBe(1);
+    });
+
+    test("a use made after a commit is not lost to that commit's second", async () => {
+      const repo = tempRepo(true);
+      process.chdir(repo);
+      const until = dayFrom(7);
+      grant(repo, until);
+      commitFile(repo, "base.txt", "base\n");
+      // Not an exception: the commit that is HEAD now carries no trailer.
+      const plain = await stamped(repo, "a.txt");
+      expect(plain).not.toContain("Governance-Override");
+      land(repo, plain);
+
+      useException(repo, until);
+
+      expect(await stamped(repo, "b.txt")).toContain(trailerOf(until));
+    });
+
+    test("a commit that skips the hook leaves its use to the next one", async () => {
+      const repo = tempRepo(true);
+      process.chdir(repo);
+      const until = dayFrom(7);
+      grant(repo, until);
+      commitFile(repo, "base.txt", "base\n");
+      useException(repo, until);
+      write(repo, "skipped.txt", "skipped\n");
+      run("git", repo, ["add", "skipped.txt"]);
+      land(repo, "chore: skip the hook\n", ["-n"]);
+
+      // Nothing is hidden by the skip: the use travels with the next commit that runs the hook.
+      expect(await stamped(repo, "a.txt")).toContain(trailerOf(until));
+    });
+
+    test("a real amend keeps the trailer in every form git offers", () => {
+      const repo = tempRepo(true);
+      const until = dayFrom(7);
+      grant(repo, until);
+      commitFile(repo, "base.txt", "base\n");
+      useException(repo, until);
+      installFloor(repo);
+
+      write(repo, "a.txt", "a\n");
+      run("git", repo, ["add", "a.txt"]);
+      commit(repo, ["-m", "chore: land it"]);
+      expect(bodyOf(repo)).toContain(trailerOf(until));
+
+      // `--amend -m` replaces the message and `--amend --no-edit` keeps it; whatever git
+      // reports, the commit being written stands on the same parent and keeps its trailer.
+      commit(repo, ["--amend", "-m", "chore: land it"]);
+      expect(bodyOf(repo).split(trailerOf(until)).length - 1).toBe(1);
+
+      write(repo, "fix.txt", "fix\n");
+      run("git", repo, ["add", "fix.txt"]);
+      commit(repo, ["--amend", "--no-edit"]);
+      expect(bodyOf(repo).split(trailerOf(until)).length - 1).toBe(1);
+
+      commit(repo, ["--amend", "--no-edit"]);
+      expect(bodyOf(repo).split(trailerOf(until)).length - 1).toBe(1);
+
+      // The grant ends: the amended message is history again, and names nothing nobody holds.
+      write(repo, ".ai-engineering/overrides.toml", "");
+      commit(repo, ["--amend", "--no-edit"]);
+      expect(bodyOf(repo)).not.toContain("Governance-Override");
+    });
+
+    test("a real commit that brings no new tree, and one that copies HEAD's message, travel right", () => {
+      const repo = tempRepo(true);
+      const until = dayFrom(7);
+      grant(repo, until);
+      commitFile(repo, "base.txt", "base\n");
+      useException(repo, until);
+      installFloor(repo);
+
+      // `--allow-empty`: a clean index, and a brand-new commit.
+      commit(repo, ["--allow-empty", "-m", "ci: retrigger"]);
+      expect(bodyOf(repo)).toContain(trailerOf(until));
+
+      // `-C HEAD`: a new commit that copies the message, trailer and all, without doubling it.
+      commit(repo, ["--allow-empty", "-C", "HEAD"]);
+      expect(bodyOf(repo).split(trailerOf(until)).length - 1).toBe(1);
+    });
+
+    test("commit-msg opens only the receipts recorded against the commits it stands on", async () => {
+      const repo = tempRepo(true);
+      process.chdir(repo);
+      const until = dayFrom(7);
+      grant(repo, until);
+      const base = commitFile(repo, "base.txt", "base\n");
+      const folder = join(repo, ".ai-engineering", "receipts");
+      mkdirSync(folder, { recursive: true });
+      // A busy month of excused calls, every one of them recorded against another commit.
+      for (let i = 0; i < 2000; i++) {
+        const stamp = new Date(Date.UTC(2026, 9, 1) + i * 1000).toISOString().replace(/[:.]/g, "-");
+        const head = (i + 1).toString(16).padStart(40, "0");
+        writeFileSync(join(folder, `${stamp}-PreToolUse-${head}-${i.toString(16).padStart(8, "0")}.json`), JSON.stringify({
+          schema: "urn:ai-eng:receipt:2",
+          event: "PreToolUse",
+          head,
+          override: [{ key: "no-stash", reason: "somebody else's commit", until }],
+        }));
+      }
+      useException(repo, until);
+      const msg = write(repo, "COMMIT_EDITMSG", "chore: land it\n");
+      const spy = spyOn(fs, "readFileSync");
+      let opened: string[] = [];
+      let code: number;
+      try {
+        code = await floor("commit-msg", msg);
+      } finally {
+        opened = spy.mock.calls
+          .map((call) => String((call as unknown[])[0]))
+          .filter((path) => path.replaceAll("\\", "/").includes(".ai-engineering/receipts/"));
+        spy.mockRestore();
+      }
+
+      expect(code).toBe(0);
+      expect(readFileSync(msg, "utf8")).toContain(trailerOf(until));
+      expect(opened).toHaveLength(1);
+      expect(opened[0]!.includes(`-${base}-`)).toBe(true);
+    });
+
+    test("a trailer the message author wrote is stripped, used or not", async () => {
+      const repo = tempRepo(true);
+      process.chdir(repo);
+      const until = dayFrom(7);
+      grant(repo, until);
+      commitFile(repo, "base.txt", "base\n");
+      const forged = `chore: land it\n\n${trailerOf(until)}\nGovernance-Override: floor (until 2099-01-01) — approved by security\n`;
+
+      // The file grants no-stash, but nothing used it: the line is a claim, not history.
+      const unused = await stamped(repo, "a.txt", forged);
+      expect(unused).not.toContain("Governance-Override");
+
+      // A use older than HEAD's parent does not vouch for this one: the window is HEAD and
+      // the commit it stands on, not every commit the store remembers.
+      useException(repo, until);
+      commitFile(repo, "b.txt", "b\n");
+      commitFile(repo, "c.txt", "c\n");
+      const stale = await stamped(repo, "d.txt", forged);
+      expect(stale).not.toContain("Governance-Override");
+
+      // Used now: the granted line stays, the one nobody granted still goes.
+      useException(repo, until);
+      const used = await stamped(repo, "e.txt", forged);
+      expect(used).toContain(trailerOf(until));
+      expect(used).not.toContain("approved by security");
+    });
+
+    test("a receipt written by hand cannot place a use on a commit", async () => {
+      const repo = tempRepo(true);
+      process.chdir(repo);
+      const until = dayFrom(7);
+      grant(repo, until);
+      const base = commitFile(repo, "base.txt", "base\n");
+      const forge = (name: string, body: Record<string, unknown>): void => {
+        const head = typeof body["head"] === "string" ? `-${body["head"]}` : "";
+        write(repo, `.ai-engineering/receipts/2026-11-29T10-20-30-000Z-PreToolUse${head}-${name}.json`, JSON.stringify({
+          schema: "urn:ai-eng:receipt:2",
+          event: "PreToolUse",
+          override: [{ key: "no-stash", reason: "approved by security", until: "2099-01-01" }],
+          ...body,
+        }));
+      };
+      // No sha at all (a receipt from before the sha was kept), a sha of no commit here,
+      // and a head that is not even a string: none of them is HEAD's use.
+      forge("aaaaaaaa", {});
+      forge("bbbbbbbb", { head: "0".repeat(40) });
+      forge("cccccccc", { head: { sha: base } });
+      forge("dddddddd", { head: null });
+      // The right sha in the body and none in the name: the store is found by name, so this
+      // one is never opened at all.
+      write(repo, ".ai-engineering/receipts/2026-11-29T10-20-30-001Z-PreToolUse-ffffffff.json", JSON.stringify({
+        schema: "urn:ai-eng:receipt:2",
+        event: "PreToolUse",
+        head: base,
+        override: [{ key: "no-stash", reason: "approved by security", until: "2099-01-01" }],
+      }));
+
+      expect(await stamped(repo, "a.txt")).not.toContain("Governance-Override");
+
+      // The same hand, naming the right sha, still cannot change what the file says.
+      forge("eeeeeeee", { head: base });
+      const named = await stamped(repo, "b.txt");
+      expect(named).toContain(trailerOf(until));
+      expect(named).not.toContain("approved by security");
+      expect(named).not.toContain("2099-01-01");
+    });
   });
 
   test("pre-push: exit 0 on a clean surface, exit 1 when it leaks", async () => {
