@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { BEGIN_MARKER, END_MARKER, isMappedPath, renderFileMap, sourceFiles } from "../scripts/filemap.ts";
+import { BEGIN_MARKER, END_MARKER, renderFileMap, sourceFiles } from "../scripts/filemap.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const FILEMAP = join(ROOT, "FILEMAP.md");
@@ -35,6 +35,17 @@ function gitTop(): string {
   return execFileSync("git", ["-C", ROOT, "rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
 }
 
+/** The skip rules, spelled out here: borrowing the generator's predicate would hide its regressions. */
+const SKIPPED_FOLDERS = ["node_modules", "dist", "generated", "coverage"];
+
+/** Whether the map should list this repository-relative file path. */
+function isListedPath(path: string): boolean {
+  const segments = path.split("/");
+  const file = segments.pop() ?? "";
+  const inSkippedFolder = segments.some((folder) => folder.startsWith(".") || SKIPPED_FOLDERS.includes(folder));
+  return !inSkippedFolder && !file.startsWith(".");
+}
+
 /** The paths git holds under the generated roots, from two surfaces the generator does not use. */
 function gitSurfacedPaths(): string[] {
   const top = gitTop();
@@ -49,7 +60,7 @@ function gitSurfacedPaths(): string[] {
     if (!line.startsWith("?? ")) continue;
     paths.push(line.slice(3));
   }
-  return paths.filter(isMappedPath).sort();
+  return paths.filter(isListedPath).sort();
 }
 
 describe("FILEMAP.md source tree", () => {
