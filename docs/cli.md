@@ -22,7 +22,7 @@ Four commands for hooks, CI and agents:
 
 ```bash
 echo "$PAYLOAD" | ai-eng chain PreToolUse   # judge one tool call: JSON in, JSON out
-ai-eng git pre-commit                       # the pre-commit, prepare-commit-msg, commit-msg and pre-push checks
+ai-eng git pre-commit                       # the pre-commit, commit-msg and pre-push checks
 ai-eng wrap test --base64 <encoded command> # run tests, print only the failures
 ai-eng worktree new <branch>                # start a lane checkout (also: list, merge, rm, request-changes)
 ```

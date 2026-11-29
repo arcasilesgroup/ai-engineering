@@ -129,7 +129,7 @@ function sandbox(config: string | null = GOVERNED): { home: string; root: string
 const agentsMd = (rules: number, lines: number): string =>
   Array.from({ length: lines }, (_, index) => (index < rules ? `${index + 1}. rule ${index + 1}` : `prose line ${index}`)).join("\n");
 
-const FLOOR_HOOKS = ["pre-commit", "prepare-commit-msg", "commit-msg", "pre-push"];
+const FLOOR_HOOKS = ["pre-commit", "commit-msg", "pre-push"];
 
 function writeFloor(root: string): void {
   for (const name of FLOOR_HOOKS) writeFileSync(join(root, ".git", "hooks", name), "#!/bin/sh\n# ai-eng git floor shim\n");

@@ -55,11 +55,11 @@ for a branch name that would not fit and asks both hooks.
 
 The shims that carry the hooks into a repository are
 [`templates/git-commit-msg.tpl:10`](../templates/git-commit-msg.tpl#L10) and its pre-push
-sibling; `ai-eng` installs all four from one list in
-[`src/commands/init-shared.ts:116`](../src/commands/init-shared.ts#L116). The
-`prepare-commit-msg` one judges nothing: it records how git made the message, which is the
-only signal that tells an amend from a new commit, and `commit-msg` reads it to know which
-commit the new one stands on.
+sibling; `ai-eng` installs all three from one list in
+[`src/commands/init-shared.ts:116`](../src/commands/init-shared.ts#L116). The `commit-msg`
+hook collects the exceptions used while HEAD stood at HEAD or at its parent: git offers no
+signal that tells an amend from a new commit, so the window is the two commits a new one
+can stand on.
 
 ## The routes, and which ones run the rule
 

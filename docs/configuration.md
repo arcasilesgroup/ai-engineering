@@ -84,15 +84,17 @@ exception.
 An exception leaves three marks. The receipt of a call it let through carries
 `override: [{key, reason, until}]` and the commit HEAD stood at. The next commit carries a
 `Governance-Override: <key> (until <date>) — <reason>` trailer for every exception a
-receipt shows was used while HEAD stood at a commit that one stands on, with the key,
+receipt shows was used while HEAD stood at that commit or at its parent, with the key,
 reason and date read back from `overrides.toml`: a receipt says which guard was used, never
 what it promised, so an edited or forged receipt cannot put an exception in git history that
 nobody granted. Each receipt also spells that commit in its name, so the trailer follows
 the commit, never the clock: a use in the same second as a commit still lands on the right
-one, once, and an amend — the one case `prepare-commit-msg` tells the floor about — keeps
-the trailer it was given and adds what was used since. A receipt that names no commit
-counts for none, and a `git commit -n` skips the hook and leaves no mark, so what it excused
-stays with the commit it was made for. Either way the exception still applied and its
-receipt still records it — it just never reaches another commit's trailer. `ai-eng doctor`
+one. Those two commits are the window because git gives the message hook no way to tell an
+amend from a new commit: an amend replaces HEAD, so reading HEAD's parent keeps the trailer
+it already carried, and reading HEAD catches what was used since it. The cost is that it
+over-reports — a new commit can repeat the previous commit's line once — which is the safe
+direction: it never hides a use. A receipt that names no commit counts for none, and a
+`git commit -n` skips the hook, so the use it excused is left for the next commit that runs
+one. Either way the exception still applied and its receipt still records it. `ai-eng doctor`
 lists every entry with its days left, and names an expired or refused one with what to
 change. When `until` passes, the guard is on again.

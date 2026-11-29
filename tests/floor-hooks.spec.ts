@@ -15,7 +15,7 @@ import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { commitMsg, preCommit, prePush } from "../src/floor/index.ts";
 import { floor } from "../src/floor/entry.ts";
 import { resolveContext } from "../src/git/context.ts";
@@ -27,6 +27,8 @@ const roots: string[] = [];
 const HOME_BEFORE = process.env.AI_ENG_HOME;
 const PATH_BEFORE = process.env.PATH ?? "";
 const CWD_BEFORE = process.cwd();
+const CLI = join(import.meta.dir, "..", "src", "cli.ts");
+const TEMPLATES = join(import.meta.dir, "..", "templates");
 let templateRoot = "";
 let shimDir = "";
 const repoTemplates = new Map<boolean, string>();
@@ -903,10 +905,11 @@ describe("floor — the dispatcher the shims exec into", () => {
   });
 
   // The trailer window is a commit's identity, not a clock: a receipt records the sha HEAD stood
-  // at, and the commit made on that sha is the one whose trailer it feeds. Each message is made
-  // the way git makes one: prepare-commit-msg says how ("message" for a new commit, "commit"
-  // for an amend), then commit-msg stamps it.
-  describe("commit-msg: the Governance-Override window is the commit's parent", () => {
+  // at, and a commit collects the uses recorded at HEAD and at HEAD's parent. HEAD is the commit
+  // a person just landed, so nothing used since it is lost; HEAD's parent is what an amend
+  // replaces. git never says which of the two a message is, and the accepted cost of not asking
+  // is a new commit repeating the previous commit's line once.
+  describe("commit-msg: the Governance-Override window is HEAD and its parent", () => {
     const grant = (repo: string, until: string): void => {
       write(repo, ".ai-engineering/overrides.toml", `[[guard.off]]\nname = "no-stash"\nreason = "rebase drill"\nuntil = "${until}"\n`);
     };
@@ -921,16 +924,11 @@ describe("floor — the dispatcher the shims exec into", () => {
         override: [{ key: "no-stash", reason: "rebase drill", until }],
       }, repo);
     };
-    /** git's prepare-commit-msg, which says how the message was made. */
-    const prepare = async (msg: string, source: string): Promise<void> => {
-      expect(await floor("prepare-commit-msg", msg, source)).toBe(0);
-    };
     /** Stages a new file and lets the floor stamp the message for it, as `git commit` would. */
     const stamped = async (repo: string, name: string, message = "chore: land it\n"): Promise<string> => {
       write(repo, name, `${name}\n`);
       run("git", repo, ["add", name]);
       const msg = write(repo, "COMMIT_EDITMSG", message);
-      await prepare(msg, "message");
       expect(await floor("commit-msg", msg)).toBe(0);
       return readFileSync(msg, "utf8");
     };
@@ -947,7 +945,31 @@ describe("floor — the dispatcher the shims exec into", () => {
     };
     const trailerOf = (until: string): string => `Governance-Override: no-stash (until ${until}) — rebase drill`;
 
-    test("a use before a commit travels with that commit, and with no later one", async () => {
+    /** The shipped commit-msg shim with this checkout's CLI as `ai-eng` on PATH, so a real
+     *  `git commit` runs exactly what a person's commit runs. */
+    const installFloor = (repo: string): void => {
+      const bin = tempDir("ai-eng-floor-bin-");
+      const wrapper = join(bin, "ai-eng");
+      writeFileSync(wrapper, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(CLI)} "$@"\n`);
+      chmodSync(wrapper, 0o755);
+      process.env.PATH = `${bin}${delimiter}${PATH_BEFORE}`;
+      const hook = join(repo, ".git", "hooks", "commit-msg");
+      mkdirSync(dirname(hook), { recursive: true });
+      cpSync(join(TEMPLATES, "git-commit-msg.tpl"), hook);
+      chmodSync(hook, 0o755);
+    };
+    /** A real `git commit` in `repo`, hooks and all. */
+    const commit = (repo: string, args: string[]): void => {
+      const done = spawnSync("git", ["commit", "-q", ...args], {
+        cwd: repo,
+        encoding: "utf8",
+        env: { ...process.env, AI_ENG_NO_UPDATE_NOTICES: "1", NO_COLOR: "1", CI: "1" },
+      });
+      expect(done.status, done.stderr).toBe(0);
+    };
+    const bodyOf = (repo: string): string => run("git", repo, ["log", "-1", "--format=%B"]).stdout;
+
+    test("a use before a commit travels with that commit, and no further than the next one", async () => {
       const repo = tempRepo(true);
       process.chdir(repo);
       const until = dayFrom(7);
@@ -959,7 +981,12 @@ describe("floor — the dispatcher the shims exec into", () => {
       expect(first).toContain(trailerOf(until));
       land(repo, first);
 
-      expect(await stamped(repo, "b.txt")).not.toContain("Governance-Override");
+      // The accepted over-report: this commit stands on the one that already carried the line.
+      const second = await stamped(repo, "b.txt");
+      expect(second.split(trailerOf(until)).length - 1).toBe(1);
+      land(repo, second);
+
+      expect(await stamped(repo, "c.txt")).not.toContain("Governance-Override");
     });
 
     test("a use in the very second of the last commit is counted once", async () => {
@@ -969,8 +996,8 @@ describe("floor — the dispatcher the shims exec into", () => {
       grant(repo, until);
       commitFile(repo, "base.txt", "base\n");
 
-      // Commit, use, commit, use, commit: every step lands inside one wall-clock second,
-      // which is where the clock-keyed window mixed uses up.
+      // Commit, use, commit: both steps land inside one wall-clock second, which is where
+      // the clock-keyed window mixed uses up.
       useException(repo, until);
       const first = await stamped(repo, "a.txt");
       expect(first).toContain(trailerOf(until));
@@ -979,9 +1006,6 @@ describe("floor — the dispatcher the shims exec into", () => {
       useException(repo, until);
       const second = await stamped(repo, "b.txt");
       expect(second.split(trailerOf(until)).length - 1).toBe(1);
-      land(repo, second);
-
-      expect(await stamped(repo, "c.txt")).not.toContain("Governance-Override");
     });
 
     test("a use made after a commit is not lost to that commit's second", async () => {
@@ -1000,7 +1024,7 @@ describe("floor — the dispatcher the shims exec into", () => {
       expect(await stamped(repo, "b.txt")).toContain(trailerOf(until));
     });
 
-    test("`git commit -n` skips the hook, so what it excused stays with that commit", async () => {
+    test("a commit that skips the hook leaves its use to the next one", async () => {
       const repo = tempRepo(true);
       process.chdir(repo);
       const until = dayFrom(7);
@@ -1011,111 +1035,60 @@ describe("floor — the dispatcher the shims exec into", () => {
       run("git", repo, ["add", "skipped.txt"]);
       land(repo, "chore: skip the hook\n", ["-n"]);
 
-      expect(await stamped(repo, "a.txt")).not.toContain("Governance-Override");
+      // Nothing is hidden by the skip: the use travels with the next commit that runs the hook.
+      expect(await stamped(repo, "a.txt")).toContain(trailerOf(until));
     });
 
-    test("an amend keeps the trailer the file still grants, and drops it once the grant is gone", async () => {
+    test("a real amend keeps the trailer in every form git offers", () => {
       const repo = tempRepo(true);
-      process.chdir(repo);
       const until = dayFrom(7);
       grant(repo, until);
       commitFile(repo, "base.txt", "base\n");
       useException(repo, until);
-      const first = await stamped(repo, "a.txt");
-      land(repo, first);
+      installFloor(repo);
 
-      // Nothing staged: this is the amend of the commit that carries the trailer.
-      const amended = write(repo, "COMMIT_EDITMSG", first.replace("chore: land it", "chore: land it, reworded"));
-      await prepare(amended, "commit");
-      expect(await floor("commit-msg", amended)).toBe(0);
-      expect(readFileSync(amended, "utf8")).toContain(trailerOf(until));
-      expect(readFileSync(amended, "utf8").split(trailerOf(until)).length - 1).toBe(1);
+      write(repo, "a.txt", "a\n");
+      run("git", repo, ["add", "a.txt"]);
+      commit(repo, ["-m", "chore: land it"]);
+      expect(bodyOf(repo)).toContain(trailerOf(until));
+
+      // `--amend -m` replaces the message and `--amend --no-edit` keeps it; whatever git
+      // reports, the commit being written stands on the same parent and keeps its trailer.
+      commit(repo, ["--amend", "-m", "chore: land it"]);
+      expect(bodyOf(repo).split(trailerOf(until)).length - 1).toBe(1);
+
+      write(repo, "fix.txt", "fix\n");
+      run("git", repo, ["add", "fix.txt"]);
+      commit(repo, ["--amend", "--no-edit"]);
+      expect(bodyOf(repo).split(trailerOf(until)).length - 1).toBe(1);
+
+      commit(repo, ["--amend", "--no-edit"]);
+      expect(bodyOf(repo).split(trailerOf(until)).length - 1).toBe(1);
 
       // The grant ends: the amended message is history again, and names nothing nobody holds.
       write(repo, ".ai-engineering/overrides.toml", "");
-      const withdrawn = write(repo, "COMMIT_EDITMSG", first);
-      await prepare(withdrawn, "commit");
-      expect(await floor("commit-msg", withdrawn)).toBe(0);
-      expect(readFileSync(withdrawn, "utf8")).not.toContain("Governance-Override");
+      commit(repo, ["--amend", "--no-edit"]);
+      expect(bodyOf(repo)).not.toContain("Governance-Override");
     });
 
-    test("an amend that also stages a change keeps the trailer it was given", async () => {
+    test("a real commit that brings no new tree, and one that copies HEAD's message, travel right", () => {
       const repo = tempRepo(true);
-      process.chdir(repo);
       const until = dayFrom(7);
       grant(repo, until);
       commitFile(repo, "base.txt", "base\n");
       useException(repo, until);
-      const first = await stamped(repo, "a.txt");
-      land(repo, first);
+      installFloor(repo);
 
-      // The amend stages a fix, so the index is dirty and the tree cannot say "amend".
-      write(repo, "fix.txt", "fix\n");
-      run("git", repo, ["add", "fix.txt"]);
-      const amended = write(repo, "COMMIT_EDITMSG", first.replace("chore: land it", "chore: land it, reworded"));
-      await prepare(amended, "commit");
-      expect(await floor("commit-msg", amended)).toBe(0);
+      // `--allow-empty`: a clean index, and a brand-new commit.
+      commit(repo, ["--allow-empty", "-m", "ci: retrigger"]);
+      expect(bodyOf(repo)).toContain(trailerOf(until));
 
-      const content = readFileSync(amended, "utf8");
-      expect(content).toContain(trailerOf(until));
-      expect(content.split(trailerOf(until)).length - 1).toBe(1);
+      // `-C HEAD`: a new commit that copies the message, trailer and all, without doubling it.
+      commit(repo, ["--allow-empty", "-C", "HEAD"]);
+      expect(bodyOf(repo).split(trailerOf(until)).length - 1).toBe(1);
     });
 
-    test("a use is not lost to a commit that brings no new tree", async () => {
-      const repo = tempRepo(true);
-      process.chdir(repo);
-      const until = dayFrom(7);
-      grant(repo, until);
-      commitFile(repo, "base.txt", "base\n");
-      useException(repo, until);
-
-      // `git commit --allow-empty`: a clean index, and a brand-new commit.
-      const msg = write(repo, "COMMIT_EDITMSG", "ci: retrigger\n");
-      await prepare(msg, "message");
-      expect(await floor("commit-msg", msg)).toBe(0);
-
-      expect(readFileSync(msg, "utf8")).toContain(trailerOf(until));
-    });
-
-    test("an amend carries a use made after the commit it rewrites", async () => {
-      const repo = tempRepo(true);
-      process.chdir(repo);
-      const until = dayFrom(7);
-      grant(repo, until);
-      commitFile(repo, "base.txt", "base\n");
-      const first = await stamped(repo, "a.txt");
-      expect(first).not.toContain("Governance-Override");
-      land(repo, first);
-
-      // Used after that commit: the amend is the next commit, so it is the one that carries it.
-      useException(repo, until);
-      const amended = write(repo, "COMMIT_EDITMSG", first);
-      await prepare(amended, "commit");
-      expect(await floor("commit-msg", amended)).toBe(0);
-
-      expect(readFileSync(amended, "utf8")).toContain(trailerOf(until));
-    });
-
-    test("an abandoned amend leaves no trace on the commit that follows", async () => {
-      const repo = tempRepo(true);
-      process.chdir(repo);
-      const until = dayFrom(7);
-      grant(repo, until);
-      commitFile(repo, "base.txt", "base\n");
-      useException(repo, until);
-      const first = await stamped(repo, "a.txt");
-      land(repo, first);
-
-      // git prepares an amend, the commit is aborted, and the next one is a new commit.
-      await prepare(write(repo, "COMMIT_EDITMSG", first), "commit");
-      const next = write(repo, "COMMIT_EDITMSG", "chore: land it again\n");
-      await prepare(next, "message");
-      expect(await floor("commit-msg", next)).toBe(0);
-
-      expect(readFileSync(next, "utf8")).not.toContain("Governance-Override");
-    });
-
-    test("commit-msg opens only the receipts recorded against the commit it stands on", async () => {
+    test("commit-msg opens only the receipts recorded against the commits it stands on", async () => {
       const repo = tempRepo(true);
       process.chdir(repo);
       const until = dayFrom(7);
@@ -1136,7 +1109,6 @@ describe("floor — the dispatcher the shims exec into", () => {
       }
       useException(repo, until);
       const msg = write(repo, "COMMIT_EDITMSG", "chore: land it\n");
-      await prepare(msg, "message");
       const spy = spyOn(fs, "readFileSync");
       let opened: string[] = [];
       let code: number;
@@ -1167,15 +1139,17 @@ describe("floor — the dispatcher the shims exec into", () => {
       const unused = await stamped(repo, "a.txt", forged);
       expect(unused).not.toContain("Governance-Override");
 
-      // A use recorded against an older commit does not vouch for this one either.
+      // A use older than HEAD's parent does not vouch for this one: the window is HEAD and
+      // the commit it stands on, not every commit the store remembers.
       useException(repo, until);
       commitFile(repo, "b.txt", "b\n");
-      const stale = await stamped(repo, "c.txt", forged);
+      commitFile(repo, "c.txt", "c\n");
+      const stale = await stamped(repo, "d.txt", forged);
       expect(stale).not.toContain("Governance-Override");
 
       // Used now: the granted line stays, the one nobody granted still goes.
       useException(repo, until);
-      const used = await stamped(repo, "d.txt", forged);
+      const used = await stamped(repo, "e.txt", forged);
       expect(used).toContain(trailerOf(until));
       expect(used).not.toContain("approved by security");
     });
@@ -1249,7 +1223,7 @@ describe("floor — the dispatcher the shims exec into", () => {
     }
 
     expect(code).toBe(2);
-    expect(err.text()).toBe("usage: ai-eng git pre-commit|prepare-commit-msg|commit-msg|pre-push\n");
+    expect(err.text()).toBe("usage: ai-eng git pre-commit|commit-msg|pre-push\n");
   });
 
   test("a repo that never declared itself passes in silence and writes nothing (G5)", async () => {

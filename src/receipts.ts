@@ -433,13 +433,13 @@ const WRAP_LOG_NAME = /^[0-9a-f]{8}\.log$/;
 const stampOf = (ms: number): string => new Date(ms).toISOString().replace(/[:.]/g, "-");
 
 /** Every exception that excused a denial while HEAD stood at `parent` (null = before the
- *  first commit), once per key, the latest entry winning: what the commit made on top of
+ *  first commit), once per key, the latest entry winning: what a commit standing on
  *  `parent` was made under. Each such receipt records the sha in its name, so the store is
  *  filtered without opening it and a use in the same wall-clock second as a commit is told
  *  apart by identity, never by time. A receipt that records no sha (one written before the
  *  sha was kept) counts for no commit: the trailer is history, and history names only what
- *  can be tied to its commit. A `git commit -n` skips the hook and leaves no trailer, so
- *  what it excused stays with the commit it was made for. */
+ *  can be tied to its commit. A `git commit -n` skips the hook, so the use it excused is
+ *  left for the next commit that runs one. */
 export function overridesUsedAt(dir: string | null, parent: string | null): OverrideUse[] {
   if (dir === null) return [];
   const marker = `-${headSegment(parent)}-`;

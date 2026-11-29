@@ -5,7 +5,6 @@ import { repoRoot, isGoverned, receiptsDir } from "../env.ts";
 import { FLOOR_HOOKS } from "./hooks.ts";
 import { preCommit, commitMsg, prePush } from "./index.ts";
 import { createHash } from "node:crypto";
-import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { commitSha, headCommit, overridesUsedAt, receiptId, writeReceipt, type OverrideUse } from "../receipts.ts";
 import { readOverrides, overrideActive } from "../chain/dialect.ts";
 
@@ -14,12 +13,12 @@ import { readOverrides, overrideActive } from "../chain/dialect.ts";
  *  stands on. The receipts name which guard was used, never what it promised — the key,
  *  reason and `until` are read from the file a person wrote, so a forged or edited receipt
  *  cannot put a date nobody granted into git history (T19). */
-function overridesInForce(root: string, parents: Array<string | null>): OverrideUse[] {
+function overridesInForce(root: string, standsOn: Array<string | null>): OverrideUse[] {
   const entries = readOverrides(root);
   const dir = receiptsDir(root);
   const inForce = new Map<string, OverrideUse>();
-  for (const parent of parents) {
-    for (const use of overridesUsedAt(dir, parent)) {
+  for (const commit of standsOn) {
+    for (const use of overridesUsedAt(dir, commit)) {
       const entry = overrideActive(entries, use.key);
       if (entry !== null) inForce.set(entry.name, { key: entry.name, reason: entry.reason, until: entry.until ?? "" });
     }
@@ -27,28 +26,16 @@ function overridesInForce(root: string, parents: Array<string | null>): Override
   return [...inForce.values()];
 }
 
-/** git hands the same message file to prepare-commit-msg and commit-msg, and its second
- *  argument says how the message was made without the commit-msg hook ever hearing it.
- *  Recorded beside that file, it is what tells an amend from a commit that merely brings
- *  no new tree — the index cannot, and guessing from it loses a use or keeps a dead one. */
-const AMEND_MARKER = ".ai-eng-amend";
-
-function recordMessageSource(msgFile: string | undefined, source: string | undefined): void {
-  if (msgFile === undefined) return;
-  if (source === "commit") writeFileSync(`${msgFile}${AMEND_MARKER}`, "");
-  else rmSync(`${msgFile}${AMEND_MARKER}`, { force: true });
-}
-
-/** The commits the one being written stands on. A new commit stands on HEAD. An amend
- *  replaces HEAD, so it stands first on HEAD's parent — the commit the trailer it already
- *  carries was built from — and then on HEAD itself, so an exception used after that commit
- *  is not stranded by the rewrite. Null when there is no commit: a first commit, or the
- *  amend of a root commit. */
-function trailerParents(root: string, msgFile: string): Array<string | null> {
-  const marker = `${msgFile}${AMEND_MARKER}`;
-  if (!existsSync(marker)) return [headCommit(root)];
-  rmSync(marker, { force: true });
-  return [commitSha(root, "HEAD~1"), headCommit(root)];
+/** The commits the one being written stands on: HEAD, and HEAD's parent when there is one.
+ *  A use recorded at HEAD is one made since the last commit, so it always travels; HEAD's
+ *  parent is what an amend replaces, so an amended commit keeps the trailer it was given.
+ *  Nothing git offers tells an amend from a new commit, and over-reporting a use never
+ *  hides one: the worst case is a new commit repeating the previous commit's line once.
+ *  Null when there is no commit: a first commit, or HEAD's parent before one exists. */
+function trailerParents(root: string): Array<string | null> {
+  const head = headCommit(root);
+  const parent = commitSha(root, "HEAD~1");
+  return parent === head ? [head] : [parent, head];
 }
 
 function writeHookOutput(result: { ok: boolean; lines: string[] }): void {
@@ -61,7 +48,7 @@ function writeHookOutput(result: { ok: boolean; lines: string[] }): void {
   for (const line of limitedLines) process.stderr.write(`${line}\n`);
 }
 
-export async function floor(hook: string, msgFile?: string, source?: string): Promise<number> {
+export async function floor(hook: string, msgFile?: string): Promise<number> {
   const root = repoRoot();
   // The same gate as the chain, for the same reason: a repo that never declared
   // itself is not ours to judge, and the shims run in every clone now — a foreign
@@ -88,10 +75,6 @@ export async function floor(hook: string, msgFile?: string, source?: string): Pr
     writeHookOutput(result);
     return 0;
   }
-  if (hook === "prepare-commit-msg") {
-    recordMessageSource(msgFile, source);
-    return 0;
-  }
   if (hook === "commit-msg") {
     if (!msgFile) {
       process.stderr.write("usage: ai-eng git commit-msg <msgfile>\n");
@@ -101,7 +84,7 @@ export async function floor(hook: string, msgFile?: string, source?: string): Pr
     // while HEAD stood at one of the commits this one stands on, read back from
     // overrides.toml so the trailer names what the person wrote. An entry that merely sits
     // in the file stamps nothing (T19).
-    const overrides = overridesInForce(root, trailerParents(root, msgFile));
+    const overrides = overridesInForce(root, trailerParents(root));
     const started = Date.now();
     // Write the receipt only once the message passes validation, so the trailer names
     // a real on-disk receipt and rejected commit messages never log a false allow.

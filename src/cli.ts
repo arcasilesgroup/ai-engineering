@@ -149,7 +149,7 @@ const verbMain: Record<string, () => number | Promise<number>> = {
     chainMain(event, raw, { surface, dialect: surfaceDialect(surface), hasNoJudge: surfaceHasNoJudge(surface) });
     return 0; // chainMain exits on its own when it denies
   },
-  git: () => floor(String(flags._[1] ?? ""), flags._[2] != null ? String(flags._[2]) : undefined, flags._[3] != null ? String(flags._[3]) : undefined),
+  git: () => floor(String(flags._[1] ?? ""), flags._[2] != null ? String(flags._[2]) : undefined),
   wrap: () => wrapMain(process.argv.slice(3).map(String)),
   worktree: () => worktreeMain(flags._.slice(1).map(String), flags.force === true),
   init: () => initMain({ yes: flags.yes === true, global: flags.global === true, surface: surfaceList, ...(typeof flags.ci === "string" ? { ci: flags.ci } : {}) }),
