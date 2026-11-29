@@ -6,7 +6,7 @@ Every `ai-eng` verb, by who runs it. The lanes have their own page: [lanes.md](l
 usage, its flags and the one thing the flags cannot say; the global menu is only the answer when no
 verb was named.
 
-Six commands for people:
+Seven commands for people:
 
 ```bash
 ai-eng init        # install the contract here (--global: this machine only)
@@ -14,6 +14,7 @@ ai-eng doctor      # run every check, plus one real attack payload
 ai-eng config      # change the surfaces or the CI provider
 ai-eng update      # install a newer version if you agree, then sync this repo
 ai-eng work        # list the lanes; tidy, park or drop one
+ai-eng contract suggest  # AGENTS.md lines the repeated refusals argue for; prints, never writes
 ai-eng uninstall   # remove everything it installed, keep your files
 ```
 

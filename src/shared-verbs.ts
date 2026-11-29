@@ -73,6 +73,13 @@ export const HUMAN_VERBS: readonly VerbEntry[] = [
     note: "Bare `work` prints the board. tidy closes the lanes that have landed and drop archives one; park keeps a lane for later and resume reopens it; release frees this folder's session lease.",
   },
   {
+    verb: "contract",
+    description: "suggest AGENTS.md lines from what the guards refused",
+    usage: "ai-eng contract suggest",
+    flags: [],
+    note: "Reads this repo's receipts and prints at most 5 lines to add to AGENTS.md, each backed by the same refusal in at least 2 sessions and naming the receipts that show it. A receipt holds the guard and the tool, never the command, so that is all a suggestion says. It writes nothing: adding a line is your edit.",
+  },
+  {
     verb: "uninstall",
     description: "remove ai-eng here; keep your files",
     usage: "ai-eng uninstall",
