@@ -244,16 +244,15 @@ function floorCommand(provider: Provider, gate: string): string {
   return step.run ?? step.bash ?? "";
 }
 
-/** Run the gate's own floor step with a stand-in for `bunx`, so its outcome is observable. */
+/** Run the gate's own floor step with a stand-in for `bunx`, so a registry fetch would show. */
 function runFloorStep(
   provider: Provider,
   root: string,
-  bunxStatus: number,
 ): { status: number | null; stdout: string; stderr: string; bunx: string } {
   const stub = mkdtempSync(join(tmpdir(), "a11y-bunx-"));
   scratchRoots.push(stub);
   const log = join(stub, "bunx.log");
-  writeFileSync(join(stub, "bunx"), `#!/bin/sh\nprintf '%s\\n' "$*" >> "${log}"\nexit ${bunxStatus}\n`);
+  writeFileSync(join(stub, "bunx"), `#!/bin/sh\nprintf '%s\\n' "$*" >> "${log}"\nexit 0\n`);
   chmodSync(join(stub, "bunx"), 0o755);
   const result = spawnSync("bash", ["-c", floorCommand(provider, gateOf(provider, root))], {
     cwd: root,
@@ -274,22 +273,17 @@ function runFloorStep(
 describe("the generated floor step runs something, or fails naming the gap", () => {
   for (const provider of ["github-actions", "azure-pipelines"] as const) {
     test(`${provider}: the project's own script runs the floor`, () => {
-      const run = runFloorStep(provider, optedIn({ scripts: { "web:floor": "echo ran-the-floor" } }), 0);
+      const run = runFloorStep(provider, optedIn({ scripts: { "web:floor": "echo ran-the-floor" } }));
       expect(run.status, run.stderr).toBe(0);
       expect(run.stdout).toContain("ran-the-floor");
       expect(run.bunx).toBe("");
     });
 
-    test(`${provider}: the engine runs from the config when no script is declared`, () => {
-      const run = runFloorStep(provider, optedIn({ name: "site" }), 0);
-      expect(run.status, run.stderr).toBe(0);
-      expect(run.bunx).toContain("@arcasiles/web-floor");
-    });
-
-    test(`${provider}: nothing to run fails, naming what is missing`, () => {
-      const run = runFloorStep(provider, optedIn(null), 1);
+    test(`${provider}: a project with no script fails loudly, without fetching a package`, () => {
+      const run = runFloorStep(provider, optedIn({ name: "site" }));
       expect(run.status).toBe(1);
       expect(run.stderr).toContain("no a11y, web:floor or web-floor script is declared");
+      expect(run.bunx).toBe("");
     });
   }
 });
