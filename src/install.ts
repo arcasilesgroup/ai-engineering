@@ -118,7 +118,10 @@ export function portableHookText(text: string): string {
     .replace(KEEP_EXIT_STATUS_TAIL, "$1");
 }
 
-function isOurs(value: unknown): boolean {
+/** Whether a hook entry is one this binary installs and maintains: the merge's marker, and
+ *  the one place it is defined, so a reader of our carriers (doctor) and their writer
+ *  (install/uninstall) cannot disagree about whose line a hook is. */
+export function isOurs(value: unknown): boolean {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
   const command = (value as { command?: unknown }).command;
   if (typeof command !== "string") return false;

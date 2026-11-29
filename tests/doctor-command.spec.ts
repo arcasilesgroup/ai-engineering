@@ -142,6 +142,23 @@ function gitleaks(status: number): void {
   process.env.PATH = `${dir}${delimiter}${ORIGINAL.path}`;
 }
 
+/** An `ai-eng` the test owns, first on PATH, so the kill test talks to a stand-in instead of
+ *  whatever the developer's machine happens to have installed. */
+function hookStandIn(body: string): void {
+  const dir = tempDir("ai-eng-doc-hook-bin-");
+  const path = join(dir, "ai-eng");
+  writeFileSync(path, `#!/bin/sh\n${body}\n`);
+  chmodSync(path, 0o755);
+  process.env.PATH = `${dir}${delimiter}${process.env.PATH ?? ""}`;
+}
+
+/** A hook that records that it started, then blocks on stdin the way the chain does while it
+ *  waits for its payload. The mark is the oracle the kill test needs: a row that says
+ *  "killed" has to come from a hook that was running. */
+function blockingHook(mark: string): void {
+  hookStandIn(`echo started >> "${mark}"\ncat > /dev/null`);
+}
+
 function receipt(latency: number, outcome: "allow" | "deny", event = "PreToolUse"): string {
   return JSON.stringify({
     schema: "urn:ai-eng:receipt:2",
@@ -904,16 +921,36 @@ describe("doctor · surface carriers", () => {
     expect(detail(run, "surface claude-code")).toBe("machine carrier ~/.claude/settings.json carries the ai-eng entries · enforced");
   });
 
-  test("the kill test kills the Claude Code hook and reports that the host refuses the call", async () => {
+  test("the kill test kills a running Claude Code hook and reports that the host refuses the call", async () => {
     healthy();
+    const mark = join(tempDir("ai-eng-doc-kill-"), "started");
+    if (process.platform !== "win32") blockingHook(mark);
     const run = await doctor();
     expect(row(run, "kill test")).toContain("✓");
-    const killed = process.platform === "win32" ? "" : "killed ai-eng chain PreToolUse mid-call → no verdict · ";
-    expect(detail(run, "kill test")).toBe(`${killed}Claude Code refuses the call (onFailure: block on 6/6 ai-eng hooks)`);
+    const refuses = "Claude Code refuses the call (the PreToolUse hook sets onFailure: block)";
+    if (process.platform === "win32") {
+      expect(detail(run, "kill test")).toBe(refuses);
+      return;
+    }
+    expect(readFileSync(mark, "utf8")).toBe("started\n");
+    expect(detail(run, "kill test")).toBe(`killed ai-eng chain PreToolUse mid-call → no verdict · ${refuses}`);
+  });
+
+  test("a hook that dies before the kill is a warning that proves nothing and names the recovery", async () => {
+    healthy();
+    if (process.platform === "win32") return;
+    hookStandIn("exit 127");
+    const run = await doctor();
+    expect(row(run, "kill test")).toContain("▲");
+    expect(detail(run, "kill test")).toBe(
+      "the PreToolUse hook exited 127 before the kill, so this row proves nothing → run npx ai-engineering@latest update, or remove the ai-eng hook entries from ~/.claude/settings.json",
+    );
+    expect(run.code).toBe(0);
   });
 
   test("an older settings file without onFailure is a warning that names the fix, not a failure", async () => {
     healthy();
+    if (process.platform !== "win32") blockingHook(join(tempDir("ai-eng-doc-kill-"), "started"));
     const settings = JSON.parse(carrierFiles("claude-code")!.main) as { hooks: Record<string, Array<{ hooks: Array<Record<string, unknown>> }>> };
     for (const matchers of Object.values(settings.hooks)) for (const matcher of matchers) for (const hook of matcher.hooks) delete hook["onFailure"];
     const placement = machineCarrier(SURFACES.find((surface) => surface.id === "claude-code")!)!;
@@ -921,8 +958,37 @@ describe("doctor · surface carriers", () => {
 
     const run = await doctor();
     expect(row(run, "kill test")).toContain("▲");
-    expect(detail(run, "kill test")).toContain("Claude Code lets the call through (onFailure: block on 0/6 ai-eng hooks; an older settings file) → ai-eng update");
+    expect(detail(run, "kill test")).toContain("Claude Code lets the call through (an older settings file: the PreToolUse hook has no onFailure: block)");
+    expect(detail(run, "kill test")).toContain("run npx ai-engineering@latest update, or remove the ai-eng hook entries from ~/.claude/settings.json");
     expect(run.code).toBe(0);
+  });
+
+  test("a settings file with the PreToolUse line gone warns that the guard is missing, never green", async () => {
+    healthy();
+    const settings = JSON.parse(carrierFiles("claude-code")!.main) as { hooks: Record<string, Array<{ hooks: Array<Record<string, unknown>> }>> };
+    settings.hooks["PreToolUse"] = [];
+    const placement = machineCarrier(SURFACES.find((surface) => surface.id === "claude-code")!)!;
+    writeFileSync(carrierPath(placement), `${JSON.stringify(settings, null, 2)}\n`);
+
+    const run = await doctor();
+    expect(row(run, "kill test")).toContain("▲");
+    expect(detail(run, "kill test")).toBe(
+      "the ai-eng PreToolUse hook is missing from ~/.claude/settings.json, so every tool call goes unguarded → run npx ai-engineering@latest update, or remove the ai-eng hook entries from ~/.claude/settings.json",
+    );
+    expect(run.code).toBe(0);
+  });
+
+  test("a hook of your own that only mentions ai-eng is neither counted nor run", async () => {
+    healthy();
+    // Nothing of ours in the PreToolUse event, and one line of the user's that wraps our
+    // command: the guard is missing, and doctor neither runs that line nor reads it as ours.
+    const settings = JSON.parse(carrierFiles("claude-code")!.main) as { hooks: Record<string, Array<{ hooks: Array<Record<string, unknown>> }>> };
+    settings.hooks["PreToolUse"] = [{ hooks: [{ type: "command", command: "my-wrapper.sh -- ai-eng chain PreToolUse", timeout: 5 }] }];
+    const placement = machineCarrier(SURFACES.find((surface) => surface.id === "claude-code")!)!;
+    writeFileSync(carrierPath(placement), `${JSON.stringify(settings, null, 2)}\n`);
+
+    const run = await doctor();
+    expect(detail(run, "kill test")).toContain("the ai-eng PreToolUse hook is missing from ~/.claude/settings.json");
   });
 
   test("a repo that does not use Claude Code has no kill test row", async () => {

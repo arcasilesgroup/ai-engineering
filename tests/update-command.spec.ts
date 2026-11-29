@@ -423,7 +423,7 @@ describe("updateMain · rewriting this repo's assets from the binary", () => {
     expect(second.out).not.toInclude("machine carrier · written");
   });
 
-  test("an install from before onFailure gains it on update: every ai-eng hook blocks on a crash, and your own hook keeps its bytes", async () => {
+  test("an install from before onFailure gains it on update: the PreToolUse line blocks on a crash, and your own hook keeps its bytes", async () => {
     const home = join(SANDBOX, "home-old-onfailure");
     mkdirSync(join(home, ".claude"), { recursive: true });
     process.env.AI_ENG_HOME = home;
@@ -440,11 +440,14 @@ describe("updateMain · rewriting this repo's assets from the binary", () => {
 
     expect(run.value).toBe(0);
     const updated = JSON.parse(readFileSync(join(home, ".claude", "settings.json"), "utf8")) as Settings;
-    const hooks = Object.values(updated.hooks).flatMap((matchers) => matchers.flatMap((matcher) => matcher.hooks));
-    const ours = hooks.filter((hook) => String(hook["command"]).startsWith("ai-eng chain "));
+    const hooks = Object.entries(updated.hooks).flatMap(([event, matchers]) =>
+      matchers.flatMap((matcher) => matcher.hooks.map((hook) => ({ event, command: hook["command"], onFailure: hook["onFailure"] }))),
+    );
+    const ours = hooks.filter((hook) => String(hook.command).startsWith("ai-eng chain "));
     expect(ours).toHaveLength(6);
-    expect(ours.every((hook) => hook["onFailure"] === "block")).toBe(true);
-    expect(hooks.filter((hook) => hook["command"] === "my-own-audit.sh")).toEqual([mine]);
+    expect(ours.filter((hook) => hook.onFailure === "block").map((hook) => hook.event)).toEqual(["PreToolUse"]);
+    const all = Object.values(updated.hooks).flatMap((matchers) => matchers.flatMap((matcher) => matcher.hooks));
+    expect(all.filter((hook) => hook["command"] === "my-own-audit.sh")).toEqual([mine]);
   });
 
   for (const { name, bytes } of [

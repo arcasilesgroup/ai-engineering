@@ -16,7 +16,7 @@ import {
   type DenyLedger,
   type ReceiptSummary,
 } from "../receipts.ts";
-import { parseLock } from "../install.ts";
+import { isOurs, parseLock } from "../install.ts";
 import { SURFACES, machineCarrier, repoCarrier, carrierDefinition, carrierFiles, carrierPath, hookLauncher, isOnPath, surfaceEnforcement, surfaceStanding, type Surface } from "../surfaces/adapters.ts";
 import { machineStateUnavailable, readMachineState } from "../surfaces/machine-state.ts";
 import { refuseText } from "./init-shared.ts";
@@ -566,9 +566,9 @@ function checkSurfaces(root: string | null, surfaces: string[], isVerbose: boole
   return rows;
 }
 
-type ClaudeHook = { command: string; isBlocking: boolean };
+type ClaudeHook = { event: string; command: string; isBlocking: boolean };
 
-/** The ai-eng hook lines in Claude Code's settings and whether each one says
+/** The ai-eng hook lines in Claude Code's settings, by event, and whether each one says
  *  `onFailure: "block"`. Null when the file is not an object we can read. */
 function claudeHooks(settingsText: string): ClaudeHook[] | null {
   let settings: unknown;
@@ -580,44 +580,81 @@ function claudeHooks(settingsText: string): ClaudeHook[] | null {
   const events = (settings as { hooks?: unknown } | null)?.hooks;
   if (events === null || typeof events !== "object") return null;
   const found: ClaudeHook[] = [];
-  for (const matchers of Object.values(events)) {
+  for (const [event, matchers] of Object.entries(events)) {
     if (!Array.isArray(matchers)) continue;
     for (const matcher of matchers) {
       const hooks = (matcher as { hooks?: unknown } | null)?.hooks;
       if (!Array.isArray(hooks)) continue;
       for (const hook of hooks as Array<{ command?: unknown; onFailure?: unknown } | null>) {
-        if (typeof hook?.command === "string" && /ai-eng(?:\.cmd|\.exe)? chain /.test(hook.command)) {
-          found.push({ command: hook.command, isBlocking: hook.onFailure === "block" });
-        }
+        // The installer's own marker, never the word "ai-eng" anywhere in the string: a line
+        // of the user's that wraps or quotes our command is theirs, and this check must not
+        // count it, judge it, or run it.
+        if (!isOurs(hook)) continue;
+        found.push({ event, command: (hook as { command: string }).command, isBlocking: hook?.onFailure === "block" });
       }
     }
   }
   return found;
 }
 
+/** How long the hook is given to reach the chain before the kill lands. A kill at spawn
+ *  time would hit the shell that was told to run the hook, not the hook: the row would say
+ *  "killed" about a process that never started. The host's own hook timeout is 5s, so a
+ *  second spent starting is still mid-call. */
+const KILL_AFTER_MS = 1000;
+
+type KillOutcome = { isKilled: boolean; described: string };
+
 /** Start the hook the way the host does and kill it before it can answer. Its stdin stays
  *  open so the chain is still waiting for its payload when the kill lands: a hook that died
  *  mid-call, not one that finished. */
-function killHook(command: string): Promise<{ status: number | null; signal: NodeJS.Signals | null }> {
+function killHook(command: string): Promise<KillOutcome> {
   return new Promise((resolve) => {
+    let isSettled = false;
+    const finish = (outcome: KillOutcome): void => {
+      if (isSettled) return;
+      isSettled = true;
+      resolve(outcome);
+    };
     const child = spawn(command, { shell: true, detached: true, stdio: ["pipe", "ignore", "ignore"] });
-    child.once("close", (status, signal) => resolve({ status, signal }));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stopTimer = (): void => {
+      if (timer !== undefined) clearTimeout(timer);
+    };
     child.once("spawn", () => {
-      try {
-        process.kill(-child.pid!, "SIGKILL");
-      } catch {
-        child.kill("SIGKILL");
-      }
+      timer = setTimeout(() => {
+        try {
+          process.kill(-child.pid!, "SIGKILL");
+        } catch {
+          child.kill("SIGKILL");
+        }
+      }, KILL_AFTER_MS);
+    });
+    // A spawn that fails, and a kill that lands on a child already gone, both emit "error":
+    // unhandled, either one aborts the whole run instead of reporting this row.
+    child.once("error", (error) => {
+      stopTimer();
+      finish({ isKilled: false, described: `could not be started (${error.message})` });
+    });
+    child.once("close", (status, signal) => {
+      stopTimer();
+      if (signal === "SIGKILL") return finish({ isKilled: true, described: "" });
+      finish({ isKilled: false, described: signal === null ? `exited ${status} before the kill` : `exited on ${signal} before the kill` });
     });
   });
 }
+
+/** The recovery for a hook that cannot run, which is what a lockout looks like: `ai-eng`
+ *  itself may be the missing piece, so the line that fixes it works without it. */
+const CLAUDE_HOOK_RECOVERY = "run npx ai-engineering@latest update, or remove the ai-eng hook entries from ~/.claude/settings.json";
 
 async function checkKillTest(surfaces: string[]): Promise<CheckResult | null> {
   // 11c. the crash, across the host boundary. Inside the chain a throwing guard denies; a hook
   //      that dies, cannot start or times out is the host's call, and Claude Code lets the
   //      action through unless the hook says `onFailure: "block"` (hooks reference, 2.1.295+).
   //      Killing the real hook proves it dies without an answer; the flag decides what the host
-  //      then does with that silence.
+  //      then does with that silence. Only the PreToolUse line carries the flag: a session that
+  //      cannot start or end must not be stopped by the same missing binary.
   const surface = SURFACES.find((candidate) => candidate.id === "claude-code");
   const machine = surface === undefined ? undefined : machineCarrier(surface);
   if (!surfaces.includes("claude-code") || machine === undefined || machine === null) return null;
@@ -625,21 +662,22 @@ async function checkKillTest(surfaces: string[]): Promise<CheckResult | null> {
   if (!existsSync(path)) return null;
   const hooks = claudeHooks(readFileSync(path, "utf8"));
   if (hooks === null || hooks.length === 0) return null;
-  const unflagged = hooks.filter((hook) => !hook.isBlocking).length;
-  const flagText = `onFailure: block on ${hooks.length - unflagged}/${hooks.length} ai-eng hooks`;
-  const preToolUse = hooks.find((hook) => / chain PreToolUse(?:$|[ ;"])/.test(hook.command));
-  let outcome = "";
+  const preToolUse = hooks.find((hook) => hook.event === "PreToolUse");
+  if (preToolUse === undefined) {
+    return { name: "kill test", status: "warn", detail: `the ai-eng PreToolUse hook is missing from ~/${machine.path}, so every tool call goes unguarded → ${CLAUDE_HOOK_RECOVERY}` };
+  }
+  const verdict = preToolUse.isBlocking
+    ? "Claude Code refuses the call (the PreToolUse hook sets onFailure: block)"
+    : `Claude Code lets the call through (an older settings file: the PreToolUse hook has no onFailure: block) → ${CLAUDE_HOOK_RECOVERY}`;
+  const status: CheckResult["status"] = preToolUse.isBlocking ? "ok" : "warn";
   // The hook line is a POSIX shell command; the Windows render is PowerShell, so the kill waits
   // for a Windows probe and only the flag is read there.
-  if (preToolUse !== undefined && process.platform !== "win32") {
-    const { status, signal } = await killHook(preToolUse.command);
-    if (signal === null && (status === 0 || status === 2)) {
-      return { name: "kill test", status: "fail", detail: `the PreToolUse hook answered (exit ${status}) after it was killed, so a dead hook is not what it looks like` };
-    }
-    outcome = "killed ai-eng chain PreToolUse mid-call → no verdict · ";
+  if (process.platform === "win32") return { name: "kill test", status, detail: verdict };
+  const killed = await killHook(preToolUse.command);
+  if (!killed.isKilled) {
+    return { name: "kill test", status: "warn", detail: `the PreToolUse hook ${killed.described}, so this row proves nothing → ${CLAUDE_HOOK_RECOVERY}` };
   }
-  if (unflagged === 0) return { name: "kill test", status: "ok", detail: `${outcome}Claude Code refuses the call (${flagText})` };
-  return { name: "kill test", status: "warn", detail: `${outcome}Claude Code lets the call through (${flagText}; an older settings file) → ai-eng update` };
+  return { name: "kill test", status, detail: `killed ai-eng chain PreToolUse mid-call → no verdict · ${verdict}` };
 }
 
 function checkMachineState(surfaces: string[]): CheckResult | null {

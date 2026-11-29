@@ -173,5 +173,13 @@ main()
   .then((code) => process.exit(code))
   .catch((error) => {
     process.stderr.write(`ai-eng: ${error instanceof Error ? error.message : String(error)}\n`);
+    // A crash inside a hook is the one failure that can lock a session out: Claude Code turns
+    // a guard that cannot answer into a refusal (onFailure: block), and the fix must work
+    // without the binary that just crashed.
+    if (verb === "chain") {
+      process.stderr.write(
+        "ai-eng: to recover from a hook that keeps crashing, run `npx ai-engineering@latest update`, or remove the ai-eng hook entries from ~/.claude/settings.json.\n",
+      );
+    }
     process.exit(2);
   });
