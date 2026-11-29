@@ -66,7 +66,10 @@ A web-floor.config.* in the working directory is read on every run: its storage 
 its base URL and routes when no target is named, and its widths unless --widths is given. A
 flag overrides only the field it names.
 
-Exit codes: 0 no finding · 1 one or more findings · 2 usage error or a page that would not open`;
+Exit codes
+  0  nothing to fix — a warning to confirm does not fail the run
+  1  one or more problems
+  2  a usage or configuration error, or a page that would not open`;
 
 function usageError(message: string): never {
   process.stderr.write(`web-floor: ${message}\n\n${USAGE}\n`);

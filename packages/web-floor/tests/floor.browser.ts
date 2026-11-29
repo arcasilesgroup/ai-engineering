@@ -838,7 +838,9 @@ describe("the command line", () => {
     const run = cli("--help");
     expect(run.status).toBe(0);
     for (const check of CHECKS) expect(run.stdout).toContain(check);
-    expect(run.stdout).toContain("Exit codes: 0 no finding · 1 one or more findings · 2 usage error");
+    expect(run.stdout).toContain("0  nothing to fix");
+    expect(run.stdout).toContain("1  one or more problems");
+    expect(run.stdout).toContain("2  a usage or configuration error");
   });
 
   test("an unknown flag, a waived standard, or no page at all exits 2 without measuring", () => {

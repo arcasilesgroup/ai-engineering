@@ -17,8 +17,8 @@ bun packages/web-floor/src/cli.ts --tokens tokens.json
 ```
 
 Exit codes: `0` nothing to fix — a warning to confirm does not fail the run, `1` one or more
-problems, `2` a usage error or a page that would not open. Nothing is waived — every finding
-names the page, the width, the measurement and the floor it missed.
+problems, `2` a usage or configuration error, or a page that would not open. Nothing is
+waived — every finding names the page, the width, the measurement and the floor it missed.
 
 ## The passes
 
