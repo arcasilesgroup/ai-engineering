@@ -41,7 +41,11 @@ At the push the same cause follows the sha, and the push adds its own note —
 `Keep the subject to 50 characters or fewer, with the detail in the body — rewrite that commit's
 subject before pushing.` Only the first line is judged: a body may be as long as the change
 needs. Characters are counted as a person reads them, not as UTF-16 units, so an accented or
-emoji subject is measured the way its author counts it.
+emoji subject is measured the way its author counts it. The line is measured after the
+whitespace git itself drops: `commit-msg` sees the editor's raw bytes, before git's cleanup,
+so a trailing space, a tab or the carriage return a CRLF editor adds at the end is removed
+first — an invisible character never turns a legal subject into a refusal, and the two doors
+keep measuring the same string.
 
 `ai-eng` writes commits too, and the rule holds those: the landing merge commit, the review
 invalidation commit and the requested-changes commit take their subject from one table of
