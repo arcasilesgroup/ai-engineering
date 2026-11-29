@@ -82,6 +82,14 @@ async function open(browser: Browser, target: FloorTarget, width: number): Promi
     await context.close();
     throw new Error(`${target.label} at ${width}px answered HTTP ${response.status()} (${target.url})`);
   }
+  // A page that scrolls smoothly keeps moving after `scrollTo` returns, so the offset read
+  // before a capture and the capture itself disagree. Every scroll this run makes is
+  // instantaneous from here on, before the page is walked or banded.
+  await page.evaluate(() => {
+    for (const element of [document.documentElement, document.body]) {
+      element.style.setProperty("scroll-behavior", "auto", "important");
+    }
+  });
   return page;
 }
 

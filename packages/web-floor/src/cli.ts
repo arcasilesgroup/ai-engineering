@@ -212,10 +212,12 @@ async function main(): Promise<number> {
     process.stdout.write(`${USAGE}\n`);
     return 0;
   }
-  const config = await readFloorConfig(process.cwd());
-  if (cli.dir === null && cli.base === null && config !== null) {
-    if (config.base !== undefined) cli.base = config.base;
-    if (config.routes !== undefined && cli.routes.length === 0) cli.routes = config.routes;
+  if (cli.dir === null && cli.base === null) {
+    const config = await readFloorConfig(process.cwd());
+    if (config !== null) {
+      if (config.base !== undefined) cli.base = config.base;
+      if (config.routes !== undefined && cli.routes.length === 0) cli.routes = config.routes;
+    }
   }
   validate(cli);
   const targets = cli.dir === null ? routesOf(cli) : pagesIn(cli.dir);
@@ -237,7 +239,7 @@ async function main(): Promise<number> {
     for (const line of compareAnchors(baseline, result.pages)) process.stdout.write(`${line}\n`);
   }
 
-  const measured = new Set(result.pages.map((report) => `${report.page}@${report.width}`)).size;
+  const measured = result.pages.length;
   if (result.findings.length > 0) {
     process.stderr.write(`\nweb-floor: ${result.findings.length} problem(s) across ${measured} page measurement(s). Fix the page; there is no waiver.\n`);
     return 1;

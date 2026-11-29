@@ -147,6 +147,33 @@ function tallPage(): string {
   );
 }
 
+/**
+ * A page that scrolls smoothly unless the floor turns it off first. Its own script appends a
+ * low-contrast line the moment a scroll arrives while the root still scrolls smoothly, so a
+ * page measured under an animation is reported instead of passing silently.
+ */
+function smoothPage(): string {
+  return soundPage()
+    .replace("</style>", "  html { scroll-behavior: smooth; }\n</style>")
+    .replace(
+      "</body>",
+      `<script>
+  const native = window.scrollTo.bind(window);
+  window.scrollTo = (...args) => {
+    if (getComputedStyle(document.documentElement).scrollBehavior !== "auto" && !document.getElementById("still-smooth")) {
+      const marker = document.createElement("p");
+      marker.id = "still-smooth";
+      marker.style.cssText = "margin: 0; color: #dddddd";
+      marker.textContent = "The page scrolls smoothly while its coordinates are read.";
+      document.body.append(marker);
+    }
+    native(...args);
+  };
+</script>
+</body>`,
+    );
+}
+
 /** A page whose palette is known: white ground, dark ink, one brand colour. */
 const TOKENS_PAGE = `<!doctype html>
 <html lang="en">
@@ -237,6 +264,14 @@ describe("a page measured across a band boundary", () => {
   test("the crop is clamped to the capture, so readable text is not read against black", async () => {
     writeFileSync(join(root, "tall.html"), tallPage());
     const result = await runFloor({ targets: [target("tall.html")], widths: [390], checks: ["contrast", "links"] });
+    expect(result.findings).toEqual([]);
+  }, 180_000);
+});
+
+describe("a page that scrolls smoothly", () => {
+  test("is scrolled instantly, so a band is captured where its coordinates were read", async () => {
+    writeFileSync(join(root, "smooth.html"), smoothPage());
+    const result = await runFloor({ targets: [target("smooth.html")], widths: [390], checks: ["contrast"] });
     expect(result.findings).toEqual([]);
   }, 180_000);
 });
@@ -452,6 +487,73 @@ describe("the command line", () => {
       expect(run.status).toBe(1);
       expect(run.stdout).toContain("#123456");
       expect(run.stdout).not.toContain("#ffffff");
+    } finally {
+      rmSync(one, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  test("--tokens refuses a colour space it cannot read, by name", () => {
+    const one = mkdtempSync(join(tmpdir(), "web-floor-tokens-"));
+    try {
+      writeFileSync(join(one, "page.html"), TOKENS_PAGE);
+      writeFileSync(
+        join(one, "tokens.json"),
+        JSON.stringify({
+          color: {
+            white: { $type: "color", $value: { colorSpace: "srgb", components: [1, 1, 1] } },
+            ink: { $type: "color", $value: { colorSpace: "srgb", components: [0.1019607843, 0.1019607843, 0.1019607843] } },
+            brand: { $type: "color", $value: { colorSpace: "display-p3", components: [0.07, 0.2, 0.34] } },
+          },
+        }),
+      );
+      const run = cli("--dir", one, "--checks", "tokens", "--widths", "390", "--tokens", join(one, "tokens.json"));
+      expect(run.status).toBe(2);
+      expect(run.stderr).toContain("display-p3");
+    } finally {
+      rmSync(one, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  test("--tokens takes the hex a token gives, whatever colour space it names", () => {
+    const one = mkdtempSync(join(tmpdir(), "web-floor-tokens-"));
+    try {
+      writeFileSync(join(one, "page.html"), TOKENS_PAGE);
+      writeFileSync(
+        join(one, "tokens.json"),
+        JSON.stringify({
+          color: {
+            white: { $type: "color", $value: { colorSpace: "srgb", components: [1, 1, 1] } },
+            ink: { $type: "color", $value: { colorSpace: "srgb", components: [0.1019607843, 0.1019607843, 0.1019607843] } },
+            brand: { $type: "color", $value: { colorSpace: "display-p3", components: [0.07, 0.2, 0.34], hex: "#123456" } },
+          },
+        }),
+      );
+      const run = cli("--dir", one, "--checks", "tokens", "--widths", "390", "--tokens", join(one, "tokens.json"));
+      expect(run.status, run.stderr).toBe(0);
+    } finally {
+      rmSync(one, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  test("an explicit target never imports the project's config", () => {
+    const one = mkdtempSync(join(tmpdir(), "web-floor-config-"));
+    try {
+      writeFileSync(join(one, "page.html"), soundPage());
+      writeFileSync(join(one, "web-floor.config.ts"), 'throw new Error("the config is broken");\n');
+      const run = cliIn(one, "--dir", ".", "--widths", "390", "--checks", "links");
+      expect(run.status, run.stderr).toBe(0);
+    } finally {
+      rmSync(one, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  test("the summary counts every measurement it printed, including the reflow one at 320", () => {
+    const one = mkdtempSync(join(tmpdir(), "web-floor-count-"));
+    try {
+      writeFileSync(join(one, "sound.html"), soundPage());
+      const run = cli("--dir", one, "--widths", "320", "390", "--checks", "links", "reflow");
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.stdout).toContain("web-floor: 3 page measurement(s), 0 problems.");
     } finally {
       rmSync(one, { recursive: true, force: true });
     }

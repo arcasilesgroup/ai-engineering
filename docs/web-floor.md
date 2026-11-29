@@ -10,7 +10,7 @@ The package's own page is the reference: [packages/web-floor/README.md](../packa
 ```bash
 bun run web-floor -- --dir dist                  # every .html below a folder
 bun run web-floor -- --base http://127.0.0.1:4399 --routes / /about --json before.json
-bun run web-floor -- --tokens tokens.json        # the optional DTCG 2025.10 colour check
+bun run web-floor -- --dir dist --tokens tokens.json   # the optional DTCG 2025.10 colour check
 bun run web-floor:test                           # the fixture suite, in real Chrome
 ```
 

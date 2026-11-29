@@ -43,6 +43,10 @@ function tokenColours(tree: unknown): string[] {
       const components = colour["components"];
       if (hex !== null) colours.add(hex);
       else if (Array.isArray(components) && components.length >= 3 && components.every((part) => typeof part === "number")) {
+        const space = colour["colorSpace"];
+        if (space !== undefined && space !== "srgb") {
+          throw new Error(`unsupported DTCG colour space ${JSON.stringify(space)}: only srgb or an explicit hex is read`);
+        }
         colours.add(fromComponents(components as number[]));
       }
     }
