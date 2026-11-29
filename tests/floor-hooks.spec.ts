@@ -839,6 +839,32 @@ describe("floor — the dispatcher the shims exec into", () => {
     expect(readFileSync(msg, "utf8")).not.toContain("Governance-Override");
   });
 
+  test("commit-msg: a duplicated key stamps the entry the chain would have used", async () => {
+    const repo = tempRepo(true);
+    process.chdir(repo);
+    const until = dayFrom(5);
+    write(
+      repo,
+      ".ai-engineering/overrides.toml",
+      `[[guard.off]]\nname = "no-stash"\nreason = "rebase drill"\nuntil = "${until}"\n\n[[guard.off]]\nname = "no-stash"\nreason = "kept for reference"\n`,
+    );
+    writeReceipt({
+      event: "PreToolUse",
+      surface: "claude-code",
+      tool: "Bash",
+      guards: { ran: ["no-stash"], denied_by: null },
+      latency_ms: 1,
+      outcome: "allow",
+      override: [{ key: "no-stash", reason: "rebase drill", until }],
+    }, repo);
+    const msg = write(repo, "COMMIT_EDITMSG", "chore: land under the live entry\n");
+
+    expect(await floor("commit-msg", msg)).toBe(0);
+    const content = readFileSync(msg, "utf8");
+    expect(content).toContain(`Governance-Override: no-stash (until ${until}) — rebase drill`);
+    expect(content).not.toContain("kept for reference");
+  });
+
   test("commit-msg: a receipt cannot rewrite the reason and date overrides.toml gives", async () => {
     const repo = tempRepo(true);
     process.chdir(repo);
