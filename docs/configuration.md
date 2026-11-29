@@ -86,6 +86,10 @@ An exception leaves three marks. The receipt of a call it let through carries
 `Governance-Override: <key> (until <date>) — <reason>` trailer for every exception a
 receipt shows was used since the last commit, with the key, reason and date read back from
 `overrides.toml`: a receipt says which guard was used, never what it promised, so an edited
-or forged receipt cannot put an exception in git history that nobody granted. `ai-eng doctor`
+or forged receipt cannot put an exception in git history that nobody granted. The window
+opens at the last commit, measured from when that commit's message was written: a use in
+that same second counts as part of it, and a `git commit -n` skips the hook and leaves no
+mark, so what it excused stays with it. Either way the exception still applied and its
+receipt still records it — it just never reaches a later commit's trailer. `ai-eng doctor`
 lists every entry with its days left, and names an expired or refused one with what to
 change. When `until` passes, the guard is on again.
