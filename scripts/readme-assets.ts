@@ -1,11 +1,11 @@
 #!/usr/bin/env bun
 // scripts/readme-assets.ts — renders the README's images from the repo, with no image model.
 //
-// Every pixel is typeset or drawn here, from brand/tokens.json and the brand's own component
-// styles, in dark and light: the two buttons and the five figures (scripts/readme-figures.ts).
-// The hero, section headings, cards, stat tiles, the receipt ledger, the skills list, the video
-// link, the guard verdicts and the guard table are README text, never images. A model misspells
-// and its output cannot be re-rendered; this can. Change a line in a table below, run
+// Every pixel here is the five figures (scripts/readme-figures.ts), drawn from brand/tokens.json
+// and the brand's own component styles, in dark and light. The logo, the hero, the buttons, the
+// section headings, cards, stat tiles, the receipt ledger, the skills list, the video link, the
+// guard verdicts and the guard table are README text, never images. A model misspells and its
+// output cannot be re-rendered; this can. Change a line in a table below, run
 // `bun scripts/readme-assets.ts`, commit the images it wrote.
 //
 // The walkthrough (.github/assets/quickstart.mp4) is recorded with VHS against the real
@@ -24,20 +24,13 @@ import { TABLE } from "../src/chain/mod.ts";
 import { checkBash, checkContent } from "../src/guards/no-verify.ts";
 import { isTestCommand, rewrite } from "../src/guards/wrap.ts";
 import type { Receipt } from "../src/receipts.ts";
-import { colour, DIAGRAM_VARS, FIGURE_CSS, FIGURES, figureFile, figureSvg, FIGURE_WIDTH, type Mode } from "./readme-figures.ts";
+import { DIAGRAM_VARS, FIGURE_CSS, FIGURES, figureFile, figureSvg, FIGURE_WIDTH, type Mode } from "./readme-figures.ts";
 
 const ROOT = join(import.meta.dir, "..");
 export const OUT_DIR = join(ROOT, ".github", "assets", "readme");
 
 export type { Mode };
 export const MODES: readonly Mode[] = ["dark", "light"];
-
-export type Button = { slug: string; text: string; width: number; filled: boolean };
-
-export const BUTTONS: readonly Button[] = [
-  { slug: "start", text: "Get started", width: 180, filled: true },
-  { slug: "proof", text: "See the proof", width: 200, filled: false },
-];
 
 /** The skills, grouped by job, in the order the README lists them. */
 export type SkillGroup = { title: string; skills: readonly string[] };
@@ -185,40 +178,10 @@ export const receiptLine = (receipt: Receipt): string => {
   return `- \`${receipt.operation_id}\` · ${receipt.tool} · ${verdict} · ${receipt.latency_ms} ms · ${receipt.guards.ran.length} of ${guardCountFor(receipt.event, receipt.tool)} guards ran`;
 };
 
-const BUTTON_HEIGHT = 48;
-
-export const buttonFile = (slug: string, mode: Mode) => `button-${slug}-${mode}.webp`;
-
 /** Every file this script owns in OUT_DIR, so a test can prove none is missing or orphaned. */
 export function renderedFiles(): string[] {
-  return MODES.flatMap((mode) => [
-    ...BUTTONS.map((button) => buttonFile(button.slug, mode)),
-    ...FIGURES.map((figure) => figureFile(figure, mode)),
-  ]);
+  return MODES.flatMap((mode) => FIGURES.map((figure) => figureFile(figure, mode)));
 }
-
-// ---------------------------------------------------------------------------
-// Colour: read from brand/tokens.json, never typed here.
-// ---------------------------------------------------------------------------
-
-export type Theme = {
-  field: string;
-  ink: string;
-  border: string;
-  buttonInk: string;
-  fill: string;
-};
-
-// Light is the ivory surface, the one light surface the brand names (tokens.json semantic.surface.surface-ivory).
-// `field` is the page a transparent button sits on, so its label and border keep a surface to measure against.
-export const THEMES: Record<Mode, Theme> = {
-  dark: {
-    field: colour("black"), ink: colour("white"), border: colour("gray.base"), buttonInk: colour("black"), fill: colour("green.base"),
-  },
-  light: {
-    field: colour("gray.light3"), ink: colour("black"), border: colour("gray.base"), buttonInk: colour("black"), fill: colour("green.base"),
-  },
-};
 
 // ---------------------------------------------------------------------------
 // Markup
@@ -228,19 +191,9 @@ const FONTS = "https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@92,400
 const SANS = "'Archivo', sans-serif";
 const MONO = "'JetBrains Mono', monospace";
 
-const escapeHtml = (text: string): string => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-
 const page = (body: string, css: string): string => `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="${FONTS}"><style>
 *{box-sizing:border-box;margin:0;padding:0}html,body{background:transparent}em{font-style:normal}
 ${css}</style></head><body>${body}</body></html>`;
-
-function buttonPage(button: Button, theme: Theme): string {
-  const look = button.filled ? `background:${theme.fill};color:${theme.buttonInk}` : `border:1px solid ${theme.border};color:${theme.ink}`;
-  return page(
-    `<div id="asset">${escapeHtml(button.text)}</div>`,
-    `#asset{width:${button.width}px;height:${BUTTON_HEIGHT}px;border-radius:6px;display:flex;align-items:center;justify-content:center;font:700 18px/1 ${SANS};font-stretch:92%;white-space:nowrap;${look}}`,
-  );
-}
 
 function figurePage(figureIndex: number, mode: Mode): string {
   const vars = Object.entries({ ...DIAGRAM_VARS[mode], "--mono": MONO, "--sans": SANS }).map(([name, value]) => `${name}:${value}`).join(";");
@@ -254,14 +207,9 @@ function figurePage(figureIndex: number, mode: Mode): string {
 type Job = { file: string; html: string; families: string[]; isFigure: boolean };
 
 function jobs(): Job[] {
-  return MODES.flatMap((mode) => {
-    const theme = THEMES[mode];
-    const both = ["Archivo", "JetBrains Mono"];
-    return [
-      ...BUTTONS.map((button) => ({ file: buttonFile(button.slug, mode), html: buttonPage(button, theme), families: ["Archivo"], isFigure: false })),
-      ...FIGURES.map((figure, index) => ({ file: figureFile(figure, mode), html: figurePage(index, mode), families: both, isFigure: true })),
-    ];
-  });
+  return MODES.flatMap((mode) =>
+    FIGURES.map((figure, index) => ({ file: figureFile(figure, mode), html: figurePage(index, mode), families: ["Archivo", "JetBrains Mono"], isFigure: true })),
+  );
 }
 
 /** Type and line art stay lossless: a lossy pass would fringe every glyph edge. */

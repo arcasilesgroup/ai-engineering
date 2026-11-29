@@ -4,17 +4,15 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
-  BUTTONS,
-  buttonFile,
   GUARD_LANES,
   guardCountFor,
   guardLaneLine,
+  MODES,
   OUT_DIR,
   receiptLine,
   renderedFiles,
   SAMPLE_RECEIPTS,
   SKILL_GROUPS,
-  THEMES,
   verifyGuardLane,
 } from "../scripts/readme-assets.ts";
 import { TABLE } from "../src/chain/mod.ts";
@@ -80,6 +78,12 @@ describe("README images", () => {
   test("every image carries alt text", () => {
     for (const tag of README.match(/<img\b[^>]*>/g) ?? []) expect(tag, tag).toMatch(/\balt="[^"]+"/);
   });
+
+  test("the only images the README carries are the logo and the five figures", () => {
+    const figures = new Set(MODES.flatMap((mode) => FIGURES.map((figure) => `${README_ASSETS}/${figureFile(figure, mode)}`)));
+    for (const path of referenced()) expect(path === "brand/mark.svg" || figures.has(path), `${path} is an image of text`).toBe(true);
+    expect(referenced()).toContain("brand/mark.svg");
+  });
 });
 
 // WCAG 1.4.5 and 1.3.1: on a phone an image of text shrinks to a few pixels and a heading made of an
@@ -114,10 +118,6 @@ describe("README structure is text a phone can read", () => {
 });
 
 describe("README repeats the assets' words", () => {
-  test("each button's text is the alt text of its image", () => {
-    for (const button of BUTTONS) expect(altFor(`${README_ASSETS}/${buttonFile(button.slug, "light")}`)).toBe(button.text);
-  });
-
   test("each figure's alt text, caption and text version are in the README", () => {
     for (const figure of FIGURES) {
       expect(altFor(`${README_ASSETS}/${figureFile(figure, "light")}`), `alt of figure ${figure.n}`).toBe(figure.alt);
@@ -297,7 +297,12 @@ function inspectMp4(buf: Buffer): {
         .map((piece) => piece.trim())
         .filter((piece) => piece.length > 0);
       expect(quoted.length, `quoted answer of ${lane.input}`).toBeGreaterThan(0);
-      for (const piece of quoted) expect(answer, `${lane.input} quotes "${piece}"`).toContain(piece);
+      let from = 0;
+      for (const piece of quoted) {
+        const at = answer.indexOf(piece, from);
+        expect(at, `${lane.input} quotes "${piece}" after the piece before it`).toBeGreaterThanOrEqual(0);
+        from = at + piece.length;
+      }
     }
     expect(README).toContain('href="src/guards/no-verify.ts"');
     expect(README).toContain('href="src/guards/wrap.ts"');
@@ -365,12 +370,4 @@ describe("the figures stay legible in both modes", () => {
     }
   });
 
-  test("button text and its border clear their contrast floors", () => {
-    for (const mode of ["dark", "light"] as const) {
-      const theme = THEMES[mode];
-      expect(contrast(theme.ink, theme.field), `${mode} outline button text on the page`).toBeGreaterThanOrEqual(4.5);
-      expect(contrast(theme.buttonInk, theme.fill), `${mode} filled button text on fill`).toBeGreaterThanOrEqual(4.5);
-      expect(contrast(theme.border, theme.field), `${mode} outline button border on the page`).toBeGreaterThanOrEqual(3);
-    }
-  });
 });

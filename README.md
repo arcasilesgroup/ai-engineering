@@ -8,7 +8,7 @@
 <b>Turn any repo into a governed workspace.</b><br/>
 The agent can't edit its own rules, and every refusal it gets is saved as a file you can read.
 
-<a href="#get-it"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/button-start-dark.webp"><img src=".github/assets/readme/button-start-light.webp" alt="Get started" width="180"></picture></a>&nbsp;&nbsp;<a href="#measured"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/button-proof-dark.webp"><img src=".github/assets/readme/button-proof-light.webp" alt="See the proof" width="200"></picture></a>
+**[Get started →](#get-it)** · **[See the proof →](#measured)**
 
 <sub>Bun 1.4.4+ · macOS · Linux · Windows · Apache-2.0 · Runs on your machine and calls no model · <!-- host line 1 -->7 of 10 agent hosts enforced and verified on 2026-11-23<!-- end of host line 1 --></sub>
 
@@ -397,7 +397,7 @@ ai-eng doctor
 
 <p align="center">
   <a href=".github/assets/quickstart.mp4"><b>Watch the walkthrough</b></a> · <code>ai-eng 3.3.1</code> · 56.7 s MP4 · no autoplay · burned-in captions
-  <br/><sub>A real terminal walkthrough against <code>ai-eng 3.3.1</code> (56.7 s MP4, no autoplay, burned-in captions): <code>ai-eng init</code> writes the contract, <code>ai-eng doctor</code> fires a live <code>DENY</code> and verifies the chain, <code>ai-eng work</code> reads the lane board, and <code>ai-eng config --add cursor</code> adds a second host. Recorded with <a href=".github/assets/tapes/quickstart.tape"><code>quickstart.tape</code></a> and edited with <a href=".github/assets/tapes/quickstart-video.sh"><code>quickstart-video.sh</code></a>.</sub>
+  <br/><sub>A real terminal walkthrough: <code>ai-eng init</code> writes the contract, <code>ai-eng doctor</code> fires a live <code>DENY</code> and verifies the chain, <code>ai-eng work</code> reads the lane board, and <code>ai-eng config --add cursor</code> adds a second host. Recorded with <a href=".github/assets/tapes/quickstart.tape"><code>quickstart.tape</code></a> and edited with <a href=".github/assets/tapes/quickstart-video.sh"><code>quickstart-video.sh</code></a>.</sub>
 </p>
 
 <details>
