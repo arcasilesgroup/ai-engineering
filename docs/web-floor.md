@@ -10,8 +10,13 @@ The package's own page is the reference: [packages/web-floor/README.md](../packa
 ```bash
 bun run web-floor -- --dir dist                  # every .html below a folder
 bun run web-floor -- --base http://127.0.0.1:4399 --routes / /about --json before.json
+bun run web-floor -- --tokens tokens.json        # the optional DTCG 2025.10 colour check
 bun run web-floor:test                           # the fixture suite, in real Chrome
 ```
+
+A project declares what it measures in `web-floor.config.json` (or `.js`, `.mjs`, `.ts`): the
+base URL and the route list. The engine reads it when the command line names no target, and a
+flag always wins over it.
 
 ## What it is not
 
@@ -32,6 +37,6 @@ and Python repository for a check about the web.
 - In a governed project, through an `a11y` or `web:floor` script the project declares in its
   `package.json` — the same seam as `typecheck`, `lint`, `test` and `arch`. `ai-eng init`
   writes an `a11y` job into the generated gate only for a project that renders in a browser
-  (a UI framework in its manifest, or a `web-floor.config.*`); every other project's CI stays
-  byte for byte what it was. `ai-eng doctor` warns when a frontend project declares neither
-  script.
+  (a UI framework or a static-site generator in its manifest, a Hugo or Jekyll config, or a
+  `web-floor.config.*`); every other project's CI stays byte for byte what it was.
+  `ai-eng doctor` warns when a frontend project declares neither script.

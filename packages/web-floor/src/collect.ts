@@ -86,10 +86,14 @@ export interface LayoutData {
   readonly clipped: readonly ClippedRow[];
   readonly links: readonly LinkRow[];
   readonly ids: readonly string[];
+  /** Every colour the page declares, as `#rrggbb`, or empty unless it was asked for. */
+  readonly colours: readonly string[];
 }
 
 export interface CollectSettings {
   readonly targetSize: number;
+  /** Whether to gather the page's own palette for the token check. */
+  readonly colours: boolean;
 }
 
 /** A ceiling on the pairwise overlap scan: a pathological page must not hang the run. */
@@ -282,12 +286,10 @@ const COLLECT = (settings: CollectSettings): LayoutData => {
   const controls = "a[href],button,summary,[role=button],input,select,textarea,label[for]";
   for (const element of document.querySelectorAll(controls)) {
     if (!isShown(element)) continue;
-    // WCAG 2.5.8 exempts a target inline in a sentence: its size is the line of words
-    // around it. A block, flex or inline-block control is its own target and is measured.
-    if (getComputedStyle(element).display === "inline") continue;
     const box = element.getBoundingClientRect();
     let width = box.width;
     let height = box.height;
+    let stretched = false;
     // A stretched link owns its positioned ancestor: the ::after covers the card, so
     // the finger target is the card even though the anchor itself is one line of text.
     for (const pseudo of ["::after", "::before"]) {
@@ -297,12 +299,16 @@ const COLLECT = (settings: CollectSettings): LayoutData => {
       let ancestor = element.parentElement;
       while (ancestor && getComputedStyle(ancestor).position === "static") ancestor = ancestor.parentElement;
       if (!ancestor) continue;
+      stretched = true;
       const ancestorBox = ancestor.getBoundingClientRect();
       if (ancestorBox.width >= width && ancestorBox.height >= height) {
         width = ancestorBox.width;
         height = ancestorBox.height;
       }
     }
+    // WCAG 2.5.8 exempts a target inline in a sentence: its size is the line of words
+    // around it. A target stretched over a box is not in a sentence, inline or not.
+    if (!stretched && getComputedStyle(element).display === "inline") continue;
     if (width >= settings.targetSize && height >= settings.targetSize) continue;
     smallTargets.push({
       selector: labelOf(element),
@@ -400,6 +406,32 @@ const COLLECT = (settings: CollectSettings): LayoutData => {
     if (hidden > 1) clipped.push({ selector: labelOf(element), hidden, visible: element.clientWidth });
   }
 
+  /* declared colours ----------------------------------------------------- */
+  // Only when a tokens file is configured: the palette the page declares, as the
+  // browser resolved it, so a colour outside the tokens can be named exactly.
+  const colours: string[] = [];
+  if (settings.colours) {
+    const seen = new Set<string>();
+    const keep = (value: string): void => {
+      const [red, green, blue, alpha] = toRgba(value);
+      if (alpha === 0) return;
+      const hex = `#${[red, green, blue].map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
+      if (seen.has(hex)) return;
+      seen.add(hex);
+      colours.push(hex);
+    };
+    for (const element of walkedElements) {
+      if (isDecorative(element) || !isShown(element)) continue;
+      const style = getComputedStyle(element);
+      keep(style.color);
+      keep(style.backgroundColor);
+      keep(style.borderTopColor);
+      keep(style.borderRightColor);
+      keep(style.borderBottomColor);
+      keep(style.borderLeftColor);
+    }
+  }
+
   /* links and anchors ----------------------------------------------------- */
   // Only what the browser itself resolved: a fragment is checked against this page,
   // and the caller checks a page link against the pages it was asked to measure.
@@ -430,6 +462,7 @@ const COLLECT = (settings: CollectSettings): LayoutData => {
     clipped,
     links,
     ids,
+    colours,
   };
 };
 

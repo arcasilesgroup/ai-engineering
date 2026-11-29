@@ -201,6 +201,22 @@ describe("the a11y job lands only in a frontend project's gate", () => {
     expect(isFrontendProject(root)).toBe(true);
     expect(jobsOf("github-actions", gateOf("github-actions", root))).toContain("a11y");
   });
+
+  test("the rendering stacks and static-site configs named for the gate are frontends too", () => {
+    for (const name of ["@docusaurus/core", "vitepress", "@11ty/eleventy", "astro", "nuxt", "@sveltejs/kit"]) {
+      const root = project({ dependencies: { [name]: "1.0.0" } });
+      expect(jobsOf("github-actions", gateOf("github-actions", root)), name).toContain("a11y");
+    }
+    for (const file of ["hugo.toml", "hugo.yaml", "hugo.json", "_config.yml"]) {
+      const root = project(null);
+      writeFileSync(join(root, file), "");
+      expect(jobsOf("github-actions", gateOf("github-actions", root)), file).toContain("a11y");
+    }
+    // A generic config.toml is not a site: a server-side project must not get a browser job.
+    const plain = project({ dependencies: { express: "4.21.2" } });
+    writeFileSync(join(plain, "config.toml"), "");
+    expect(jobsOf("github-actions", gateOf("github-actions", plain))).not.toContain("a11y");
+  });
 });
 
 // The fix is only a fix if the release runs it. The command comes from the changesets/action

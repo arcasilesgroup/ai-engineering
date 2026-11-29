@@ -1,7 +1,8 @@
 # @arcasiles/web-floor
 
 The web quality floor: a deterministic engine that measures a rendered page and reports what
-it measured. No model, no network, no telemetry, no opinion about your design.
+it measured. No model, no telemetry, no opinion about your design; the only requests it makes
+are the pages it measures and the same-origin links on them.
 
 ```bash
 # every .html below a folder, opened as files
@@ -9,6 +10,10 @@ bun packages/web-floor/src/cli.ts --dir dist
 
 # a running build: one route per page
 bun packages/web-floor/src/cli.ts --base http://127.0.0.1:4399 --routes / /about /pricing
+
+# the project's own declaration, read when no --dir or --base is given
+cat web-floor.config.json   # { "base": "http://127.0.0.1:4399/", "routes": ["/", "/about"] }
+bun packages/web-floor/src/cli.ts --tokens tokens.json
 ```
 
 Exit codes: `0` no finding, `1` one or more findings, `2` a usage error or a page that would
@@ -20,17 +25,19 @@ floor it missed.
 | Pass | What it measures | Floor |
 |---|---|---|
 | `contrast` | text against the ground actually painted behind it, sampled from a screenshot taken with the glyphs made transparent | WCAG 2.2 AA: 4.5:1, or 3:1 when large (`--aaa` asks 7:1) |
-| `links` | every same-origin page link and fragment, resolved against the pages this run measures; another origin is never fetched | every same-origin page link lands on a measured page, and every fragment on an id that page carries |
+| `links` | every same-origin page link, asked for the answer it gives, plus every fragment; another origin is never fetched | no HTTP 4xx or 5xx, no missing file, and every fragment on an id the page carries |
 | `overlap` | glyph rectangles of one run printed over another's | none: any shared paper is a finding |
 | `touch-target` | the box a finger actually gets, stretched links included, inline text links exempt | WCAG 2.5.8: 24×24 CSS px (`--target`) |
 | `alignment` | like containers in one row, by where their first ink starts relative to their own top edge | 1px of tolerance across a row |
 | `reflow` | sideways scroll at 320px, with and without WCAG 1.4.12 text spacing; horizontal clipping under `overflow: hidden` | none: a document that scrolls sideways is a finding |
+| `tokens` | the colours the page declares, when `--tokens` names a DTCG 2025.10 file; the pass is off without one | every colour the page paints is in the tokens file |
 | `vitals` | cumulative layout shift for the load; largest contentful paint reported, never gated | CLS 0 |
 | `axe` | axe-core's WCAG 2.0, 2.1 and 2.2 A and AA rules, at every width and again in forced colours | axe's own thresholds |
 
 `--checks` selects passes; `--widths` defaults to `320 390 820 1440`; `--json out.json` writes
 every finding plus the position of every run of text, so `--baseline before.json` can say how
-many runs moved since.
+many runs moved since. `web-floor.config.json` (or `.js`, `.mjs`, `.ts`) supplies the base URL
+and the route list when no target is given; a flag always wins over it.
 
 ## Why the measurements are these measurements
 
@@ -66,8 +73,9 @@ bun run web-floor:test     # from the repository root
 ```
 
 The suite measures one sound fixture page and one page per defect — a misaligned row, a small
-touch target, low contrast, overlapping text, a layout shift, an image with no alt, a broken
-fragment and a link to a page the run does not measure — through the package's own interface
+touch target, an inline anchor stretched over a small chip, low contrast, overlapping text, a
+layout shift, an image with no alt, a broken fragment, a link to a file that is not there, an
+HTTP 404, and a colour the token file does not define — through the package's own interface
 in a real browser. Each defect page is the sound page with exactly one edit, so a passing run
 proves the defect fires and that nothing else fired with it. Not part of `bun test`: that
 suite has to pass on a machine with no Chrome.

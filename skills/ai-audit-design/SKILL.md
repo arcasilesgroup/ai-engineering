@@ -26,8 +26,9 @@ Serve the **built** output and point the floor at it. A dev server with hot relo
    ```
 
    `web-floor` is a script in the project's `package.json`, backed by the `@arcasiles/web-floor`
-   package. A repository without that script has no floor: say so and stop, rather than
-   measuring by hand and calling the result evidence.
+   package. A project that declares `web-floor.config.*` needs no target flags: the config
+   carries the base URL and the routes. A repository without that script has no floor: say so
+   and stop, rather than measuring by hand and calling the result evidence.
 
 2. Judge every finding against the code beside it. [reading.md](references/reading.md) names
    the shapes that look like defects and are not; a report that lists them next to the real
@@ -64,9 +65,14 @@ differing across a row.
 spacing; and horizontal clipping under `overflow: hidden`, which never makes a document
 scroll and so hides from the sideways check.
 
-**links** — every same-origin page link, resolved against the pages this run measures, and
-every fragment, resolved against the ids of the page it names. Another origin is never
-fetched: the floor measures what it was given, and an external link is not its business.
+**links** — every same-origin page link, asked for the answer it gives (an HTTP 4xx or 5xx,
+a missing file and no answer at all are findings), plus every fragment, resolved against the
+ids of the page it names. Another origin is never fetched: the floor measures what it was
+given, and an external link is not its business.
+
+**tokens** — the colours the page declares, when `--tokens` names a DTCG 2025.10 file. The
+pass is off without one; with one, every colour the page paints that the file does not define
+is a finding, named by its `#rrggbb`.
 
 **vitals** — cumulative layout shift for the load, and the one Core Web Vital a shared runner
 measures the same way twice. LCP is printed and never gated: a runner's CPU jitter makes a

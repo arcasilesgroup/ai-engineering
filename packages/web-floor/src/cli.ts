@@ -8,7 +8,9 @@
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { extname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { readFloorConfig } from "./config.ts";
 import { runFloor } from "./floor.ts";
+import { readTokenColours } from "./tokens.ts";
 import {
   CHECKS,
   CHECK_SUMMARY,
@@ -30,6 +32,7 @@ interface Cli {
   level: "aa" | "aaa";
   json: string | null;
   baseline: string | null;
+  tokens: string | null;
   quiet: boolean;
   help: boolean;
 }
@@ -52,11 +55,15 @@ Options
   --aaa                hold text to AAA (7:1, or 4.5:1 when large) instead of AA
   --json <path>        write every finding and text anchor as JSON
   --baseline <path>    after the run, say how many text runs moved since that JSON was written
+  --tokens <path>      a DTCG 2025.10 tokens file; every other colour on the page is a finding
   --quiet              print only the findings and the summary
   --help               this page
 
 Checks
 ${CHECKS.map((check) => `  ${check.padEnd(13)} ${CHECK_SUMMARY[check]}`).join("\n")}
+
+Without --dir or --base, a web-floor.config.* in the working directory supplies the base URL
+and the routes; a flag always wins over it.
 
 Exit codes: 0 no finding · 1 one or more findings · 2 usage error or a page that would not open`;
 
@@ -76,10 +83,11 @@ function parse(argv: readonly string[]): Cli {
     level: "aa",
     json: null,
     baseline: null,
+    tokens: null,
     quiet: false,
     help: false,
   };
-  const scalar = new Set(["dir", "base", "target", "json", "baseline"]);
+  const scalar = new Set(["dir", "base", "target", "json", "baseline", "tokens"]);
   const lists = new Set(["routes", "widths", "checks"]);
   let pending: { name: string; values: string[] } | null = null;
 
@@ -93,6 +101,7 @@ function parse(argv: readonly string[]): Cli {
     else if (flag.name === "base") cli.base = flag.values[0] ?? null;
     else if (flag.name === "json") cli.json = flag.values[0] ?? null;
     else if (flag.name === "baseline") cli.baseline = flag.values[0] ?? null;
+    else if (flag.name === "tokens") cli.tokens = flag.values[0] ?? null;
   };
 
   for (const argument of argv) {
@@ -209,6 +218,11 @@ async function main(): Promise<number> {
     process.stdout.write(`${USAGE}\n`);
     return 0;
   }
+  const config = await readFloorConfig(process.cwd());
+  if (cli.dir === null && cli.base === null && config !== null) {
+    if (config.base !== undefined) cli.base = config.base;
+    if (config.routes !== undefined && cli.routes.length === 0) cli.routes = config.routes;
+  }
   validate(cli);
   const targets = cli.dir === null ? routesOf(cli) : pagesIn(cli.dir);
   const result = await runFloor({
@@ -217,6 +231,7 @@ async function main(): Promise<number> {
     checks: cli.checks,
     targetSize: cli.target,
     contrastLevel: cli.level,
+    tokens: cli.tokens === null ? null : readTokenColours(cli.tokens),
     onPage: (report) => printPage(report, cli.quiet),
   });
 

@@ -105,10 +105,12 @@ function manifestOf(root: string): Record<string, unknown> {
   }
 }
 
-/** The packages that put a page in a browser. A project that declares one is a frontend. */
+/** The packages that put a page in a browser: UI frameworks and static-site generators. */
 const FRONTEND_PACKAGES = new Set([
+  "@11ty/eleventy",
   "@angular/core",
   "@builder.io/qwik",
+  "@docusaurus/core",
   "@remix-run/react",
   "@sveltejs/kit",
   "astro",
@@ -121,17 +123,21 @@ const FRONTEND_PACKAGES = new Set([
   "react-dom",
   "solid-js",
   "svelte",
+  "vitepress",
   "vue",
 ]);
 
-/** A project that renders in a browser: a UI framework in its manifest, or the floor's
- *  own config — the file that declares the routes and viewports it measures. */
+/** A static site's own config, in the root where Hugo and Jekyll read it. */
+const STATIC_SITE_FILES = new Set(["hugo.toml", "hugo.yaml", "hugo.json", "_config.yml"]);
+
+/** A project that renders in a browser: a rendering stack in its manifest, a static site's
+ *  config, or the floor's own config — the file that declares the routes it measures. */
 export function isFrontendProject(root: string = repoTemplateRoot()): boolean {
   const manifest = manifestOf(root);
   const declared = ["dependencies", "devDependencies"].flatMap((field) => Object.keys(objectAt(manifest[field])));
   if (declared.some((name) => FRONTEND_PACKAGES.has(name))) return true;
   try {
-    return readdirSync(root).some((name) => name.startsWith("web-floor.config."));
+    return readdirSync(root).some((name) => name.startsWith("web-floor.config.") || STATIC_SITE_FILES.has(name));
   } catch {
     return false;
   }

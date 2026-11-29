@@ -22,14 +22,21 @@ export function overlapFindings(data: LayoutData, where: Where): Finding[] {
 
 /** A URL without the parts that do not name a page: the query, the fragment, the
  *  trailing slash, and the `index.html` that sits in the directory it names. */
-export function pageKey(url: string): string {
+function pageKey(url: string): string {
   const parsed = new URL(url);
   const path = parsed.pathname.replace(/\/index\.html?$/i, "/").replace(/\/+$/, "");
   return `${parsed.origin}${path}`;
 }
 
+/** A URL without the fragment: what actually gets requested. */
+export function withoutFragment(url: string): string {
+  const parsed = new URL(url);
+  parsed.hash = "";
+  return parsed.href;
+}
+
 /** A link that names a page rather than an asset, and that the floor can resolve. */
-function isPageLink(target: URL): boolean {
+export function isPageLink(target: URL): boolean {
   if (!/^(?:https?|file):$/.test(target.protocol)) return false;
   const name = target.pathname.slice(target.pathname.lastIndexOf("/") + 1);
   return name === "" || !name.includes(".") || /\.html?$/i.test(name);
@@ -46,11 +53,16 @@ function hashNames(hash: string): string[] {
 }
 
 /**
- * Broken links: a same-origin page link that lands on no page this run measures, and a
- * fragment no element on the page carries. Another origin is never fetched — the floor
- * measures the pages it was given, and nothing else.
+ * Broken links: a same-origin page link whose target does not answer (an HTTP 4xx or 5xx,
+ * a file that is not on disk, or no answer at all), and a fragment no element on the page
+ * carries. Another origin is never fetched — the floor measures the pages it was given,
+ * and nothing else.
  */
-export function linkFindings(data: LayoutData, audited: ReadonlySet<string>, where: Where): Finding[] {
+export function linkFindings(
+  data: LayoutData,
+  answers: ReadonlyMap<string, number | null>,
+  where: Where,
+): Finding[] {
   const findings: Finding[] = [];
   const here = new URL(data.url);
   const own = pageKey(data.url);
@@ -63,17 +75,29 @@ export function linkFindings(data: LayoutData, audited: ReadonlySet<string>, whe
       continue;
     }
     if (!isPageLink(target) || target.origin !== here.origin) continue;
-    const key = pageKey(link.url);
-    if (key !== own && !audited.has(key)) {
+    const answer = answers.get(withoutFragment(link.url));
+    if (answer === null) {
       findings.push({
         check: "links",
         page: where.page,
         width: where.width,
-        message: `${link.selector} links to "${link.href}", which is not one of the pages this run measures`,
+        message: `${link.selector} links to "${link.href}", which did not answer`,
       });
       continue;
     }
-    if (key === own && target.hash.length > 1 && !hashNames(target.hash).some((name) => anchors.has(name))) {
+    if (typeof answer === "number" && answer >= 400) {
+      findings.push({
+        check: "links",
+        page: where.page,
+        width: where.width,
+        message:
+          target.protocol === "file:"
+            ? `${link.selector} links to "${link.href}", which is not a file on disk`
+            : `${link.selector} links to "${link.href}", which answered HTTP ${answer}`,
+      });
+      continue;
+    }
+    if (pageKey(link.url) === own && target.hash.length > 1 && !hashNames(target.hash).some((name) => anchors.has(name))) {
       findings.push({
         check: "links",
         page: where.page,
@@ -83,6 +107,18 @@ export function linkFindings(data: LayoutData, audited: ReadonlySet<string>, whe
     }
   }
   return findings;
+}
+
+/** Colours the page paints that the token file does not define. */
+export function tokenFindings(colours: readonly string[], tokens: ReadonlySet<string>, where: Where): Finding[] {
+  return colours
+    .filter((colour) => !tokens.has(colour))
+    .map((colour) => ({
+      check: "tokens" as const,
+      page: where.page,
+      width: where.width,
+      message: `${colour} is painted on the page and is not in the tokens file`,
+    }));
 }
 
 /** Controls a finger cannot hit, named with the box it actually got. */

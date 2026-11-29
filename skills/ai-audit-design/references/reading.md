@@ -29,10 +29,10 @@ the reader saw it. The fix is a `font-display` and a size-adjusted fallback, not
 pass already skips, and nothing else. A 20px icon in a row of 20px icons is a real finding
 even when it looks tidy.
 
-**A link to a page the run was not asked to measure.** The floor never crawls: a same-origin
-link that lands on no page in the route list is reported, because the route list is the site
-it was asked to prove. If the page exists, name it in `web-floor.config.*`; if it does not,
-the link is broken.
+**A link whose server answers 405 to a HEAD request.** The pass asks the target for its
+status; a server that does not allow HEAD is re-asked with GET, and a link that still answers
+4xx or 5xx is a real finding: a person cannot reach it either. A redirect is read as the
+answer it is, never followed off the origin.
 
 ## The shapes that are almost always real
 

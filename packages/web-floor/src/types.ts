@@ -3,16 +3,17 @@
 // the orchestrator and the tests cannot drift apart on the shape they exchange.
 
 /** One deterministic pass. A pass measures; it never judges whether a page is good. */
-export type CheckName = "alignment" | "axe" | "contrast" | "links" | "overlap" | "reflow" | "touch-target" | "vitals";
+export type CheckName = "alignment" | "axe" | "contrast" | "links" | "overlap" | "reflow" | "tokens" | "touch-target" | "vitals";
 
-export const CHECKS: readonly CheckName[] = ["alignment", "contrast", "links", "overlap", "touch-target", "reflow", "vitals", "axe"];
+export const CHECKS: readonly CheckName[] = ["alignment", "contrast", "links", "overlap", "tokens", "touch-target", "reflow", "vitals", "axe"];
 
 /** One line per pass, for `--help`: what it measures, never what it prefers. */
 export const CHECK_SUMMARY: Readonly<Record<CheckName, string>> = {
   alignment: "containers in one row start reading on the same line",
   contrast: "text against the ground actually painted behind it, sampled from a screenshot",
-  links: "same-origin links that land on no measured page, and anchors no element carries",
+  links: "same-origin links that answer 4xx or 5xx, and anchors no element carries",
   overlap: "glyph rectangles of one element printed over another's",
+  tokens: "colours painted on the page that the DTCG tokens file does not define",
   "touch-target": "controls smaller than the WCAG 2.5.8 minimum",
   reflow: "sideways scroll at 320px, with and without text spacing, and text clipped under overflow",
   vitals: "cumulative layout shift, the one Core Web Vital a shared runner measures the same way twice",
@@ -67,6 +68,9 @@ export interface FloorOptions {
   readonly targetSize?: number;
   /** AA is the floor; AAA is a stricter reading of the same measurement. */
   readonly contrastLevel?: "aa" | "aaa";
+  /** The colours a DTCG 2025.10 tokens file defines, as `#rrggbb`. Absent or null turns the
+   *  token pass off; an empty list reports every colour the page paints. */
+  readonly tokens?: readonly string[] | null;
   /** Called once per page and width as it finishes, so a long run shows progress. */
   readonly onPage?: (report: PageReport) => void;
 }

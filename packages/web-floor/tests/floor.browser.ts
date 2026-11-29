@@ -51,6 +51,7 @@ function soundPage(): string {
 <main id="top">
   <h1>Reading the floor</h1>
   <p class="lead">A stylesheet is a claim. The painted pixel is the evidence.</p>
+  <p>Read <a href="#top">the method</a> before the numbers.</p>
   <div class="cards">
     <article class="card"><h2>First</h2><p>One measurement.</p></article>
     <article class="card"><h2>Second</h2><p>Another measurement.</p></article>
@@ -72,6 +73,17 @@ const DEFECTS: Readonly<Record<string, { edit: (page: string) => string; check: 
   "target.html": {
     edit: (page) =>
       page.replace('<div class="actions">', '<div class="actions"><button type="button" style="padding: 0; font-size: 10px">x</button>'),
+    check: "touch-target",
+  },
+  "stretched.html": {
+    // An inline anchor whose ::after stretches over a 20px chip: the chip is the target.
+    edit: (page) =>
+      page
+        .replace("</style>", '  .stretch::after { content: ""; position: absolute; top: 0; left: 0; }\n</style>')
+        .replace(
+          '<div class="actions">',
+          '<div class="actions"><div style="position: relative; display: inline-block; width: 20px; height: 20px"><a class="stretch" href="#top">x</a></div>',
+        ),
     check: "touch-target",
   },
   "contrast.html": {
@@ -115,6 +127,26 @@ function tallPage(): string {
     "</main>",
     '<p style="position: absolute; top: 890px; left: 24px; margin: 0; background: #ffffff">Straddling the band</p>\n</main>',
   );
+}
+
+/** A page whose palette is known: white ground, dark ink, one brand colour. */
+const TOKENS_PAGE = `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><style>body { margin: 0; background: #ffffff; color: #1a1a1a; } .brand { color: #123456; }</style></head>
+<body><p class="brand">Brand</p></body>
+</html>`;
+
+/** A real server over one route table, so a 4xx is decided by HTTP and not by a fixture. */
+function serveSite(files: Readonly<Record<string, string>>): { url: string; stop: () => void } {
+  const server = Bun.serve({
+    port: 0,
+    fetch(request) {
+      const body = files[new URL(request.url).pathname];
+      if (body === undefined) return new Response("not found", { status: 404 });
+      return new Response(body, { headers: { "content-type": "text/html" } });
+    },
+  });
+  return { url: `http://127.0.0.1:${server.port}`, stop: () => server.stop(true) };
 }
 
 const AXE_DEFECT = {
@@ -191,6 +223,54 @@ describe("a page measured across a band boundary", () => {
   }, 180_000);
 });
 
+describe("same-origin links", () => {
+  test("a link that answers 4xx is reported with the status the server gave", async () => {
+    const site = serveSite({ "/": soundPage().replace("</main>", '<p><a href="/missing">Gone</a></p>\n</main>') });
+    try {
+      const result = await runFloor({ targets: [{ label: "/", url: `${site.url}/` }], widths: [390], checks: ["links"] });
+      expect(result.findings.map((finding) => finding.message).join("\n")).toContain("answered HTTP 404");
+    } finally {
+      site.stop();
+    }
+  }, 60_000);
+
+  test("a link that answers 200 is not reported, and another origin is never fetched", async () => {
+    const site = serveSite({
+      "/": soundPage().replace("</main>", '<p><a href="/about">About</a> <a href="https://example.com/">Away</a></p>\n</main>'),
+      "/about": soundPage(),
+    });
+    try {
+      const result = await runFloor({ targets: [{ label: "/", url: `${site.url}/` }], widths: [390], checks: ["links"] });
+      expect(result.findings).toEqual([]);
+    } finally {
+      site.stop();
+    }
+  }, 60_000);
+});
+
+describe("the optional DTCG token check", () => {
+  test("runs only when a tokens file is configured, and names the colour it does not define", async () => {
+    writeFileSync(join(root, "tokens.html"), TOKENS_PAGE);
+    const off = await runFloor({ targets: [target("tokens.html")], widths: [390], checks: ["tokens"] });
+    expect(off.findings).toEqual([]);
+    const on = await runFloor({ targets: [target("tokens.html")], widths: [390], checks: ["tokens"], tokens: ["#ffffff", "#1a1a1a"] });
+    const messages = on.findings.map((finding) => finding.message).join("\n");
+    expect(messages).toContain("#123456");
+    expect(messages).not.toContain("#ffffff");
+  }, 60_000);
+
+  test("a token list that covers the page reports nothing", async () => {
+    writeFileSync(join(root, "tokens.html"), TOKENS_PAGE);
+    const covered = await runFloor({
+      targets: [target("tokens.html")],
+      widths: [390],
+      checks: ["tokens"],
+      tokens: ["#ffffff", "#1a1a1a", "#123456"],
+    });
+    expect(covered.findings).toEqual([]);
+  }, 60_000);
+});
+
 describe("what each finding says", () => {
   test("misalignment names both containers and the gap between them", () => {
     const [finding] = broken.get("misaligned.html") ?? [];
@@ -202,6 +282,11 @@ describe("what each finding says", () => {
   test("a touch target names the box it got and the floor it missed", () => {
     const [finding] = broken.get("target.html") ?? [];
     expect(finding?.message).toMatch(/measures \d+(\.\d)?×\d+(\.\d)?px; the floor is 24×24px/);
+  });
+
+  test("a stretched link is measured as the chip it covers, not as the words in the sentence", () => {
+    const [finding] = broken.get("stretched.html") ?? [];
+    expect(finding?.message).toMatch(/measures 20×20px/);
   });
 
   test("contrast reports the measured ratio, both colours and the floor", () => {
@@ -231,10 +316,10 @@ describe("what each finding says", () => {
     expect(finding?.message).toContain("no element on this page carries that anchor");
   });
 
-  test("a link to a page the run does not measure names the link and the page", () => {
+  test("a link to a file that is not there names the link and the target", () => {
     const [finding] = broken.get("link.html") ?? [];
     expect(finding?.message).toContain('links to "missing.html"');
-    expect(finding?.message).toContain("which is not one of the pages this run measures");
+    expect(finding?.message).toContain("which is not a file on disk");
   });
 
   test("every accessibility finding names the rule and the node", () => {
@@ -245,9 +330,24 @@ describe("what each finding says", () => {
 });
 
 describe("the command line", () => {
-  function cli(...args: string[]): { status: number | null; stdout: string; stderr: string } {
-    const result = spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8" });
+  function cliIn(directory: string, ...args: string[]): { status: number | null; stdout: string; stderr: string } {
+    const result = spawnSync(process.execPath, [CLI, ...args], { cwd: directory, encoding: "utf8" });
     return { status: result.status, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
+  }
+
+  function cli(...args: string[]): { status: number | null; stdout: string; stderr: string } {
+    return cliIn(process.cwd(), ...args);
+  }
+
+  /** The same command without blocking this process: a fixture server here has to answer. */
+  async function cliAsync(directory: string, ...args: string[]): Promise<{ status: number; stdout: string; stderr: string }> {
+    const child = Bun.spawn([process.execPath, CLI, ...args], { cwd: directory, stdout: "pipe", stderr: "pipe" });
+    const [stdout, stderr, status] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ]);
+    return { status, stdout, stderr };
   }
 
   test("a page that breaks a floor exits 1 and prints the finding", () => {
@@ -268,6 +368,42 @@ describe("the command line", () => {
       rmSync(one, { recursive: true, force: true });
     }
   }, 180_000);
+
+  test("--tokens reads a DTCG file and reports a colour it does not define", () => {
+    const one = mkdtempSync(join(tmpdir(), "web-floor-tokens-"));
+    try {
+      writeFileSync(join(one, "page.html"), TOKENS_PAGE);
+      writeFileSync(
+        join(one, "tokens.json"),
+        JSON.stringify({
+          color: {
+            white: { $type: "color", $value: { colorSpace: "srgb", components: [1, 1, 1], hex: "#ffffff" } },
+            ink: { $type: "color", $value: { colorSpace: "srgb", components: [0.1019607843, 0.1019607843, 0.1019607843] } },
+          },
+        }),
+      );
+      const run = cli("--dir", one, "--checks", "tokens", "--widths", "390", "--tokens", join(one, "tokens.json"));
+      expect(run.status).toBe(1);
+      expect(run.stdout).toContain("#123456");
+      expect(run.stdout).not.toContain("#ffffff");
+    } finally {
+      rmSync(one, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  test("web-floor.config.json supplies the base URL and the routes when no target is given", async () => {
+    const site = serveSite({ "/": soundPage() });
+    const one = mkdtempSync(join(tmpdir(), "web-floor-config-"));
+    try {
+      writeFileSync(join(one, "web-floor.config.json"), JSON.stringify({ base: `${site.url}/`, routes: ["/"] }));
+      const run = await cliAsync(one, "--widths", "390", "--checks", "links");
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.stdout).toContain("ok   / @390px");
+    } finally {
+      rmSync(one, { recursive: true, force: true });
+      site.stop();
+    }
+  }, 60_000);
 
   test("--help lists every pass and explains the exit codes", () => {
     const run = cli("--help");

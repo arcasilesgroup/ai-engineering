@@ -8,7 +8,8 @@ import { axeSource, openBrowser } from "./browser.ts";
 import { collectLayout, type LayoutData, type RunRow } from "./collect.ts";
 import { contrastFindings } from "./contrast.ts";
 import { decodePng } from "./png.ts";
-import { alignmentFindings, linkFindings, overlapFindings, pageKey, reflowFindings, targetFindings } from "./rules.ts";
+import { resolveLinks } from "./links.ts";
+import { alignmentFindings, linkFindings, overlapFindings, reflowFindings, targetFindings, tokenFindings } from "./rules.ts";
 import {
   CHECKS,
   DEFAULT_TARGET_SIZE,
@@ -42,8 +43,8 @@ interface Settings {
   readonly targetSize: number;
   readonly contrastLevel: "aa" | "aaa";
   readonly axe: string | null;
-  /** The pages this run measures: a same-origin link to anything else is broken. */
-  readonly audited: ReadonlySet<string>;
+  /** The colours the tokens file defines, or null when no file is configured. */
+  readonly tokenColours: ReadonlySet<string> | null;
 }
 
 function anchors(data: LayoutData): TextAnchor[] {
@@ -186,12 +187,20 @@ async function measurePage(browser: Browser, target: FloorTarget, width: number,
     const vitals = await readVitals(page);
     await walk(page);
 
-    const data = await page.evaluate(collectLayout, { targetSize: settings.targetSize });
+    const data = await page.evaluate(collectLayout, {
+      targetSize: settings.targetSize,
+      colours: settings.tokenColours !== null,
+    });
     const findings: Finding[] = [];
     if (settings.checks.has("overlap")) findings.push(...overlapFindings(data, where));
     if (settings.checks.has("touch-target")) findings.push(...targetFindings(data, where, settings.targetSize));
     if (settings.checks.has("alignment")) findings.push(...alignmentFindings(data, where));
-    if (settings.checks.has("links")) findings.push(...linkFindings(data, settings.audited, where));
+    if (settings.checks.has("tokens") && settings.tokenColours !== null) {
+      findings.push(...tokenFindings(data.colours, settings.tokenColours, where));
+    }
+    if (settings.checks.has("links")) {
+      findings.push(...linkFindings(data, await resolveLinks(data.links, data.url), where));
+    }
     if (settings.checks.has("vitals")) findings.push(...vitalsFindings(vitals, where));
     if (settings.checks.has("axe") && settings.axe) {
       findings.push(...(await axeFindings(page, settings.axe, { ...where, forcedColours: false })));
@@ -218,7 +227,7 @@ async function measureReflow(browser: Browser, target: FloorTarget, settings: Se
     // The collector measures everything in one pass; the reflow check reads only what it
     // found clipped, and pays for the rest rather than growing a second collector to keep
     // in step with the first.
-    const data = await page.evaluate(collectLayout, { targetSize: settings.targetSize });
+    const data = await page.evaluate(collectLayout, { targetSize: settings.targetSize, colours: false });
     await page.addStyleTag({ content: TEXT_SPACING });
     const scrollsWithTextSpacing = await page.evaluate(
       () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
@@ -244,7 +253,10 @@ export async function runFloor(options: FloorOptions): Promise<FloorResult> {
     targetSize: options.targetSize ?? DEFAULT_TARGET_SIZE,
     contrastLevel: options.contrastLevel ?? "aa",
     axe: checks.has("axe") ? axeSource() : null,
-    audited: new Set(options.targets.map((target) => pageKey(target.url))),
+    tokenColours:
+      options.tokens === undefined || options.tokens === null
+        ? null
+        : new Set(options.tokens.map((colour) => colour.toLowerCase())),
   };
   if (options.targets.length === 0) throw new Error("no page to measure");
   if (options.widths.length === 0) throw new Error("no width to measure at");
