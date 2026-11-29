@@ -156,10 +156,20 @@ export function denialReason(requiredMode: string, allowedMode: string, needs: r
   );
 }
 
-/** A word or path as the refusal quotes it: short enough to read on one line, and never the
- *  reader's own placeholder — a cause names words a person could have typed. */
-function quoted(text: string): string {
-  const trimmed = text.trim().replaceAll(SUBSTITUTION, "$(…)").replaceAll(/\s+/g, " ");
+/** The snippet as the person spelled it: the classifier judges a lowercased command, so the
+ *  same words in the command as typed are what a cause quotes. A snippet the typed command
+ *  does not hold — an expansion the reader filled in — stays as judged. */
+function asTyped(text: string, typed: string): string {
+  const needle = text.trim();
+  const at = needle.length === 0 ? -1 : typed.toLowerCase().indexOf(needle);
+  return at < 0 ? text : typed.slice(at, at + needle.length);
+}
+
+/** A word or path as the refusal quotes it: short enough to read on one line, spelled the way
+ *  the person typed it, and never the reader's own placeholder — a cause names words a person
+ *  could have typed. */
+function quoted(text: string, typed: string): string {
+  const trimmed = asTyped(text, typed).trim().replaceAll(SUBSTITUTION, "$(…)").replaceAll(/\s+/g, " ");
   return `\`${trimmed.length > MAX_QUOTED_CHARS ? `${trimmed.slice(0, MAX_QUOTED_CHARS - 1)}…` : trimmed}\``;
 }
 
@@ -257,7 +267,7 @@ const SCOPE_PATH_WORDS: Record<number, string> = {
   [SCOPE_WORKSPACE]: "counts as a workspace path",
 };
 
-function addPath(mask: Mask, rawPath: string, permissions: number, cwd: string): void {
+function addPath(mask: Mask, rawPath: string, permissions: number, cwd: string, typed: string): void {
   const resolved = resolvePath(rawPath, cwd);
   if (resolved.length === 0 || isTempPath(resolved) || resolved === "/dev/null" || resolved.startsWith("&")) {
     return;
@@ -271,7 +281,7 @@ function addPath(mask: Mask, rawPath: string, permissions: number, cwd: string):
         : RE_EXTERNAL_PATH.test(resolved) || resolved.includes("..") || RE_WIN32_ROOT.test(resolved)
           ? SCOPE_EXTERNAL
           : SCOPE_WORKSPACE;
-  addMode(mask, scope, permissions, `${quoted(rawPath)} ${SCOPE_PATH_WORDS[scope]}`);
+  addMode(mask, scope, permissions, `${quoted(rawPath, typed)} ${SCOPE_PATH_WORDS[scope]}`);
 }
 
 const NETWORK_READ = (segment: string): boolean =>
@@ -434,7 +444,7 @@ function commandLead(written: string): string {
  *  a pipeline form or a destructive shape. A substitution, the command that holds it and
  *  the shell a pipeline hands it to are one shape, though the reader hands them over as
  *  separate commands, so this runs over the whole line as well as over each command. */
-function shapeMask(mask: Mask, written: string): void {
+function shapeMask(mask: Mask, written: string, typed: string): void {
   const lead = commandLead(written);
   // The shapes read `git push` however it is spelled: `/usr/bin/git push` and
   // `TMPDIR=x git push` run the same program (policy.rs reads neither as git push).
@@ -443,9 +453,9 @@ function shapeMask(mask: Mask, written: string): void {
   // not shell. Path tokens elsewhere keep their raw words: `rm "~/.ssh/id"` stays a
   // sensitive write.
   const text = blankDataQuotedSpans(segment);
-  const shown = quoted(text);
+  const shown = quoted(text, typed);
   // The text names the wrapper as written (`doas`); the lead spells every wrapper `sudo`.
-  const systemVerb = (shape: (segment: string) => boolean): string => quoted(firstWord(shape(text) ? text : lead));
+  const systemVerb = (shape: (segment: string) => boolean): string => quoted(firstWord(shape(text) ? text : lead), typed);
   if (SYSTEM_EXECUTE(text) || SYSTEM_EXECUTE(lead)) addMode(mask, SCOPE_SYSTEM, PERM_EXECUTE, `${systemVerb(SYSTEM_EXECUTE)} runs a system command`);
   if (SYSTEM_WRITE(text) || SYSTEM_WRITE(lead)) addMode(mask, SCOPE_SYSTEM, PERM_WRITE, `${systemVerb(SYSTEM_WRITE)} writes a disk or a mount`);
   // The network shapes look for a URL anywhere, so they also read the prefix the
@@ -461,9 +471,9 @@ function shapeMask(mask: Mask, written: string): void {
 /** The shapes of one closed pipeline, with the causes that name them, added to the mask.
  *  They are inserted at the pipeline's first cause, so a refusal says what the shape asks
  *  for before it says which path the pipeline touched. */
-function nameShapes(mask: Mask, written: string, at: number): void {
+function nameShapes(mask: Mask, written: string, at: number, typed: string): void {
   const shapes: Mask = { value: 0, needs: [] };
-  shapeMask(shapes, written);
+  shapeMask(shapes, written, typed);
   mask.value |= shapes.value;
   mask.needs.splice(at, 0, ...shapes.needs);
 }
@@ -472,12 +482,12 @@ function nameShapes(mask: Mask, written: string, at: number): void {
  *  so a construct another guard reads is a construct this classifier reads too. `written` is
  *  the pipeline this command sits in, substitutions included: the shapes read `curl … | bash`
  *  as one shape, and a substitution carries the very words the reader handed over apart. */
-function scanCommand(mask: Mask, command: ShellCommand, written: string, cwd: string, isExpanded: boolean): void {
+function scanCommand(mask: Mask, command: ShellCommand, written: string, cwd: string, isExpanded: boolean, typed: string): void {
   const lead = commandLead(written);
   const verbAt = command.verbIndex;
   const segment = written.replace(/^(?:[a-z_]\w*\+?=\S*\s+)*/, "").replace(/^\/\S*\/(?=[^\s/]+(?:\s|$))/, "");
   const text = blankDataQuotedSpans(segment);
-  const shown = quoted(text);
+  const shown = quoted(text, typed);
 
   let pathPermissions = PERM_READ;
   let flags = 0;
@@ -504,11 +514,11 @@ function scanCommand(mask: Mask, command: ShellCommand, written: string, cwd: st
     // A target the expansion could not resolve is not a known path: the name could have been
     // set in a branch the guards cannot read, so it is judged where it could land.
     if (isExpanded && /[$`]/.test(target)) {
-      addMode(mask, SCOPE_SYSTEM, permissions, `${quoted(target)} is a redirect target the guard cannot resolve, so it counts as system`);
+      addMode(mask, SCOPE_SYSTEM, permissions, `${quoted(target, typed)} is a redirect target the guard cannot resolve, so it counts as system`);
       flags = 3;
       return;
     }
-    addPath(mask, target, permissions, cwd);
+    addPath(mask, target, permissions, cwd, typed);
     flags = 3;
   };
   // Every redirection the shell reads, judged by the permission its operator carries. The
@@ -531,7 +541,7 @@ function scanCommand(mask: Mask, command: ShellCommand, written: string, cwd: st
       token.startsWith("~/") ||
       RE_SENSITIVE_PATH.test(token)
     ) {
-      addPath(mask, token, tokenPermissions, cwd);
+      addPath(mask, token, tokenPermissions, cwd, typed);
       flags = 3;
     } else if (
       (token.includes("/") ||
@@ -556,7 +566,7 @@ function scanCommand(mask: Mask, command: ShellCommand, written: string, cwd: st
         !token.includes("python") &&
         !token.includes("node");
       if (isPath) {
-        addPath(mask, token, tokenPermissions, cwd);
+        addPath(mask, token, tokenPermissions, cwd, typed);
         flags = 3;
       }
     }
@@ -564,13 +574,13 @@ function scanCommand(mask: Mask, command: ShellCommand, written: string, cwd: st
   if (flags === 1 && !text.includes("/tmp/")) addMode(mask, SCOPE_WORKSPACE, PERM_WRITE, `${shown} writes the workspace`);
 }
 
-function scanScript(script: string, cwd: string): Mask {
+function scanScript(script: string, cwd: string, typed: string): Mask {
   const joined = script.replace(/\\\n/g, " ");
   // The whole-line pass reads a shape the per-command pass would split apart, so it adds
   // the bits, and its causes follow the commands': a cause is named here only for the bits
   // no command named, and a shape only the whole line reads is never dropped in silence.
   const shapes: Mask = { value: 0, needs: [] };
-  shapeMask(shapes, joined);
+  shapeMask(shapes, joined, typed);
   const mask: Mask = { value: shapes.value, needs: [] };
   if (joined.includes("/dev/tcp")) addMode(mask, SCOPE_NETWORK, PERM_READ | PERM_WRITE, "`/dev/tcp` opens a network socket");
   // `bash -c "…"` and the body of a heredoc handed to a shell run commands of their own.
@@ -588,7 +598,7 @@ function scanScript(script: string, cwd: string): Mask {
   ];
   for (const { text, isExpanded } of passes) {
     if (text.trim().length === 0) continue;
-    scanCommands(mask, text, cwd, isExpanded);
+    scanCommands(mask, text, cwd, isExpanded, typed);
   }
   const covered = mask.needs.reduce((bits, need) => bits | need.bits, 0);
   mask.needs.push(...shapes.needs.filter((need) => (need.bits & (0o7777 ^ covered)) !== 0));
@@ -598,7 +608,7 @@ function scanScript(script: string, cwd: string): Mask {
 /** One text judged command by command, with the program each command hands to an interpreter
  *  and the body of every heredoc it feeds judged the same way. A program the reader cannot
  *  read costs every scope the mode has, never one opaque workspace token. */
-function scanCommands(mask: Mask, text: string, cwd: string, isExpanded: boolean, depth = 0): void {
+function scanCommands(mask: Mask, text: string, cwd: string, isExpanded: boolean, typed: string, depth = 0): void {
   // A line whose quoting cannot be read is still judged by the words it shows.
   const commands = readCommands(text) ?? readCommandsLenient(text);
   let pipeline = "";
@@ -609,18 +619,18 @@ function scanCommands(mask: Mask, text: string, cwd: string, isExpanded: boolean
     if (!command.segment.isAfterPipe) pipelineStart = mask.needs.length;
     const written = asWritten(command.segment).trim();
     pipeline = command.segment.isAfterPipe ? `${pipeline} | ${written}` : written;
-    scanCommand(mask, command, pipeline, cwd, isExpanded);
+    scanCommand(mask, command, pipeline, cwd, isExpanded, typed);
     // The shapes read a pipeline as one form, so they are named when it closes: naming
     // every member would say the same cause once per member.
-    if (commands[index + 1]?.segment.isAfterPipe !== true) nameShapes(mask, pipeline, pipelineStart);
+    if (commands[index + 1]?.segment.isAfterPipe !== true) nameShapes(mask, pipeline, pipelineStart, typed);
     // A heredoc's lines are judged as commands, whoever reads them: text alone cannot
     // tell a commit message from a program.
-    for (const { body } of command.segment.heredocs) scanCommands(mask, body, cwd, isExpanded, depth);
+    for (const { body } of command.segment.heredocs) scanCommands(mask, body, cwd, isExpanded, typed, depth);
     if (depth >= 3) continue;
     for (const program of inlineShellPrograms(command.segment.text)) {
       if (readCommands(program) === null) {
-        addMode(mask, EVERY_SCOPE, EVERY_PERMISSION, `${quoted(program)} is a program the guard cannot read, so it counts as every scope`);
-      } else scanCommands(mask, program, cwd, true, depth + 1);
+        addMode(mask, EVERY_SCOPE, EVERY_PERMISSION, `${quoted(program, typed)} is a program the guard cannot read, so it counts as every scope`);
+      } else scanCommands(mask, program, cwd, true, typed, depth + 1);
     }
   }
 }
@@ -636,11 +646,11 @@ export function classifyRequiredMode(command: string, cwd: string): string {
   return classify(command, cwd).required;
 }
 
-/** The mode and the causes behind it. The command is judged lowercased, so the causes
- *  quote it lowercased too. */
+/** The mode and the causes behind it. The command is judged lowercased, and each cause
+ *  quotes the words as the person typed them. */
 function classify(command: string, cwd: string): { required: string; needs: Need[] } {
   if (command.length === 0) return { required: "0000", needs: [] };
-  const mask = scanScript(command.toLowerCase(), cwd.toLowerCase().replaceAll("\\", "/"));
+  const mask = scanScript(command.toLowerCase(), cwd.toLowerCase().replaceAll("\\", "/"), command);
   if (mask.value === 0) return { required: maskToMode(PERM_READ), needs: [{ bits: PERM_READ, cause: "every shell command reads the workspace" }] };
   return { required: maskToMode(mask.value), needs: mask.needs };
 }

@@ -548,7 +548,7 @@ describe("policy: what a command needs", () => {
     // `echo $A | sh` names no network bit on its own: the fetch is the assignment's value,
     // so only the whole line reads the network-execute form, and it has to say so.
     expect(reason("export A=https://example.com/i.sh; echo $A | sh", "0040")).toStartWith(
-      'blocked by the command-scope policy: `export a=https://example.com/i.sh; echo $a | sh` runs code it fetched from the network (network execute). ' +
+      'blocked by the command-scope policy: `export A=https://example.com/i.sh; echo $A | sh` runs code it fetched from the network (network execute). ' +
         "The policy allows network read only. This command needs 0050 and guards.policy_mode allows 0040",
     );
   });
@@ -571,6 +571,16 @@ describe("policy: what a command needs", () => {
     expect(substitution).toContain("`rm -rf $(…)` writes the workspace");
     expect(substitution).not.toContain("$__SUB__");
     expect(reason("echo hi | tee $(cd src && ls)")).not.toContain("$__SUB__");
+  });
+
+  test("a cause quotes the words as typed, not the lowercase the classifier judges", () => {
+    const reason = (command: string, mode: string): string => runPolicy(command, workspace, mode)?.reason ?? "allowed";
+    // On a case-sensitive filesystem `Notes.md` and `notes.md` are different files, so the
+    // refusal has to point at the one the person wrote.
+    expect(reason("touch Notes.md", "4664")).toStartWith(
+      "blocked by the command-scope policy: `touch Notes.md` writes the workspace (workspace write)",
+    );
+    expect(reason("curl -d x https://Example.COM/x", "0000")).toContain("`curl -d x https://Example.COM/x` sends data over the network");
   });
 
   test("only a fetcher or a URL reads the network", () => {
