@@ -101,7 +101,7 @@ const TREE_DESCRIPTIONS: Record<string, string> = {
   "scripts/proof-cli.sh": "Every human verb and lane flow end to end, against a real binary in a bare repo",
   "scripts/proof-installed-ci.sh": "The pipeline the governor installs into a repo, exercised on this commit's code: machine side, workflow, gate, pins",
   "scripts/quickstart-video.ts": "Analyze the real VHS quickstart recording, then render the brand cards, captions and highlights",
-  "scripts/readme-assets.ts": "Render the README's images from the repository, with no image model",
+  "scripts/readme-assets.ts": "Render the README's five figures, dark and light, from the repository, with no image model",
   "scripts/readme-diagrams.ts": "Render the older skill-chain and guard-flow SVGs the README no longer embeds",
   "scripts/readme-figures.ts": "The README's five figures as data and drawing: nodes, one-anchor edges, captions, text versions",
   "scripts/release-flags.ts": "The version decides the release flags: a prerelease never claims Latest",

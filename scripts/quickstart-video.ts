@@ -4,9 +4,9 @@
 // non-colour-only highlights, closing card) from brand/tokens.json, and writes the deterministic
 // ffmpeg filtergraph consumed by .github/assets/tapes/quickstart-video.sh.
 //
-// Nothing here invents a CLI line or a count: every number shown in a caption, callout badge,
-// or poster manifest is parsed straight from the recorded raw.ascii and verified against the
-// rendered video pixels.
+// Nothing here invents a CLI line or a count: every number shown in a caption or callout badge
+// is parsed straight from the recorded raw.ascii and verified against the rendered video
+// pixels.
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

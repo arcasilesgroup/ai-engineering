@@ -92,14 +92,25 @@ export function readmeFaqLine(): string {
   return sentences.join(" ");
 }
 
-/** The README's host lines, word for word as the README prints them. */
+/** The two card lines the README prints, in the count they are given, so one host, many hosts and none all read right. */
+export function hostCardLines(verified: number, advisoryNames: readonly string[]): { enforced: string; advisory: string } {
+  return {
+    enforced: `On the ${verified} ${plural(verified, "host", "hosts")} enforced and verified.`,
+    advisory: advisoryNames.length === 0 ? "no host" : spokenList(advisoryNames),
+  };
+}
+
+/** The README's host lines, word for word as the README prints them, in the order the reader meets them. */
 export function readmeHostLines(): string[] {
   const { hosts, verified, unverified, advisory } = hostCounts();
   const advisoryNames = spokenList(labelsByStanding().advisory);
+  const cards = hostCardLines(verified, labelsByStanding().advisory);
   return [
     `${verified} of ${hosts} agent hosts enforced and verified on ${verifiedOn()}`,
+    cards.enforced,
+    cards.advisory,
     `${verified} of the ${hosts} agents we list ${plural(verified, "is", "are")} enforced and tested`,
-    `<h3>${verified} of ${hosts}</h3><b>agent hosts enforced and verified</b><br/><sub>${unverified} enforced but unverified, ${advisory} advisory only`,
+    `${verified} of ${hosts} agent hosts enforced and verified; ${unverified} enforced but unverified, ${advisory} advisory only`,
     `${capitalised(numberWord(verified + unverified))} of the agent tools we list ${plural(verified + unverified, "asks", "ask")} the same small program before each action; we have tested ${numberWord(verified)}.`,
     advisory === 0 ? "" : `The ${numberWord(advisory)} advisory ${plural(advisory, "host", "hosts")}: ${advisoryNames}.`,
     readmeFaqLine(),
