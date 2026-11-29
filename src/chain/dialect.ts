@@ -109,7 +109,17 @@ export function review(guard: string, message: string, dialect: Dialect = "claud
 
 export type Override = { name: string; reason: string; until?: string };
 
-/** Read active overrides — the ONLY mechanism that turns a guard off.
+/** The exception key of every guard that can deny: the guard's own name. `wrap` rewrites
+ *  and never denies, and the git floor is no guard an override reaches. A key outside this
+ *  list, a wildcard included, excuses nothing. */
+export const OVERRIDE_KEYS: readonly string[] = ["self-protect", "no-verify", "no-stash", "policy", "injection", "loop", "spoken-secret", "checkpoint", "lease"];
+
+/** An exception is time-bound: its `until` is at most this many days after today. */
+export const MAX_OVERRIDE_DAYS = 30;
+
+/** Every `[[guard.off]]` entry: the one reader of the only mechanism that turns a guard
+ *  off. Whether an entry counts is `overrideProblem`'s question, so doctor can name the
+ *  ones the chain refuses.
  *  `[[guard.off]]` parses to `{ guard: { off: [...] } }`: a TOML dotted key nests,
  *  it never survives as the literal `"guard.off"`. Reading the literal yields `[]`
  *  for every file and leaves the switch dead. */
@@ -138,27 +148,40 @@ export function readOverrides(repoRoot: string | null): Override[] {
   }
 }
 
+const DAY_MS = 86_400_000;
+
 /** Whole days until an override expires. `null` means it carries no usable `until`
- *  — which is itself a finding, not a neutral value: an override owes a reason and a date,
- *  and a missing date never expires, so the guard stays off forever. `0` = today.
- *  Negative ⇒ already expired: the guard is live again and the entry is dead
+ *  — which is itself a finding, not a neutral value: an override owes a reason and a date.
+ *  `0` = today. Negative ⇒ already expired: the guard is live again and the entry is dead
  *  config the human still has to delete. */
 export function overrideDaysLeft(entry: Override, now: number = Date.now()): number | null {
   if (!entry.until || entry.until.length < 10) return null;
   const deadline = Date.parse(`${entry.until.slice(0, 10)}T23:59:59Z`);
   if (!Number.isFinite(deadline)) return null;
   const ms = deadline - now;
-  if (ms >= 86_400_000) return Math.ceil(ms / 86_400_000);
+  if (ms >= DAY_MS) return Math.ceil(ms / DAY_MS);
   if (ms >= 0) return 0;
-  return -Math.ceil(-ms / 86_400_000);
+  return -Math.ceil(-ms / DAY_MS);
 }
 
-export function overrideActive(overrides: Override[], guard: string): Override | null {
-  for (const entry of overrides) {
-    if (entry.name !== guard) continue;
-    const days = overrideDaysLeft(entry);
-    if (days !== null && days < 0) continue; // expired: guard is live again
-    return entry;
-  }
+/** Why the chain refuses this entry, or null when it excuses its guard right now. Every
+ *  rule fails closed: an exception that is not explicit, explained and dated is no
+ *  exception at all. */
+export function overrideProblem(entry: Override, now: number = Date.now()): string | null {
+  if (entry.name.includes("*")) return "a wildcard key excuses nothing — name one guard";
+  if (!OVERRIDE_KEYS.includes(entry.name)) return `"${entry.name}" is no guard key — use one of ${OVERRIDE_KEYS.join(", ")}`;
+  if (entry.reason.trim().length === 0) return "no reason — add a reason";
+  const days = overrideDaysLeft(entry, now);
+  if (days === null) return "no until date — add an until";
+  if (days < 0) return `expired ${String(entry.until).slice(0, 10)} — remove it`;
+  // Counted in calendar days from today (UTC), the unit a person writes the date in.
+  const today = Date.parse(`${new Date(now).toISOString().slice(0, 10)}T00:00:00Z`);
+  const span = (Date.parse(`${String(entry.until).slice(0, 10)}T00:00:00Z`) - today) / DAY_MS;
+  if (span > MAX_OVERRIDE_DAYS) return `until is more than ${MAX_OVERRIDE_DAYS} days out — pick a nearer date`;
   return null;
+}
+
+/** The entry that excuses `guard` right now, or null. */
+export function overrideActive(overrides: Override[], guard: string, now: number = Date.now()): Override | null {
+  return overrides.find((entry) => entry.name === guard && overrideProblem(entry, now) === null) ?? null;
 }

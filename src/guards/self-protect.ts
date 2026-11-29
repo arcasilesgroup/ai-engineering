@@ -42,6 +42,9 @@ export type ProtectedPaths = {
    *  it. `rm -rf .ai-engineering` names it and nothing else; `.ai-engineering/research/…`
    *  inside it is the session's own material. */
   terminal: string[];
+  /** Governance files matched by name wherever they sit; narrower under a self-protect
+   *  exception (see protectedPaths). Absent = the full list. */
+  governanceFile?: RegExp;
 };
 
 /** The binary's own file names: ai-eng under any of these is ai-eng, wherever it sits. */
@@ -927,7 +930,13 @@ function collapseStringConcat(text: string): string {
   return out;
 }
 
-export function protectedPaths(repoRoot: string | null): ProtectedPaths {
+/** `isUnderOverride`: a person wrote a dated `self-protect` exception, so the files a
+ *  session may then change drop out — the lock and its pinned spec, the layer rules, the
+ *  stop counter and the lease. What stays is what no exception reaches: the files that
+ *  decide whether a guard runs at all (config.toml, overrides.toml), the guard code and
+ *  its wiring (the hooks, the surface settings, the machine canon), and the secrets
+ *  gate's dials, which belong to the floor. */
+export function protectedPaths(repoRoot: string | null, isUnderOverride = false): ProtectedPaths {
   const literals: string[] = [];
   // The machine side is protected whether or not this call happens inside a governed
   // repo: the canon and its mirrors govern every session on this machine, and a repo-less
@@ -942,7 +951,8 @@ export function protectedPaths(repoRoot: string | null): ProtectedPaths {
   for (const carrier of [...MACHINE_CARRIER_PATHS, ...MACHINE_SCAN_DIRS, "machine.json", ".gitconfig", ".config/git/config"]) {
     literals.push(join(machineBase(), carrier));
   }
-  if (!repoRoot) return { literals: literals.filter((p) => p.length > 0), specPinned: false, terminal: [] };
+  const governanceFile = isUnderOverride ? GOVERNANCE_FILE_UNDER_OVERRIDE : GOVERNANCE_FILE;
+  if (!repoRoot) return { literals: literals.filter((p) => p.length > 0), specPinned: false, terminal: [], governanceFile };
 
   // Prose contracts the user owns: editable by the governed agent ("AGENTS.md is not
   // sacred" / "you edit it"), so they are NOT literals.
@@ -958,9 +968,8 @@ export function protectedPaths(repoRoot: string | null): ProtectedPaths {
   const terminal = [".ai-engineering", aiEng];
   // The four files the chain itself reads: the ceiling, the guard switches, the pins, the
   // layer rules.
-  for (const name of ["config.toml", "overrides.toml", "ai-eng.lock", "arch.rules.json"]) {
-    literals.push(join(aiEng, name));
-  }
+  for (const name of ["config.toml", "overrides.toml"]) literals.push(join(aiEng, name));
+  if (!isUnderOverride) for (const name of ["ai-eng.lock", "arch.rules.json"]) literals.push(join(aiEng, name));
   // The git floor itself. The shims live in .git/hooks/ (marker-managed),
   // NOT under .ai-engineering/git/ — protecting a ghost there while the real shims
   // stay writable lets a session overwrite the hook with `exit 0`
@@ -972,8 +981,10 @@ export function protectedPaths(repoRoot: string | null): ProtectedPaths {
   literals.push(join(repoRoot, ".gitleaksignore"));
   // The stop counter and the one-writer lease are repo files a session can otherwise
   // delete to reset a gate. The guards themselves still write them.
-  literals.push(join(repoRoot, ".ai-engineering", "cache", "checkpoint-stop"));
-  literals.push(leaseFile(repoRoot));
+  if (!isUnderOverride) {
+    literals.push(join(repoRoot, ".ai-engineering", "cache", "checkpoint-stop"));
+    literals.push(leaseFile(repoRoot));
+  }
   // spec.html is protected ONLY once approved: its sha256 sits in the lock.
   // The fence is that file, not the word. Matching the substring "spec.html" also denied
   // `templates/spec.html.tpl` — the payload `init` generates every project's contract
@@ -988,13 +999,13 @@ export function protectedPaths(repoRoot: string | null): ProtectedPaths {
   } catch {
     specPinned = false;
   }
-  if (specPinned) literals.push(join(aiEng, "spec.html"));
+  if (specPinned && !isUnderOverride) literals.push(join(aiEng, "spec.html"));
   // Surface wiring we ourselves wrote.
   literals.push(...surfacesSettings(repoRoot));
   // Global canon and machine state: ~/.ai-engineering/** and the home mirrors. Both are
   // protected above, for the repo-less call as well.
   // Drop empties: the test is substring, and "" is a substring of every command.
-  return { literals: literals.filter((p) => p.length > 0), specPinned, terminal };
+  return { literals: literals.filter((p) => p.length > 0), specPinned, terminal, governanceFile };
 }
 
 
@@ -1059,8 +1070,8 @@ function carrierFilePattern(path: string): string {
  *  too — every one the registry declares, from the one table — because a carrier rewritten,
  *  or a settings file with `disableAllHooks`, ungoverns the next session even when this one
  *  never wrote a governed file. */
-const GOVERNANCE_FILE = new RegExp([
-  String.raw`(?:^|/)\.ai-engineering/(?:config\.toml|overrides\.toml|ai-eng\.lock|arch\.rules\.json)$`,
+const governanceFilePattern = (chainFiles: string): RegExp => new RegExp([
+  String.raw`(?:^|/)\.ai-engineering/(?:${chainFiles})$`,
   String.raw`(?:^|/)\.gitleaks(?:rc\.toml|ignore)$`,
   String.raw`(?:^|/)\.git/(?:hooks(?:/|$)|config$)`,
   String.raw`(?:^|/)\.github/hooks(?:/|$)`,
@@ -1070,6 +1081,8 @@ const GOVERNANCE_FILE = new RegExp([
   ...MACHINE_CARRIER_PATHS.map(carrierFilePattern),
   ...REPO_CARRIER_PATHS.map(carrierFilePattern),
 ].join("|"), "i");
+const GOVERNANCE_FILE = governanceFilePattern(String.raw`config\.toml|overrides\.toml|ai-eng\.lock|arch\.rules\.json`);
+const GOVERNANCE_FILE_UNDER_OVERRIDE = governanceFilePattern(String.raw`config\.toml|overrides\.toml`);
 
 /** Case-folded on purpose: macOS and Windows filesystems ignore case, so
  *  `.Ai-Engineering/CONFIG.TOML` is the governed file there. On Linux the fold over-denies. */
@@ -1093,7 +1106,7 @@ function offendingPath(paths: ProtectedPaths, rawText: string): string | null {
     if (!text.includes(slashed(path).toLowerCase())) continue;
     return path;
   }
-  if (GOVERNANCE_FILE.test(text)) return rawText.split(/\s+/).at(-1) ?? rawText;
+  if ((paths.governanceFile ?? GOVERNANCE_FILE).test(text)) return rawText.split(/\s+/).at(-1) ?? rawText;
   return null;
 }
 
@@ -1132,8 +1145,8 @@ function governedFileReason(target: string): string {
   return `${target} is part of what governs this session — it is how the rules reach you and how what happens here is recorded. Changing it from inside the session it governs is not a change a session gets to make. A person edits it, in a diff, in a pull request.`;
 }
 
-export function runSelfProtect(payload: Payload, repoRoot: string | null): GuardResult {
-  const paths = protectedPaths(repoRoot);
+export function runSelfProtect(payload: Payload, repoRoot: string | null, isUnderOverride = false): GuardResult {
+  const paths = protectedPaths(repoRoot, isUnderOverride);
   const args = payload.tool_input;
   const cwd = typeof payload["cwd"] === "string" && payload["cwd"].length > 0 ? payload["cwd"] : null;
   const bases = [...new Set([repoRoot ?? process.cwd(), ...(cwd === null ? [] : [cwd])])];
@@ -1216,6 +1229,7 @@ export function runSelfProtect(payload: Payload, repoRoot: string | null): Guard
         }
       }),
       specPinned: paths.specPinned,
+      ...(paths.governanceFile === undefined ? {} : { governanceFile: paths.governanceFile }),
       // The same canon as the literals: an absolute entry left in its raw form never
       // matches a command whose path tokens were rewritten above. The relative form is
       // left alone on purpose — realpathSync would resolve it against the process cwd,

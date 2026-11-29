@@ -334,11 +334,11 @@ describe("checkContent", () => {
     expect(checkContent(content)).toMatchObject({ deny: true, reason: expect.stringContaining(silenceReason) });
   });
 
-  test("offers no override, because only the loop guard reads that file", () => {
+  test("never prints the override recipe, nor claims none exists: a person grants exceptions, not the model", () => {
     const result = checkContent(LINE_DISABLE);
     expect(result?.deny).toBe(true);
     if (result?.deny) {
-      expect(result.reason).toContain("No override covers this guard");
+      expect(result.reason).not.toContain("No override");
       expect(result.reason).not.toContain("overrides.toml");
     }
   });

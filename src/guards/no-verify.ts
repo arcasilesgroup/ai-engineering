@@ -424,7 +424,7 @@ export function checkContent(content: string): GuardResult {
       return {
         deny: true,
         reason:
-          "this silences a check (eslint-disable / @ts-ignore / noqa / nosec / NOLINT / allow-list). Silencing a check is skipping a hook. No override covers this guard: fix what it flags, or ask a person to change the rule in a reviewed diff.",
+          "this silences a check (eslint-disable / @ts-ignore / noqa / nosec / NOLINT / allow-list). Silencing a check is skipping a hook: fix what it flags, or ask a person to change the rule in a reviewed diff.",
       };
     }
   }

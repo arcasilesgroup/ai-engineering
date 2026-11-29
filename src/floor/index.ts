@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { repoRoot } from "../env.ts";
 import { namedBase, namedBaseTrackingRef } from "../git/context.ts";
 import { isolatedGit, runGit } from "../git/run.ts";
+import type { OverrideUse } from "../receipts.ts";
 
 type FloorResult = { ok: boolean; lines: string[] };
 
@@ -223,9 +224,17 @@ export const floorSubjects = {
   requestedChanges: (slug: string) => boundedSubject("chore: request changes ", slug),
 } satisfies Record<string, (detail: string) => string>;
 
-/** commit-msg: convention + Receipt-Id trailer. No Override-Reason: the floor has no
- *  guard an override can excuse, so any stamped reason would be false history (T19). */
-export function commitMsg(msgFile: string, receiptId: string | (() => string)): FloorResult {
+/** One `Governance-Override:` trailer: the guard key, its end date and the reason, on one
+ *  line whatever the reason holds. */
+export function governanceOverrideTrailer(use: OverrideUse): string {
+  const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
+  return `Governance-Override: ${oneLine(use.key)} (until ${oneLine(use.until).slice(0, 10)}) — ${oneLine(use.reason)}`;
+}
+
+/** commit-msg: convention + Receipt-Id trailer, plus one `Governance-Override:` trailer per
+ *  exception that excused a denial since the last commit. Never one for an entry that merely
+ *  sits in overrides.toml: an exception nothing used would be false history (T19). */
+export function commitMsg(msgFile: string, receiptId: string | (() => string), overrides: OverrideUse[] = []): FloorResult {
   const lines: string[] = [];
   let content: string;
   try {
@@ -236,14 +245,17 @@ export function commitMsg(msgFile: string, receiptId: string | (() => string)): 
   const first = (content.split("\n")[0] ?? "").replace(/[ \t\r]+$/, "");
   const problem = subjectProblem(first);
   if (problem !== null) return { ok: false, lines: [`the message ${problem.cause}`, problem.fix] };
-  // The Receipt-Id trailer is idempotent: an amend (or the hook firing twice) finds it
-  // already there and leaves the message untouched.
-  let next = content;
-  if (!next.includes("Receipt-Id:")) {
-    const id = typeof receiptId === "function" ? receiptId() : receiptId;
-    next = `${next.trimEnd()}\n\nReceipt-Id: ${id}\n`;
+  // Every trailer is idempotent: an amend (or the hook firing twice) finds it already
+  // there and leaves the message untouched.
+  const trailers = overrides
+    .filter((use) => !content.includes(`Governance-Override: ${use.key} `))
+    .map(governanceOverrideTrailer);
+  const hasReceipt = content.includes("Receipt-Id:");
+  if (!hasReceipt) trailers.push(`Receipt-Id: ${typeof receiptId === "function" ? receiptId() : receiptId}`);
+  if (trailers.length > 0) {
+    // Appended to a trailer block already there, or opening one after a blank line.
+    writeFileSync(msgFile, `${content.trimEnd()}${hasReceipt ? "\n" : "\n\n"}${trailers.join("\n")}\n`);
   }
-  if (next !== content) writeFileSync(msgFile, next);
   return { ok: true, lines };
 }
 

@@ -298,18 +298,18 @@ describe("loop · the state machine", () => {
 
   test("first and second identical calls pass; the third repeat denies", () => {
     sandboxHome();
-    expect(runLoopGuard(bash("git status"), false)).toBeUndefined();
-    expect(runLoopGuard(bash("git status"), false)).toBeUndefined();
-    const third = runLoopGuard(bash("git status"), false);
+    expect(runLoopGuard(bash("git status"))).toBeUndefined();
+    expect(runLoopGuard(bash("git status"))).toBeUndefined();
+    const third = runLoopGuard(bash("git status"));
     expect(third?.deny).toBe(true);
     if (third?.deny) expect(third.reason).toContain("made 3 times");
   });
 
   test("changed arguments reset the repeat count: a new call, not a repeat", () => {
     sandboxHome();
-    runLoopGuard(bash("git status --short"), false);
-    runLoopGuard(bash("git status"), false);
-    expect(runLoopGuard(bash("git status --long"), false)).toBeUndefined();
+    runLoopGuard(bash("git status --short"));
+    runLoopGuard(bash("git status"));
+    expect(runLoopGuard(bash("git status --long"))).toBeUndefined();
   });
 
   test("the denial ladder escalates: repeat notices first, then the override pointer", () => {
@@ -317,18 +317,11 @@ describe("loop · the state machine", () => {
     // Measured ladder for one repeated call: ok, ok, repeat, repeat, denied:3, denied:4…
     const calls: string[] = [];
     for (let i = 0; i < 6; i += 1) {
-      const r = runLoopGuard(bash("git status"), false);
+      const r = runLoopGuard(bash("git status"));
       if (r === undefined) { calls.push("ok"); continue; }
       if (r.deny) calls.push(r.reason.includes("denied") ? "escalated" : "repeat");
     }
     expect(calls).toEqual(["ok", "ok", "repeat", "repeat", "escalated", "escalated"]);
-  });
-
-  test("an active loop override silences the guard whole", () => {
-    sandboxHome();
-    runLoopGuard(bash("git status"), false);
-    runLoopGuard(bash("git status"), false);
-    expect(runLoopGuard(bash("git status"), true)).toBeUndefined();
   });
 
   test("PostToolUse failures accrue per signature and the fifth distinct failure denies the next call", () => {
@@ -337,8 +330,8 @@ describe("loop · the state machine", () => {
       ({ _event: "PostToolUse", tool_name: "Bash", tool_input: { command }, tool_response: { is_error: true } });
     // Five failures with the SAME signature trip the failure arm; then the next
     // identical call denies with the failure message.
-    for (let i = 0; i < 5; i += 1) runLoopGuard(failure("bun test"), false);
-    const r = runLoopGuard(bash("bun test"), false);
+    for (let i = 0; i < 5; i += 1) runLoopGuard(failure("bun test"));
+    const r = runLoopGuard(bash("bun test"));
     expect(r?.deny).toBe(true);
     if (r?.deny) expect(r.reason).toContain("has failed 5 times");
   });
@@ -347,35 +340,35 @@ describe("loop · the state machine", () => {
     sandboxHome();
     const failure = (command: string): Payload =>
       ({ _event: "PostToolUse", tool_name: "Bash", tool_input: { command }, tool_response: { isError: true } });
-    for (let i = 0; i < 4; i += 1) runLoopGuard(failure("bun test"), false);
+    for (let i = 0; i < 4; i += 1) runLoopGuard(failure("bun test"));
     // A success clears the signature's failure count.
-    runLoopGuard({ _event: "PostToolUse", tool_name: "Bash", tool_input: { command: "bun test" }, tool_response: { is_error: false } }, false);
-    runLoopGuard(failure("bun test"), false);
+    runLoopGuard({ _event: "PostToolUse", tool_name: "Bash", tool_input: { command: "bun test" }, tool_response: { is_error: false } });
+    runLoopGuard(failure("bun test"));
     // Count went 0 → 1, so four more are needed before the next deny.
-    const r = runLoopGuard(bash("bun test"), false);
+    const r = runLoopGuard(bash("bun test"));
     expect(r).toBeUndefined();
   });
 
   test("non-error responses never accrue failures", () => {
     sandboxHome();
     for (let i = 0; i < 6; i += 1) {
-      runLoopGuard({ _event: "PostToolUse", tool_name: "Bash", tool_input: { command: "bun test" }, tool_response: { is_error: false } }, false);
+      runLoopGuard({ _event: "PostToolUse", tool_name: "Bash", tool_input: { command: "bun test" }, tool_response: { is_error: false } });
     }
-    expect(runLoopGuard(bash("bun test"), false)).toBeUndefined();
+    expect(runLoopGuard(bash("bun test"))).toBeUndefined();
   });
 
   test("the window trims: old calls fall out, so a call can be repeated forever across windows", () => {
     sandboxHome();
     // Default window is 6. Six distinct calls push the first one out...
-    for (let i = 0; i < 6; i += 1) runLoopGuard(bash(`echo ${i}`), false);
+    for (let i = 0; i < 6; i += 1) runLoopGuard(bash(`echo ${i}`));
     // ...so the original is now seen for the first time in the current window.
-    expect(runLoopGuard(bash("echo 0"), false)).toBeUndefined();
+    expect(runLoopGuard(bash("echo 0"))).toBeUndefined();
   });
 
   test("state survives across calls through the sandboxed home file", () => {
     const home = sandboxHome();
-    runLoopGuard(bash("git status"), false);
-    runLoopGuard(bash("git status"), false);
+    runLoopGuard(bash("git status"));
+    runLoopGuard(bash("git status"));
     const files = require("node:fs").readdirSync(join(home, "cache", "loop")) as string[];
     expect(files.length).toBe(1);
     expect(files[0]).toMatch(/\.json$/);

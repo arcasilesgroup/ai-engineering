@@ -20,6 +20,8 @@ const BLOCK_MARKER = "agentc-block-marker";
 const LOCAL_RULES =
   `[[guards.local_rules]]\nid = "r-review"\nname = "Review marker"\nenabled = true\nscope = "all_text"\nmatch = "contains"\npattern = "${REVIEW_MARKER}"\naction = "review"\nrisk = 0.4\n` +
   `[[guards.local_rules]]\nid = "r-block"\nname = "Block marker"\nenabled = true\nscope = "all_text"\nmatch = "contains"\npattern = "${BLOCK_MARKER}"\naction = "block"\nrisk = 0.9\n`;
+/** An override date the chain accepts: an exception ends at most 30 days from today. */
+const SOON = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
 const ALL_PRE_BASH = ["self-protect", "no-verify", "no-stash", "policy", "injection", "loop", "checkpoint", "lease", "wrap"];
 
 let outside: string;
@@ -182,7 +184,7 @@ describe("the verdict cache", () => {
   test("a cached denial is replayed only when it names both its guard and its message", () => {
     const root = governedRepo();
     // Re-deciding the same call three times is a loop; the cache, not the loop guard, is under test.
-    writeFileSync(join(root, ".ai-engineering", "overrides.toml"), '[[guard.off]]\nname = "loop"\nreason = "cache test"\nuntil = "2099-01-01"\n');
+    writeFileSync(join(root, ".ai-engineering", "overrides.toml"), `[[guard.off]]\nname = "loop"\nreason = "cache test"\nuntil = "${SOON}"\n`);
     const payload = bash(root, "git status", { tool_use_id: "u-cache" });
     const file = cacheFile(String(payload["session_id"]));
     expect(run(payload)).toEqual({ action: "allow", guards: ALL_PRE_BASH, receiptId: expect.any(String) });
@@ -278,7 +280,7 @@ describe("a loop override", () => {
     expect(run(repeat("d-before"))).toMatchObject({ action: "deny", by: "loop" });
 
     const quiet = governedRepo();
-    writeFileSync(join(quiet, ".ai-engineering", "overrides.toml"), '[[guard.off]]\nname = "loop"\nreason = "batch"\nuntil = "2099-01-01"\n');
+    writeFileSync(join(quiet, ".ai-engineering", "overrides.toml"), `[[guard.off]]\nname = "loop"\nreason = "batch"\nuntil = "${SOON}"\n`);
     for (const id of ["a", "b", "c", "d"]) {
       expect(run(bash(quiet, "git log -2", { tool_use_id: id, session_id: "loop-override-quiet" }))).toMatchObject({ action: "allow" });
     }

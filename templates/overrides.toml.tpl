@@ -1,7 +1,9 @@
 # .ai-engineering/overrides.toml — the ONLY mechanism to turn a guard off.
-# Every exception needs a reason and an end date: they travel to the receipt, the
-# commit-msg hook requires the reason in the footer, and doctor shows them as WARN
-# until they expire.
+# One entry per guard: `name` is the guard's key (self-protect, no-verify, no-stash,
+# policy, injection, loop, spoken-secret, checkpoint, lease), never a wildcard. Every
+# entry needs a reason and an until date at most 30 days away, or the chain ignores it.
+# A call it lets through names it in its receipt, the next commit carries a
+# Governance-Override: trailer, and doctor shows it as WARN until it expires.
 
 # [[guard.off]]
 # name   = "loop"

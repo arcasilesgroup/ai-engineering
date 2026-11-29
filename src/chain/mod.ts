@@ -11,7 +11,7 @@ import { repoRoot, isGoverned, adoptSession, sessionId, receiptsDir, loadLocalRu
 import { normalise, deduplicable, fingerprint, loopExact } from "../payload.ts";
 import { readNoFollowFile, writeNoFollowFile } from "../shared-project-fs.ts";
 import type { Payload } from "../payload.ts";
-import { deny, allow, allowRewrite, review, readOverrides, overrideActive, type Dialect } from "./dialect.ts";
+import { deny, allow, allowRewrite, review, readOverrides, overrideActive, type Dialect, type Override } from "./dialect.ts";
 import { runNoVerify, type GuardResult } from "../guards/no-verify.ts";
 import { runNoStash } from "../guards/no-stash.ts";
 import { leaseMinutes, readLease, releaseLease, runLease } from "../guards/lease.ts";
@@ -22,7 +22,7 @@ import { runSpokenSecret } from "../guards/spoken-secret.ts";
 import { runLoopGuard } from "../guards/loop.ts";
 import { runCheckpointGuard } from "../guards/checkpoint.ts";
 import { isTestCommand, rewrite } from "../guards/wrap.ts";
-import { writeReceipt, upsertDenyLedger, retainReceipts, type Receipt } from "../receipts.ts";
+import { writeReceipt, upsertDenyLedger, retainReceipts, type Receipt, type OverrideUse } from "../receipts.ts";
 import { refreshInBackground, sessionStartContext } from "../notice.ts";
 import { closeLane, lanes, laneSummary } from "../git/lanes.ts";
 import { isolatedGit } from "../git/run.ts";
@@ -34,7 +34,8 @@ type GuardOutcome = { deny: true; reason: string; rewriteTo?: string } | { deny:
 
 export type ChainContext = {
   repoRoot: string | null;
-  loopOverride: boolean;
+  /** Every `[[guard.off]]` entry; `overrideActive` decides which one excuses a guard. */
+  overrides: Override[];
 };
 
 /** event -> [(guard, tool matcher)]. Adding an entry point means adding a row here,
@@ -83,6 +84,9 @@ export type ChainOptions = {
    *  cannot judge must not lock a person out of their editor (docs/surface-capability-matrix.md). A surface we can
    *  govern keeps the fail-closed boundary. */
   hasNoJudge?: boolean;
+  /** Judge as if overrides.toml were empty: doctor's probe asks whether the guard itself
+   *  still denies, and a person's written exception is not the guard failing. */
+  ignoreOverrides?: boolean;
 };
 
 export type ChainOutcome =
@@ -226,8 +230,7 @@ export function runChain(rawPayload: Record<string, unknown>, event: string, opt
     return denyOutcome("chain", UNREADABLE_PAYLOAD, [], event, options, started, root, "unknown");
   }
 
-  const overrides = readOverrides(root);
-  const ctx: ChainContext = { repoRoot: root, loopOverride: overrideActive(overrides, "loop") !== null };
+  const ctx: ChainContext = { repoRoot: root, overrides: options.ignoreOverrides === true ? [] : readOverrides(root) };
 
   // Same call, same answer: no guard decides the same call twice. The file sits
   // beside the loop window, under the machine home and outside the repo: a checkout
@@ -251,9 +254,18 @@ export function runChain(rawPayload: Record<string, unknown>, event: string, opt
 
   const ran: string[] = [];
   let reviewResult: { by: string; reason: string; rule: { id: string; name: string; risk: number } } | undefined;
+  // The denials a person's written exception let through, each on the receipt.
+  const excused: OverrideUse[] = [];
   for (const row of selected(event, tool)) {
     ran.push(row.name);
     const outcome = dispatchGuard(row.name, payload, ctx);
+    if (outcome !== undefined && outcome.deny === true && outcome.rewriteTo === undefined) {
+      const entry = excusingOverride(row.name, payload, ctx);
+      if (entry !== null) {
+        excused.push({ key: entry.name, reason: entry.reason, until: entry.until ?? "" });
+        continue;
+      }
+    }
     if (outcome !== undefined && outcome.deny === true) {
       // A rewrite must never be cached as a hard denial: the verdict-cache shape only
       // knows deny/allow, and a replayed rewrite entry would flip the second delivery
@@ -261,7 +273,7 @@ export function runChain(rawPayload: Record<string, unknown>, event: string, opt
       // redelivery simply re-runs the guards and rewrites again.
       if (dedup && outcome.rewriteTo === undefined) rememberVerdict(cacheFile, fp, { deny: true, by: row.name, message: outcome.reason });
       if (outcome.rewriteTo) {
-        return rewriteOutcome(outcome.rewriteTo, ran, event, options, started, root);
+        return rewriteOutcome(outcome.rewriteTo, ran, event, options, started, root, excused);
       }
       return denyOutcome(row.name, outcome.reason, ran, event, options, started, root, tool, loopExact(payload));
     }
@@ -273,34 +285,27 @@ export function runChain(rawPayload: Record<string, unknown>, event: string, opt
     }
   }
 
-  if (dedup) {
+  // An allow an exception granted is never cached: once its `until` passes, the same call
+  // must meet the guard again instead of replaying a permission that has ended.
+  if (dedup && excused.length === 0) {
     rememberVerdict(cacheFile, fp, reviewResult !== undefined ? { deny: false, review: reviewResult } : { deny: false });
-  }
-  const latency = Math.max(1, Date.now() - started);
-  // Phase 1: if a local rule triggered review (not block), still allow the call. The
-  // host's own channel carries the note (the plugin templates and the cursor envelope), so
-  // the verdict names the guard and the rule it came from; the call itself proceeds.
-  if (reviewResult !== undefined) {
-    const receipt = recordReceipt({
-      event,
-      surface: options.surface ?? "unknown",
-      tool,
-      guards: { ran, denied_by: null },
-      latency_ms: latency,
-      outcome: "allow",
-      session_id: sessionId(),
-    }, root);
-    return { action: "review", by: reviewResult.by, reason: reviewResult.reason, rule: reviewResult.rule, guards: ran, receiptId: receipt?.operation_id ?? null };
   }
   const receipt = recordReceipt({
     event,
     surface: options.surface ?? "unknown",
     tool,
     guards: { ran, denied_by: null },
-    latency_ms: latency,
+    latency_ms: Math.max(1, Date.now() - started),
     outcome: "allow",
     session_id: sessionId(),
+    ...(excused.length > 0 ? { override: excused } : {}),
   }, root);
+  // Phase 1: if a local rule triggered review (not block), still allow the call. The
+  // host's own channel carries the note (the plugin templates and the cursor envelope), so
+  // the verdict names the guard and the rule it came from; the call itself proceeds.
+  if (reviewResult !== undefined) {
+    return { action: "review", by: reviewResult.by, reason: reviewResult.reason, rule: reviewResult.rule, guards: ran, receiptId: receipt?.operation_id ?? null };
+  }
   return { action: "allow", guards: ran, receiptId: receipt?.operation_id ?? null };
 }
 
@@ -325,12 +330,27 @@ export function judgeWrappedCommand(command: string, cwd: string): string | null
   payload._event = "PreToolUse";
   const localRules = loadLocalRules(root);
   if (localRules.length > 0) (payload as Record<string, unknown>)["localRules"] = localRules;
-  const ctx: ChainContext = { repoRoot: root, loopOverride: false };
+  // The same exceptions as the call that was rewritten: without them, a command an
+  // override let through would be refused again by its own wrapper.
+  const ctx: ChainContext = { repoRoot: root, overrides: readOverrides(root) };
   for (const name of ["self-protect", "no-verify", "no-stash", "policy", "injection", "checkpoint"] as const) {
     const outcome = dispatchGuard(name, payload, ctx);
-    if (outcome?.deny === true) return outcome.reason;
+    if (outcome?.deny === true && excusingOverride(name, payload, ctx) === null) return outcome.reason;
   }
   return null;
+}
+
+/** The written exception that excuses this guard's denial, or null. A self-protect
+ *  exception is narrower than its guard: the call is judged again with only the files no
+ *  exception reaches, so a write to overrides.toml or to the guard code still denies. */
+function excusingOverride(name: GuardName, payload: Payload, ctx: ChainContext): Override | null {
+  const entry = overrideActive(ctx.overrides, name);
+  if (entry === null || name !== "self-protect") return entry;
+  try {
+    return runSelfProtect(payload, ctx.repoRoot, true)?.deny === true ? null : entry;
+  } catch {
+    return null; // a guard that cannot decide denies, override or not
+  }
 }
 
 function dispatchGuard(name: GuardName, payload: Payload, ctx: ChainContext): GuardOutcome {
@@ -368,7 +388,7 @@ function dispatchGuard(name: GuardName, payload: Payload, ctx: ChainContext): Gu
         case "checkpoint":
           return runCheckpointGuard(payload, ctx.repoRoot);
         default:
-          return runLoopGuard(payload, ctx.loopOverride);
+          return runLoopGuard(payload);
       }
     })();
     if (result?.deny === true) return { deny: true, reason: result.reason };
@@ -443,6 +463,7 @@ function rewriteOutcome(
   options: ChainOptions,
   started: number,
   root: string,
+  excused: OverrideUse[],
 ): ChainOutcome {
   const latency = Math.max(1, Date.now() - started);
   const receipt = recordReceipt({
@@ -453,6 +474,7 @@ function rewriteOutcome(
     latency_ms: latency,
     outcome: "allow",
     session_id: sessionId(),
+    ...(excused.length > 0 ? { override: excused } : {}),
   }, root);
   const outcome: ChainOutcome = { action: "rewrite", command, guards: ran, receiptId: receipt?.operation_id ?? null };
   if (options.inProcess) return outcome;
