@@ -441,7 +441,6 @@ function shapeMask(mask: Mask, written: string): void {
   // not shell. Path tokens elsewhere keep their raw words: `rm "~/.ssh/id"` stays a
   // sensitive write.
   const text = blankDataQuotedSpans(segment);
-  const verb = quoted(firstWord(lead.length > 0 ? lead : text));
   const shown = quoted(text);
   // The text names the wrapper as written (`doas`); the lead spells every wrapper `sudo`.
   const systemVerb = (shape: (segment: string) => boolean): string => quoted(firstWord(shape(text) ? text : lead));
@@ -454,7 +453,7 @@ function shapeMask(mask: Mask, written: string): void {
   if (either(NETWORK_WRITE)) addMode(mask, SCOPE_NETWORK, PERM_WRITE, `${shown} sends data over the network`);
   if (either(NETWORK_EXECUTE)) addMode(mask, SCOPE_NETWORK, PERM_EXECUTE, `${shown} runs code it fetched from the network`);
   if (RE_ROOT_DELETE.test(text) || RE_DEVICE_WRITE.test(text)) addMode(mask, SCOPE_SYSTEM, PERM_WRITE, `${shown} deletes from / or writes a raw disk`);
-  if (WORKSPACE_EXECUTE(text)) addMode(mask, SCOPE_WORKSPACE, PERM_EXECUTE, `${verb} runs a program or a shell construct`);
+  if (WORKSPACE_EXECUTE(text)) addMode(mask, SCOPE_WORKSPACE, PERM_EXECUTE, `${shown} runs a program or a shell construct`);
 }
 
 /** The shapes of one closed pipeline, with the causes that name them, added to the mask.
@@ -476,7 +475,7 @@ function scanCommand(mask: Mask, command: ShellCommand, written: string, cwd: st
   const verbAt = command.verbIndex;
   const segment = written.replace(/^(?:[a-z_]\w*\+?=\S*\s+)*/, "").replace(/^\/\S*\/(?=[^\s/]+(?:\s|$))/, "");
   const text = blankDataQuotedSpans(segment);
-  const verb = quoted(firstWord(lead.length > 0 ? lead : text));
+  const shown = quoted(text);
 
   let pathPermissions = PERM_READ;
   let flags = 0;
@@ -492,7 +491,7 @@ function scanCommand(mask: Mask, command: ShellCommand, written: string, cwd: st
   } else if (WRITES_MESSAGE_VERBS(writerShape)) {
     // The write is the workspace itself, whatever the tokens judge: the message
     // is data and pathspecs. Commit writes it, stash writes it.
-    addMode(mask, SCOPE_WORKSPACE, PERM_WRITE, `${verb} writes the repository`);
+    addMode(mask, SCOPE_WORKSPACE, PERM_WRITE, `${shown} writes the repository`);
     flags = 1;
   }
 
@@ -560,7 +559,7 @@ function scanCommand(mask: Mask, command: ShellCommand, written: string, cwd: st
       }
     }
   }
-  if (flags === 1 && !text.includes("/tmp/")) addMode(mask, SCOPE_WORKSPACE, PERM_WRITE, `${verb} writes the workspace`);
+  if (flags === 1 && !text.includes("/tmp/")) addMode(mask, SCOPE_WORKSPACE, PERM_WRITE, `${shown} writes the workspace`);
 }
 
 function scanScript(script: string, cwd: string): Mask {

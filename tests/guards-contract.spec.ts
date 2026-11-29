@@ -548,6 +548,18 @@ describe("policy: what a command needs", () => {
     );
   });
 
+  test("a workspace write names the member that writes, not the pipeline's first word", () => {
+    // Workspace read only: the write is the bit the mode lacks, so it names what writes it.
+    const reason = (command: string): string => runPolicy(command, workspace, "4664")?.reason ?? "allowed";
+    // `echo` writes nothing; `tee` does, and the refusal has to point at the write.
+    expect(reason("echo hi | tee out.txt")).toStartWith(
+      "blocked by the command-scope policy: `echo hi | tee out.txt` writes the workspace (workspace write)",
+    );
+    expect(reason("echo hi | tee out.txt")).not.toContain("`echo` writes");
+    expect(reason("echo hi | tee out.txt")).toContain("`tee out.txt` writes the workspace");
+    expect(reason("touch notes.md")).toStartWith("blocked by the command-scope policy: `touch notes.md` writes the workspace");
+  });
+
   test("only a fetcher or a URL reads the network", () => {
     expect(needs("ls")).toBe("0004");
     expect(needs(`${"cu" + "rl"} example.com`)).toBe("0040");
