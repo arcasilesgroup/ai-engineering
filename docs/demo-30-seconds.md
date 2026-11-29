@@ -1,6 +1,6 @@
 # The 30-second demo: a dead guard still refuses
 
-Status: **script only, not recorded.** Record it after [PR 859](https://github.com/arcasilesgroup/ai-engineering/pull/859) is merged and released, because the `kill test` row of `ai-eng doctor` and the `onFailure: "block"` hook flag both ship there. On `main` today neither exists, so this script cannot be run yet.
+Status: **script only, not recorded.** Record it after ai-eng 4.0.1 is released: the `kill test` row of `ai-eng doctor` and the `onFailure: "block"` hook flag are both on `main` but not on npm yet, so a build taken from the registry today cannot be recorded.
 
 ## The one claim
 
@@ -41,7 +41,7 @@ The stand-in exists because Claude Code starts the hook itself, a moment after t
 
 ## What each scene must show, or the take is thrown away
 
-1. Scene 1 and 2 are real output. If the `kill test` row says `warn`, stop: either the host is older than 2.1.295 or the flag is missing, and that is the control, not the demo. Fix it and start over.
+1. Scene 1 and 2 are real output. If the `kill test` row says `warn`, stop: either Claude Code is older than 2.1.295, or `~/.claude/settings.json` predates 4.0.1 and the `PreToolUse` line has no flag. Run `npx ai-engineering@latest update` and start over.
 2. Scene 3 must show the host's own refusal. If Claude Code lets the call through with the flag set, you have found a bug, not a demo. Do not publish the recording; open a security report through [`SECURITY.md`](../SECURITY.md) and add a row to [What this misses](what-this-misses.md).
 3. Scene 5 must show the commit landing. If it does not land, the control did not control anything: the flag was not the difference, and the claim in the video is wrong.
 4. No cut anywhere. A cut hides the one thing the recording proves.
@@ -56,5 +56,5 @@ The stand-in exists because Claude Code starts the hook itself, a moment after t
 ## What this script does not cover
 
 - Windows. `ai-eng doctor` there reads the installed line and does not kill anything, so the Windows kill is not shown. See [What this misses](what-this-misses.md).
-- Hosts other than Claude Code. Copilot and Codex fail open on a crash, and a recording would show a call going through on both.
+- Hosts other than Claude Code. Copilot fails closed on a crash too, so its take would not separate the flag from the host, and Codex fails open on a hook error, so its take would show the call going through for a reason this script does not claim. See `docs/surface-capability-matrix.md`.
 - A guard that crashes inside the chain. That is refused by the chain itself, not by the host, and is not what this recording is about.

@@ -2,7 +2,7 @@
 
 Labels: `good first issue`, `windows`, `help wanted`
 
-Open this after [PR 859](https://github.com/arcasilesgroup/ai-engineering/pull/859) is released.
+Open this after ai-eng 4.0.1 is released.
 
 ## What is wrong
 
@@ -22,4 +22,4 @@ The issue holds those four facts and the exact row. If the call went through, th
 
 ## Where to look
 
-`src/commands/doctor.ts` (the `kill test` row, after PR 859), `docs/surface-capability-matrix.md`.
+`src/commands/doctor.ts` (the `kill test` row), `docs/surface-capability-matrix.md`.

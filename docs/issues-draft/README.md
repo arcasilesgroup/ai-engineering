@@ -5,7 +5,7 @@ Five issues, written and checked against the code, that are ready to open as `go
 | Draft | Open it when | Size |
 |---|---|---|
 | [01 Zed: re-probe and reconcile two versions](01-zed-reprobe.md) | any time | an hour |
-| [02 Windows: report the kill-test row](02-windows-kill-test.md) | after [PR 859](https://github.com/arcasilesgroup/ai-engineering/pull/859) is merged and released | an hour, needs a Windows machine |
+| [02 Windows: report the kill-test row](02-windows-kill-test.md) | after ai-eng 4.0.1 is released | an hour, needs a Windows machine |
 | [03 Lease race: a repro](03-lease-race-repro.md) | any time | two hours |
 | [04 Repros for the open rows](04-open-row-repros.md) | any time | two hours |
 | [05 A guide to adding a host](05-add-a-host-guide.md) | any time | half a day |
