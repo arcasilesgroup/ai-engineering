@@ -63,9 +63,9 @@ export type GuardLane = {
   reason: string;
 };
 
-// The five verdicts the README lists under "Refused before it runs". tests/readme-assets.spec.ts checks
-// every lane against its real guard (`checkBash`, `checkContent`, `isTestCommand`/`rewrite`) and finds
-// its line in the README.
+// The five verdicts the README lists under "Refused before it runs". tests/readme-assets.spec.ts runs
+// every lane through its real guard (`checkBash`, `checkContent`, `isTestCommand`/`rewrite`), proves the
+// quoted answer is that guard's own words, and finds its line in the README.
 export const GUARD_LANES: readonly GuardLane[] = [
   {
     kind: "bash-deny",
@@ -73,7 +73,7 @@ export const GUARD_LANES: readonly GuardLane[] = [
     input: "git commit --no-verify",
     guard: "no-verify",
     verdict: "deny",
-    reason: "`--no-verify` skips the git hooks. Run the command without it.",
+    reason: '"--no-verify skips the git hooks, the floor every agent and every person in this repository commits through. … Run the command without it."',
   },
   {
     kind: "bash-deny",
@@ -81,7 +81,7 @@ export const GUARD_LANES: readonly GuardLane[] = [
     input: "git commit -n -m fix",
     guard: "no-verify",
     verdict: "deny",
-    reason: "`git commit -n` skips the git hooks. Fix what they would flag.",
+    reason: '"git commit -n skips the git hooks, the floor every agent and every person in this repository commits through. … Run the command without it."',
   },
   {
     kind: "bash-deny",
@@ -89,7 +89,7 @@ export const GUARD_LANES: readonly GuardLane[] = [
     input: "HUSKY=0 git commit -m fix",
     guard: "no-verify",
     verdict: "deny",
-    reason: "An environment flag skips the git hooks. Refused before git starts.",
+    reason: '"an environment flag skips the git hooks, the floor every agent and every person in this repository commits through. … Run the command without it."',
   },
   {
     kind: "edit-deny",
@@ -98,7 +98,7 @@ export const GUARD_LANES: readonly GuardLane[] = [
     input: "// eslint-disable-next-line",
     guard: "no-verify",
     verdict: "deny",
-    reason: "Silencing a check is skipping a hook. No override covers this guard.",
+    reason: '"this silences a check (eslint-disable / @ts-ignore / noqa / nosec / NOLINT / allow-list). Silencing a check is skipping a hook. No override covers this guard: fix what it flags, or ask a person to change the rule in a reviewed diff."',
   },
   {
     kind: "bash-rewrite",
@@ -106,7 +106,7 @@ export const GUARD_LANES: readonly GuardLane[] = [
     input: "bun test",
     guard: "wrap",
     verdict: "rewrite",
-    reason: "Rewritten to `ai-eng wrap test`, which prints only the failures.",
+    reason: "`ai-eng wrap test --base64 …`",
   },
 ];
 

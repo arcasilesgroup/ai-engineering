@@ -29,11 +29,11 @@ The agent can't edit its own rules, and every refusal it gets is saved as a file
 
 `--no-verify` is only one way to skip a hook. `git commit -n` and `HUSKY=0` are refused before git starts too, and the agent is told why. Five calls, and what the chain answers before the tool runs:
 
-- `git commit --no-verify`: **deny** from `no-verify`. `--no-verify` skips the git hooks. Run the command without it.
-- `git commit -n -m fix`: **deny** from `no-verify`. `git commit -n` skips the git hooks. Fix what they would flag.
-- `HUSKY=0 git commit -m fix`: **deny** from `no-verify`. An environment flag skips the git hooks. Refused before git starts.
-- An edit that adds a comment silencing ESLint: **deny** from `no-verify`. Silencing a check is skipping a hook. No override covers this guard.
-- `bun test`: **rewrite** from `wrap`. Rewritten to `ai-eng wrap test`, which prints only the failures.
+- `git commit --no-verify`: **deny** from `no-verify`. "--no-verify skips the git hooks, the floor every agent and every person in this repository commits through. … Run the command without it."
+- `git commit -n -m fix`: **deny** from `no-verify`. "git commit -n skips the git hooks, the floor every agent and every person in this repository commits through. … Run the command without it."
+- `HUSKY=0 git commit -m fix`: **deny** from `no-verify`. "an environment flag skips the git hooks, the floor every agent and every person in this repository commits through. … Run the command without it."
+- An edit that adds a comment silencing ESLint: **deny** from `no-verify`. "this silences a check (eslint-disable / @ts-ignore / noqa / nosec / NOLINT / allow-list). Silencing a check is skipping a hook. No override covers this guard: fix what it flags, or ask a person to change the rule in a reviewed diff."
+- `bun test`: **rewrite** from `wrap`. `ai-eng wrap test --base64 …`
 
 <sub>Source: <a href="src/guards/no-verify.ts"><code>src/guards/no-verify.ts</code></a> and <a href="src/guards/wrap.ts"><code>src/guards/wrap.ts</code></a>. A denial reaches the agent on stderr with exit status 2.</sub>
 
@@ -65,7 +65,7 @@ The agent can't edit its own rules, and every refusal it gets is saved as a file
 
 **Informs: told, not stopped.** Nothing here stops the agent.
 
-- Skills and advice, no refusal: <!-- host line 3 -->Antigravity CLI and Zed<!-- end of host line 3 -->
+- Where the chain only advises: <!-- host line 3 -->Antigravity CLI and Zed<!-- end of host line 3 -->
 - a `review` verdict lets the call go ahead with a note
 - `ai-eng doctor` warns about drift and false alarms
 

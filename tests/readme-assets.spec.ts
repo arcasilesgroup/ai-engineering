@@ -286,12 +286,19 @@ function inspectMp4(buf: Buffer): {
     }
   });
 
-  test("the guard verdicts the README lists match live no-verify and wrap answers and cite their source", () => {
+  test("the guard verdicts the README lists quote each guard's own answer and cite their source", () => {
     expect(GUARD_LANES.some((lane) => lane.kind === "bash-deny")).toBe(true);
     expect(GUARD_LANES.some((lane) => lane.kind === "edit-deny")).toBe(true);
     expect(GUARD_LANES.some((lane) => lane.kind === "bash-rewrite" && lane.verdict === "rewrite")).toBe(true);
     for (const lane of GUARD_LANES) {
-      expect(verifyGuardLane(lane).length).toBeGreaterThan(0);
+      const answer = verifyGuardLane(lane);
+      const quoted = lane.reason
+        .replaceAll(/[`"]/g, "")
+        .split("…")
+        .map((piece) => piece.trim())
+        .filter((piece) => piece.length > 0);
+      expect(quoted.length, `quoted answer of ${lane.input}`).toBeGreaterThan(0);
+      for (const piece of quoted) expect(answer, `${lane.input} quotes "${piece}"`).toContain(piece);
     }
     expect(README).toContain('href="src/guards/no-verify.ts"');
     expect(README).toContain('href="src/guards/wrap.ts"');
