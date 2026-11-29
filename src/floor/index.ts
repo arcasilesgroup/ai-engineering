@@ -1,6 +1,11 @@
 // The git floor: what the 3-line shims call. Independent of every agent surface —
 // this runs even for a person committing from Vim. gitleaks missing is HARD
 // FAIL, never silent degradation.
+//
+// These reads keep the environment git gave this process. The floor runs as a hook inside
+// git's own run, where GIT_DIR and GIT_INDEX_FILE name the repository and index git is
+// operating on; the isolated runner drops them, which in a worktree or a custom index
+// would judge the wrong tree. Everything else in the codebase reads through isolatedGit.
 
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -8,7 +13,7 @@ import { basename, dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { repoRoot } from "../env.ts";
 import { namedBase, namedBaseTrackingRef } from "../git/context.ts";
-import { runGit } from "../git/run.ts";
+import { isolatedGit, runGit } from "../git/run.ts";
 
 type FloorResult = { ok: boolean; lines: string[] };
 
@@ -130,11 +135,11 @@ function stageSecrets(cwd: string): FloorResult {
       // A materialised .gitleaksignore is an exemption the reviewed baseline never
       // carried: when the commit edits the dials, they never reach the scan at all.
       if (isEditingAllowlist && ALLOWLIST_FILES.has(basename(file))) continue;
-      const blob = spawnSync("git", ["-C", cwd, "show", `:${file}`], { encoding: "buffer" });
-      if (blob.status !== 0) continue;
+      const blob = runGit(["show", `:${file}`], { cwd, binary: true });
+      if (blob.status !== 0 || blob.stdoutBytes === undefined) continue;
       const copy = join(scratch, file);
       mkdirSync(dirname(copy), { recursive: true });
-      writeFileSync(copy, blob.stdout);
+      writeFileSync(copy, blob.stdoutBytes);
       present.push(copy);
     }
     if (present.length === 0) return { ok: true, lines: [] };
@@ -249,7 +254,7 @@ function outgoingRevisions(cwd: string, tuples: PushTuple[]): { tips: string[]; 
  *  is sized for a range of a quarter million commits: the default would turn a long-lived
  *  branch's first push into a spawn failure the person cannot read as a subject problem. */
 function outgoingSubjects(cwd: string, revisions: string[]): Array<[string, string]> | { refused: string } {
-  const done = runGit(["log", "--format=%H%x1f%s", ...revisions], { cwd, isolated: true, maxBuffer: 64 * 1024 * 1024 });
+  const done = isolatedGit(cwd, ["log", "--format=%H%x1f%s", ...revisions], { maxBuffer: 64 * 1024 * 1024 });
   if (done.status !== 0) return { refused: `pre-push: cannot read the commits this push sends: ${done.stderr.trim().slice(0, 200)}` };
   return done.stdout
     .split("\n")

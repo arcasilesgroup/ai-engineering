@@ -5,7 +5,7 @@
 import { existsSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { loadConfig, printable } from "../env.ts";
-import { type GitResult, runGit } from "./run.ts";
+import { isolatedGit } from "./run.ts";
 
 export interface RegisteredWorktree {
   path: string;
@@ -19,10 +19,6 @@ export interface WorktreeStatus {
   paths: string[];
   untracked: string[];
   detail?: string;
-}
-
-function git(cwd: string, args: string[]): GitResult {
-  return runGit(args, { cwd, isolated: true });
 }
 
 /** git reports canonical paths — so the worktree root, and every comparison
@@ -50,7 +46,7 @@ export function worktreeRoot(repo: string): string {
 /** Every worktree git knows, or the reason it could not be read — a list that cannot
  *  be read is never an empty list, because that would let a guard pass unexamined. */
 export function listWorktrees(repo: string): { worktrees: RegisteredWorktree[] } | { detail: string } {
-  const listed = git(repo, ["worktree", "list", "--porcelain"]);
+  const listed = isolatedGit(repo, ["worktree", "list", "--porcelain"]);
   if (listed.status !== 0 || listed.stderr.trim() !== "") {
     return { detail: `git worktree list exited ${listed.status}: ${listed.stderr.trim()}` };
   }
@@ -92,7 +88,7 @@ export function worktreeStatus(path: string): WorktreeStatus {
   // core.safecrlf=false: with core.autocrlf on (run.ts carries the person's value into the
   // isolated read), status warns on stderr that LF "will be replaced by CRLF", and any
   // stderr here means "untrusted". A read converts nothing; real errors still reach stderr.
-  const status = git(path, ["-c", "core.safecrlf=false", "--no-optional-locks", "status", "--porcelain", "--untracked-files=all", "-z"]);
+  const status = isolatedGit(path, ["-c", "core.safecrlf=false", "--no-optional-locks", "status", "--porcelain", "--untracked-files=all", "-z"]);
   if (status.status !== 0 || status.stderr.trim() !== "") {
     return { paths: [], untracked: [], detail: status.stderr.trim() || `git status exited ${status.status}` };
   }
@@ -117,7 +113,7 @@ export function worktreeStatus(path: string): WorktreeStatus {
 /** The rebase or merge a worktree is in the middle of, or why that could not be read; null when none is. */
 export function gitOperationState(path: string): string | null {
   for (const name of ["rebase-merge", "rebase-apply", "MERGE_HEAD"]) {
-    const location = git(path, ["rev-parse", "--git-path", name]);
+    const location = isolatedGit(path, ["rev-parse", "--git-path", name]);
     if (location.status !== 0 || location.stderr.trim() !== "") {
       return `cannot read git ${name} state: ${location.stderr.trim() || `git exited ${location.status}`}`;
     }

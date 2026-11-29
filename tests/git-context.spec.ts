@@ -18,7 +18,7 @@ import { join, resolve, sep } from "node:path";
 import { embeddedTemplate } from "../src/embed.ts";
 import { loadConfig } from "../src/env.ts";
 import { resolveContext } from "../src/git/context.ts";
-import { runGit } from "../src/git/run.ts";
+import { commitIdentityEnv, isolatedGit, personalGit, runGit } from "../src/git/run.ts";
 import { restoreSandboxEnv, snapshotSandboxEnv } from "./fixtures/sandbox-env.ts";
 
 const sandboxEnv = snapshotSandboxEnv();
@@ -583,6 +583,22 @@ describe("isolated runs ignore the repository-discovery environment a hook inher
     });
   });
 
+  test("F2: isolatedGit — the call every other module makes — reads the repo in cwd and nothing the environment injects", () => {
+    const work = featureClone();
+    const other = initRepo("other");
+    const globalFile = join(freshDir("global-"), "gitconfig");
+    writeFileSync(globalFile, "[aiengtest]\n\tfromglobal = leaked-global\n");
+    const foreign = { GIT_DIR: join(other, ".git"), GIT_WORK_TREE: other, GIT_CONFIG_GLOBAL: globalFile };
+    withEnv(foreign, () => {
+      // Premise: an ordinary git in this environment reads the other repo and the global value.
+      expect(spawnSync("git", ["symbolic-ref", "--short", "HEAD"], { cwd: work, encoding: "utf8", env: process.env }).stdout.trim()).toBe("other");
+      expect(spawnSync("git", ["config", "--get", "aiengtest.fromglobal"], { cwd: work, encoding: "utf8", env: process.env }).stdout.trim()).toBe("leaked-global");
+
+      expect(isolatedGit(work, ["symbolic-ref", "--short", "HEAD"])).toEqual({ status: 0, stdout: "feature\n", stderr: "" });
+      expect(isolatedGit(work, ["config", "--get", "aiengtest.fromglobal"])).toEqual({ status: 1, stdout: "", stderr: "" });
+    });
+  });
+
   test("F2: a relative GIT_DIR=.git from a subdirectory does not break discovery", () => {
     const work = featureClone();
     const deep = join(work, "src", "deep");
@@ -634,6 +650,120 @@ describe("runGit — one runner, status and output, never a throw", () => {
     } finally {
       process.env.GIT_CONFIG_GLOBAL = emptyGitConfig;
       process.env["GIT_CONFIG_SYSTEM"] = emptyGitConfig;
+    }
+  });
+});
+
+describe("isolatedGit — the one call every module makes", () => {
+  test("binary: the bytes git prints come back untouched, with stdout as their lossy text form", () => {
+    const repo = initRepo("trunk");
+    // "A", then two bytes no UTF-8 text holds: a text round trip would replace them.
+    const bytes = Buffer.from([0x41, 0x80, 0xff, 0x0a]);
+    writeFileSync(join(repo, "blob.bin"), bytes);
+    git(repo, "add", "blob.bin");
+
+    const read = isolatedGit(repo, ["show", ":blob.bin"], { binary: true });
+    expect(read.status).toBe(0);
+    expect(read.stdoutBytes).toEqual(bytes);
+    expect(read.stdout.includes("\uFFFD")).toBe(true);
+  });
+});
+
+describe("personalGit — the declared exception: a run whose answer is the person's own config", () => {
+  /** git as the person's own environment runs it: the oracle for what a config decides. */
+  function plainGit(cwd: string, args: string[]): { status: number; stdout: string } {
+    const done = spawnSync("git", args, { cwd, encoding: "utf8", env: process.env });
+    return { status: done.status ?? 1, stdout: done.stdout ?? "" };
+  }
+
+  test("a repository is created and its hooks located from the global config, where isolatedGit answers the defaults", () => {
+    const globalFile = join(freshDir("global-"), "gitconfig");
+    const hooksDir = realpathSync.native(freshDir("hooks-"));
+    writeFileSync(globalFile, `[init]\n\tdefaultBranch = trunk\n[core]\n\thooksPath = ${hooksDir.split(sep).join("/")}\n`);
+    process.env.GIT_CONFIG_GLOBAL = globalFile;
+    try {
+      // Premise: an ordinary git in this environment reads the file.
+      expect(plainGit(sandboxRoot, ["config", "--get", "init.defaultBranch"]).stdout.trim()).toBe("trunk");
+
+      const personal = freshDir("personal-");
+      expect(personalGit(personal, ["init", "--quiet"]).status).toBe(0);
+      expect(plainGit(personal, ["symbolic-ref", "HEAD"]).stdout.trim()).toBe("refs/heads/trunk");
+      expect(resolve(personalGit(personal, ["rev-parse", "--path-format=absolute", "--git-path", "hooks"]).stdout.trim())).toBe(hooksDir);
+
+      const isolated = freshDir("isolated-");
+      expect(isolatedGit(isolated, ["init", "--quiet"]).status).toBe(0);
+      expect(plainGit(isolated, ["symbolic-ref", "HEAD"]).stdout.trim()).not.toBe("refs/heads/trunk");
+      expect(resolve(isolatedGit(isolated, ["rev-parse", "--path-format=absolute", "--git-path", "hooks"]).stdout.trim())).toBe(resolve(join(isolated, ".git", "hooks")));
+    } finally {
+      process.env.GIT_CONFIG_GLOBAL = emptyGitConfig;
+    }
+  });
+
+  test("a url.insteadOf rewrite in the global config reaches the run, the way a credential helper or a mirror does", () => {
+    const repo = initRepo("trunk");
+    const mirror = join(freshDir("mirror-"), "repo.git").split(sep).join("/");
+    const globalFile = join(freshDir("global-"), "gitconfig");
+    writeFileSync(globalFile, `[url "${mirror}"]\n\tinsteadOf = https://example.invalid/\n`);
+    process.env.GIT_CONFIG_GLOBAL = globalFile;
+    try {
+      // Premise: an ordinary git in this environment rewrites the URL through the file.
+      expect(plainGit(repo, ["ls-remote", "--get-url", "https://example.invalid/x.git"]).stdout.trim()).toBe(`${mirror}x.git`);
+
+      expect(personalGit(repo, ["ls-remote", "--get-url", "https://example.invalid/x.git"]).stdout.trim()).toBe(`${mirror}x.git`);
+      expect(isolatedGit(repo, ["ls-remote", "--get-url", "https://example.invalid/x.git"]).stdout.trim()).toBe("https://example.invalid/x.git");
+    } finally {
+      process.env.GIT_CONFIG_GLOBAL = emptyGitConfig;
+    }
+  });
+
+  test("config a wrapper injects through the environment reaches the run, where isolatedGit drops it", () => {
+    const repo = initRepo("trunk");
+    const mirror = join(freshDir("mirror-"), "repo.git").split(sep).join("/");
+    const injected = { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: `url.${mirror}.insteadOf`, GIT_CONFIG_VALUE_0: "https://example.invalid/" };
+    const prior = Object.fromEntries(Object.keys(injected).map((name) => [name, process.env[name]]));
+    Object.assign(process.env, injected);
+    try {
+      // Premise: an ordinary git in this environment rewrites the URL through the injection.
+      expect(plainGit(repo, ["ls-remote", "--get-url", "https://example.invalid/x.git"]).stdout.trim()).toBe(`${mirror}x.git`);
+
+      expect(personalGit(repo, ["ls-remote", "--get-url", "https://example.invalid/x.git"]).stdout.trim()).toBe(`${mirror}x.git`);
+      expect(isolatedGit(repo, ["ls-remote", "--get-url", "https://example.invalid/x.git"]).stdout.trim()).toBe("https://example.invalid/x.git");
+    } finally {
+      for (const [name, value] of Object.entries(prior)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+  });
+
+  test("an identity injected through the environment is the identity a commit records", () => {
+    const repo = initRepo("trunk");
+    const injected = {
+      GIT_CONFIG_COUNT: "2",
+      GIT_CONFIG_KEY_0: "user.name",
+      GIT_CONFIG_VALUE_0: "ci-bot",
+      GIT_CONFIG_KEY_1: "user.email",
+      GIT_CONFIG_VALUE_1: "ci@example.invalid",
+    };
+    const prior = Object.fromEntries(Object.keys(injected).map((name) => [name, process.env[name]]));
+    Object.assign(process.env, injected);
+    try {
+      // Premise: git itself, in this environment, answers with the injected identity.
+      expect(plainGit(repo, ["var", "GIT_AUTHOR_IDENT"]).status).toBe(0);
+
+      expect(commitIdentityEnv(repo)).toEqual({
+        GIT_AUTHOR_NAME: "ci-bot",
+        GIT_AUTHOR_EMAIL: "ci@example.invalid",
+        GIT_COMMITTER_NAME: "ci-bot",
+        GIT_COMMITTER_EMAIL: "ci@example.invalid",
+      });
+      // Isolated, the same question never answers with the injected identity.
+      expect(isolatedGit(repo, ["var", "GIT_AUTHOR_IDENT"]).stdout).not.toContain("ci-bot");
+    } finally {
+      for (const [name, value] of Object.entries(prior)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
     }
   });
 });
