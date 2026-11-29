@@ -230,7 +230,7 @@ function inspectMp4(buf: Buffer): {
   };
 }
 
-  test("the quickstart walkthrough's poster links to the recording and no autoplaying loop remains", () => {
+  test("the quickstart walkthrough is a text link to the recording, and no autoplaying loop remains", () => {
     // No autoplaying GIF loop remains anywhere in the assets or the README (WCAG 2.2.2).
     const facts = loadQuickstartFacts();
     const assetsDir = join(ROOT, ".github", "assets");
@@ -314,7 +314,7 @@ function inspectMp4(buf: Buffer): {
     }
     expect(guardCountFor("PreToolUse", "Edit")).toBe(5);
     expect(guardCountFor("PreToolUse", "Bash")).toBe(9);
-    expect(README).toContain("A receipt is a log, not proof.");
+    expect(README).toContain("**Log, not proof.**");
   });
 
   test("the skills list names exactly the skills in skills/, once each, in the README's own groups", () => {

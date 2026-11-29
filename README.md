@@ -100,7 +100,7 @@ Each file is named `<ISO stamp>-<event>-<operation_id>.json`, so the name says w
 - `c6f8ffd7` · Edit · **deny** by `self-protect` · 2 ms · 1 of 5 guards ran
 - `a20c2d8e` · Bash · **allow** · 3 ms · 9 of 9 guards ran
 
-**Log, not proof.** A receipt is a log, not proof. Each verdict writes one JSON file in `.ai-engineering/receipts/`. Anyone who can write to that folder can write one, so treat it as an audit trail, never as cryptographic evidence.
+**Log, not proof.** Each verdict writes one JSON file in `.ai-engineering/receipts/`. Anyone who can write to that folder can write one, so treat it as an audit trail, never as cryptographic evidence.
 
 <sub>Source: <a href="src/receipts.ts"><code>src/receipts.ts</code></a>. One JSON file per verdict in <code>.ai-engineering/receipts/</code>, plus <code>denies.json</code> for repeat counts.</sub>
 
