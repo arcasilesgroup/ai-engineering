@@ -548,6 +548,29 @@ describe("doctor · the git floor", () => {
   });
 });
 
+  test("a core.hooksPath from the environment is not sent to a local unset", async () => {
+    const { root } = sandbox();
+    gitleaks(0);
+    expect(spawnSync("git", ["init", "-q"], { cwd: root }).status).toBe(0);
+    const outside = tempDir("ai-eng-doc-env-hookspath-");
+    process.env["GIT_CONFIG_COUNT"] = "1";
+    process.env["GIT_CONFIG_KEY_0"] = "core.hooksPath";
+    process.env["GIT_CONFIG_VALUE_0"] = outside;
+    try {
+      const run = await doctor();
+      // git reads the value out of the environment, so the repair has to be the one that
+      // reaches it: `git config --unset` without a scope would leave this value in place.
+      expect(detail(run, "git floor")).toContain(
+        ", environment): drop the GIT_CONFIG_COUNT override from the environment and run ai-eng init",
+      );
+      expect(detail(run, "git floor")).not.toContain("git config --unset");
+    } finally {
+      delete process.env["GIT_CONFIG_COUNT"];
+      delete process.env["GIT_CONFIG_KEY_0"];
+      delete process.env["GIT_CONFIG_VALUE_0"];
+    }
+  });
+
 describe("doctor · receipts and overrides", () => {
   test("doctor opens its frame before reusing one raw receipt summary", async () => {
     sandbox();

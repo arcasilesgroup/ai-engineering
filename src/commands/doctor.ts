@@ -137,6 +137,24 @@ function shownHooksDir(root: string, hooksDir: string): string {
   return `${shown.replaceAll("\\", "/")}/`;
 }
 
+/** The next step for a missing floor, as `git config --show-scope --get core.hooksPath`
+ *  answers it (`global\t/…`). Init installs in `.git/hooks/` and never redirects a
+ *  `core.hooksPath` of the user's, so naming init alone sends the person round the same
+ *  FAIL; the unset has to carry the scope the value lives in, because `--unset` without a
+ *  flag reaches the local one only, and an environment override is not a file to unset. */
+function repairForHooksPath(answered: string): string {
+  const tab = answered.indexOf("\t");
+  const scope = tab < 0 ? "" : answered.slice(0, tab);
+  const value = (tab < 0 ? answered : answered.slice(tab + 1)).trim();
+  if (value.length === 0) return "run ai-eng init";
+  if (scope === "command") {
+    return `core.hooksPath is yours (${value}, environment): drop the GIT_CONFIG_COUNT override from the environment and run ai-eng init, or call the ai-eng shim from your own hook`;
+  }
+  const named = scope === "" || scope === "local" ? value : `${value}, ${scope}`;
+  const flag = scope === "" || scope === "local" ? "" : ` --${scope}`;
+  return `core.hooksPath is yours (${named}): unset it with git config${flag} --unset core.hooksPath and run ai-eng init, or call the ai-eng shim from your own hook`;
+}
+
 function checkGitFloor(root: string | null): CheckResult | null {
   // 5. git floor: marker-managed shims in .git/hooks/ + gitleaks present.
   if (!root) return null;
@@ -155,15 +173,8 @@ function checkGitFloor(root: string | null): CheckResult | null {
   const gitleaks = spawnSync("gitleaks", ["version"], { encoding: "utf8" });
   const gitleaksLine = gitleaks.status === 0 ? "present" : "MISSING (HARD FAIL)";
   const shown = shownHooksDir(root, hooksDir);
-  // The repair has to be one that reaches the folder git reads: init installs in
-  // `.git/hooks/` and never redirects a `core.hooksPath` of the user's, so naming init
-  // alone would send the person round the same FAIL.
-  const configured = spawnSync("git", ["config", "--local", "--get", "core.hooksPath"], { cwd: root, encoding: "utf8" });
-  const ownHooksPath = (configured.stdout ?? "").trim();
-  const repair =
-    ownHooksPath.length > 0
-      ? `core.hooksPath is yours (${ownHooksPath}): unset it with git config --unset core.hooksPath and run ai-eng init, or call the ai-eng shim from your own hook`
-      : "run ai-eng init";
+  const configured = spawnSync("git", ["config", "--show-scope", "--get", "core.hooksPath"], { cwd: root, encoding: "utf8" });
+  const repair = repairForHooksPath((configured.stdout ?? "").trim());
   const detail = wired ? `marker hooks in ${shown} · gitleaks ${gitleaksLine}` : `marker hooks missing from ${shown} — ${repair}`;
   let status: CheckResult["status"];
   if (wired && gitleaks.status === 0) status = "ok";
