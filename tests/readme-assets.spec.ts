@@ -16,7 +16,7 @@ import {
   verifyGuardLane,
 } from "../scripts/readme-assets.ts";
 import { TABLE } from "../src/chain/mod.ts";
-import { DIAGRAM_VARS, FIGURES, figureFile, figureSvg } from "../scripts/readme-figures.ts";
+import { DIAGRAM_VARS, FIGURES, figureFile, figureSvg, SHELL_GUARDS, singleParseEntry, type Figure, type ShellGuard } from "../scripts/readme-figures.ts";
 import type { QuickstartFacts } from "../scripts/quickstart-video.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
@@ -364,6 +364,35 @@ describe("the figures stay legible in both modes", () => {
         expect(anchors.has(tip), `figure ${figure.n}: edge lands at ${tip}`).toBe(true);
       }
     }
+  });
+
+  test("every node and word a figure draws lies inside the canvas it declares, an eighth guard included", () => {
+    const canvasOf = (svg: string): [number, number] => {
+      const viewBox = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(svg);
+      return [Number(viewBox?.[1]), Number(viewBox?.[2])];
+    };
+    const drawnInside = (label: string, figure: Figure): void => {
+      const svg = figureSvg(figure);
+      const [width, height] = canvasOf(svg);
+      expect(width > 0 && height > 0, `${label}: canvas`).toBe(true);
+      const nodes = [...svg.matchAll(/<g class="dg-node[^"]*"><rect x="(-?[\d.]+)" y="(-?[\d.]+)" width="(-?[\d.]+)" height="(-?[\d.]+)"/g)];
+      expect(nodes.length, `${label}: nodes`).toBeGreaterThan(0);
+      for (const node of nodes) {
+        const [x, y, nodeWidth, nodeHeight] = node.slice(1, 5).map(Number) as [number, number, number, number];
+        expect(x >= 0 && y >= 0 && x + nodeWidth <= width && y + nodeHeight <= height, `${label}: node at ${x},${y} is ${nodeWidth}x${nodeHeight}`).toBe(true);
+      }
+      const words = [...svg.matchAll(/<text\b[^>]*\bx="(-?[\d.]+)"[^>]*\by="(-?[\d.]+)"/g)];
+      expect(words.length, `${label}: words`).toBeGreaterThan(0);
+      for (const word of words) {
+        const [x, y] = word.slice(1, 3).map(Number) as [number, number];
+        expect(x >= 0 && x <= width && y >= 0 && y <= height, `${label}: word at ${x},${y}`).toBe(true);
+      }
+    };
+
+    for (const figure of FIGURES) drawnInside(`figure ${figure.n}`, figure);
+
+    const eighthGuard: ShellGuard = { name: "eighth-reader", asks: "is it there?", clause: "asks whether it is there" };
+    drawnInside("figure 5 with eight guards", singleParseEntry([...SHELL_GUARDS, eighthGuard]));
   });
 
 });

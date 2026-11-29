@@ -152,7 +152,7 @@ function legend(x: number, y: number, solidMeaning: string | null, dashedMeaning
 
 export const FIGURE_WIDTH = 960;
 
-type Figure = {
+export type Figure = {
   n: number;
   slug: string;
   height: number;
@@ -258,7 +258,9 @@ function layerStackFigure(): string {
 
 /** What one guard asks the model, in the two forms figure 5 speaks it: `asks` is the node's
  *  question and `clause` is what the text version says the guard does with it. */
-type ShellQuestion = { asks: string; clause: string };
+export type ShellQuestion = { asks: string; clause: string };
+/** One row of figure 5: the guard's name in the chain, and the question it asks. */
+export type ShellGuard = ShellQuestion & { name: string };
 
 /** The question each guard asks of the one shell model. A guard contributes a row only while
  *  it reads that model, so the list below is the prose each guard owes, never the roster: the
@@ -273,16 +275,24 @@ const SHELL_QUESTIONS: Record<string, ShellQuestion> = {
   lease: { asks: "is another session here?", clause: "asks whether another session is writing there" },
 };
 
+/** A guard reads the model when its module imports a value from `./shell.ts`: `import type`
+ *  declares no value, so a module that only names the model's types is not a reader. */
+function importsShellModel(source: string): boolean {
+  return [...source.matchAll(/import\b((?:(?!;)[\s\S])*?)from\s+"\.\/shell\.ts"/g)].some((match) => !(match[1] as string).trimStart().startsWith("type "));
+}
+
 /**
- * The guards that read the one shell model, in the order the chain runs them: the guard table
- * names every guard and the order, and a guard reads the model when its own module imports
- * `src/guards/shell.ts`. Deriving it is what keeps the figure honest: a guard that starts
- * reading the model fails here until its question is written, and a question whose guard
- * stopped reading it fails too, so neither a stale count nor a missing name can ship.
+ * The guards that read the one shell model, in the order the chain runs them: every event in
+ * the guard table names its guards in the order it runs them, and a guard reads the model when
+ * its own module imports `src/guards/shell.ts` directly. A direct import is all a scan of the
+ * source can promise, and all this figure claims: a guard that starts reading the model that
+ * way fails here until its question is written, and a question whose guard stopped reading it
+ * fails too, so neither a stale count nor a missing name can ship. A guard that reaches the
+ * model through a helper has no import here to see, and this figure does not count it.
  */
-function shellGuards(): { name: string; asks: string; clause: string }[] {
-  const names: string[] = [...new Set((TABLE.PreToolUse ?? []).map((row) => row.name))];
-  const readers = names.filter((name) => readFileSync(join(ROOT, "src", "guards", `${name}.ts`), "utf8").includes('from "./shell.ts"'));
+function shellGuards(): ShellGuard[] {
+  const names: string[] = [...new Set(Object.values(TABLE).flat().map((row) => row.name))];
+  const readers = names.filter((name) => importsShellModel(readFileSync(join(ROOT, "src", "guards", `${name}.ts`), "utf8")));
   const stale = Object.keys(SHELL_QUESTIONS).filter((name) => !readers.includes(name));
   if (stale.length > 0) throw new Error(`these guards no longer read src/guards/shell.ts, so figure 5 must forget them: ${stale.join(", ")}`);
   return readers.map((name) => {
@@ -292,22 +302,25 @@ function shellGuards(): { name: string; asks: string; clause: string }[] {
   });
 }
 
-const SHELL_GUARDS = shellGuards();
+/** The roster the committed figures were drawn from. */
+export const SHELL_GUARDS: readonly ShellGuard[] = shellGuards();
 
-/** `Seven`, from the count the figures derive, so a new reader guard cannot leave "six" behind. */
-const SHELL_GUARD_COUNT = capitalised(numberWord(SHELL_GUARDS.length));
+const GUARD_TOP = 38;
+const GUARD_STEP = 76;
 
-/** `self-protect, no-verify, … and lease`: the names in the order the chain runs them. */
-const SHELL_GUARD_NAMES = spokenList(SHELL_GUARDS.map((guard) => guard.name));
+/** The legend sits just under the last guard row, and the canvas ends 24 px below it, so the
+ *  roster decides both instead of a constant tuned to today's seven: an eighth reader lands
+ *  inside the drawing rather than past the bottom edge. */
+const singleParseLegendY = (guardCount: number): number => GUARD_TOP + (guardCount - 1) * GUARD_STEP + nodeHeight(1) - 4;
+const singleParseHeight = (guardCount: number): number => singleParseLegendY(guardCount) + 24;
 
-function singleParseFigure(): string {
-  const guardTop = 38;
-  const guardStep = 76;
+/** Figure 5 drawn for an exact roster, so a test can hand it a count it must grow to fit. */
+export function singleParseFigure(roster: readonly ShellGuard[]): string {
   const command: NodeSpec = { x: 24, y: 179, w: 180, title: "one command", lines: ["git commit -n -m fix"], kind: "source" };
   const parse: NodeSpec = { x: 246, y: 161, w: 200, title: "one shell parse", lines: ["src/guards/shell.ts", "reads quotes, escapes,", "substitutions, heredocs"], kind: "ok" };
   const model: NodeSpec = { x: 488, y: 170, w: 210, title: "typed command model", lines: ["segments and their words", "what is code, what is data"], kind: "ok" };
   const contract: NodeSpec = { x: 246, y: 340, w: 452, title: "the check on the one reader", lines: ["tests/shell-guard-contract.spec.ts pins what every guard", "reads. A reader that splits or decodes one character", "differently from the shell fails."], kind: "gate" };
-  const guards: NodeSpec[] = SHELL_GUARDS.map(({ name, asks }, index) => ({ x: 744, y: guardTop + index * guardStep, w: 192, title: name, lines: [asks] }));
+  const guards: NodeSpec[] = roster.map(({ name, asks }, index) => ({ x: 744, y: GUARD_TOP + index * GUARD_STEP, w: 192, title: name, lines: [asks] }));
   return [
     ...[command, parse, model, ...guards, contract].map(node),
     edge({ from: anchor(command, "right"), to: anchor(parse, "left") }),
@@ -315,8 +328,30 @@ function singleParseFigure(): string {
     fanOut(anchor(model, "right"), guards.map((guard) => ({ at: anchor(guard, "left") }))),
     label(744, 26, "guards, each a predicate", " is-key"),
     fanOut(anchor(contract, "top"), [{ at: anchor(parse, "bottom"), isCheck: true }, { at: anchor(model, "bottom"), isCheck: true }], "v"),
-    legend(24, 556, "a step", "a test, not a step"),
+    legend(24, singleParseLegendY(roster.length), "a step", "a test, not a step"),
   ].join("");
+}
+
+/** Figure 5's whole entry for one roster: the canvas, the words the README repeats and the
+ *  drawing all come from the roster, so nothing in it can be tuned to a count it does not read. */
+export function singleParseEntry(roster: readonly ShellGuard[]): Figure {
+  const count = capitalised(numberWord(roster.length));
+  const names = spokenList(roster.map((guard) => guard.name));
+  return {
+    n: 5,
+    slug: "single-parse",
+    height: singleParseHeight(roster.length),
+    alt: `Figure 5. One command goes through one shell parse in src/guards/shell.ts into a typed command model. ${count} guards read that model as predicates: ${names}. A dashed check, tests/shell-guard-contract.spec.ts, pins what the one reader returns.`,
+    caption: "Figure 5. One parse, many guards. Each guard asks a question of the same typed model, so none reads a command differently from the shell. The dashed box is a test, not a step.",
+    textVersion: [
+      "A command arrives as text, for example `git commit -n -m fix`.",
+      "One reader, `src/guards/shell.ts`, parses it the way the shell will: quotes, escapes, substitutions and heredocs.",
+      "The result is a typed command model: segments, their words, and which text is code and which is data.",
+      `${count} guards read that model as predicates: ${spokenList(roster.map((guard) => `\`${guard.name}\` ${guard.clause}`))}.`,
+      "The check on the reader is `tests/shell-guard-contract.spec.ts`. It pins what every guard reads, so a reader that splits or decodes one character differently from the shell fails.",
+    ],
+    svg: () => singleParseFigure(roster),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -405,21 +440,7 @@ export const FIGURES: readonly Figure[] = [
     ],
     svg: layerStackFigure,
   },
-  {
-    n: 5,
-    slug: "single-parse",
-    height: 580,
-    alt: `Figure 5. One command goes through one shell parse in src/guards/shell.ts into a typed command model. ${SHELL_GUARD_COUNT} guards read that model as predicates: ${SHELL_GUARD_NAMES}. A dashed check, tests/shell-guard-contract.spec.ts, pins what the one reader returns.`,
-    caption: "Figure 5. One parse, many guards. Each guard asks a question of the same typed model, so none reads a command differently from the shell. The dashed box is a test, not a step.",
-    textVersion: [
-      "A command arrives as text, for example `git commit -n -m fix`.",
-      "One reader, `src/guards/shell.ts`, parses it the way the shell will: quotes, escapes, substitutions and heredocs.",
-      "The result is a typed command model: segments, their words, and which text is code and which is data.",
-      `${SHELL_GUARD_COUNT} guards read that model as predicates: ${spokenList(SHELL_GUARDS.map((guard) => `\`${guard.name}\` ${guard.clause}`))}.`,
-      "The check on the reader is `tests/shell-guard-contract.spec.ts`. It pins what every guard reads, so a reader that splits or decodes one character differently from the shell fails.",
-    ],
-    svg: singleParseFigure,
-  },
+  singleParseEntry(SHELL_GUARDS),
   {
     n: 4,
     slug: "surfaces",
