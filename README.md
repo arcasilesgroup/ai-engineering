@@ -197,7 +197,7 @@ The exceptions are real. The Copilot adapter (CLI and VS Code) fails open on a t
 <a name="your-repo"></a>
 ## The rules live in your repo
 
-<p>They are files in git, reviewed like code. The agent can edit <code>AGENTS.md</code> and <code>DECISIONS.md</code> and cannot edit the machinery that governs it; turning the loop guard off takes a dated entry that expires.</p>
+<p>They are files in git, reviewed like code. The agent can edit <code>AGENTS.md</code> and <code>DECISIONS.md</code> and cannot edit the machinery that governs it; turning a guard off takes a dated entry that expires.</p>
 
 - **Versioned files.** `AGENTS.md`, `DECISIONS.md`, `.ai-engineering/config.toml` and the git hooks sit in your repository, plus `~/.ai-engineering/` on your machine.
 - **Self-protected.** `self-protect` is the first guard in the order. The agent cannot write to the files that govern it; a person changes them in a reviewed diff.
