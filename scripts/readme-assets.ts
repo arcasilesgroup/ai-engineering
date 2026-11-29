@@ -2,11 +2,11 @@
 // scripts/readme-assets.ts — renders the README's images from the repo, with no image model.
 //
 // Every pixel is typeset or drawn here, from brand/tokens.json and the brand's own component
-// styles, in dark and light: the hero, the two buttons and the five figures
-// (scripts/readme-figures.ts). Section headings, cards, stat tiles, the receipt ledger, the
-// skills list, the video link, the guard verdicts and the guard table are README text, never
-// images. A model misspells and its output cannot be re-rendered; this can. Change a line in a
-// table below, run `bun scripts/readme-assets.ts`, commit the images it wrote.
+// styles, in dark and light: the two buttons and the five figures (scripts/readme-figures.ts).
+// The hero, section headings, cards, stat tiles, the receipt ledger, the skills list, the video
+// link, the guard verdicts and the guard table are README text, never images. A model misspells
+// and its output cannot be re-rendered; this can. Change a line in a table below, run
+// `bun scripts/readme-assets.ts`, commit the images it wrote.
 //
 // The walkthrough (.github/assets/quickstart.mp4) is recorded with VHS against the real
 // `ai-eng` CLI (.github/assets/tapes/quickstart.tape) and edited with ffmpeg via
@@ -16,7 +16,7 @@
 // Needs Google Chrome (playwright-core drives it, as scripts/artifact-axe.ts does), network
 // for Google Fonts at render time only, and `cwebp`. The README itself loads no font.
 
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Locator, Page } from "playwright-core";
@@ -38,19 +38,6 @@ export const BUTTONS: readonly Button[] = [
   { slug: "start", text: "Get started", width: 180, filled: true },
   { slug: "proof", text: "See the proof", width: 200, filled: false },
 ];
-
-/** The hero copy and canvas: tilted brand/mark.svg on a soft glow, two-weight claim, refused-call line, and mono ledger. */
-export const HERO = {
-  wordmark: "{ai} engineering",
-  claim: "Guardrails for the AI coding agents you already run",
-  accent: "Guardrails",
-  lightFrom: "you already run",
-  command: "git commit --no-verify",
-  verdict: "deny",
-  ledger: "{ai} engineering · local · no model calls",
-  width: 1280,
-  height: 480,
-} as const;
 
 /** The skills, grouped by job, in the order the README lists them. */
 export type SkillGroup = { title: string; skills: readonly string[] };
@@ -201,14 +188,12 @@ export const receiptLine = (receipt: Receipt): string => {
 const BUTTON_HEIGHT = 48;
 
 export const buttonFile = (slug: string, mode: Mode) => `button-${slug}-${mode}.webp`;
-export const heroFile = (mode: Mode) => `hero-${mode}.webp`;
 
 /** Every file this script owns in OUT_DIR, so a test can prove none is missing or orphaned. */
 export function renderedFiles(): string[] {
   return MODES.flatMap((mode) => [
     ...BUTTONS.map((button) => buttonFile(button.slug, mode)),
     ...FIGURES.map((figure) => figureFile(figure, mode)),
-    heroFile(mode),
   ]);
 }
 
@@ -219,28 +204,19 @@ export function renderedFiles(): string[] {
 export type Theme = {
   field: string;
   ink: string;
-  muted: string;
-  accent: string;
   border: string;
   buttonInk: string;
   fill: string;
-  grid: string;
-  band: string;
-  glow: string;
 };
 
 // Light is the ivory surface, the one light surface the brand names (tokens.json semantic.surface.surface-ivory).
-// `muted` uses gray.dark1 on light so text sitting directly on 5% grid crossings stays above 6.7:1.
+// `field` is the page a transparent button sits on, so its label and border keep a surface to measure against.
 export const THEMES: Record<Mode, Theme> = {
   dark: {
-    field: colour("black"), ink: colour("white"), muted: colour("gray.light1"), accent: colour("green.base"),
-    border: colour("gray.base"), buttonInk: colour("black"), fill: colour("green.base"),
-    grid: `${colour("white")}0D`, band: `${colour("white")}08`, glow: `${colour("green.base")}14`,
+    field: colour("black"), ink: colour("white"), border: colour("gray.base"), buttonInk: colour("black"), fill: colour("green.base"),
   },
   light: {
-    field: colour("gray.light3"), ink: colour("black"), muted: colour("gray.dark1"), accent: colour("green.dark2"),
-    border: colour("gray.base"), buttonInk: colour("black"), fill: colour("green.base"),
-    grid: `${colour("gray.dark1")}14`, band: `${colour("white")}B3`, glow: `${colour("green.dark2")}14`,
+    field: colour("gray.light3"), ink: colour("black"), border: colour("gray.base"), buttonInk: colour("black"), fill: colour("green.base"),
   },
 };
 
@@ -254,13 +230,6 @@ const MONO = "'JetBrains Mono', monospace";
 
 const escapeHtml = (text: string): string => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-/** The text with its accent word wrapped, once. A missing accent is a bug in the table. */
-function withAccent(text: string, accent: string): string {
-  const at = text.indexOf(accent);
-  if (at < 0) throw new Error(`accent "${accent}" is not in "${text}"`);
-  return `${escapeHtml(text.slice(0, at))}<em>${escapeHtml(accent)}</em>${escapeHtml(text.slice(at + accent.length))}`;
-}
-
 const page = (body: string, css: string): string => `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="${FONTS}"><style>
 *{box-sizing:border-box;margin:0;padding:0}html,body{background:transparent}em{font-style:normal}
 ${css}</style></head><body>${body}</body></html>`;
@@ -270,49 +239,6 @@ function buttonPage(button: Button, theme: Theme): string {
   return page(
     `<div id="asset">${escapeHtml(button.text)}</div>`,
     `#asset{width:${button.width}px;height:${BUTTON_HEIGHT}px;border-radius:6px;display:flex;align-items:center;justify-content:center;font:700 18px/1 ${SANS};font-stretch:92%;white-space:nowrap;${look}}`,
-  );
-}
-
-// The mark is the website's favicon, copied byte for byte (brand/mark.svg). It goes in as an image, the
-// way a browser draws a favicon, so no glyph here is typeset or redrawn: the tilt and the glow move the
-// whole mark and change no part of it.
-const MARK_DATA_URI = `data:image/svg+xml;base64,${readFileSync(join(ROOT, "brand", "mark.svg")).toString("base64")}`;
-
-/**
- * The brand hero (brand/components.css `.hero`) with a few extra beats: a faint grid under a brighter band, four
- * green brackets, the tilted mark on a soft glow, a two-weight claim whose first word sits inside a rule, four
- * crosshairs around the claim, one product moment (the refused call) and a mono ledger.
- */
-function heroPage(theme: Theme): string {
-  const tailAt = HERO.claim.indexOf(HERO.lightFrom);
-  if (tailAt < 0) throw new Error(`lightFrom "${HERO.lightFrom}" is not in the claim`);
-  const heavy = HERO.claim.slice(0, tailAt).trimEnd();
-  const light = HERO.claim.slice(tailAt);
-  return page(
-    `<div id="asset"><i class="band"></i><i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i>
-<div class="mark" data-overhang><img alt="" src="${MARK_DATA_URI}"></div>
-<h1 data-overhang><i class="plus tl"></i><i class="plus tr"></i><i class="plus bl"></i><i class="plus br"></i>${withAccent(heavy, HERO.accent)}<span class="light">${escapeHtml(light)}</span></h1>
-<p class="term"><span>$ ${escapeHtml(HERO.command)}</span><span class="cursor" data-overhang></span><b>${escapeHtml(HERO.verdict)}</b></p>
-<p class="meta">${escapeHtml(HERO.ledger)}</p></div>`,
-    `#asset{position:relative;overflow:hidden;width:${HERO.width}px;height:${HERO.height}px;border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:0 96px;
-background-color:${theme.field};background-image:linear-gradient(${theme.grid} 1px,transparent 1px),linear-gradient(90deg,${theme.grid} 1px,transparent 1px);background-size:32px 32px}
-.band{position:absolute;left:0;right:0;top:110px;height:250px;background:${theme.band};-webkit-mask-image:radial-gradient(ellipse 52% 50% at 50% 50%,#000 55%,transparent 100%);mask-image:radial-gradient(ellipse 52% 50% at 50% 50%,#000 55%,transparent 100%)}
-.corner{position:absolute;width:26px;height:26px;border:0 solid ${theme.accent};opacity:.9}
-.corner.tl{top:20px;left:20px;border-width:2px 0 0 2px}.corner.tr{top:20px;right:20px;border-width:2px 2px 0 0}.corner.bl{bottom:20px;left:20px;border-width:0 0 2px 2px}.corner.br{bottom:20px;right:20px;border-width:0 2px 2px 0}
-.mark{position:relative;width:72px;height:72px;margin-bottom:26px;transform:rotate(-3deg)}
-.mark::before{content:"";position:absolute;left:50%;top:50%;width:230px;height:230px;margin:-115px 0 0 -115px;border-radius:50%;background:radial-gradient(circle,${theme.glow},transparent 68%)}
-.mark img{position:relative;display:block;width:72px;height:72px}
-h1{position:relative;display:inline-block;font:800 58px/1.1 ${SANS};font-stretch:92%;letter-spacing:-.03em;color:${theme.ink}}
-h1 em{color:${theme.accent};text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:8px;text-decoration-skip-ink:none}
-h1 .light{display:block;font-weight:400}
-.plus{position:absolute;width:12px;height:12px}.plus::before,.plus::after{content:"";position:absolute;background:${theme.accent};opacity:.9}
-.plus::before{left:5px;top:0;width:2px;height:12px}.plus::after{top:5px;left:0;height:2px;width:12px}
-.plus.tl{left:-32px;top:-12px}.plus.tr{right:-32px;top:-12px}.plus.bl{left:-32px;bottom:-12px}.plus.br{right:-32px;bottom:-12px}
-.term{margin-top:26px;display:flex;align-items:center;font:500 18px/1 ${MONO};color:${theme.muted}}
-.term b{font-weight:700;color:${theme.accent}}
-.cursor{position:relative;display:inline-block;width:10px;height:20px;margin:0 11px;background:${theme.muted};opacity:.9}
-.cursor::after{content:"";position:absolute;left:-3px;right:-3px;top:50%;height:2px;background:${theme.ink};transform:translateY(-1px)}
-.meta{margin-top:20px;font:500 14px/1 ${MONO};letter-spacing:.16em;color:${theme.muted}}`,
   );
 }
 
@@ -334,7 +260,6 @@ function jobs(): Job[] {
     return [
       ...BUTTONS.map((button) => ({ file: buttonFile(button.slug, mode), html: buttonPage(button, theme), families: ["Archivo"], isFigure: false })),
       ...FIGURES.map((figure, index) => ({ file: figureFile(figure, mode), html: figurePage(index, mode), families: both, isFigure: true })),
-      { file: heroFile(mode), html: heroPage(theme), families: both, isFigure: false },
     ];
   });
 }

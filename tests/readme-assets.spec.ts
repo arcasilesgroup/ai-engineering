@@ -9,8 +9,6 @@ import {
   GUARD_LANES,
   guardCountFor,
   guardLaneLine,
-  HERO,
-  heroFile,
   OUT_DIR,
   receiptLine,
   renderedFiles,
@@ -124,15 +122,19 @@ describe("README repeats the assets' words", () => {
     }
   });
 
-  test("the hero's alt text is the wordmark and the claim, word for word", () => {
-    expect(altFor(heroFile("light"))).toBe(`${HERO.wordmark}. ${HERO.claim}`);
+  test("the hero is the mark plus the claim as real text, so the outline and the find bar can read it", () => {
+    const hero = (README.replaceAll(/<!--[\s\S]*?-->/g, "").match(/<h1>([\s\S]*?)<\/h1>/)?.[1] ?? "");
+    expect(hero).toContain('src="brand/mark.svg"');
+    expect(hero).toContain('alt="ai-engineering"');
+    const claim = hero.replaceAll(/<[^>]*>/g, "").replaceAll(/\s+/g, " ").trim();
+    expect(claim).toBe("Guardrails for the AI coding agents you already run");
   });
 
-  test("the README has one top-level h1, and it wraps the hero", () => {
+  test("the README has one top-level h1, and it holds the mark and the claim", () => {
     const rendered = README.replaceAll(/<!--[\s\S]*?-->/g, "");
     const h1Tags = rendered.match(/<h1\b[^>]*>/g) ?? [];
     expect(h1Tags.length).toBe(1);
-    expect(rendered).toMatch(/<h1><picture>[\s\S]*?hero-light\.webp/);
+    expect(rendered).toMatch(/<h1>\s*<img src="brand\/mark\.svg"[^>]*>/);
     // The stat figures are list text; an h3 around a number puts it in the outline.
     expect(rendered).not.toMatch(/<h3\b/i);
   });
@@ -351,14 +353,12 @@ describe("the figures stay legible in both modes", () => {
     }
   });
 
-  test("hero and button text clear their contrast floors", () => {
+  test("button text and its border clear their contrast floors", () => {
     for (const mode of ["dark", "light"] as const) {
       const theme = THEMES[mode];
-      for (const text of [theme.ink, theme.muted, theme.accent]) {
-        expect(contrast(text, theme.field), `${mode} ${text} on field`).toBeGreaterThanOrEqual(4.5);
-      }
-      expect(contrast(theme.buttonInk, theme.fill), `${mode} button text on fill`).toBeGreaterThanOrEqual(4.5);
-      expect(contrast(theme.border, theme.field), `${mode} outline button border on field`).toBeGreaterThanOrEqual(3);
+      expect(contrast(theme.ink, theme.field), `${mode} outline button text on the page`).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(theme.buttonInk, theme.fill), `${mode} filled button text on fill`).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(theme.border, theme.field), `${mode} outline button border on the page`).toBeGreaterThanOrEqual(3);
     }
   });
 });
