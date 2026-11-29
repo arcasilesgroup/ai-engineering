@@ -1,11 +1,27 @@
 // Root-bound file operations, shared by the canon sweep, carrier cleanup, uninstall and
 // receipt retention: a file is read, rewritten or removed only through its checked parent,
-// and only while it is still the exact file that was read (LEARNINGS R38). Kept free of the embedded
-// assets so the chain bundle can import it.
+// and only while it is still the exact file that was read (LEARNINGS R38). It also answers
+// whether the filesystem folds case, so the checkpoint path guard and the plan's [P] file
+// overlap check fold it the same way. Kept free of the embedded assets so the chain bundle
+// can import it.
 
 import { createHash } from "node:crypto";
-import { closeSync, constants, fstatSync, ftruncateSync, lstatSync, openSync, readFileSync, readSync, realpathSync, rmdirSync, unlinkSync, writeSync, type BigIntStats } from "node:fs";
+import { closeSync, constants, fstatSync, ftruncateSync, lstatSync, openSync, readFileSync, readSync, realpathSync, rmdirSync, statSync, unlinkSync, writeSync, type BigIntStats } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+
+/** True when the filesystem holding `path` ignores case (macOS and Windows defaults):
+ *  the same folder answers under the case-swapped name. */
+export function isCaseInsensitive(path: string): boolean {
+  const swapped = path.replace(/[a-z]/gi, (letter) => (letter === letter.toLowerCase() ? letter.toUpperCase() : letter.toLowerCase()));
+  if (swapped === path) return false;
+  try {
+    const named = statSync(path, { bigint: true });
+    const other = statSync(swapped, { bigint: true });
+    return named.dev === other.dev && named.ino === other.ino;
+  } catch {
+    return false;
+  }
+}
 
 export function safeProjectPath(root: string, rel: string): string | null {
   let canonicalRoot: string;
