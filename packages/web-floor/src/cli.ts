@@ -17,6 +17,7 @@ import {
   DEFAULT_WIDTHS,
   type CheckName,
   type FloorTarget,
+  type Finding,
   type PageReport,
   type TextAnchor,
 } from "./types.ts";
@@ -176,11 +177,17 @@ function routesOf(cli: Cli): FloorTarget[] {
   return routes.map((route) => ({ label: route, url: new URL(route, base).href }));
 }
 
+function isWarning(finding: Finding): boolean {
+  return finding.severity === "warning";
+}
+
 function printPage(report: PageReport, quiet: boolean): void {
-  const state = report.findings.length === 0 ? "ok  " : "FAIL";
+  const warnings = report.findings.filter(isWarning).length;
+  const state = report.findings.length === 0 ? "ok  " : report.findings.length === warnings ? "warn" : "FAIL";
   if (!quiet) process.stdout.write(`${state} ${report.page} @${report.width}px\n`);
   for (const finding of report.findings) {
-    process.stdout.write(`     ${finding.check} · ${finding.page} @${finding.width}px · ${finding.message}\n`);
+    const mark = isWarning(finding) ? "warning · " : "";
+    process.stdout.write(`     ${mark}${finding.check} · ${finding.page} @${finding.width}px · ${finding.message}\n`);
   }
 }
 
@@ -249,11 +256,14 @@ async function main(): Promise<number> {
   }
 
   const measured = result.pages.length;
-  if (result.findings.length > 0) {
-    process.stderr.write(`\nweb-floor: ${result.findings.length} problem(s) across ${measured} page measurement(s). Fix the page; there is no waiver.\n`);
+  const problems = result.findings.filter((finding) => !isWarning(finding));
+  const warnings = result.findings.length - problems.length;
+  if (problems.length > 0) {
+    process.stderr.write(`\nweb-floor: ${problems.length} problem(s) across ${measured} page measurement(s). Fix the page; there is no waiver.\n`);
     return 1;
   }
-  process.stdout.write(`\nweb-floor: ${measured} page measurement(s), 0 problems.\n`);
+  const warningNote = warnings === 0 ? "" : `, ${warnings} warning(s) to confirm`;
+  process.stdout.write(`\nweb-floor: ${measured} page measurement(s), 0 problems${warningNote}.\n`);
   return 0;
 }
 

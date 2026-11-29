@@ -121,14 +121,21 @@ export function tokenFindings(colours: readonly string[], tokens: ReadonlySet<st
     }));
 }
 
-/** Controls a finger cannot hit, named with the box it actually got. */
+/** Controls a finger cannot hit, named with the box it actually got. A native control is a
+ *  warning to confirm: the browser may have set a size the author never changed. */
 export function targetFindings(data: LayoutData, where: Where): Finding[] {
-  return data.smallTargets.map((row) => ({
-    check: "touch-target" as const,
-    page: where.page,
-    width: where.width,
-    message: `${row.selector}${row.text === "" ? "" : ` "${row.text.slice(0, 24)}"`} measures ${row.w}×${row.h}px; the floor is ${TARGET_SIZE}×${TARGET_SIZE}px`,
-  }));
+  return data.smallTargets.map((row) => {
+    const named = `${row.selector}${row.text === "" ? "" : ` "${row.text.slice(0, 24)}"`} measures ${row.w}×${row.h}px`;
+    return {
+      check: "touch-target" as const,
+      page: where.page,
+      width: where.width,
+      ...(row.native ? { severity: "warning" as const } : {}),
+      message: row.native
+        ? `${named}; native control under 24px: confirm the browser default is unstyled or enlarge it`
+        : `${named}; the floor is ${TARGET_SIZE}×${TARGET_SIZE}px`,
+    };
+  });
 }
 
 /** Like containers in one row whose first ink does not start on the same line. */

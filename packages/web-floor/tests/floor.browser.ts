@@ -72,7 +72,10 @@ const DEFECTS: Readonly<Record<string, { edit: (page: string) => string; check: 
   },
   "target.html": {
     edit: (page) =>
-      page.replace('<div class="actions">', '<div class="actions"><button type="button" style="padding: 0; font-size: 10px">x</button>'),
+      page.replace(
+        '<div class="actions">',
+        '<div class="actions"><a href="#top" style="display: inline-block; padding: 0; font-size: 10px">x</a>',
+      ),
     check: "touch-target",
   },
   "stretched.html": {
@@ -91,16 +94,7 @@ const DEFECTS: Readonly<Record<string, { edit: (page: string) => string; check: 
     edit: (page) =>
       page.replace(
         "</main>",
-        '<div style="margin-top: 160px"><button type="button" aria-label="One" style="padding: 0; width: 20px; height: 20px; border: 0"></button><button type="button" aria-label="Two" style="padding: 0; width: 20px; height: 20px; border: 0"></button></div>\n</main>',
-      ),
-    check: "touch-target",
-  },
-  "sized-checkbox.html": {
-    // The author set the control's size, so the user-agent-control exemption does not apply.
-    edit: (page) =>
-      page.replace(
-        "</main>",
-        '<div><input type="checkbox" id="agree" style="margin: 0; width: 20px; height: 20px"><label for="agree">I agree</label></div>\n</main>',
+        '<div style="margin-top: 160px"><a href="#top" aria-label="One" style="display: inline-block; padding: 0; width: 20px; height: 20px"></a><a href="#top" aria-label="Two" style="display: inline-block; padding: 0; width: 20px; height: 20px"></a></div>\n</main>',
       ),
     check: "touch-target",
   },
@@ -171,12 +165,12 @@ function stackedPage(): string {
   );
 }
 
-/** The sound page with an unstyled checkbox and its label, a size the user agent set. */
+/** The sound page with an unstyled checkbox and its label, a size the user agent set, on a
+ *  page that carries the usual reset those controls get. */
 function checkboxPage(): string {
-  return soundPage().replace(
-    "</main>",
-    '<div><input type="checkbox" id="agree"><label for="agree">I agree</label></div>\n</main>',
-  );
+  return soundPage()
+    .replace("</style>", "  input, select, textarea { font-size: 100%; padding: 0; }\n</style>")
+    .replace("</main>", '<div><input type="checkbox" id="agree"><label for="agree">I agree</label></div>\n</main>');
 }
 
 /** The sound page with a sentence's link next to an undersized button: the link is exempt,
@@ -420,10 +414,14 @@ describe("the targets WCAG 2.5.8 exempts", () => {
     expect(result.findings).toEqual([]);
   }, 60_000);
 
-  test("an unstyled native control is exempt", async () => {
+  test("a native control under 24px is a warning to confirm, not an error", async () => {
     writeFileSync(join(root, "checkbox.html"), checkboxPage());
     const result = await runFloor({ targets: [target("checkbox.html")], widths: [390], checks: ["touch-target"] });
-    expect(result.findings).toEqual([]);
+    expect(result.findings.length).toBe(1);
+    expect(result.findings[0]?.severity).toBe("warning");
+    expect(result.findings[0]?.message).toContain(
+      "native control under 24px: confirm the browser default is unstyled or enlarge it",
+    );
   }, 60_000);
 
   test("an exempt target still blocks its neighbour's spacing exemption", async () => {
@@ -471,11 +469,6 @@ describe("what each finding says", () => {
 
   test("a stretched link is measured as the chip it covers, not as the words in the sentence", () => {
     const [finding] = broken.get("stretched.html") ?? [];
-    expect(finding?.message).toMatch(/measures 20×20px/);
-  });
-
-  test("a native control the author sized is measured", () => {
-    const [finding] = broken.get("sized-checkbox.html") ?? [];
     expect(finding?.message).toMatch(/measures 20×20px/);
   });
 
@@ -808,6 +801,19 @@ describe("the command line", () => {
     } finally {
       rmSync(one, { recursive: true, force: true });
       await server.stop(true);
+    }
+  }, 60_000);
+
+  test("a page whose only finding is a warning exits 0 and names it", () => {
+    const one = mkdtempSync(join(tmpdir(), "web-floor-warn-"));
+    try {
+      writeFileSync(join(one, "checkbox.html"), checkboxPage());
+      const run = cli("--dir", one, "--checks", "touch-target", "--widths", "390");
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.stdout).toContain("warning · touch-target");
+      expect(run.stdout).toContain("1 warning(s) to confirm");
+    } finally {
+      rmSync(one, { recursive: true, force: true });
     }
   }, 60_000);
 

@@ -50,6 +50,7 @@ export interface SmallTargetRow {
   readonly text: string;
   readonly w: number;
   readonly h: number;
+  readonly native: boolean;
 }
 
 export interface RowRow {
@@ -282,24 +283,13 @@ const COLLECT = (settings: CollectSettings): LayoutData => {
   }
 
   /* touch targets ------------------------------------------------------- */
-  // WCAG 2.5.8: 24×24, with three exemptions: a target inline in a sentence, an undersized
-  // target whose 24px circle reaches no other target, and a native form control whose size
-  // the author never declared. An exempt target stays in the pool: a circle still meets it.
+  // WCAG 2.5.8: 24×24, with two exemptions: a target inline in a sentence, and an
+  // undersized target whose 24px circle reaches no other target. An exempt target stays in
+  // the pool: a circle still meets it. A native control under 24px is reported as a warning
+  // to confirm, because the browser may have set a size the author never changed.
   const TARGET_SIZE = 24;
   const INLINE_LEVEL = new Set(["inline", "inline-block", "inline-flex", "inline-grid"]);
   const NATIVE_CONTROLS = new Set(["BUTTON", "INPUT", "SELECT", "TEXTAREA"]);
-  const SIZED_PROPERTIES = [
-    "width",
-    "height",
-    "min-width",
-    "min-height",
-    "padding",
-    "padding-top",
-    "padding-right",
-    "padding-bottom",
-    "padding-left",
-    "font-size",
-  ];
 
   /** Inline-level, with the block that carries it saying something around it. A control in
    *  a row of controls shares no text with its neighbours and is not in a sentence. */
@@ -311,45 +301,6 @@ const COLLECT = (settings: CollectSettings): LayoutData => {
     return [...container.childNodes].some((node) => node.nodeType === 3 && (node.textContent ?? "").trim().length > 1);
   };
 
-  const declaresSize = (style: CSSStyleDeclaration): boolean =>
-    SIZED_PROPERTIES.some((property) => style.getPropertyValue(property) !== "");
-
-  const ruleDeclaresSize = (element: Element, rules: CSSRuleList): boolean => {
-    for (const rule of rules) {
-      if (rule instanceof CSSStyleRule) {
-        try {
-          if (element.matches(rule.selectorText) && declaresSize(rule.style)) return true;
-        } catch {
-          // A selector the browser cannot match here, a pseudo-element say, names no element.
-        }
-        continue;
-      }
-      if (rule instanceof CSSMediaRule) {
-        if (window.matchMedia(rule.media.mediaText).matches && ruleDeclaresSize(element, rule.cssRules)) return true;
-        continue;
-      }
-      const nested = (rule as CSSGroupingRule).cssRules;
-      if (nested !== undefined && ruleDeclaresSize(element, nested)) return true;
-    }
-    return false;
-  };
-
-  /** Whether the author declared any part of this element's size, inline or in a rule that
-   *  matches it. A sheet the page cannot read contributes nothing. */
-  const authorSized = (element: Element): boolean => {
-    if ((element instanceof HTMLElement || element instanceof SVGElement) && declaresSize(element.style)) return true;
-    for (const sheet of document.styleSheets) {
-      let rules: CSSRuleList;
-      try {
-        rules = sheet.cssRules;
-      } catch {
-        continue;
-      }
-      if (ruleDeclaresSize(element, rules)) return true;
-    }
-    return false;
-  };
-
   interface TargetRow {
     readonly selector: string;
     readonly text: string;
@@ -359,6 +310,8 @@ const COLLECT = (settings: CollectSettings): LayoutData => {
     readonly height: number;
     /** Exempt from being reported, but still a target the spacing test must clear. */
     readonly exempt: boolean;
+    /** A native control, whose size the browser may have set: reported as a warning. */
+    readonly native: boolean;
   }
 
   const targets: TargetRow[] = [];
@@ -389,8 +342,7 @@ const COLLECT = (settings: CollectSettings): LayoutData => {
         height = ancestorBox.height;
       }
     }
-    const nativeUnsized = !stretched && NATIVE_CONTROLS.has(element.tagName) && !authorSized(element);
-    const exempt = !stretched && (nativeUnsized || isInSentence(element));
+    const exempt = !stretched && isInSentence(element);
     targets.push({
       selector: labelOf(element),
       text: (element.textContent ?? "").trim().slice(0, 32),
@@ -399,6 +351,7 @@ const COLLECT = (settings: CollectSettings): LayoutData => {
       width,
       height,
       exempt,
+      native: NATIVE_CONTROLS.has(element.tagName),
     });
   }
 
@@ -427,6 +380,7 @@ const COLLECT = (settings: CollectSettings): LayoutData => {
       text: target.text,
       w: Math.round(target.width * 10) / 10,
       h: Math.round(target.height * 10) / 10,
+      native: target.native,
     });
   }
 

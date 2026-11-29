@@ -25,6 +25,11 @@ it is tracked. The link check probes from its own anonymous context: it never ca
 session, so a link such as `/logout` cannot act as the reader, and a protected link answering
 401 or 403 counts as existing.
 
+The `touch-target` pass applies WCAG 2.5.8's two exemptions and no others — a target inline in
+a sentence, and an undersized target whose 24px circle reaches no other target. A native form
+control under 24px is a warning to confirm, not an error: the browser may have set a size the
+author never changed.
+
 ## What it is not
 
 It does not run in `bun test`, in `ai-eng chain` or in a git hook. It opens Chrome, so it costs

@@ -29,6 +29,8 @@ export interface Finding {
   readonly width: number;
   /** What was measured, where, and by how much. No advice: the fix belongs to the page. */
   readonly message: string;
+  /** A finding to confirm, not a failure: absent means the page fails the floor. */
+  readonly severity?: "warning";
 }
 
 /** Where a run of text was painted, so a later run can say whether it moved. */
