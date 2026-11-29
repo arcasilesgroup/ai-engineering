@@ -151,7 +151,7 @@ describe("ai-eng contract suggest", () => {
     const printed = first.split("\n");
     const marker = printed.findIndex((line) => line.trim() === "add to AGENTS.md:");
     expect(marker).toBeGreaterThan(-1);
-    const rule = printed[marker + 1].trim();
+    const rule = printed[marker + 1]!.trim();
     expect(rule.startsWith("- ")).toBe(true);
     writeFileSync(join(world.repo, "AGENTS.md"), `# AGENTS.md\n${rule}\n`);
     expect(suggest(world).stdout).toContain("0 suggestions");
