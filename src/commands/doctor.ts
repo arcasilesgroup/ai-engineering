@@ -648,6 +648,20 @@ function killHook(command: string): Promise<KillOutcome> {
  *  itself may be the missing piece, so the line that fixes it works without it. */
 const CLAUDE_HOOK_RECOVERY = "run npx ai-engineering@latest update, or remove the ai-eng hook entries from ~/.claude/settings.json";
 
+/** The first Claude Code release that honors `onFailure`: below it the host lets a crashed
+ *  guard through, so a green row there would be a lie about the one thing this check proves. */
+const CLAUDE_ONFAILURE_VERSION = "2.1.295";
+
+/** The version `claude --version` reports, or null when no usable answer came back. */
+function claudeHostVersion(): string | null {
+  // On Windows an npm install is a `claude.cmd` shim, which spawnSync cannot execute without
+  // a shell (adapters.ts probes opencode the same way). The timeout keeps a host that hangs
+  // from stalling the whole run.
+  const probe = spawnSync("claude", ["--version"], { encoding: "utf8", timeout: 2000, shell: process.platform === "win32" });
+  const match = /^v?(\d+\.\d+\.\d+)/.exec((probe.stdout ?? "").trim());
+  return match === null ? null : match[1]!;
+}
+
 async function checkKillTest(surfaces: string[]): Promise<CheckResult | null> {
   // 11c. the crash, across the host boundary. Inside the chain a throwing guard denies; a hook
   //      that dies, cannot start or times out is the host's call, and Claude Code lets the
@@ -671,21 +685,28 @@ async function checkKillTest(surfaces: string[]): Promise<CheckResult | null> {
   const verdict = preToolUse.isBlocking
     ? "Claude Code refuses the call (the PreToolUse hook sets onFailure: block)"
     : `Claude Code lets the call through (an older settings file: the PreToolUse hook has no onFailure: block) → ${CLAUDE_HOOK_RECOVERY}`;
-  const status: CheckResult["status"] = preToolUse.isBlocking ? "ok" : "warn";
+  const hostVersion = claudeHostVersion();
+  const hostText = hostVersion === null
+    ? "this host's Claude Code version could not be read, and a crash blocks on 2.1.295 and later only → update Claude Code, then run ai-eng doctor"
+    : compareVersions(hostVersion, CLAUDE_ONFAILURE_VERSION) >= 0
+      ? `Claude Code ${hostVersion} reads it`
+      : `Claude Code ${hostVersion} predates 2.1.295, the first release that blocks on a crash → update Claude Code`;
+  const isCurrent = preToolUse.isBlocking && hostVersion !== null && compareVersions(hostVersion, CLAUDE_ONFAILURE_VERSION) >= 0;
+  const status: CheckResult["status"] = isCurrent ? "ok" : "warn";
   // The hook line is a POSIX shell command; the Windows render is PowerShell, so the kill waits
   // for a Windows probe. The row then reads the installed line instead: PowerShell answers 0
   // for a shim that never started unless the line defaults the status before the call.
   if (process.platform === "win32") {
     if (!preToolUse.command.includes(EXIT_STATUS_DEFAULT)) {
-      return { name: "kill test", status: "warn", detail: `the Windows line answers 0 when the shim cannot start, so an older settings file lets the call through (onFailure: block ${preToolUse.isBlocking ? "set" : "missing"}) → ${CLAUDE_HOOK_RECOVERY}; the kill itself is a live-host follow-up` };
+      return { name: "kill test", status: "warn", detail: `the Windows line answers 0 when the shim cannot start, so an older settings file lets the call through (onFailure: block ${preToolUse.isBlocking ? "set" : "missing"}) → ${CLAUDE_HOOK_RECOVERY} · ${hostText}; the kill itself is a live-host follow-up` };
     }
-    return { name: "kill test", status, detail: `${verdict} · the Windows line exits 2 when the shim cannot start; the kill itself is a live-host follow-up` };
+    return { name: "kill test", status, detail: `${verdict} · the Windows line exits 2 when the shim cannot start · ${hostText}; the kill itself is a live-host follow-up` };
   }
   const killed = await killHook(preToolUse.command);
   if (!killed.isKilled) {
     return { name: "kill test", status: "warn", detail: `the PreToolUse hook ${killed.described}, so this row proves nothing → ${CLAUDE_HOOK_RECOVERY}` };
   }
-  return { name: "kill test", status, detail: `killed ai-eng chain PreToolUse mid-call → no verdict · ${verdict}` };
+  return { name: "kill test", status, detail: `killed ai-eng chain PreToolUse mid-call → no verdict · ${verdict} · ${hostText}` };
 }
 
 function checkMachineState(surfaces: string[]): CheckResult | null {

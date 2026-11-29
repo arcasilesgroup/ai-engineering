@@ -178,9 +178,10 @@ export function retireNpmPowerShellShim(platform: NodeJS.Platform = process.plat
 
 /** `powershell -Command` turns a native exit 2 into exit 1, and Claude reads exit 1 as a
  *  non-blocking error: the denial becomes an allow (first-install probe, windows-latest).
- *  Passing the status on by hand keeps it 2, and a default in front of the call keeps a shim
- *  that never started from answering 0 (EXIT_STATUS_DEFAULT). Git Bash reads the same text
- *  the same way: `$LASTEXITCODE` is unset there, so `exit` returns the chain's own status. */
+ *  Passing the status on by hand keeps it 2, and the default in front of the tool-call line
+ *  keeps a shim that never started from answering 0 there (EXIT_STATUS_DEFAULT). Git Bash
+ *  reads the same text the same way: `$LASTEXITCODE` is unset there, so `exit` returns the
+ *  chain's own status. */
 
 /** A settings template with its hook lines calling `launcher`. Only the call is renamed:
  *  the `command -v ai-eng` / `Get-Command ai-eng` probes look for any form of it. The agy
@@ -190,8 +191,13 @@ export function retireNpmPowerShellShim(platform: NodeJS.Platform = process.plat
 export function withLauncher(template: string, launcher: string = hookLauncher(), isExitStatusRead = false): string {
   if (launcher === "ai-eng") return template;
   const guarded = template.replaceAll(AGY_FAIL_SOFT_POSIX, agyFailSoftWindows(launcher));
-  const renamed = guarded.replaceAll("ai-eng chain ", `${isExitStatusRead ? EXIT_STATUS_DEFAULT : ""}${launcher} chain `);
-  return isExitStatusRead ? renamed.replace(/("command": "[^"]+ chain [A-Za-z]+)"/g, `$1${KEEP_EXIT_STATUS}"`) : renamed;
+  const renamed = guarded.replaceAll("ai-eng chain ", `${launcher} chain `);
+  if (!isExitStatusRead) return renamed;
+  // Only the line that judges a tool call may block: Stop and UserPromptSubmit treat exit 2 as
+  // "refuse the turn" and "erase the prompt", so the same missing shim must not answer 2 there.
+  return renamed
+    .replace(/"command": "([^"]+ chain PreToolUse)"/g, `"command": "${EXIT_STATUS_DEFAULT}$1"`)
+    .replace(/"command": "([^"]+ chain [A-Za-z]+)"/g, `"command": "$1${KEEP_EXIT_STATUS}"`);
 }
 
 /** The definition machine.json records for a carrier: its hash with this machine's launcher

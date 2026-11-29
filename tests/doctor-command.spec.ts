@@ -159,6 +159,14 @@ function blockingHook(mark: string): void {
   hookStandIn(`echo started >> "${mark}"\ncat > /dev/null`);
 }
 
+/** A `claude` the test owns, first on PATH: the kill test reads the host version, so no case
+ *  may depend on the developer's real Claude Code. `null` is a host that answers nothing. */
+function claudeHost(version: string | null): void {
+  const dir = tempDir("ai-eng-doc-claude-");
+  writeFakeCommand(dir, "claude", version === null ? { exitCode: 1 } : { exitCode: 0, stdout: version });
+  process.env.PATH = `${dir}${delimiter}${process.env.PATH ?? ""}`;
+}
+
 function receipt(latency: number, outcome: "allow" | "deny", event = "PreToolUse"): string {
   return JSON.stringify({
     schema: "urn:ai-eng:receipt:2",
@@ -923,17 +931,37 @@ describe("doctor · surface carriers", () => {
 
   test("the kill test kills a running Claude Code hook and reports that the host refuses the call", async () => {
     healthy();
+    claudeHost("2.1.330");
     const mark = join(tempDir("ai-eng-doc-kill-"), "started");
     if (process.platform !== "win32") blockingHook(mark);
     const run = await doctor();
     expect(row(run, "kill test")).toContain("✓");
     const refuses = "Claude Code refuses the call (the PreToolUse hook sets onFailure: block)";
+    const host = "Claude Code 2.1.330 reads it";
     if (process.platform === "win32") {
-      expect(detail(run, "kill test")).toBe(`${refuses} · the Windows line exits 2 when the shim cannot start; the kill itself is a live-host follow-up`);
+      expect(detail(run, "kill test")).toBe(`${refuses} · the Windows line exits 2 when the shim cannot start · ${host}; the kill itself is a live-host follow-up`);
       return;
     }
     expect(readFileSync(mark, "utf8")).toBe("started\n");
-    expect(detail(run, "kill test")).toBe(`killed ai-eng chain PreToolUse mid-call → no verdict · ${refuses}`);
+    expect(detail(run, "kill test")).toBe(`killed ai-eng chain PreToolUse mid-call → no verdict · ${refuses} · ${host}`);
+  });
+
+  test("the row is green only where the host honors onFailure: an older Claude Code warns and names 2.1.295", async () => {
+    healthy();
+    claudeHost("2.1.100");
+    const run = await doctor();
+    expect(row(run, "kill test")).toContain("▲");
+    expect(detail(run, "kill test")).toContain("Claude Code 2.1.100 predates 2.1.295, the first release that blocks on a crash → update Claude Code");
+    expect(run.code).toBe(0);
+  });
+
+  test("a host that cannot say which version it is warns, and names the minimum", async () => {
+    healthy();
+    claudeHost(null);
+    const run = await doctor();
+    expect(row(run, "kill test")).toContain("▲");
+    expect(detail(run, "kill test")).toContain("this host's Claude Code version could not be read, and a crash blocks on 2.1.295 and later only → update Claude Code, then run ai-eng doctor");
+    expect(run.code).toBe(0);
   });
 
   test("a hook that dies before the kill is a warning that proves nothing and names the recovery", async () => {
@@ -950,6 +978,7 @@ describe("doctor · surface carriers", () => {
 
   test("an older settings file without onFailure is a warning that names the fix, not a failure", async () => {
     healthy();
+    claudeHost("2.1.330");
     if (process.platform !== "win32") blockingHook(join(tempDir("ai-eng-doc-kill-"), "started"));
     const settings = JSON.parse(carrierFiles("claude-code")!.main) as { hooks: Record<string, Array<{ hooks: Array<Record<string, unknown>> }>> };
     for (const matchers of Object.values(settings.hooks)) for (const matcher of matchers) for (const hook of matcher.hooks) delete hook["onFailure"];

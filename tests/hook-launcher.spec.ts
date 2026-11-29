@@ -128,11 +128,15 @@ describe("withLauncher — only the call is renamed", () => {
 
   test("a Windows-rendered entry is ours: a re-init replaces it, uninstall takes it out", () => {
     const windows = withLauncher(embeddedTemplate("settings.claude.json.tpl"), "ai-eng.cmd", true);
-    // A shim that was never started leaves $LASTEXITCODE unset, and `exit $null` would answer
-    // 0: no verdict, and the call is allowed. Every line defaults the status first, then
-    // passes the chain's own status on (PowerShell would hand Claude exit 1 for its 2).
+    // PowerShell would hand Claude exit 1 for the chain's 2, so every line passes the status on.
+    // Only the tool-call line also defaults it: a shim that was never started leaves
+    // $LASTEXITCODE unset, and on Stop or UserPromptSubmit exit 2 would refuse the turn and
+    // erase the prompt — a broken binary must never do that.
     for (const [event, commands] of Object.entries(windowsEvents("settings.claude.json.tpl"))) {
-      expect(commands).toEqual([`set LASTEXITCODE 2; ai-eng.cmd chain ${event}; exit $LASTEXITCODE`]);
+      const line = event === "PreToolUse"
+        ? `set LASTEXITCODE 2; ai-eng.cmd chain PreToolUse; exit $LASTEXITCODE`
+        : `ai-eng.cmd chain ${event}; exit $LASTEXITCODE`;
+      expect(commands).toEqual([line]);
     }
     expect(withLauncher(embeddedTemplate("settings.codex.json.tpl"), "ai-eng.cmd")).not.toContain("LASTEXITCODE");
 
