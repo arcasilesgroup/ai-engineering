@@ -31,6 +31,7 @@ src/                             The governor: the CLI, the chain of guards, the
   env.ts                         Machine and repo paths, session identity and config reads: the floor every module needs
   floor/                         What the three-line git shims exec into: commits and pushes judged without an agent
     entry.ts                     `ai-eng git <hook>`: the entry the three-line shims exec into
+    hooks.ts                     The hooks the floor answers, named once: the shims to install, check and remove
     index.ts                     The git floor itself: the DECISIONS.md gate, the secret scan and the push rules
     template.ts                  Uninstall's restore of global Git template state recorded by older versions
   git/                           Git: the one runner, the context resolver, lanes, merges and worktree reads

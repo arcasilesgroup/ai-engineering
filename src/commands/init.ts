@@ -19,6 +19,7 @@ import { install, buildLock, lockText, parseLock, type PlanEntry } from "../inst
 import { canonDrift, type CanonDrift } from "../embed.ts";
 import { canonicalSurfaceId, declaration, home, isCiProvider, isGoverned, repoRoot, CI_PROVIDERS, type CiProvider } from "../env.ts";
 import { planEntries, contractEntries, hasAdapter, advisoryRefusal, installLineRow, SURFACE_PICK_MESSAGE, surfaceOptions, refuseLine, refuseText, AZURE_PORTAL_STEPS, CI_PICK_MESSAGE, ciOptions, isLegacyHooksPath } from "./init-shared.ts";
+import { FLOOR_HOOKS } from "../floor/hooks.ts";
 import { configMain } from "./config.ts";
 import { updateMain } from "./update.ts";
 import { retiredPaths, sweepRetiredAssets } from "./uninstall.ts";
@@ -86,11 +87,11 @@ function scaffoldProject(surfaces: string[], ci: CiProvider, contract: PlanEntry
   const retiredKept = sweepRetiredAssets(cwd, retiredPaths(carriedAssets, entries), carriedAssets, retiredRows);
   rows.push(...retiredRows);
   // Hook shims must be executable or git silently ignores them.
-  for (const shim of ["pre-commit", "commit-msg", "pre-push"]) {
+  for (const shim of FLOOR_HOOKS) {
     const shimPath = join(cwd, ".git", "hooks", shim);
     if (existsSync(shimPath)) chmodSync(shimPath, 0o755);
   }
-  rows.push({ mark: "ok", text: "git floor → .git/hooks/{pre-commit,commit-msg,pre-push}", dim: "marker-managed" });
+  rows.push({ mark: "ok", text: `git floor → .git/hooks/{${FLOOR_HOOKS.join(",")}}`, dim: "marker-managed" });
   // core.hooksPath is NOT redirected: the hooks live in their standard location.
   // The shims live in .git/hooks, which git only reads while `core.hooksPath` is unset —
   // so a repo that points it somewhere else (husky, pre-commit) would carry our floor and

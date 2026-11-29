@@ -103,8 +103,8 @@ export const MACHINE_VERBS: readonly VerbEntry[] = [
   },
   {
     verb: "git",
-    description: "pre-commit, commit-msg, pre-push",
-    usage: "ai-eng git <pre-commit|commit-msg|pre-push> [msgfile]",
+    description: "pre-commit, prepare-commit-msg, commit-msg, pre-push",
+    usage: "ai-eng git <pre-commit|prepare-commit-msg|commit-msg|pre-push> [msgfile] [source]",
     flags: [],
     note: "The hook entry points the installer wires into .git/hooks. The hook runs them; you rarely type this.",
   },

@@ -20,6 +20,7 @@ import { parseLock } from "../install.ts";
 import { SURFACES, machineCarrier, repoCarrier, carrierDefinition, carrierFiles, carrierPath, hookLauncher, isOnPath, surfaceEnforcement, surfaceStanding, type Surface } from "../surfaces/adapters.ts";
 import { machineStateUnavailable, readMachineState } from "../surfaces/machine-state.ts";
 import { refuseText } from "./init-shared.ts";
+import { FLOOR_HOOKS } from "../floor/hooks.ts";
 import { VERSION, compareVersions } from "../version.ts";
 import { runChain } from "../chain/mod.ts";
 import { readOverrides, overrideDaysLeft, overrideProblem } from "../chain/dialect.ts";
@@ -178,8 +179,7 @@ function checkGitFloor(root: string | null): CheckResult | null {
   // repository whose commits a foreign hooksPath still bypasses.
   const located = personalGit(root, ["rev-parse", "--path-format=absolute", "--git-path", "hooks"]);
   const hooksDir = located.status === 0 && located.stdout.trim() ? located.stdout.trim() : join(root, ".git", "hooks");
-  const floorHooks = ["pre-commit", "commit-msg", "pre-push"];
-  const wired = floorHooks.every((name) => {
+  const wired = FLOOR_HOOKS.every((name) => {
     const p = join(hooksDir, name);
     return existsSync(p) && readFileSync(p, "utf8").includes("ai-eng git floor shim");
   });

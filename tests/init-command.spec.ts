@@ -353,9 +353,9 @@ describe("init · the plan seams (src/commands/init-shared.ts)", () => {
     expect(line("write-refused")).not.toContain("still ai-eng's");
   });
 
-  test("gitHookEntries lands the three marker-managed shims in .git/hooks", () => {
+  test("gitHookEntries lands the four marker-managed shims in .git/hooks", () => {
     const entries = gitHookEntries();
-    expect(entries.map((e) => e.path)).toEqual([".git/hooks/pre-commit", ".git/hooks/commit-msg", ".git/hooks/pre-push"]);
+    expect(entries.map((e) => e.path)).toEqual([".git/hooks/pre-commit", ".git/hooks/prepare-commit-msg", ".git/hooks/commit-msg", ".git/hooks/pre-push"]);
     for (const entry of entries) expect(entry.ours).toContain("ai-eng");
   });
 

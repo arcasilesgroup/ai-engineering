@@ -903,8 +903,9 @@ describe("floor — the dispatcher the shims exec into", () => {
   });
 
   // The trailer window is a commit's identity, not a clock: a receipt records the sha HEAD stood
-  // at, and the commit made on that sha is the one whose trailer it feeds. These tests stage a
-  // file before every message, so each message is a new commit and never an amend.
+  // at, and the commit made on that sha is the one whose trailer it feeds. Each message is made
+  // the way git makes one: prepare-commit-msg says how ("message" for a new commit, "commit"
+  // for an amend), then commit-msg stamps it.
   describe("commit-msg: the Governance-Override window is the commit's parent", () => {
     const grant = (repo: string, until: string): void => {
       write(repo, ".ai-engineering/overrides.toml", `[[guard.off]]\nname = "no-stash"\nreason = "rebase drill"\nuntil = "${until}"\n`);
@@ -920,11 +921,16 @@ describe("floor — the dispatcher the shims exec into", () => {
         override: [{ key: "no-stash", reason: "rebase drill", until }],
       }, repo);
     };
+    /** git's prepare-commit-msg, which says how the message was made. */
+    const prepare = async (msg: string, source: string): Promise<void> => {
+      expect(await floor("prepare-commit-msg", msg, source)).toBe(0);
+    };
     /** Stages a new file and lets the floor stamp the message for it, as `git commit` would. */
     const stamped = async (repo: string, name: string, message = "chore: land it\n"): Promise<string> => {
       write(repo, name, `${name}\n`);
       run("git", repo, ["add", name]);
       const msg = write(repo, "COMMIT_EDITMSG", message);
+      await prepare(msg, "message");
       expect(await floor("commit-msg", msg)).toBe(0);
       return readFileSync(msg, "utf8");
     };
@@ -1020,6 +1026,7 @@ describe("floor — the dispatcher the shims exec into", () => {
 
       // Nothing staged: this is the amend of the commit that carries the trailer.
       const amended = write(repo, "COMMIT_EDITMSG", first.replace("chore: land it", "chore: land it, reworded"));
+      await prepare(amended, "commit");
       expect(await floor("commit-msg", amended)).toBe(0);
       expect(readFileSync(amended, "utf8")).toContain(trailerOf(until));
       expect(readFileSync(amended, "utf8").split(trailerOf(until)).length - 1).toBe(1);
@@ -1027,8 +1034,125 @@ describe("floor — the dispatcher the shims exec into", () => {
       // The grant ends: the amended message is history again, and names nothing nobody holds.
       write(repo, ".ai-engineering/overrides.toml", "");
       const withdrawn = write(repo, "COMMIT_EDITMSG", first);
+      await prepare(withdrawn, "commit");
       expect(await floor("commit-msg", withdrawn)).toBe(0);
       expect(readFileSync(withdrawn, "utf8")).not.toContain("Governance-Override");
+    });
+
+    test("an amend that also stages a change keeps the trailer it was given", async () => {
+      const repo = tempRepo(true);
+      process.chdir(repo);
+      const until = dayFrom(7);
+      grant(repo, until);
+      commitFile(repo, "base.txt", "base\n");
+      useException(repo, until);
+      const first = await stamped(repo, "a.txt");
+      land(repo, first);
+
+      // The amend stages a fix, so the index is dirty and the tree cannot say "amend".
+      write(repo, "fix.txt", "fix\n");
+      run("git", repo, ["add", "fix.txt"]);
+      const amended = write(repo, "COMMIT_EDITMSG", first.replace("chore: land it", "chore: land it, reworded"));
+      await prepare(amended, "commit");
+      expect(await floor("commit-msg", amended)).toBe(0);
+
+      const content = readFileSync(amended, "utf8");
+      expect(content).toContain(trailerOf(until));
+      expect(content.split(trailerOf(until)).length - 1).toBe(1);
+    });
+
+    test("a use is not lost to a commit that brings no new tree", async () => {
+      const repo = tempRepo(true);
+      process.chdir(repo);
+      const until = dayFrom(7);
+      grant(repo, until);
+      commitFile(repo, "base.txt", "base\n");
+      useException(repo, until);
+
+      // `git commit --allow-empty`: a clean index, and a brand-new commit.
+      const msg = write(repo, "COMMIT_EDITMSG", "ci: retrigger\n");
+      await prepare(msg, "message");
+      expect(await floor("commit-msg", msg)).toBe(0);
+
+      expect(readFileSync(msg, "utf8")).toContain(trailerOf(until));
+    });
+
+    test("an amend carries a use made after the commit it rewrites", async () => {
+      const repo = tempRepo(true);
+      process.chdir(repo);
+      const until = dayFrom(7);
+      grant(repo, until);
+      commitFile(repo, "base.txt", "base\n");
+      const first = await stamped(repo, "a.txt");
+      expect(first).not.toContain("Governance-Override");
+      land(repo, first);
+
+      // Used after that commit: the amend is the next commit, so it is the one that carries it.
+      useException(repo, until);
+      const amended = write(repo, "COMMIT_EDITMSG", first);
+      await prepare(amended, "commit");
+      expect(await floor("commit-msg", amended)).toBe(0);
+
+      expect(readFileSync(amended, "utf8")).toContain(trailerOf(until));
+    });
+
+    test("an abandoned amend leaves no trace on the commit that follows", async () => {
+      const repo = tempRepo(true);
+      process.chdir(repo);
+      const until = dayFrom(7);
+      grant(repo, until);
+      commitFile(repo, "base.txt", "base\n");
+      useException(repo, until);
+      const first = await stamped(repo, "a.txt");
+      land(repo, first);
+
+      // git prepares an amend, the commit is aborted, and the next one is a new commit.
+      await prepare(write(repo, "COMMIT_EDITMSG", first), "commit");
+      const next = write(repo, "COMMIT_EDITMSG", "chore: land it again\n");
+      await prepare(next, "message");
+      expect(await floor("commit-msg", next)).toBe(0);
+
+      expect(readFileSync(next, "utf8")).not.toContain("Governance-Override");
+    });
+
+    test("commit-msg opens only the receipts recorded against the commit it stands on", async () => {
+      const repo = tempRepo(true);
+      process.chdir(repo);
+      const until = dayFrom(7);
+      grant(repo, until);
+      const base = commitFile(repo, "base.txt", "base\n");
+      const folder = join(repo, ".ai-engineering", "receipts");
+      mkdirSync(folder, { recursive: true });
+      // A busy month of excused calls, every one of them recorded against another commit.
+      for (let i = 0; i < 2000; i++) {
+        const stamp = new Date(Date.UTC(2026, 9, 1) + i * 1000).toISOString().replace(/[:.]/g, "-");
+        const head = (i + 1).toString(16).padStart(40, "0");
+        writeFileSync(join(folder, `${stamp}-PreToolUse-${head}-${i.toString(16).padStart(8, "0")}.json`), JSON.stringify({
+          schema: "urn:ai-eng:receipt:2",
+          event: "PreToolUse",
+          head,
+          override: [{ key: "no-stash", reason: "somebody else's commit", until }],
+        }));
+      }
+      useException(repo, until);
+      const msg = write(repo, "COMMIT_EDITMSG", "chore: land it\n");
+      await prepare(msg, "message");
+      const spy = spyOn(fs, "readFileSync");
+      let opened: string[] = [];
+      let code: number;
+      try {
+        code = await floor("commit-msg", msg);
+      } finally {
+        opened = spy.mock.calls
+          .map((call) => String((call as unknown[])[0]))
+          .filter((path) => path.replaceAll("\\", "/").includes(".ai-engineering/receipts/"));
+        spy.mockRestore();
+      }
+
+      expect(code).toBe(0);
+      expect(readFileSync(msg, "utf8")).toContain(trailerOf(until));
+      expect(opened).toHaveLength(1);
+      expect(opened[0]!.includes(`-${base}-`)).toBe(true);
     });
 
     test("a trailer the message author wrote is stripped, used or not", async () => {
@@ -1063,7 +1187,8 @@ describe("floor — the dispatcher the shims exec into", () => {
       grant(repo, until);
       const base = commitFile(repo, "base.txt", "base\n");
       const forge = (name: string, body: Record<string, unknown>): void => {
-        write(repo, `.ai-engineering/receipts/2026-11-29T10-20-30-000Z-PreToolUse-${name}.json`, JSON.stringify({
+        const head = typeof body["head"] === "string" ? `-${body["head"]}` : "";
+        write(repo, `.ai-engineering/receipts/2026-11-29T10-20-30-000Z-PreToolUse${head}-${name}.json`, JSON.stringify({
           schema: "urn:ai-eng:receipt:2",
           event: "PreToolUse",
           override: [{ key: "no-stash", reason: "approved by security", until: "2099-01-01" }],
@@ -1076,6 +1201,14 @@ describe("floor — the dispatcher the shims exec into", () => {
       forge("bbbbbbbb", { head: "0".repeat(40) });
       forge("cccccccc", { head: { sha: base } });
       forge("dddddddd", { head: null });
+      // The right sha in the body and none in the name: the store is found by name, so this
+      // one is never opened at all.
+      write(repo, ".ai-engineering/receipts/2026-11-29T10-20-30-001Z-PreToolUse-ffffffff.json", JSON.stringify({
+        schema: "urn:ai-eng:receipt:2",
+        event: "PreToolUse",
+        head: base,
+        override: [{ key: "no-stash", reason: "approved by security", until: "2099-01-01" }],
+      }));
 
       expect(await stamped(repo, "a.txt")).not.toContain("Governance-Override");
 
@@ -1116,7 +1249,7 @@ describe("floor — the dispatcher the shims exec into", () => {
     }
 
     expect(code).toBe(2);
-    expect(err.text()).toBe("usage: ai-eng git pre-commit|commit-msg|pre-push\n");
+    expect(err.text()).toBe("usage: ai-eng git pre-commit|prepare-commit-msg|commit-msg|pre-push\n");
   });
 
   test("a repo that never declared itself passes in silence and writes nothing (G5)", async () => {

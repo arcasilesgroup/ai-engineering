@@ -4,8 +4,7 @@ import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { home } from "../env.ts";
-
-const SHIMS = ["pre-commit", "commit-msg", "pre-push"] as const;
+import { FLOOR_HOOKS } from "./hooks.ts";
 
 const MARKER = "ai-eng git floor shim";
 
@@ -38,7 +37,7 @@ export function restoreTemplateDir(previous: string | null, ours: string | null)
     // We joined their directory: our shims come out, their setting stays.
     const hooks = join(current, "hooks");
     let removed = 0;
-    for (const name of SHIMS) {
+    for (const name of FLOOR_HOOKS) {
       const path = join(hooks, name);
       try {
         if (readFileSync(path, "utf8").includes(MARKER)) {

@@ -27,8 +27,9 @@ export type Receipt = {
    *  on this call, one entry per guard: a list, because one call can meet two. */
   override?: OverrideUse[];
   /** The commit HEAD stood at when an exception was used (null: no commit yet). Written
-   *  only beside `override`, and only by writeReceipt: the commit made next is that sha's
-   *  child, which is how its `Governance-Override:` trailer finds the use. */
+   *  only beside `override`, and only by writeReceipt, which also spells it in the name:
+   *  the commit made next is that sha's child, which is how its `Governance-Override:`
+   *  trailer finds the use without opening the store. */
   head?: string | null;
 };
 
@@ -81,6 +82,11 @@ export function receiptEventName(event: string): string {
 
 const COMMIT_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
+/** How a receipt's name spells the commit HEAD stood at: `none` before the first commit.
+ *  The sha is in the name as well as in the body so a commit can find the uses recorded
+ *  against it by listing the folder, never by opening it (F7). */
+const headSegment = (head: string | null): string => head ?? "none";
+
 /** The commit a ref names, or null when it names none (an unborn HEAD, a root commit's parent). */
 export function commitSha(root: string, ref: string): string | null {
   const done = isolatedGit(root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
@@ -97,20 +103,22 @@ export function writeReceipt(receipt: Omit<Receipt, "schema" | "operation_id" | 
   const dir = receiptsDir(root);
   if (!dir) return null; // a stray call with no governed repo writes nothing
   const isExcused = Array.isArray(receipt.override) && receipt.override.length > 0;
+  // Read from git, never from the caller: the sha is what ties a use to the commit made next.
+  const head = isExcused ? headCommit(dirname(dirname(dir))) : null;
   const full: Receipt = {
     schema: "urn:ai-eng:receipt:2",
     operation_id: randomUUID().slice(0, 8),
     ts: new Date().toISOString(),
     ...receipt,
-    // Read from git, never from the caller: the sha is what ties a use to the commit made next.
-    ...(isExcused ? { head: headCommit(dirname(dirname(dir))) } : {}),
+    ...(isExcused ? { head } : {}),
   };
   try {
     const folder = ensureReceiptsFolder(dirname(dirname(dir)));
     if (folder === null) return null;
     const stamp = full.ts.replace(/[:.]/g, "-");
+    const headSuffix = isExcused ? `-${headSegment(head)}` : "";
     // "wx": a fresh name only — never through a link or over a file already there.
-    writeFileSync(join(folder, `${stamp}-${receiptEventName(full.event)}-${full.operation_id}.json`), JSON.stringify(full), { flag: "wx" });
+    writeFileSync(join(folder, `${stamp}-${receiptEventName(full.event)}${headSuffix}-${full.operation_id}.json`), JSON.stringify(full), { flag: "wx" });
     return full;
   } catch {
     return null;
@@ -416,22 +424,25 @@ export function receiptsTtlDays(config: Config): number {
 }
 
 /** The names the receipt writers produce, and the only names retention deletes:
- *  writeReceipt's `<ISO stamp>-<event>-<8 hex>.json` (aged by that stamp) and wrap's
- *  `<8 hex>.log` full output (aged by its mtime). */
-const RECEIPT_NAME = /^(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z)-([A-Za-z0-9_-]+)-[0-9a-f]{8}\.json$/;
+ *  writeReceipt's `<ISO stamp>-<event>[-<commit sha>]-<8 hex>.json` (aged by that stamp) and
+ *  wrap's `<8 hex>.log` full output (aged by its mtime). The sha rides along only on a
+ *  receipt that excused a denial, so it is the index a commit reads instead of the store,
+ *  and the operation id stays the last segment a reader knows the receipt by. */
+const RECEIPT_NAME = /^(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z)-[A-Za-z0-9_-]+-[0-9a-f]{8}\.json$/;
 const WRAP_LOG_NAME = /^[0-9a-f]{8}\.log$/;
 const stampOf = (ms: number): string => new Date(ms).toISOString().replace(/[:.]/g, "-");
 
 /** Every exception that excused a denial while HEAD stood at `parent` (null = before the
  *  first commit), once per key, the latest entry winning: what the commit made on top of
- *  `parent` was made under. Each such receipt records the sha it was written against, so a
- *  use in the same wall-clock second as a commit is told apart by identity, never by time.
- *  A receipt that records no sha (one written before the sha was kept) counts for no commit:
- *  the trailer is history, and history names only what can be tied to its commit. A
- *  `git commit -n` skips the hook and leaves no trailer, so what it excused stays with the
- *  commit it was made for. */
+ *  `parent` was made under. Each such receipt records the sha in its name, so the store is
+ *  filtered without opening it and a use in the same wall-clock second as a commit is told
+ *  apart by identity, never by time. A receipt that records no sha (one written before the
+ *  sha was kept) counts for no commit: the trailer is history, and history names only what
+ *  can be tied to its commit. A `git commit -n` skips the hook and leaves no trailer, so
+ *  what it excused stays with the commit it was made for. */
 export function overridesUsedAt(dir: string | null, parent: string | null): OverrideUse[] {
   if (dir === null) return [];
+  const marker = `-${headSegment(parent)}-`;
   let names: string[];
   try {
     names = readdirSync(dir).sort();
@@ -440,11 +451,10 @@ export function overridesUsedAt(dir: string | null, parent: string | null): Over
   }
   const byKey = new Map<string, OverrideUse>();
   for (const name of names) {
-    if (!RECEIPT_NAME.test(name)) continue;
+    if (!name.includes(marker) || !RECEIPT_NAME.test(name)) continue;
     try {
-      const text = readFileSync(join(dir, name), "utf8");
-      if (!text.includes('"override"')) continue; // most receipts excused nothing: skip the parse
-      const receipt = JSON.parse(text) as Receipt;
+      const receipt = JSON.parse(readFileSync(join(dir, name), "utf8")) as Receipt;
+      // The name placed it here; the body must agree before its use is history.
       if (receipt.head !== parent) continue;
       for (const use of Array.isArray(receipt.override) ? receipt.override : []) {
         if (typeof use?.key !== "string" || typeof use.reason !== "string") continue;
