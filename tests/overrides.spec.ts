@@ -173,6 +173,33 @@ describe("every guard that can deny takes its own dated exception", () => {
     expect(receiptOf(second).override).toEqual([{ key: "no-stash", reason: "planned exception", until }]);
   });
 
+  test("a cached denial whose guard is now excused is judged live: a later guard still denies", () => {
+    const call = tool(
+      "Write",
+      { file_path: join(repo, ".ai-engineering", "arch.rules.json"), content: "// eslint-disable-next-line\nx" },
+      `cached-later-${randomUUID()}`,
+      "repeated-write",
+    );
+    const first = runChain(call, "PreToolUse", { inProcess: true });
+    expect(first.action).toBe("deny");
+    if (first.action === "deny") expect(first.by).toBe("self-protect");
+    writeOverride("self-protect", "layer rules rework", isoDay(7));
+    const second = runChain(call, "PreToolUse", { inProcess: true });
+    expect(second.action).toBe("deny");
+    if (second.action === "deny") expect(second.by).toBe("no-verify");
+  });
+
+  test("a cached denial excused on redelivery still meets the guards that follow it", () => {
+    const call = tool("Bash", { command: "git stash && git commit --no-verify -m x" }, `cached-chain-${randomUUID()}`, "repeated-chain");
+    const first = runChain(call, "PreToolUse", { inProcess: true });
+    expect(first.action).toBe("deny");
+    if (first.action === "deny") expect(first.by).toBe("no-verify");
+    writeOverride("no-verify", "hotfix window", isoDay(7));
+    const second = runChain(call, "PreToolUse", { inProcess: true });
+    expect(second.action).toBe("deny");
+    if (second.action === "deny") expect(second.by).toBe("no-stash");
+  });
+
   test("an exception the chain refuses is named on the denial it would have excused", () => {
     writeOverride("no-stash", "too long", isoDay(45));
     const outcome = DENIED["no-stash"]!(`refused-${randomUUID()}`);
