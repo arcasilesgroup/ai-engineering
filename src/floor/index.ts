@@ -245,11 +245,10 @@ export function commitMsg(msgFile: string, receiptId: string | (() => string), o
   const first = (content.split("\n")[0] ?? "").replace(/[ \t\r]+$/, "");
   const problem = subjectProblem(first);
   if (problem !== null) return { ok: false, lines: [`the message ${problem.cause}`, problem.fix] };
-  // Every trailer is idempotent: an amend (or the hook firing twice) finds it already
-  // there and leaves the message untouched.
-  const trailers = overrides
-    .filter((use) => !content.includes(`Governance-Override: ${use.key} `))
-    .map(governanceOverrideTrailer);
+  // Every trailer is idempotent: an amend (or the hook firing twice) finds the exact line
+  // already there and leaves the message untouched. Only the whole provider-derived line
+  // counts as present, so a message that merely mentions a key cannot suppress it.
+  const trailers = overrides.map(governanceOverrideTrailer).filter((trailer) => !content.includes(trailer));
   const hasReceipt = content.includes("Receipt-Id:");
   if (!hasReceipt) trailers.push(`Receipt-Id: ${typeof receiptId === "function" ? receiptId() : receiptId}`);
   if (trailers.length > 0) {

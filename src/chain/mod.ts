@@ -11,7 +11,7 @@ import { repoRoot, isGoverned, adoptSession, sessionId, receiptsDir, loadLocalRu
 import { normalise, deduplicable, fingerprint, loopExact } from "../payload.ts";
 import { readNoFollowFile, writeNoFollowFile } from "../shared-project-fs.ts";
 import type { Payload } from "../payload.ts";
-import { deny, allow, allowRewrite, review, readOverrides, overrideActive, type Dialect, type Override } from "./dialect.ts";
+import { deny, allow, allowRewrite, review, readOverrides, overrideActive, overrideProblem, type Dialect, type Override } from "./dialect.ts";
 import { runNoVerify } from "../guards/no-verify.ts";
 import type { GuardResult } from "../guards/result.ts";
 import { runNoStash } from "../guards/no-stash.ts";
@@ -244,6 +244,22 @@ export function runChain(rawPayload: Record<string, unknown>, event: string, opt
     const verdict = cachedVerdict(cacheFile, fp);
     if (verdict !== null) {
       if (verdict.deny) {
+        // The record says what the guard decided before a person wrote the exception; a
+        // duplicate delivery after that must meet the exception, as the live path does.
+        const excusedNow = excusingOverride(verdict.by as GuardName, payload, ctx);
+        if (excusedNow !== null) {
+          const receipt = recordReceipt({
+            event,
+            surface: options.surface ?? "unknown",
+            tool,
+            guards: { ran: [], denied_by: null },
+            latency_ms: Math.max(1, Date.now() - started),
+            outcome: "allow",
+            session_id: sessionId(),
+            override: [{ key: excusedNow.name, reason: excusedNow.reason, until: excusedNow.until ?? "" }],
+          }, root);
+          return { action: "allow", guards: [], receiptId: receipt?.operation_id ?? null };
+        }
         return denyOutcome(verdict.by ?? "chain", verdict.message ?? "denied", [], event, options, started, root, tool);
       }
       if (verdict.review !== undefined) {
@@ -268,15 +284,17 @@ export function runChain(rawPayload: Record<string, unknown>, event: string, opt
       }
     }
     if (outcome !== undefined && outcome.deny === true) {
+      const refused = overrideRefusal(ctx.overrides, row.name);
+      const reason = refused === null ? outcome.reason : `${outcome.reason} (the "${row.name}" entry in .ai-engineering/overrides.toml excuses nothing: ${refused})`;
       // A rewrite must never be cached as a hard denial: the verdict-cache shape only
       // knows deny/allow, and a replayed rewrite entry would flip the second delivery
       // of the same physical call from rewrite to deny (audit run-1). Uncached, the
       // redelivery simply re-runs the guards and rewrites again.
-      if (dedup && outcome.rewriteTo === undefined) rememberVerdict(cacheFile, fp, { deny: true, by: row.name, message: outcome.reason });
+      if (dedup && outcome.rewriteTo === undefined) rememberVerdict(cacheFile, fp, { deny: true, by: row.name, message: reason });
       if (outcome.rewriteTo) {
         return rewriteOutcome(outcome.rewriteTo, ran, event, options, started, root, excused);
       }
-      return denyOutcome(row.name, outcome.reason, ran, event, options, started, root, tool, loopExact(payload));
+      return denyOutcome(row.name, reason, ran, event, options, started, root, tool, loopExact(payload));
     }
     // Phase 1: review outcomes are logged but do not block. The first review
     // match (highest risk, block-priority sorted) is recorded; subsequent
@@ -352,6 +370,14 @@ function excusingOverride(name: GuardName, payload: Payload, ctx: ChainContext):
   } catch {
     return null; // a guard that cannot decide denies, override or not
   }
+}
+
+/** Why the entry a person wrote for this guard excuses nothing, or null when there is no
+ *  such entry: an exception the chain refuses is said on the denial that needed it, not
+ *  only in doctor, where nobody looks at the moment it matters. */
+function overrideRefusal(overrides: Override[], guard: string): string | null {
+  const entry = overrides.find((row) => row.name === guard);
+  return entry === undefined ? null : overrideProblem(entry);
 }
 
 function dispatchGuard(name: GuardName, payload: Payload, ctx: ChainContext): GuardOutcome {

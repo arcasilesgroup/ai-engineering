@@ -929,12 +929,12 @@ function collapseStringConcat(text: string): string {
   return out;
 }
 
-/** `isUnderOverride`: a person wrote a dated `self-protect` exception, so the files a
- *  session may then change drop out — the lock and its pinned spec, the layer rules, the
- *  stop counter and the lease. What stays is what no exception reaches: the files that
- *  decide whether a guard runs at all (config.toml, overrides.toml), the guard code and
- *  its wiring (the hooks, the surface settings, the machine canon), and the secrets
- *  gate's dials, which belong to the floor. */
+/** `isUnderOverride`: a person wrote a dated `self-protect` exception, so the one file it
+ *  names drops out — the layer rules. Everything else stays protected: the files that
+ *  decide whether a guard runs at all (config.toml, overrides.toml, the lock and its
+ *  pinned spec), the state those guards keep (the stop counter, the one-writer lease, the
+ *  receipts), the guard code and its wiring (the hooks, the surface settings, the machine
+ *  canon), and the secrets gate's dials, which belong to the floor. */
 export function protectedPaths(repoRoot: string | null, isUnderOverride = false): ProtectedPaths {
   const literals: string[] = [];
   // The machine side is protected whether or not this call happens inside a governed
@@ -960,15 +960,17 @@ export function protectedPaths(repoRoot: string | null, isUnderOverride = false)
   // The directory is protected as a TERMINAL match — the last segment, never a prefix: a
   // command that names `.ai-engineering` is deleting everything the chain owns in one
   // word, while a file inside it is the session's own material (the four slots, the
-  // research and security artifacts its own nodes write, the receipts). One substring
-  // literal for the directory denied both, which is how a guard ends up stopping the loop
-  // it governs.
+  // research and security artifacts its own nodes write). One substring literal for the
+  // directory denied both, which is how a guard ends up stopping the loop it governs. The
+  // receipts are inside it and are not the session's material: they are the record a
+  // commit trailer is built from, protected below like the guards' other state.
   const aiEng = join(repoRoot, ".ai-engineering");
   const terminal = [".ai-engineering", aiEng];
-  // The four files the chain itself reads: the ceiling, the guard switches, the pins, the
-  // layer rules.
-  for (const name of ["config.toml", "overrides.toml"]) literals.push(join(aiEng, name));
-  if (!isUnderOverride) for (const name of ["ai-eng.lock", "arch.rules.json"]) literals.push(join(aiEng, name));
+  // The files the chain itself reads: the ceiling, the guard switches, the pins. The layer
+  // rules are the one thing a `self-protect` exception reaches, because rewriting them is
+  // the reason a person writes one.
+  for (const name of ["config.toml", "overrides.toml", "ai-eng.lock"]) literals.push(join(aiEng, name));
+  if (!isUnderOverride) literals.push(join(aiEng, "arch.rules.json"));
   // The git floor itself. The shims live in .git/hooks/ (marker-managed),
   // NOT under .ai-engineering/git/ — protecting a ghost there while the real shims
   // stay writable lets a session overwrite the hook with `exit 0`
@@ -978,12 +980,12 @@ export function protectedPaths(repoRoot: string | null, isUnderOverride = false)
   // fingerprint to .gitleaksignore can walk a secret past the floor a commit later.
   literals.push(join(repoRoot, ".gitleaksrc.toml"));
   literals.push(join(repoRoot, ".gitleaksignore"));
-  // The stop counter and the one-writer lease are repo files a session can otherwise
-  // delete to reset a gate. The guards themselves still write them.
-  if (!isUnderOverride) {
-    literals.push(join(repoRoot, ".ai-engineering", "cache", "checkpoint-stop"));
-    literals.push(leaseFile(repoRoot));
-  }
+  // The stop counter, the one-writer lease and the receipts are repo files a session can
+  // otherwise delete to reset a gate or forge to invent a commit trailer. They are state
+  // the guards themselves keep, so no exception reaches them.
+  literals.push(join(aiEng, "cache", "checkpoint-stop"));
+  literals.push(join(aiEng, "receipts"));
+  literals.push(leaseFile(repoRoot));
   // spec.html is protected ONLY once approved: its sha256 sits in the lock.
   // The fence is that file, not the word. Matching the substring "spec.html" also denied
   // `templates/spec.html.tpl` — the payload `init` generates every project's contract
@@ -998,7 +1000,7 @@ export function protectedPaths(repoRoot: string | null, isUnderOverride = false)
   } catch {
     specPinned = false;
   }
-  if (specPinned && !isUnderOverride) literals.push(join(aiEng, "spec.html"));
+  if (specPinned) literals.push(join(aiEng, "spec.html"));
   // Surface wiring we ourselves wrote.
   literals.push(...surfacesSettings(repoRoot));
   // Global canon and machine state: ~/.ai-engineering/** and the home mirrors. Both are
@@ -1081,7 +1083,7 @@ const governanceFilePattern = (chainFiles: string): RegExp => new RegExp([
   ...REPO_CARRIER_PATHS.map(carrierFilePattern),
 ].join("|"), "i");
 const GOVERNANCE_FILE = governanceFilePattern(String.raw`config\.toml|overrides\.toml|ai-eng\.lock|arch\.rules\.json`);
-const GOVERNANCE_FILE_UNDER_OVERRIDE = governanceFilePattern(String.raw`config\.toml|overrides\.toml`);
+const GOVERNANCE_FILE_UNDER_OVERRIDE = governanceFilePattern(String.raw`config\.toml|overrides\.toml|ai-eng\.lock`);
 
 /** Case-folded on purpose: macOS and Windows filesystems ignore case, so
  *  `.Ai-Engineering/CONFIG.TOML` is the governed file there. On Linux the fold over-denies. */

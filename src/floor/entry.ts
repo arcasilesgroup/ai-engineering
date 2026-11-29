@@ -4,8 +4,26 @@
 import { repoRoot, isGoverned, receiptsDir } from "../env.ts";
 import { preCommit, commitMsg, prePush } from "./index.ts";
 import { createHash } from "node:crypto";
-import { overridesUsedSince, receiptId, writeReceipt } from "../receipts.ts";
+import { overridesUsedSince, receiptId, writeReceipt, type OverrideUse } from "../receipts.ts";
+import { readOverrides, overrideProblem } from "../chain/dialect.ts";
 import { isolatedGit } from "../git/run.ts";
+
+/** The exceptions this commit travelled under: an entry `overrides.toml` grants right now
+ *  and a receipt says excused a denial since the last commit. The receipts name which
+ *  guard was used, never what it promised — the key, reason and `until` are read from the
+ *  file a person wrote, so a forged or edited receipt cannot put a date nobody granted
+ *  into git history (T19). */
+function overridesInForce(root: string, sinceMs: number | null): OverrideUse[] {
+  const active = new Map(readOverrides(root).map((entry) => [entry.name, entry]));
+  const inForce: OverrideUse[] = [];
+  for (const use of overridesUsedSince(receiptsDir(root), sinceMs)) {
+    const entry = active.get(use.key);
+    if (entry !== undefined && overrideProblem(entry) === null) {
+      inForce.push({ key: entry.name, reason: entry.reason, until: entry.until ?? "" });
+    }
+  }
+  return inForce;
+}
 
 function writeHookOutput(result: { ok: boolean; lines: string[] }): void {
   if (result.ok || result.lines.length === 0) return;
@@ -49,12 +67,12 @@ export async function floor(hook: string, msgFile?: string): Promise<number> {
       process.stderr.write("usage: ai-eng git commit-msg <msgfile>\n");
       return 2;
     }
-    // The exceptions this commit was made under are the ones a receipt says excused a
-    // denial since the last commit — read from the receipts, never from overrides.toml,
-    // which would stamp exceptions nothing used into git history (T19).
+    // The exceptions this commit was made under: the ones a receipt says excused a denial
+    // since the last commit, read back from overrides.toml so the trailer names what the
+    // person wrote. An entry that merely sits in the file stamps nothing (T19).
     const lastCommit = isolatedGit(root, ["log", "-1", "--format=%ct"]);
     const sinceMs = lastCommit.status === 0 && /^\d+$/.test(lastCommit.stdout.trim()) ? Number(lastCommit.stdout.trim()) * 1000 : null;
-    const overrides = overridesUsedSince(receiptsDir(root), sinceMs);
+    const overrides = overridesInForce(root, sinceMs);
     const started = Date.now();
     // Write the receipt only once the message passes validation, so the trailer names
     // a real on-disk receipt and rejected commit messages never log a false allow.
