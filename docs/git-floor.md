@@ -9,19 +9,49 @@ bypasses that cross no door are named below.
 
 ## The rule
 
-One predicate, asked by two hooks:
+One predicate, asked by two hooks, over the shape of a subject and its length:
 
 | What | Where |
 |---|---|
-| the eleven accepted types and the `type(scope): description` shape | [`src/floor/index.ts:167`](../src/floor/index.ts#L167) |
-| the verdict both hooks share | [`src/floor/index.ts:170`](../src/floor/index.ts#L170) |
-| asked when a commit message is written | [`src/floor/index.ts:185`](../src/floor/index.ts#L185) |
-| asked again over the commits a push introduces | [`src/floor/index.ts:316`](../src/floor/index.ts#L316) |
+| the eleven accepted types and the `type(scope): description` shape | [`src/floor/index.ts:172`](../src/floor/index.ts#L172) |
+| the 50-character limit on the subject, from `AGENTS.md` | [`src/floor/index.ts:177`](../src/floor/index.ts#L177) |
+| the verdict both hooks share: the cause, and the fix it prints | [`src/floor/index.ts:192`](../src/floor/index.ts#L192) |
+| the subjects `ai-eng` writes for the commits it makes itself, cut to the same limit | [`src/floor/index.ts:220`](../src/floor/index.ts#L220) |
+| asked when a commit message is written | [`src/floor/index.ts:228`](../src/floor/index.ts#L228) |
+| asked again over the commits a push introduces | [`src/floor/index.ts:320`](../src/floor/index.ts#L320) |
 
 The push asks about the commits that push introduces: the new tips, minus what the remote
 already has, minus the base the branch inherits, merge commits excepted. Judging the
 inherited history would refuse a push over commits the pusher did not write and cannot
 rewrite.
+
+### The length
+
+`AGENTS.md` states the rule: "Commit messages: subject ≤ 50 chars; body explains WHY when it is
+not obvious." A rule a person has to remember is a rule half the history breaks — 77 of the 168
+non-merge subjects written since 2026-11-13 were longer than 50 — so it is code now, at both
+doors. A refusal names the length it measured, the rule, and the fix:
+
+```
+the message has a 51-character subject and the rule allows 50: "feat(floor): yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+Keep the subject to 50 characters or fewer, with the detail in the body
+```
+
+At the push the same cause follows the sha, and the push adds its own note —
+`Keep the subject to 50 characters or fewer, with the detail in the body — rewrite that commit's
+subject before pushing.` Only the first line is judged: a body may be as long as the change
+needs. Characters are counted as a person reads them, not as UTF-16 units, so an accented or
+emoji subject is measured the way its author counts it. The line is measured after the
+whitespace git itself drops: `commit-msg` sees the editor's raw bytes, before git's cleanup,
+so a trailing space, a tab or the carriage return a CRLF editor adds at the end is removed
+first — an invisible character never turns a legal subject into a refusal, and the two doors
+keep measuring the same string.
+
+`ai-eng` writes commits too, and the rule holds those: the landing merge commit, the review
+invalidation commit and the requested-changes commit take their subject from one table of
+bounded subjects, so a branch name long enough to overflow the limit is cut rather than the
+refusal landing on the tooling. `tests/floor-gates.spec.ts` renders every entry of that table
+for a branch name that would not fit and asks both hooks.
 
 The shims that carry the hooks into a repository are
 [`templates/git-commit-msg.tpl:10`](../templates/git-commit-msg.tpl#L10) and its pre-push
@@ -36,6 +66,9 @@ sibling; `ai-eng` installs all three from one list in
 | A pipeline fix commit (`review`, `test`, `document`, `lint`, …) | the pipeline itself | no — it writes the commit, no hook is offered a say | `pre-push` |
 | A pipeline subject rewrite | the pipeline, after the commit exists | no — the subject is assigned afterwards | `pre-push` |
 | The evidence branch | the pipeline | no | `pre-push`, and only when this repository enables `test.evidence.store_in_repo` |
+| A landing merge commit (`ai-eng worktree merge <slug>`) | `ai-eng`, in a temporary worktree of the same repository | yes — the installed hooks run there | the `commit-msg` hook, and the push skips it as a merge |
+| Review invalidation (`chore: invalidate review <branch>`) | `ai-eng`, in the transaction worktree | yes | the `commit-msg` hook, and `pre-push` again, because it is a single-parent commit |
+| Requested changes (`chore: request changes <slug>`) | `ai-eng`, in the transaction worktree | yes | the `commit-msg` hook, and `pre-push` again |
 | A CI repair commit (`ci`) | the pipeline, through a plain `git commit` in the run worktree | yes | the `commit-msg` hook |
 | Syncing the base into a branch (`git merge origin/main`, or a rebase onto it) | the base's own authors, and `git` for the merge commit | for a merge made here, yes | `pre-push`, over the commits the push introduces: the base's history is out of range, and merge commits are a bypass (below) |
 
@@ -78,8 +111,17 @@ Rewriting only works for a commit you made. On the pipeline routes — the fix c
 subject rewrite — the pipeline writes the subject, so an amend does not stick: pin
 `commit.fix_message` in `.no-mistakes.yaml` to a subject the floor accepts, replacing the
 pipeline default `no-mistakes({{.Step}}): {{.Summary}}`. This repository pins
-`chore({{.Step}}): {{.Summary}}`, and `tests/pipeline-commit-routes.spec.ts` holds every route
-it turns on to that pin.
+`chore({{.Step}}): apply what the step found`, and `tests/pipeline-commit-routes.spec.ts` holds
+every route it turns on to that pin, per step.
+
+That pin is what took the verification log out of the subject. The template used to carry
+`{{.Summary}}`, so a pipeline fix commit arrived with a whole verification log as its subject —
+`4b85ff81` is 2,874 characters, `1345b58a` 1,582, `769f0b5f` 1,022. Moving the summary into the
+body is not available through that key: the pipeline documents `commit.fix_message` as its
+"Auto-fix commit subject template", whose variables are `{{.Step}}`, `{{.Summary}}` and
+`{{.Branch}}` — a subject, with no body field to put the summary in. So the log stays in the
+pipeline's own step logs under `$NM_HOME/logs/<run>/` and in the PR body, and the subject
+carries the step that wrote the commit.
 
 ## No route is exempt
 
@@ -120,13 +162,16 @@ Two tests hold that:
 
 - [`tests/floor-gates.spec.ts`](../tests/floor-gates.spec.ts) — a commit whose subject the
   `commit-msg` hook would reject cannot be pushed even when no hook saw it, a conventional
-  subject on the same push still passes, a push whose outgoing commits cannot be read is
-  refused instead of waved through, and a branch that merges an advanced base whose own
-  commits break the convention is pushed once the pusher's own commits keep it.
+  subject at exactly 50 characters passes while one character more is refused at both hooks,
+  every subject `ai-eng` generates for itself is accepted by the hook and by the push for a
+  branch name too long to fit, a conventional subject on the same push still passes, a push
+  whose outgoing commits cannot be read is refused instead of waved through, and a branch that
+  merges an advanced base whose own commits break the convention is pushed once the pusher's
+  own commits keep it.
 - [`tests/pipeline-commit-routes.spec.ts`](../tests/pipeline-commit-routes.spec.ts) — every
   route this repository's `.no-mistakes.yaml` turns on renders a subject the floor accepts, for
-  every pipeline step, and any subject template declared under a message-named key (the
-  collector takes keys matching `/message/i`, such as `commit.fix_message` or
-  `test.evidence.commit_message`) that the suite cannot render fails it. A subject a route
-  declares under a key that does not name a message is not collected there; the pre-push gate
-  still holds it.
+  every pipeline step, the pinned fix template renders a subject that drops the step summary and
+  its whole verification log, and any subject template declared under a message-named key (the
+  collector takes keys matching `/message/i`, such as `commit.fix_message` or `test.evidence.commit_message`) that the suite
+  cannot render fails it. A subject a route declares under a key that does not name a message
+  is not collected there; the pre-push gate still holds it.
