@@ -6,7 +6,7 @@ import { existsSync, lstatSync, readFileSync, readdirSync, statSync, unlinkSync,
 import { basename, dirname, join } from "node:path";
 import { safeProjectPath } from "../shared-project-fs.ts";
 import { spawnSync } from "node:child_process";
-import { isolatedGit } from "../git/run.ts";
+import { isolatedGit, personalGit } from "../git/run.ts";
 import { repoRoot, loadConfig, home, governanceGap, enabledSurfaces, receiptsDir } from "../env.ts";
 import {
   gcReceipts,
@@ -125,12 +125,11 @@ function checkGitFloor(root: string | null): CheckResult | null {
   // 5. git floor: marker-managed shims in .git/hooks/ + gitleaks present.
   if (!root) return null;
   // `--git-path hooks` is where git reads them: the shared git dir in a linked worktree,
-  // where `.git` is a file and `.git/hooks` does not exist. This one read keeps the
-  // ambient config, against the rule every other read follows: the question is where git
-  // on THIS machine looks for hooks, and a global or system core.hooksPath decides that.
-  // Isolated, it would call the floor installed for a repository whose commits a foreign
-  // hooksPath still bypasses.
-  const located = spawnSync("git", ["rev-parse", "--path-format=absolute", "--git-path", "hooks"], { cwd: root, encoding: "utf8" });
+  // where `.git` is a file and `.git/hooks` does not exist. The declared exception to R8:
+  // the question is where git on THIS machine looks for hooks, and a global or system
+  // core.hooksPath decides that. Isolated, it would call the floor installed for a
+  // repository whose commits a foreign hooksPath still bypasses.
+  const located = personalGit(root, ["rev-parse", "--path-format=absolute", "--git-path", "hooks"]);
   const hooksDir = located.status === 0 && located.stdout.trim() ? located.stdout.trim() : join(root, ".git", "hooks");
   const floorHooks = ["pre-commit", "commit-msg", "pre-push"];
   const wired = floorHooks.every((name) => {

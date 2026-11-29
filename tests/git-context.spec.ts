@@ -18,7 +18,7 @@ import { join, resolve, sep } from "node:path";
 import { embeddedTemplate } from "../src/embed.ts";
 import { loadConfig } from "../src/env.ts";
 import { resolveContext } from "../src/git/context.ts";
-import { isolatedGit, runGit } from "../src/git/run.ts";
+import { isolatedGit, personalGit, runGit } from "../src/git/run.ts";
 import { restoreSandboxEnv, snapshotSandboxEnv } from "./fixtures/sandbox-env.ts";
 
 const sandboxEnv = snapshotSandboxEnv();
@@ -666,6 +666,54 @@ describe("isolatedGit — the one call every module makes", () => {
     expect(read.status).toBe(0);
     expect(read.stdoutBytes).toEqual(bytes);
     expect(read.stdout.includes("\uFFFD")).toBe(true);
+  });
+});
+
+describe("personalGit — the declared exception: a run whose answer is the person's own config", () => {
+  /** git as the person's own environment runs it: the oracle for what a config decides. */
+  function plainGit(cwd: string, args: string[]): { status: number; stdout: string } {
+    const done = spawnSync("git", args, { cwd, encoding: "utf8", env: process.env });
+    return { status: done.status ?? 1, stdout: done.stdout ?? "" };
+  }
+
+  test("a repository is created and its hooks located from the global config, where isolatedGit answers the defaults", () => {
+    const globalFile = join(freshDir("global-"), "gitconfig");
+    const hooksDir = realpathSync.native(freshDir("hooks-"));
+    writeFileSync(globalFile, `[init]\n\tdefaultBranch = trunk\n[core]\n\thooksPath = ${hooksDir.split(sep).join("/")}\n`);
+    process.env.GIT_CONFIG_GLOBAL = globalFile;
+    try {
+      // Premise: an ordinary git in this environment reads the file.
+      expect(plainGit(sandboxRoot, ["config", "--get", "init.defaultBranch"]).stdout.trim()).toBe("trunk");
+
+      const personal = freshDir("personal-");
+      expect(personalGit(personal, ["init", "--quiet"]).status).toBe(0);
+      expect(plainGit(personal, ["symbolic-ref", "HEAD"]).stdout.trim()).toBe("refs/heads/trunk");
+      expect(resolve(personalGit(personal, ["rev-parse", "--path-format=absolute", "--git-path", "hooks"]).stdout.trim())).toBe(hooksDir);
+
+      const isolated = freshDir("isolated-");
+      expect(isolatedGit(isolated, ["init", "--quiet"]).status).toBe(0);
+      expect(plainGit(isolated, ["symbolic-ref", "HEAD"]).stdout.trim()).not.toBe("refs/heads/trunk");
+      expect(resolve(isolatedGit(isolated, ["rev-parse", "--path-format=absolute", "--git-path", "hooks"]).stdout.trim())).toBe(resolve(join(isolated, ".git", "hooks")));
+    } finally {
+      process.env.GIT_CONFIG_GLOBAL = emptyGitConfig;
+    }
+  });
+
+  test("a url.insteadOf rewrite in the global config reaches the run, the way a credential helper or a mirror does", () => {
+    const repo = initRepo("trunk");
+    const mirror = join(freshDir("mirror-"), "repo.git").split(sep).join("/");
+    const globalFile = join(freshDir("global-"), "gitconfig");
+    writeFileSync(globalFile, `[url "${mirror}"]\n\tinsteadOf = https://example.invalid/\n`);
+    process.env.GIT_CONFIG_GLOBAL = globalFile;
+    try {
+      // Premise: an ordinary git in this environment rewrites the URL through the file.
+      expect(plainGit(repo, ["ls-remote", "--get-url", "https://example.invalid/x.git"]).stdout.trim()).toBe(`${mirror}x.git`);
+
+      expect(personalGit(repo, ["ls-remote", "--get-url", "https://example.invalid/x.git"]).stdout.trim()).toBe(`${mirror}x.git`);
+      expect(isolatedGit(repo, ["ls-remote", "--get-url", "https://example.invalid/x.git"]).stdout.trim()).toBe("https://example.invalid/x.git");
+    } finally {
+      process.env.GIT_CONFIG_GLOBAL = emptyGitConfig;
+    }
   });
 });
 

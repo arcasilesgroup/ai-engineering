@@ -36,7 +36,7 @@ src/                             The governor: the CLI, the chain of guards, the
     context.ts                   resolveContext: root, branch or detached head, linked worktree, and the base with where it came from
     lanes.ts                     The lane model: one task, one branch, one folder and, where there is a forge, one PR
     merge.ts                     Reviewed-SHA merge transaction: exact parents and tree, base-ref compare-and-swap, safe refresh
-    run.ts                       The one Git runner: status, raw stdout and stderr, optional config isolation, commit identity — and `isolatedGit`, the one call every other module makes
+    run.ts                       The one Git runner: status, raw stdout and stderr, optional config isolation, commit identity — `isolatedGit` for every read outside a hook, `personalGit` for the declared exceptions that need the person's own config
     shared-worktree.ts           Where a worktree lives, what a slug may be, and the git argv every `ai-eng worktree` verb runs
     worktree.ts                  The reads every worktree verb shares: location, registered list, cleanliness, in-progress operation
   guards/                        The guards, each a predicate over the payload or over the shared shell model

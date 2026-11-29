@@ -9,7 +9,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { loadConfig } from "../env.ts";
 import { namedBaseTrackingRef } from "./context.ts";
-import { isolatedGit } from "./run.ts";
+import { isolatedGit, personalGit } from "./run.ts";
 import { listWorktrees, worktreeStatus } from "./worktree.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -215,11 +215,13 @@ export function landingProof(
 }
 
 /** Brings the remote branches up to date so a deleted one reads as gone. Best effort with a
- *  ten-second ceiling: offline, unreachable or no remote leaves the board as it was. Isolated
- *  like every other run, and never interactive: a remote it cannot reach is a board as it was. */
+ *  ten-second ceiling: offline, unreachable or no remote leaves the board as it was. The
+ *  network run keeps the person's own Git config — a credential helper or a
+ *  `url.<base>.insteadOf` rewrite in the global file is how a private remote is reachable
+ *  at all — and never prompts. */
 function fetchPrune(root: string): void {
   if (isolatedGit(root, ["remote"]).stdout.trim() === "") return;
-  isolatedGit(root, ["fetch", "--prune", "--quiet"], { timeout: 10_000 });
+  personalGit(root, ["fetch", "--prune", "--quiet"], { timeout: 10_000 });
 }
 
 function parkedBranches(root: string): Map<string, { reason: string; until: string | null }> {

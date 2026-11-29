@@ -128,10 +128,21 @@ export function runGit(args: string[], opts: GitRunOptions): GitResult {
   }
 }
 
-/** The one call every module makes: the runner with nothing but cwd and the repository's
- *  own config deciding what git sees (R8). Nothing wraps it a second time. */
+/** The one call every read outside a hook makes: the runner with nothing but cwd and the
+ *  repository's own config deciding what git sees (R8). Nothing wraps it a second time. */
 export function isolatedGit(cwd: string, args: string[], opts: Omit<GitRunOptions, "cwd" | "isolated"> = {}): GitResult {
   return runGit(args, { ...opts, cwd, isolated: true });
+}
+
+/** The declared exception to R8: a run whose answer IS the person's own Git configuration —
+ *  where a global `core.hooksPath` sends the hooks, which branch `git init` creates, which
+ *  `url.<base>.insteadOf` rewrite or credential helper makes a network remote reachable.
+ *  The system and global config files stay in force; only the repository-relocating
+ *  variables are dropped, so cwd still decides the repository, and it never prompts. */
+export function personalGit(cwd: string, args: string[], opts: Omit<GitRunOptions, "cwd" | "isolated"> = {}): GitResult {
+  const env = repositoryScopedEnv(cwd);
+  if (env instanceof Error) return { status: 1, stdout: "", stderr: env.message };
+  return runGit(args, { ...opts, cwd, env: { ...env, ...opts.env } });
 }
 
 const IDENTITY_FIX = 'set it with `git config --global user.name "Your Name"` and `git config --global user.email "you@example.com"`';

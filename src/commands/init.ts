@@ -1,6 +1,5 @@
 import { existsSync, readFileSync, writeFileSync, chmodSync } from "node:fs";
-import { execFileSync } from "node:child_process";
-import { isolatedGit } from "../git/run.ts";
+import { isolatedGit, personalGit } from "../git/run.ts";
 import { PassThrough } from "node:stream";
 // `ai-eng init` — one verb, two phases. Outside a repo: phase 1, the
 // machine (canon + mirrors). Inside a repo: both phases — first the canon (missing
@@ -187,15 +186,14 @@ async function ensureRepo(
       ui.cancelled("Inside a repo, ai-eng init governs it too.");
       return 0;
     }
-    try {
-      // Not the isolated runner: this run creates the repository, and the person's
-      // init.defaultBranch is the branch they asked for here.
-      execFileSync("git", ["init", "-q"], { cwd });
-      ui.ok("git init -q");
-    } catch {
+    // The declared exception to R8: this run creates the repository, so the person's
+    // init.defaultBranch and init.templateDir are the ones they asked for.
+    const created = personalGit(cwd, ["init", "-q"]);
+    if (created.status !== 0) {
       ui.fail("git init failed — aborting: without a repo there is no floor.");
       return 2;
     }
+    ui.ok("git init -q");
   }
   return null;
 }

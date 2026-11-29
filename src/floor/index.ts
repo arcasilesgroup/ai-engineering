@@ -134,7 +134,7 @@ function stageSecrets(cwd: string): FloorResult {
       // A materialised .gitleaksignore is an exemption the reviewed baseline never
       // carried: when the commit edits the dials, they never reach the scan at all.
       if (isEditingAllowlist && ALLOWLIST_FILES.has(basename(file))) continue;
-      const blob = isolatedGit(cwd, ["show", `:${file}`], { binary: true });
+      const blob = runGit(["show", `:${file}`], { cwd, binary: true });
       if (blob.status !== 0 || blob.stdoutBytes === undefined) continue;
       const copy = join(scratch, file);
       mkdirSync(dirname(copy), { recursive: true });
