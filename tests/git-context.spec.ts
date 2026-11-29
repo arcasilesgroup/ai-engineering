@@ -715,6 +715,26 @@ describe("personalGit — the declared exception: a run whose answer is the pers
       process.env.GIT_CONFIG_GLOBAL = emptyGitConfig;
     }
   });
+
+  test("config a wrapper injects through the environment reaches the run, where isolatedGit drops it", () => {
+    const repo = initRepo("trunk");
+    const mirror = join(freshDir("mirror-"), "repo.git").split(sep).join("/");
+    const injected = { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: `url.${mirror}.insteadOf`, GIT_CONFIG_VALUE_0: "https://example.invalid/" };
+    const prior = Object.fromEntries(Object.keys(injected).map((name) => [name, process.env[name]]));
+    Object.assign(process.env, injected);
+    try {
+      // Premise: an ordinary git in this environment rewrites the URL through the injection.
+      expect(plainGit(repo, ["ls-remote", "--get-url", "https://example.invalid/x.git"]).stdout.trim()).toBe(`${mirror}x.git`);
+
+      expect(personalGit(repo, ["ls-remote", "--get-url", "https://example.invalid/x.git"]).stdout.trim()).toBe(`${mirror}x.git`);
+      expect(isolatedGit(repo, ["ls-remote", "--get-url", "https://example.invalid/x.git"]).stdout.trim()).toBe("https://example.invalid/x.git");
+    } finally {
+      for (const [name, value] of Object.entries(prior)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+  });
 });
 
 describe("[git] config keys — read through loadConfig, shipped commented out", () => {

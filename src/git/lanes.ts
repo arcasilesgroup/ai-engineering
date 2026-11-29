@@ -216,9 +216,9 @@ export function landingProof(
 
 /** Brings the remote branches up to date so a deleted one reads as gone. Best effort with a
  *  ten-second ceiling: offline, unreachable or no remote leaves the board as it was. The
- *  network run keeps the person's own Git config — a credential helper or a
- *  `url.<base>.insteadOf` rewrite in the global file is how a private remote is reachable
- *  at all — and never prompts. */
+ *  network run keeps the person's own Git config, whether it arrives in the global file (a
+ *  credential helper, a `url.<base>.insteadOf` rewrite) or through the environment a CI job
+ *  injects it in: that is how a private remote is reachable at all. It never prompts. */
 function fetchPrune(root: string): void {
   if (isolatedGit(root, ["remote"]).stdout.trim() === "") return;
   personalGit(root, ["fetch", "--prune", "--quiet"], { timeout: 10_000 });

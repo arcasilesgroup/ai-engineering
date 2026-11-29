@@ -58,12 +58,20 @@ function localEnvVars(cwd: string): string[] | Error {
   return names;
 }
 
-/** The environment without the variables that relocate the repository or inject config. */
-function repositoryScopedEnv(cwd: string): NodeJS.ProcessEnv | Error {
+/** The injected-config names among git's local variables: config a wrapper hands the run
+ *  through the environment rather than through a file. */
+const INJECTED_CONFIG_VARS = new Set(["GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT"]);
+
+/** The environment without the variables that relocate the repository, and — unless
+ *  `keepsInjectedConfig` — without the config injected through it too. */
+function scopedEnv(cwd: string, keepsInjectedConfig: boolean): NodeJS.ProcessEnv | Error {
   const names = localEnvVars(cwd);
   if (names instanceof Error) return names;
   const env: NodeJS.ProcessEnv = { ...process.env };
-  for (const name of names) delete env[name];
+  for (const name of names) {
+    if (keepsInjectedConfig && INJECTED_CONFIG_VARS.has(name)) continue;
+    delete env[name];
+  }
   return env;
 }
 
@@ -97,7 +105,7 @@ function isolatedGlobalConfig(): string {
 }
 
 function isolatedEnv(cwd: string, overrides: NodeJS.ProcessEnv | undefined): NodeJS.ProcessEnv | Error {
-  const env = repositoryScopedEnv(cwd);
+  const env = scopedEnv(cwd, false);
   if (env instanceof Error) return env;
   return { ...env, GIT_CONFIG_GLOBAL: isolatedGlobalConfig(), GIT_CONFIG_SYSTEM: NO_CONFIG_FILE, GIT_CONFIG_NOSYSTEM: "1", ...overrides };
 }
@@ -137,10 +145,11 @@ export function isolatedGit(cwd: string, args: string[], opts: Omit<GitRunOption
 /** The declared exception to R8: a run whose answer IS the person's own Git configuration —
  *  where a global `core.hooksPath` sends the hooks, which branch `git init` creates, which
  *  `url.<base>.insteadOf` rewrite or credential helper makes a network remote reachable.
- *  The system and global config files stay in force; only the repository-relocating
- *  variables are dropped, so cwd still decides the repository, and it never prompts. */
+ *  The system and global config files stay in force, and so does config injected through
+ *  the environment; only the repository-relocating variables are dropped, so cwd still
+ *  decides the repository, and it never prompts. */
 export function personalGit(cwd: string, args: string[], opts: Omit<GitRunOptions, "cwd" | "isolated"> = {}): GitResult {
-  const env = repositoryScopedEnv(cwd);
+  const env = scopedEnv(cwd, true);
   if (env instanceof Error) return { status: 1, stdout: "", stderr: env.message };
   return runGit(args, { ...opts, cwd, env: { ...env, ...opts.env } });
 }
@@ -158,7 +167,7 @@ const IDENT_LINE = /^(.+) <([^<>]*)> \d+ [+-]\d{4}$/;
  *  are dropped, so cwd still decides the repository (LEARNINGS R8). Where git would refuse to
  *  commit, this refuses too. */
 export function commitIdentityEnv(cwd: string): NodeJS.ProcessEnv | Error {
-  const env = repositoryScopedEnv(cwd);
+  const env = scopedEnv(cwd, false);
   if (env instanceof Error) return env;
   const identity: NodeJS.ProcessEnv = {};
   for (const role of ["AUTHOR", "COMMITTER"]) {
