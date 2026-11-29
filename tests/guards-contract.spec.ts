@@ -565,6 +565,14 @@ describe("policy: what a command needs", () => {
     expect(reason("touch notes.md")).toStartWith("blocked by the command-scope policy: `touch notes.md` writes the workspace");
   });
 
+  test("a refusal quotes the substitution as a shell spells it, never the reader's placeholder", () => {
+    const reason = (command: string): string => runPolicy(command, workspace, "4664")?.reason ?? "allowed";
+    const substitution = reason("rm -rf $(a; b)");
+    expect(substitution).toContain("`rm -rf $(…)` writes the workspace");
+    expect(substitution).not.toContain("$__SUB__");
+    expect(reason("echo hi | tee $(cd src && ls)")).not.toContain("$__SUB__");
+  });
+
   test("only a fetcher or a URL reads the network", () => {
     expect(needs("ls")).toBe("0004");
     expect(needs(`${"cu" + "rl"} example.com`)).toBe("0040");

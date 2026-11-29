@@ -156,9 +156,10 @@ export function denialReason(requiredMode: string, allowedMode: string, needs: r
   );
 }
 
-/** A word or path as the refusal quotes it: short enough to read on one line. */
+/** A word or path as the refusal quotes it: short enough to read on one line, and never the
+ *  reader's own placeholder — a cause names words a person could have typed. */
 function quoted(text: string): string {
-  const trimmed = text.trim().replaceAll(/\s+/g, " ");
+  const trimmed = text.trim().replaceAll(SUBSTITUTION, "$(…)").replaceAll(/\s+/g, " ");
   return `\`${trimmed.length > MAX_QUOTED_CHARS ? `${trimmed.slice(0, MAX_QUOTED_CHARS - 1)}…` : trimmed}\``;
 }
 
