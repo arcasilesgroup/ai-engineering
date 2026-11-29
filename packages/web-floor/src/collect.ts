@@ -416,25 +416,36 @@ const COLLECT = (settings: CollectSettings): LayoutData => {
         framed.push({ element: child, ink, box });
       }
       if (framed.length < 2) continue;
-      let least = framed[0];
-      let most = framed[0];
+      // A row is the set of members whose boxes overlap vertically; a wrapped grid has
+      // several of them, and a stacked pair has one per row. Each row is compared alone.
+      const rows: { element: Element; ink: number; box: DOMRect }[][] = [];
       for (const member of framed) {
-        if (!least || member.ink < least.ink) least = member;
-        if (!most || member.ink > most.ink) most = member;
+        const row = rows.find((candidate) =>
+          candidate.some((other) => member.box.top < other.box.bottom && other.box.top < member.box.bottom),
+        );
+        if (row === undefined) rows.push([member]);
+        else row.push(member);
       }
-      if (!least || !most) continue;
-      // Side by side only: a stacked pair is a column, and a column has no row to align.
-      if (least.box.bottom <= most.box.top || most.box.bottom <= least.box.top) continue;
-      const spread = Math.round((most.ink - least.ink) * 10) / 10;
-      if (spread <= 1) continue;
-      misalignedRows.push({
-        parent: labelOf(parent),
-        least: labelOf(least.element),
-        most: labelOf(most.element),
-        leastInk: Math.round(least.ink * 10) / 10,
-        mostInk: Math.round(most.ink * 10) / 10,
-        spread,
-      });
+      for (const row of rows) {
+        if (row.length < 2) continue;
+        let least = row[0];
+        let most = row[0];
+        for (const member of row) {
+          if (!least || member.ink < least.ink) least = member;
+          if (!most || member.ink > most.ink) most = member;
+        }
+        if (!least || !most) continue;
+        const spread = Math.round((most.ink - least.ink) * 10) / 10;
+        if (spread <= 1) continue;
+        misalignedRows.push({
+          parent: labelOf(parent),
+          least: labelOf(least.element),
+          most: labelOf(most.element),
+          leastInk: Math.round(least.ink * 10) / 10,
+          mostInk: Math.round(most.ink * 10) / 10,
+          spread,
+        });
+      }
     }
   }
 

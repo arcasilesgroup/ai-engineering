@@ -20,7 +20,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
 import { runFloor } from "../src/floor.ts";
-import { CHECKS, type CheckName, type Finding, type PageReport } from "../src/types.ts";
+import { CHECKS, REFLOW_WIDTH, type CheckName, type Finding, type PageReport } from "../src/types.ts";
 
 const CLI = join(import.meta.dir, "..", "src", "cli.ts");
 const WIDTHS = [390, 820];
@@ -125,15 +125,19 @@ const DEFECTS: Readonly<Record<string, { edit: (page: string) => string; check: 
     check: "links",
   },
   "vitals.html": {
-    edit: (page) =>
-      page.replace(
-        "</main>",
-        `<script>addEventListener("load", () => setTimeout(() => document.body.insertAdjacentHTML("afterbegin", '<div style="height: 160px"></div>'), 40));</script>
-</main>`,
-      ),
+    edit: () => vitalsPage(),
     check: "vitals",
   },
 };
+
+/** The sound page with a block inserted after load, so the load really shifts. */
+function vitalsPage(): string {
+  return soundPage().replace(
+    "</main>",
+    `<script>addEventListener("load", () => setTimeout(() => document.body.insertAdjacentHTML("afterbegin", '<div style="height: 160px"></div>'), 40));</script>
+</main>`,
+  );
+}
 
 /**
  * The sound page with one run of text placed across the 900px band boundary the contrast
@@ -155,6 +159,24 @@ function stackedPage(): string {
   return soundPage().replace(
     /<div class="cards">[\s\S]*?<\/div>/,
     '<div style="display: block"><article class="card"><h2>First</h2><p>One measurement.</p></article><article class="card" style="padding-top: 24px"><h2>Second</h2><p>Another measurement.</p></article></div>',
+  );
+}
+
+/**
+ * The sound page with six like cards wrapping into three rows at 390px, only the second
+ * row's second card inset differently: only that row may be named.
+ */
+function wrappedGridPage(): string {
+  return soundPage().replace(
+    /<div class="cards">[\s\S]*?<\/div>/,
+    `<div class="cards">
+    <article class="card"><h2>One</h2><p>One measurement.</p></article>
+    <article class="card"><h2>Two</h2><p>Two measurements.</p></article>
+    <article class="card"><h2>Three</h2><p>Three measurements.</p></article>
+    <article class="card" style="padding-top: 24px"><h2>Four</h2><p>Four measurements.</p></article>
+    <article class="card"><h2>Five</h2><p>Five measurements.</p></article>
+    <article class="card"><h2>Six</h2><p>Six measurements.</p></article>
+  </div>`,
   );
 }
 
@@ -284,6 +306,22 @@ describe("the row guard", () => {
     writeFileSync(join(root, "stacked.html"), stackedPage());
     const result = await runFloor({ targets: [target("stacked.html")], widths: [390], checks: ["alignment"] });
     expect(result.findings).toEqual([]);
+  }, 60_000);
+
+  test("a wrapped grid reports only the ragged row, and names it", async () => {
+    writeFileSync(join(root, "wrapped.html"), wrappedGridPage());
+    const result = await runFloor({ targets: [target("wrapped.html")], widths: [390], checks: ["alignment"] });
+    const findings = result.findings.filter((finding) => finding.check === "alignment");
+    expect(findings.length).toBe(1);
+    expect(findings[0]?.message).toContain("nth-of-type(4)");
+    expect(findings[0]?.message).toMatch(/starts its first line 12px lower than/);
+  }, 60_000);
+
+  test("the reflow report carries the layout shift the page really produced", async () => {
+    writeFileSync(join(root, "shift.html"), vitalsPage());
+    const result = await runFloor({ targets: [target("shift.html")], widths: [390], checks: ["reflow"] });
+    const reflow = result.pages.find((page) => page.width === REFLOW_WIDTH);
+    expect(reflow?.measurements.layoutShift).toBeGreaterThan(0);
   }, 60_000);
 });
 

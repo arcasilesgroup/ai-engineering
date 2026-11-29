@@ -61,8 +61,8 @@ Options
 Checks
 ${CHECKS.map((check) => `  ${check.padEnd(13)} ${CHECK_SUMMARY[check]}`).join("\n")}
 
-Without --dir or --base, a web-floor.config.* in the working directory supplies the base URL
-and the routes; a flag always wins over it.
+Without --dir or --base, a web-floor.config.* in the working directory supplies the base URL,
+the routes and the widths; a flag always wins over it.
 
 Exit codes: 0 no finding · 1 one or more findings · 2 usage error or a page that would not open`;
 

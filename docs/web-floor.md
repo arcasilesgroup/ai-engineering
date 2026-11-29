@@ -44,4 +44,4 @@ and Python repository for a check about the web.
   fails with a message naming what is missing when neither can run — never green on nothing.
   `ai-eng doctor` names the opt-in when a project looks like a frontend (a rendering
   dependency or a static site's config) and has no `web-floor.config.*` yet, and warns when
-  the config exists but no `a11y` or `web:floor` script runs it.
+  the config exists but no `a11y`, `web:floor` or `web-floor` script runs it.

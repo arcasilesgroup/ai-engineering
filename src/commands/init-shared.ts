@@ -161,7 +161,8 @@ const FLOOR_CONFIG_NAMES = new Set([
   "web-floor.config.ts",
 ]);
 
-/** The explicit opt-in: the file that declares the base URL and the routes the floor measures. */
+/** The explicit opt-in: the file that declares the base URL, the routes and the widths the
+ *  floor measures. */
 export function hasWebFloorConfig(root: string = repoTemplateRoot()): boolean {
   try {
     return readdirSync(root).some((name) => FLOOR_CONFIG_NAMES.has(name));

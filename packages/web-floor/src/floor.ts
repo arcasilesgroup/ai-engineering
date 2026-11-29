@@ -230,6 +230,7 @@ async function measureReflow(browser: Browser, target: FloorTarget): Promise<Pag
   const where = { page: target.label, width: REFLOW_WIDTH };
   try {
     await settle(page);
+    const vitals = await readVitals(page);
     await walk(page);
     const scrollsSideways = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1);
     // The collector measures everything in one pass; the reflow check reads only what it
@@ -243,7 +244,7 @@ async function measureReflow(browser: Browser, target: FloorTarget): Promise<Pag
     return {
       ...where,
       findings: reflowFindings({ scrollsSideways, scrollsWithTextSpacing, clipped: data.clipped }, where),
-      measurements: measurementsOf({ layoutShift: 0, largestContentfulPaint: null }, data),
+      measurements: measurementsOf(vitals, data),
     };
   } finally {
     await page.context().close();
