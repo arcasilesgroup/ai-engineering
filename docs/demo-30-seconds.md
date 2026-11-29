@@ -1,6 +1,6 @@
 # The 30-second demo: a dead guard still refuses
 
-Status: **script only, not recorded.** Record it after ai-eng 4.0.1 is released: the `kill test` row of `ai-eng doctor` and the `onFailure: "block"` hook flag are both on `main` but not on npm yet, so a build taken from the registry today cannot be recorded.
+Status: **script only, not recorded.** Record it after the release that carries the fix ships: the `kill test` row of `ai-eng doctor` and the `onFailure: "block"` hook flag are both on `main` but not on npm yet, so a build taken from the registry today cannot be recorded.
 
 ## The one claim
 
@@ -12,7 +12,7 @@ It is one take, with no cuts and no voice. Captions are burned in, and each one 
 
 You need:
 
-- ai-eng 4.0.1 or later, and Claude Code 2.1.295 or later (`claude --version`).
+- ai-eng with the fix ([#859](https://github.com/arcasilesgroup/ai-engineering/pull/859)) or later, and Claude Code 2.1.295 or later (`claude --version`).
 - A scratch repository with a staged change and `ai-eng init` already run. Nothing in it that you would mind on screen.
 - A plain shell on the left and a second shell on the right, both in the scratch repository, 1732×776, the geometry of the existing tape in `.github/assets/tapes/`. The right one becomes Claude Code in scene 3; the left one stays a plain shell, because scenes 4 and 5 type in it while the host keeps running.
 - A stand-in guard outside the scratch repository, on nobody's `PATH`: the script below at `/tmp/ai-eng-standin/ai-eng`, with `mkdir -p /tmp/ai-eng-standin`, the file written there, and `chmod +x` on it. It kills itself, so the host sees a hook that died without answering:
@@ -43,7 +43,7 @@ It has to reach the host and nothing else. Claude Code spawns the hook (`ai-eng 
 
 ## What each scene must show, or the take is thrown away
 
-1. Scene 1 and 2 are real output. If the `kill test` row says `warn`, stop: either Claude Code is older than 2.1.295, or `~/.claude/settings.json` predates 4.0.1 and the `PreToolUse` line has no flag. Run `npx ai-engineering@latest update` and start over.
+1. Scene 1 and 2 are real output. If the `kill test` row says `warn`, stop: either Claude Code is older than 2.1.295, or `~/.claude/settings.json` predates the fix and the `PreToolUse` line has no flag. Run `npx ai-engineering@latest update` and start over.
 2. Scene 3 must show the host's own refusal, from a hook that died rather than answered. If Claude Code lets the call through with the flag set, you have found a bug, not a demo. If the refusal instead quotes the chain's own policy wording for `--no-verify`, the stand-in never reached the host and the take proves the wrong thing. Either way, do not publish the recording; open a security report through [`SECURITY.md`](../SECURITY.md) if it is a bug, and add a row to [What this misses](what-this-misses.md) if it is a gap.
 3. Scene 5 must show the commit landing. If it does not land, the control did not control anything: the flag was not the difference, and the claim in the video is wrong.
 4. No cut anywhere. A cut hides the one thing the recording proves.

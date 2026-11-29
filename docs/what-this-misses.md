@@ -1,6 +1,6 @@
 # What this misses
 
-Last verified: 2026-11-29 · `main` at `772dd432` · ai-eng 4.0.0 on npm, 4.0.1 pending · macOS arm64.
+Last verified: 2026-11-29 · `main` at `772dd432` · ai-eng 4.0.0 on npm, the Claude Code fail-open fix not released yet · macOS arm64.
 Every row names a test, a line of code, or a command you can run. If a row here is wrong, that is a bug: open an issue or a pull request.
 
 ai-eng catches an agent's visible shortcuts. It does not lock the agent in. This page lists the ways past it that we know of, the worst first, so you do not have to find them yourself. The shorter version, with the host matrix, is [Where the agent still can](../README.md#where-it-stops).
