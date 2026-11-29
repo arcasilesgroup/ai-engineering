@@ -9,7 +9,7 @@
 
 import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
@@ -501,6 +501,22 @@ describe("doctor · the canon and the lock", () => {
   });
 });
 
+/** Whether a spelling the row printed names a folder the test already holds. Windows answers
+ *  one directory with two names — the short 8.3 one (`RUNNER~1`) and the long one — and
+ *  `realpathSync` turns neither into the other, so comparing resolved spellings failed there
+ *  while the row named the right folder. A probe written under the folder and looked up
+ *  through the spelling asks the filesystem, which is what "names that folder" means on
+ *  every platform. */
+function namesFolder(spelling: string, folder: string): boolean {
+  const probe = ".ai-eng-doctor-probe";
+  writeFileSync(join(folder, probe), "");
+  try {
+    return existsSync(join(spelling, probe));
+  } finally {
+    rmSync(join(folder, probe), { force: true });
+  }
+}
+
 describe("doctor · the git floor", () => {
   test("the three marker shims plus a working gitleaks are ok", async () => {
     const { root } = sandbox();
@@ -544,7 +560,7 @@ describe("doctor · the git floor", () => {
     // each resolve a temp path their own way (/var is /private/var on macOS).
     const shown = detail(run, "git floor").slice("marker hooks missing from ".length).split(" — ")[0]!;
     expect(detail(run, "git floor")).not.toContain(".git/hooks/");
-    expect(realpathSync(shown.replace(/\/$/, ""))).toBe(realpathSync(outside));
+    expect(namesFolder(shown.replace(/\/$/, ""), outside)).toBe(true);
   });
 
   test("from a linked worktree the repair runs init where the shared hooks folder lives", async () => {
@@ -565,13 +581,13 @@ describe("doctor · the git floor", () => {
     expect(git(main, "worktree", "add", "-b", "lane", wt, "HEAD").status).toBe(0);
     gitleaks(0);
     const ownsMain = (text: string): void => {
-      expect(realpathSync(text)).toBe(realpathSync(main));
+      expect(namesFolder(text, main)).toBe(true);
     };
 
     let run = await doctor({ cwd: wt });
     expect(row(run, "git floor")).toContain("✗");
     const [shown, repair] = detail(run, "git floor").split(" — ");
-    expect(realpathSync(shown!.replace("marker hooks missing from ", "").replace(/\/$/, ""))).toBe(realpathSync(join(main, ".git", "hooks")));
+    expect(namesFolder(shown!.replace("marker hooks missing from ", "").replace(/\/$/, ""), join(main, ".git", "hooks"))).toBe(true);
     expect(repair!.startsWith("run ai-eng init in the main checkout at ")).toBe(true);
     ownsMain(repair!.slice("run ai-eng init in the main checkout at ".length));
 

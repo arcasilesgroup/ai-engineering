@@ -44,14 +44,16 @@ jobs:
   changed-files:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    # 60 minutes. At the conservative 60 mutants a minute the plan uses (see
+    # 120 minutes. At the conservative 60 mutants a minute the plan uses (see
     # scripts/mutation-plan.ts for the measurement behind that rate), the largest
     # governance file, self-protect.ts at 2,569 mutants from run 46158284106's report,
-    # estimates 47 minutes; the three largest together estimate 97 and are refused below,
-    # because a pull request that large is asking for a review slice this gate cannot
-    # answer. The preflight refuses anything the ceiling cannot hold, so a queued campaign
-    # is never killed here.
-    timeout-minutes: 60
+    # estimates 47 minutes. A pull request that rewrites the guard and floor wording touches
+    # four governance files — policy, no-verify, floor and self-protect — which is 5,161
+    # mutants from run 46222922688's report and 91 planned minutes, so the 60-minute ceiling
+    # that only held one large file refused that campaign before it started. 120 is the
+    # deliberate bound for the widest surface a pull request can carry here, and the preflight
+    # still refuses anything bigger, so a queued campaign is never killed here.
+    timeout-minutes: 120
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -106,7 +108,7 @@ jobs:
       - name: Will this campaign fit in the ceiling?
         if: steps.surface.outputs.surface != ''
         env:
-          MUTATION_CEILING: "60"
+          MUTATION_CEILING: "120"
           MUTATION_SURFACE: ${{ steps.surface.outputs.surface }}
         run: >-
           bun scripts/mutation-plan.ts

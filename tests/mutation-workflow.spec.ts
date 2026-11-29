@@ -144,8 +144,15 @@ describe("mutation.yml — each job runs under the ceiling its preflight was tol
     expect(fullTimeout).toBeGreaterThan(measuredFullMinutes);
     expect(fullTimeout).toBeGreaterThan(plannedFullMinutes);
     // The largest governance file in that run's report, self-protect.ts at 2,569 mutants,
-    // estimates 47 minutes at the conservative rate; the pull-request ceiling holds it.
-    expect(jobs[PR_JOB]?.["timeout-minutes"]).toBe(60);
+    // estimates 47 minutes at the conservative rate. Run 46222922688 measured a pull request
+    // that rewrote policy, no-verify, floor and self-protect together: 5,161 mutants over
+    // four files, 91 planned minutes against the restored report and 5,544 mutants / 97
+    // minutes without one. That is the widest surface a pull request can carry here, and the
+    // ceiling is the deliberate bound that holds it.
+    const plannedPrMinutes = 97;
+    const prTimeout = jobs[PR_JOB]?.["timeout-minutes"] ?? 0;
+    expect(prTimeout).toBe(120);
+    expect(prTimeout).toBeGreaterThan(plannedPrMinutes);
   });
 
   test("the preflight runs after the results are restored and before the campaign, in both jobs", () => {
@@ -206,8 +213,9 @@ describe("mutation.yml — the pull request mutates its own surface, the nightly
 describe("mutation.yml — the comments carry measurements, not a calibration", () => {
   test("the measured runs are named and the laptop calibration is gone", () => {
     // The three green nightlies the rate was measured from, the run that proved the
-    // 90-minute ceiling too low, and the run that completed the campaign in 153m40s.
-    for (const run of ["44730630181", "44898202664", "45018016173", "46146987123", "46158284106"]) expect(WORKFLOW).toContain(run);
+    // 90-minute ceiling too low, the run that completed the campaign in 153m40s, and the pull
+    // request whose four-file surface the pull-request ceiling has to hold.
+    for (const run of ["44730630181", "44898202664", "45018016173", "46146987123", "46158284106", "46222922688"]) expect(WORKFLOW).toContain(run);
     expect(WORKFLOW).not.toContain("laptop");
     expect(WORKFLOW).not.toContain("4m29s");
     expect(WORKFLOW).not.toContain("11m21s");
