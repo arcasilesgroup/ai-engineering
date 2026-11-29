@@ -18,7 +18,7 @@ import { join, resolve, sep } from "node:path";
 import { embeddedTemplate } from "../src/embed.ts";
 import { loadConfig } from "../src/env.ts";
 import { resolveContext } from "../src/git/context.ts";
-import { isolatedGit, personalGit, runGit } from "../src/git/run.ts";
+import { commitIdentityEnv, isolatedGit, personalGit, runGit } from "../src/git/run.ts";
 import { restoreSandboxEnv, snapshotSandboxEnv } from "./fixtures/sandbox-env.ts";
 
 const sandboxEnv = snapshotSandboxEnv();
@@ -728,6 +728,37 @@ describe("personalGit — the declared exception: a run whose answer is the pers
 
       expect(personalGit(repo, ["ls-remote", "--get-url", "https://example.invalid/x.git"]).stdout.trim()).toBe(`${mirror}x.git`);
       expect(isolatedGit(repo, ["ls-remote", "--get-url", "https://example.invalid/x.git"]).stdout.trim()).toBe("https://example.invalid/x.git");
+    } finally {
+      for (const [name, value] of Object.entries(prior)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+  });
+
+  test("an identity injected through the environment is the identity a commit records", () => {
+    const repo = initRepo("trunk");
+    const injected = {
+      GIT_CONFIG_COUNT: "2",
+      GIT_CONFIG_KEY_0: "user.name",
+      GIT_CONFIG_VALUE_0: "ci-bot",
+      GIT_CONFIG_KEY_1: "user.email",
+      GIT_CONFIG_VALUE_1: "ci@example.invalid",
+    };
+    const prior = Object.fromEntries(Object.keys(injected).map((name) => [name, process.env[name]]));
+    Object.assign(process.env, injected);
+    try {
+      // Premise: git itself, in this environment, answers with the injected identity.
+      expect(plainGit(repo, ["var", "GIT_AUTHOR_IDENT"]).status).toBe(0);
+
+      expect(commitIdentityEnv(repo)).toEqual({
+        GIT_AUTHOR_NAME: "ci-bot",
+        GIT_AUTHOR_EMAIL: "ci@example.invalid",
+        GIT_COMMITTER_NAME: "ci-bot",
+        GIT_COMMITTER_EMAIL: "ci@example.invalid",
+      });
+      // Isolated, the same question never answers with the injected identity.
+      expect(isolatedGit(repo, ["var", "GIT_AUTHOR_IDENT"]).stdout).not.toContain("ci-bot");
     } finally {
       for (const [name, value] of Object.entries(prior)) {
         if (value === undefined) delete process.env[name];

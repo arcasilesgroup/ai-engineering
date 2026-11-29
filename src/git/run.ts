@@ -167,7 +167,7 @@ const IDENT_LINE = /^(.+) <([^<>]*)> \d+ [+-]\d{4}$/;
  *  are dropped, so cwd still decides the repository (LEARNINGS R8). Where git would refuse to
  *  commit, this refuses too. */
 export function commitIdentityEnv(cwd: string): NodeJS.ProcessEnv | Error {
-  const env = scopedEnv(cwd, false);
+  const env = scopedEnv(cwd, true);
   if (env instanceof Error) return env;
   const identity: NodeJS.ProcessEnv = {};
   for (const role of ["AUTHOR", "COMMITTER"]) {
