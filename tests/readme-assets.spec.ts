@@ -20,7 +20,6 @@ import {
 import { TABLE } from "../src/chain/mod.ts";
 import { DIAGRAM_VARS, FIGURES, figureFile, figureSvg } from "../scripts/readme-figures.ts";
 import type { QuickstartFacts } from "../scripts/quickstart-video.ts";
-import { readmeHostLines } from "../scripts/surface-docs.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const README = readFileSync(join(ROOT, "README.md"), "utf8");
@@ -109,8 +108,8 @@ describe("README structure is text a phone can read", () => {
     for (const stat of ["2,600+ tests in the suite.", "12 false alarms we fixed", "Under 3 ms added to a tool call"]) {
       expect(README, stat).toContain(`- **${stat}`);
     }
-    // The host-coverage figure is rendered from the registry between the markers it owns, so it stays a line.
-    expect(README, "host coverage").toContain(`- **Host coverage.** <!-- host line 5 -->${readmeHostLines()[4]}<!-- end of host line 5 -->`);
+    // The host-coverage figure is a list line the registry renders between its own markers; tests/docs-lint.spec.ts owns its values.
+    expect(README, "host coverage").toMatch(/^- \*\*Host coverage\.\*\* <!-- host line 5 -->[^<]+<!-- end of host line 5 -->/m);
   });
 });
 
