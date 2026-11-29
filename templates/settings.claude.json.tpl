@@ -8,7 +8,8 @@
           {
             "type": "command",
             "command": "ai-eng chain PreToolUse",
-            "timeout": 5
+            "timeout": 5,
+            "onFailure": "block"
           }
         ]
       }
