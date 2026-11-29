@@ -7,7 +7,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { azurePulls, classify, forgeOf, forgePulls, laneSummary, lanes, type BranchFacts } from "../src/git/lanes.ts";
 import { runNoStash } from "../src/guards/no-stash.ts";
 import { normalise } from "../src/payload.ts";
@@ -212,6 +212,45 @@ describe("the board — every lane, from git and the cached forge answer", () =>
     forgeSays(dir, []);
     expect(lanes(dir, { refresh: false }).lanes.find((lane) => lane.name === "feat/pushed")?.state).toBe("active");
     expect(lanes(dir, { refresh: true }).lanes.find((lane) => lane.name === "feat/pushed")).toMatchObject({ state: "landed", detail: "in the base, remote branch gone" });
+  });
+
+  test("a remote only the person's global url.insteadOf can address is still pruned", () => {
+    const parent = mkdtempSync(join(tmpdir(), "ai-eng-lanes-rewrite-"));
+    roots.push(parent);
+    const remote = join(parent, "remote.git");
+    git(parent, ["init", "-q", "--bare", "-b", "main", remote]);
+    const dir = repo();
+    // The clone's origin is a URL nothing answers: only the person's global config rewrites
+    // it to the bare repository on disk, the way a mirror or a credential route does.
+    git(dir, ["remote", "set-url", "origin", "https://example.invalid/remote.git"]);
+    const globalFile = join(parent, "gitconfig");
+    writeFileSync(globalFile, `[url "${remote.split(sep).join("/")}"]\n\tinsteadOf = https://example.invalid/remote.git\n`);
+    const emptyFile = join(parent, "empty-gitconfig");
+    writeFileSync(emptyFile, "");
+    // Premises: the rewrite is what reaches the remote, and nothing else does.
+    const sawRemote = (config: string) => spawnSync("git", ["ls-remote", "--get-url", "origin"], { cwd: dir, encoding: "utf8", env: { ...process.env, GIT_CONFIG_GLOBAL: config } }).stdout?.trim();
+    expect(sawRemote(globalFile)).toBe(remote.split(sep).join("/"));
+    expect(sawRemote(emptyFile)).toBe("https://example.invalid/remote.git");
+
+    const globalBefore = process.env.GIT_CONFIG_GLOBAL;
+    process.env.GIT_CONFIG_GLOBAL = globalFile;
+    try {
+      git(dir, ["push", "-q", "origin", "main"]);
+      git(dir, ["checkout", "-q", "-b", "feat/pushed"]);
+      commit(dir, "pushed.txt", "p\n");
+      git(dir, ["push", "-q", "-u", "origin", "feat/pushed"]);
+      git(dir, ["checkout", "-q", "main"]);
+      git(dir, ["merge", "-q", "--ff-only", "feat/pushed"]);
+      git(dir, ["push", "-q", "origin", "main"]);
+      // The forge deletes the branch on merge; this checkout has not fetched since.
+      git(parent, ["--git-dir", remote, "branch", "-D", "feat/pushed"]);
+      forgeSays(dir, []);
+      expect(lanes(dir, { refresh: false }).lanes.find((lane) => lane.name === "feat/pushed")?.state).toBe("active");
+      expect(lanes(dir, { refresh: true }).lanes.find((lane) => lane.name === "feat/pushed")).toMatchObject({ state: "landed", detail: "in the base, remote branch gone" });
+    } finally {
+      if (globalBefore === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+      else process.env.GIT_CONFIG_GLOBAL = globalBefore;
+    }
   });
 
   test("tidy removes a provably landed lane and keeps the one checked out here", () => {

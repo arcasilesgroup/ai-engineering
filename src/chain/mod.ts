@@ -25,7 +25,7 @@ import { isTestCommand, rewrite } from "../guards/wrap.ts";
 import { writeReceipt, upsertDenyLedger, retainReceipts, type Receipt } from "../receipts.ts";
 import { refreshInBackground, sessionStartContext } from "../notice.ts";
 import { closeLane, lanes, laneSummary } from "../git/lanes.ts";
-import { runGit } from "../git/run.ts";
+import { isolatedGit } from "../git/run.ts";
 
 export type GuardName = "self-protect" | "no-verify" | "no-stash" | "policy" | "injection" | "loop" | "wrap" | "spoken-secret" | "checkpoint" | "lease";
 
@@ -468,7 +468,7 @@ function rewriteOutcome(
 function laneLine(root: string, session: string): string | null {
   try {
     const board = lanes(root, { refresh: false });
-    const current = runGit(["symbolic-ref", "--quiet", "--short", "HEAD"], { cwd: root, isolated: true }).stdout.trim() || null;
+    const current = isolatedGit(root, ["symbolic-ref", "--quiet", "--short", "HEAD"]).stdout.trim() || null;
     const minutes = leaseMinutes(root);
     const isHeldElsewhere = (path: string): boolean => {
       const lease = readLease(path);
