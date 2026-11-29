@@ -481,8 +481,9 @@ describe("floor gates — commitMsg contract corners", () => {
   });
 
   // git runs the hook on the editor's bytes, before its own stripspace cleanup, so an editor
-  // that saves CRLF hands the hook a carriage return the author never typed. The rule counts
-  // characters a person reads, so the CRLF line ending is not one of them.
+  // that saves CRLF or a paste that leaves a trailing space hands the hook whitespace the
+  // author never typed. The rule counts characters a person reads, so the trailing edge git
+  // will strip is not part of the subject the two doors measure.
   test("a CRLF message at exactly 50 characters passes", () => {
     const subject = `feat(floor): ${"y".repeat(37)}`;
     expect(subject.length).toBe(50);
@@ -503,6 +504,33 @@ describe("floor gates — commitMsg contract corners", () => {
       "Keep the subject to 50 characters or fewer, with the detail in the body",
     ]);
     expect(result.lines.some((line) => line.includes("\r"))).toBe(false);
+    expect(readFileSync(msg, "utf8")).toBe(before);
+  });
+
+  // git's default cleanup strips trailing spaces and tabs from every line too, so the subject
+  // the pre-push door reads back with `git log --format=%s` is the one without them.
+  test("a 50-character subject with one trailing space or tab passes", () => {
+    const subject = `feat(floor): ${"y".repeat(37)}`;
+    expect(subject.length).toBe(50);
+    for (const trailing of [" ", "\t"]) {
+      const msg = write(tempDir("ai-eng-gates-msg-"), "COMMIT_EDITMSG", `${subject}${trailing}\n\nWhy it changed.\n`);
+      expect({ trailing, result: commitMsg(msg, "abc12345") }).toEqual({ trailing, result: { ok: true, lines: [] } });
+      expect({ trailing, trailer: readFileSync(msg, "utf8").endsWith("Receipt-Id: abc12345\n") }).toEqual({ trailing, trailer: true });
+    }
+  });
+
+  test("a 51-character subject with a trailing space is refused for its visible 51 characters", () => {
+    const subject = `feat(floor): ${"y".repeat(38)}`;
+    expect(subject.length).toBe(51);
+    const before = `${subject} \n\nWhy it changed.\n`;
+    const msg = write(tempDir("ai-eng-gates-msg-"), "COMMIT_EDITMSG", before);
+    const result = commitMsg(msg, "abc12345");
+    expect(result.ok).toBe(false);
+    expect(result.lines).toEqual([
+      `the message has a 51-character subject and the rule allows 50: "${subject}"`,
+      "Keep the subject to 50 characters or fewer, with the detail in the body",
+    ]);
+    expect(result.lines.some((line) => /[ \t\r]$/.test(line))).toBe(false);
     expect(readFileSync(msg, "utf8")).toBe(before);
   });
 

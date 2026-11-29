@@ -233,7 +233,7 @@ export function commitMsg(msgFile: string, receiptId: string | (() => string)): 
   } catch {
     return { ok: false, lines: ["commit-msg: cannot read the commit message."] };
   }
-  const first = (content.split("\n")[0] ?? "").replace(/\r$/, "");
+  const first = (content.split("\n")[0] ?? "").replace(/[ \t\r]+$/, "");
   const problem = subjectProblem(first);
   if (problem !== null) return { ok: false, lines: [`the message ${problem.cause}`, problem.fix] };
   // The Receipt-Id trailer is idempotent: an amend (or the hook firing twice) finds it
