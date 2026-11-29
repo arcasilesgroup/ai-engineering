@@ -100,28 +100,41 @@ function permissionWords(digit: number): string {
   return words.filter((word) => word.length > 0).join(" and ");
 }
 
-/** One cause the mode does not cover, as "`sudo` runs a system command (system execute);
- *  the policy allows system read only". Undefined when the mode already covers it. */
-function describeNeed(need: Need, allowed: number): string | undefined {
+/** One cause the mode does not cover, as "`sudo` runs a system command (system execute)",
+ *  with the scopes that asked: the allowance is stated once for the whole refusal, so it is
+ *  not repeated behind every cause. Undefined when the mode already covers the need. */
+type Cause = { readonly text: string; readonly scopes: readonly { readonly name: string; readonly shift: number }[] };
+
+function describeNeed(need: Need, allowed: number): Cause | undefined {
   const missing = need.bits & (0o7777 ^ allowed);
   if (missing === 0) return undefined;
   const scopes = SCOPE_NAMES.map((name, index) => ({ name, shift: 9 - index * 3 })).filter(({ shift }) => ((missing >> shift) & 7) !== 0);
   const asked = scopes.map(({ name, shift }) => `${name} ${permissionWords((missing >> shift) & 7)}`).join(", ");
-  const granted = scopes.map(({ name, shift }) => {
-    const words = permissionWords((allowed >> shift) & 7);
-    return words.length > 0 ? `${name} ${words} only` : `no ${name} access`;
-  });
-  return `${need.cause} (${asked}); the policy allows ${granted.join(", ")}`;
+  return { text: `${need.cause} (${asked})`, scopes };
+}
+
+/** What the mode grants the scopes the named causes asked for: "system read only",
+ *  "no system access" — one clause per scope, in the digits' own left-to-right order. */
+function allowanceClause(causes: readonly Cause[], allowed: number): string {
+  const shifts = [...new Set(causes.flatMap((cause) => cause.scopes.map(({ shift }) => shift)))].sort((left, right) => right - left);
+  return shifts
+    .map((shift) => {
+      const name = SCOPE_NAMES[(9 - shift) / 3]!;
+      const words = permissionWords((allowed >> shift) & 7);
+      return words.length > 0 ? `${name} ${words} only` : `no ${name} access`;
+    })
+    .join(", ");
 }
 
 export function denialReason(requiredMode: string, allowedMode: string, needs: readonly Need[] = []): string {
   const allowed = Number.parseInt(normalizeMode(allowedMode, "0000"), 8) || 0;
-  const described = needs.map((need) => describeNeed(need, allowed)).filter((text): text is string => text !== undefined);
-  const unique = [...new Set(described)];
+  const described = needs.map((need) => describeNeed(need, allowed)).filter((cause): cause is Cause => cause !== undefined);
+  const unique = [...new Map(described.map((cause) => [cause.text, cause])).values()];
   const causes = unique.slice(0, MAX_NAMED_CAUSES);
   const omitted = unique.length - causes.length;
   const more = omitted > 0 ? `; and ${omitted} more` : "";
-  const named = causes.length > 0 ? `${causes.join("; ")}${more}. ` : "";
+  const named =
+    causes.length > 0 ? `${causes.map((cause) => cause.text).join("; ")}${more}. The policy allows ${allowanceClause(causes, allowed)}. ` : "";
   return (
     `blocked by the command-scope policy: ${named}This command needs ${requiredMode} and guards.policy_mode allows ${allowedMode} ` +
     "(digits: system, external, network, workspace; bits: 4 read, 2 write, 1 execute). " +
