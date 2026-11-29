@@ -77,7 +77,7 @@ export const HUMAN_VERBS: readonly VerbEntry[] = [
     description: "suggest AGENTS.md lines from what the guards refused",
     usage: "ai-eng contract suggest",
     flags: [],
-    note: "Reads this repo's receipts and prints at most 5 lines to add to AGENTS.md, each backed by the same refusal in at least 2 sessions and naming the receipts that show it. A receipt holds the guard and the tool, never the command, so that is all a suggestion says. It writes nothing: adding a line is your edit.",
+    note: "Reads this repo's receipts and prints at most 5 lines to add to AGENTS.md, each backed by the same refusal in at least 2 sessions and naming the receipts that show it. A suggestion prints no verbatim quote on purpose: a receipt holds the guard and the tool, never the command or the prompt, so the ledger stores no PII and no secrets — the receipt ids it names are the evidence. It writes nothing: adding a line is your edit.",
   },
   {
     verb: "uninstall",

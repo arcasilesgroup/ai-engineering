@@ -145,11 +145,28 @@ describe("ai-eng contract suggest", () => {
   });
 
   test("a rule AGENTS.md already carries is not proposed again", () => {
-    const world = repoWith(
-      [{ session: "s-one", id: "aaaaaaaa" }, { session: "s-two", id: "bbbbbbbb" }],
-      "# AGENTS.md\n- The `self-protect` guard refuses `Bash` calls here: read its refusal before retrying, and change the call instead of repeating it.\n",
-    );
+    const world = repoWith([{ session: "s-one", id: "aaaaaaaa" }, { session: "s-two", id: "bbbbbbbb" }]);
+    const first = suggest(world).stdout;
+    expect(first).toContain("1 suggestion\n");
+    const printed = first.split("\n");
+    const marker = printed.findIndex((line) => line.trim() === "add to AGENTS.md:");
+    expect(marker).toBeGreaterThan(-1);
+    const rule = printed[marker + 1].trim();
+    expect(rule.startsWith("- ")).toBe(true);
+    writeFileSync(join(world.repo, "AGENTS.md"), `# AGENTS.md\n${rule}\n`);
     expect(suggest(world).stdout).toContain("0 suggestions");
+  });
+
+  test("a git repo that was never governed is told so, not told its evidence is thin", () => {
+    const repo = mkdtempSync(join(tmpdir(), "ai-eng-contract-raw-"));
+    const home = mkdtempSync(join(tmpdir(), "ai-eng-contract-raw-home-"));
+    temps.push(repo, home);
+    mkdirSync(join(repo, ".git"));
+    const run = suggest({ repo, home });
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain("not governed");
+    expect(run.stdout).toContain("ai-eng init");
+    expect(run.stdout).not.toContain("at least 2 sessions");
   });
 
   test("it writes nothing: AGENTS.md and the receipts folder stay as they were", () => {

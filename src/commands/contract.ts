@@ -60,6 +60,10 @@ const ruleFor = (cause: Cause): string =>
 
 function suggest(root: string): number {
   const dir = receiptsDir(root);
+  if (dir === null) {
+    process.stdout.write("0 suggestions — this repo is not governed, so no guard has written a receipt to read; `ai-eng init` governs it\n");
+    return 0;
+  }
   const agentsMd = (() => {
     try {
       return readFileSync(join(root, "AGENTS.md"), "utf8");
@@ -67,7 +71,7 @@ function suggest(root: string): number {
       return "";
     }
   })();
-  const suggestions = (dir === null ? [] : causesOf(dir))
+  const suggestions = causesOf(dir)
     .filter((cause) => cause.sessions.size >= MIN_SESSIONS && !agentsMd.includes(ruleFor(cause)))
     .sort((a, b) => b.sessions.size - a.sessions.size || `${a.guard} ${a.tool}`.localeCompare(`${b.guard} ${b.tool}`))
     .slice(0, MAX_SUGGESTIONS);
