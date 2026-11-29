@@ -236,7 +236,7 @@ export function governanceOverrideTrailer(use: OverrideUse): string {
 const MODEL_OVERRIDE_LINE = /^Governance-Override:.*(?:\r?\n)?/gm;
 
 /** commit-msg: convention + Receipt-Id trailer, plus one `Governance-Override:` trailer per
- *  exception that excused a denial since the last commit. Never one for an entry that merely
+ *  exception that excused a denial while HEAD stood at the commit's parent. Never one for an entry that merely
  *  sits in overrides.toml: an exception nothing used would be false history (T19). A line
  *  already in the message about an exception is no evidence of one either: the floor is the
  *  only writer of that trailer, so it removes the rest and stamps what the file grants. */

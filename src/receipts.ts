@@ -6,6 +6,7 @@ import { closeSync, constants, openSync, writeFileSync, readFileSync, readdirSyn
 import { dirname, join } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { loadConfig, printable, receiptsDir, type Config } from "./env.ts";
+import { isolatedGit } from "./git/run.ts";
 import { readProjectFileSnapshot, safeProjectPath, takeCheckedProjectFile, withCheckedProjectParent } from "./shared-project-fs.ts";
 
 export type Receipt = {
@@ -25,6 +26,10 @@ export type Receipt = {
   /** Every guard denial a written exception (`.ai-engineering/overrides.toml`) let through
    *  on this call, one entry per guard: a list, because one call can meet two. */
   override?: OverrideUse[];
+  /** The commit HEAD stood at when an exception was used (null: no commit yet). Written
+   *  only beside `override`, and only by writeReceipt: the commit made next is that sha's
+   *  child, which is how its `Governance-Override:` trailer finds the use. */
+  head?: string | null;
 };
 
 /** One exception that excused a denial: the guard key, and the reason and date a person wrote. */
@@ -74,14 +79,31 @@ export function receiptEventName(event: string): string {
   return event.replace(/[^A-Za-z0-9_-]/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "");
 }
 
-export function writeReceipt(receipt: Omit<Receipt, "schema" | "operation_id" | "ts">, root?: string | null): Receipt | null {
+const COMMIT_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+
+/** The commit a ref names, or null when it names none (an unborn HEAD, a root commit's parent). */
+export function commitSha(root: string, ref: string): string | null {
+  const done = isolatedGit(root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+  const sha = done.status === 0 ? done.stdout.trim() : "";
+  return COMMIT_SHA.test(sha) ? sha : null;
+}
+
+/** The commit HEAD points at, or null before the first commit. */
+export function headCommit(root: string): string | null {
+  return commitSha(root, "HEAD");
+}
+
+export function writeReceipt(receipt: Omit<Receipt, "schema" | "operation_id" | "ts" | "head">, root?: string | null): Receipt | null {
   const dir = receiptsDir(root);
   if (!dir) return null; // a stray call with no governed repo writes nothing
+  const isExcused = Array.isArray(receipt.override) && receipt.override.length > 0;
   const full: Receipt = {
     schema: "urn:ai-eng:receipt:2",
     operation_id: randomUUID().slice(0, 8),
     ts: new Date().toISOString(),
     ...receipt,
+    // Read from git, never from the caller: the sha is what ties a use to the commit made next.
+    ...(isExcused ? { head: headCommit(dirname(dirname(dir))) } : {}),
   };
   try {
     const folder = ensureReceiptsFolder(dirname(dirname(dir)));
@@ -399,22 +421,16 @@ export function receiptsTtlDays(config: Config): number {
 const RECEIPT_NAME = /^(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z)-([A-Za-z0-9_-]+)-[0-9a-f]{8}\.json$/;
 const WRAP_LOG_NAME = /^[0-9a-f]{8}\.log$/;
 const stampOf = (ms: number): string => new Date(ms).toISOString().replace(/[:.]/g, "-");
-/** `2026-11-29T10-20-30`: the stamp both a name and a commit's `%ct` agree on, where the
- *  name carries milliseconds and the commit's time does not. */
-const SECOND_STAMP_CHARS = 19;
-/** The event the floor's own commit-msg hook writes, once per commit it stamped: the only
- *  stamp in the store that says when a commit's message was written. */
-const COMMIT_MSG_EVENT = "git-commit-msg";
 
-/** Every exception that excused a denial after `sinceMs` (the last commit's time; null =
- *  every receipt kept), once per key, the latest entry winning: what a commit made now was
- *  made under. A receipt's name carries its stamp, so only the receipts after are opened.
- *  A commit's `%ct` stops at the second, so it cannot say which side of the commit a receipt
- *  sharing that second falls on. The commit-msg receipt the floor wrote for that commit has
- *  the millisecond `%ct` lacks: a receipt after it was used after the commit and travels, and
- *  one before it was the commit's own excused call (`git commit -n` skips the hook and leaves
- *  no such stamp, so what it excused stays with that commit). */
-export function overridesUsedSince(dir: string | null, sinceMs: number | null): OverrideUse[] {
+/** Every exception that excused a denial while HEAD stood at `parent` (null = before the
+ *  first commit), once per key, the latest entry winning: what the commit made on top of
+ *  `parent` was made under. Each such receipt records the sha it was written against, so a
+ *  use in the same wall-clock second as a commit is told apart by identity, never by time.
+ *  A receipt that records no sha (one written before the sha was kept) counts for no commit:
+ *  the trailer is history, and history names only what can be tied to its commit. A
+ *  `git commit -n` skips the hook and leaves no trailer, so what it excused stays with the
+ *  commit it was made for. */
+export function overridesUsedAt(dir: string | null, parent: string | null): OverrideUse[] {
   if (dir === null) return [];
   let names: string[];
   try {
@@ -422,22 +438,14 @@ export function overridesUsedSince(dir: string | null, sinceMs: number | null): 
   } catch {
     return []; // no receipts yet
   }
-  const since = sinceMs === null ? "" : stampOf(sinceMs).slice(0, SECOND_STAMP_CHARS);
-  // Names sort by stamp, so the last match is the newest commit-msg receipt the window covers.
-  let writtenAt = "";
-  for (const name of names) {
-    const match = RECEIPT_NAME.exec(name);
-    if (match === null || match[2] !== COMMIT_MSG_EVENT) continue;
-    if (match[1]!.slice(0, SECOND_STAMP_CHARS) <= since) writtenAt = match[1]!;
-  }
-  const isAfter = (stamp: string): boolean =>
-    writtenAt === "" ? stamp.slice(0, SECOND_STAMP_CHARS) > since : stamp > writtenAt;
   const byKey = new Map<string, OverrideUse>();
   for (const name of names) {
-    const stamp = RECEIPT_NAME.exec(name)?.[1];
-    if (stamp === undefined || !isAfter(stamp)) continue;
+    if (!RECEIPT_NAME.test(name)) continue;
     try {
-      const receipt = JSON.parse(readFileSync(join(dir, name), "utf8")) as Receipt;
+      const text = readFileSync(join(dir, name), "utf8");
+      if (!text.includes('"override"')) continue; // most receipts excused nothing: skip the parse
+      const receipt = JSON.parse(text) as Receipt;
+      if (receipt.head !== parent) continue;
       for (const use of Array.isArray(receipt.override) ? receipt.override : []) {
         if (typeof use?.key !== "string" || typeof use.reason !== "string") continue;
         byKey.set(use.key, { key: use.key, reason: use.reason, until: typeof use.until === "string" ? use.until : "" });

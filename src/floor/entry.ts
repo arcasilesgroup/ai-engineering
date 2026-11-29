@@ -4,36 +4,32 @@
 import { repoRoot, isGoverned, receiptsDir } from "../env.ts";
 import { preCommit, commitMsg, prePush } from "./index.ts";
 import { createHash } from "node:crypto";
-import { overridesUsedSince, receiptId, writeReceipt, type OverrideUse } from "../receipts.ts";
+import { commitSha, headCommit, overridesUsedAt, receiptId, writeReceipt, type OverrideUse } from "../receipts.ts";
 import { readOverrides, overrideActive } from "../chain/dialect.ts";
 import { isolatedGit } from "../git/run.ts";
 
 /** The exceptions this commit travelled under: an entry `overrides.toml` grants right now
- *  and a receipt says excused a denial since the last commit. The receipts name which
- *  guard was used, never what it promised — the key, reason and `until` are read from the
- *  file a person wrote, so a forged or edited receipt cannot put a date nobody granted
- *  into git history (T19). */
-function overridesInForce(root: string, sinceMs: number | null): OverrideUse[] {
+ *  and a receipt says excused a denial while HEAD stood at the commit's parent. The receipts
+ *  name which guard was used, never what it promised — the key, reason and `until` are read
+ *  from the file a person wrote, so a forged or edited receipt cannot put a date nobody
+ *  granted into git history (T19). */
+function overridesInForce(root: string, parent: string | null): OverrideUse[] {
   const entries = readOverrides(root);
   const inForce: OverrideUse[] = [];
-  for (const use of overridesUsedSince(receiptsDir(root), sinceMs)) {
+  for (const use of overridesUsedAt(receiptsDir(root), parent)) {
     const entry = overrideActive(entries, use.key);
     if (entry !== null) inForce.push({ key: entry.name, reason: entry.reason, until: entry.until ?? "" });
   }
   return inForce;
 }
 
-/** The time the commit-msg window opens: the last commit's, or — when the commit brings no
- *  new tree, which is what an amend brings — the one before it, so an amended commit keeps
- *  the trailer it was given. A root commit has no parent and falls back to itself. */
-function trailerWindowMs(root: string): number | null {
+/** The commit the one being written sits on: HEAD for a new commit, or — when the commit
+ *  brings no new tree, which is what an amend brings — HEAD's own parent, so an amended
+ *  commit keeps the trailer it was given. Null when there is none: a first commit, or the
+ *  amend of a root commit. */
+function trailerParent(root: string): string | null {
   const isAmend = isolatedGit(root, ["diff-index", "--quiet", "HEAD", "--"]).status === 0;
-  for (const ref of isAmend ? ["HEAD~1", "HEAD"] : ["HEAD"]) {
-    const log = isolatedGit(root, ["log", "-1", "--format=%ct", ref]);
-    const stamp = log.status === 0 ? log.stdout.trim() : "";
-    if (/^\d+$/.test(stamp)) return Number(stamp) * 1000;
-  }
-  return null;
+  return isAmend ? commitSha(root, "HEAD~1") : headCommit(root);
 }
 
 function writeHookOutput(result: { ok: boolean; lines: string[] }): void {
@@ -79,9 +75,10 @@ export async function floor(hook: string, msgFile?: string): Promise<number> {
       return 2;
     }
     // The exceptions this commit was made under: the ones a receipt says excused a denial
-    // since the last commit, read back from overrides.toml so the trailer names what the
-    // person wrote. An entry that merely sits in the file stamps nothing (T19).
-    const overrides = overridesInForce(root, trailerWindowMs(root));
+    // while HEAD stood where this commit's parent stands, read back from overrides.toml so
+    // the trailer names what the person wrote. An entry that merely sits in the file stamps
+    // nothing (T19).
+    const overrides = overridesInForce(root, trailerParent(root));
     const started = Date.now();
     // Write the receipt only once the message passes validation, so the trailer names
     // a real on-disk receipt and rejected commit messages never log a false allow.
