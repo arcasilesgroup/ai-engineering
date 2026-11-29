@@ -914,6 +914,63 @@ describe("floor — the dispatcher the shims exec into", () => {
     expect(readFileSync(msg, "utf8")).not.toContain("Governance-Override");
   });
 
+  test("commit-msg: a receipt stamped in the last commit's own second belongs to that commit", async () => {
+    const repo = tempRepo(true);
+    process.chdir(repo);
+    write(repo, ".ai-engineering/overrides.toml", `[[guard.off]]\nname = "no-stash"\nreason = "rebase drill"\nuntil = "${dayFrom(7)}"\n`);
+    writeReceipt({
+      event: "PreToolUse",
+      surface: "claude-code",
+      tool: "Bash",
+      guards: { ran: ["no-stash"], denied_by: null },
+      latency_ms: 1,
+      outcome: "allow",
+      override: [{ key: "no-stash", reason: "rebase drill", until: dayFrom(7) }],
+    }, repo);
+    // The commit lands in the same second the receipt is stamped in, as a `git commit -n`
+    // that the exception itself excused would: its own use cannot travel to the next one.
+    const stamps = readdirSync(join(repo, ".ai-engineering", "receipts"));
+    const second = /^(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2})/.exec(stamps[0]!)![1]!;
+    const sameSecond = `${second.replace(/T(\d{2})-(\d{2})-(\d{2})$/, "T$1:$2:$3")}.000Z`;
+    const done = spawnSync("git", ["commit", "-q", "--allow-empty", "-m", "chore: base"], {
+      cwd: repo,
+      encoding: "utf8",
+      env: { ...process.env, GIT_COMMITTER_DATE: sameSecond, GIT_AUTHOR_DATE: sameSecond },
+    });
+    expect(done.status, done.stderr).toBe(0);
+    const msg = write(repo, "COMMIT_EDITMSG", "chore: land after\n");
+
+    expect(await floor("commit-msg", msg)).toBe(0);
+    expect(readFileSync(msg, "utf8")).not.toContain("Governance-Override");
+  });
+
+  test("commit-msg: a receipt stamped after the last commit still travels", async () => {
+    const repo = tempRepo(true);
+    process.chdir(repo);
+    const until = dayFrom(7);
+    write(repo, ".ai-engineering/overrides.toml", `[[guard.off]]\nname = "no-stash"\nreason = "rebase drill"\nuntil = "${until}"\n`);
+    const earlier = new Date(Date.now() - 60_000).toISOString();
+    const done = spawnSync("git", ["commit", "-q", "--allow-empty", "-m", "chore: base"], {
+      cwd: repo,
+      encoding: "utf8",
+      env: { ...process.env, GIT_COMMITTER_DATE: earlier, GIT_AUTHOR_DATE: earlier },
+    });
+    expect(done.status, done.stderr).toBe(0);
+    writeReceipt({
+      event: "PreToolUse",
+      surface: "claude-code",
+      tool: "Bash",
+      guards: { ran: ["no-stash"], denied_by: null },
+      latency_ms: 1,
+      outcome: "allow",
+      override: [{ key: "no-stash", reason: "rebase drill", until }],
+    }, repo);
+    const msg = write(repo, "COMMIT_EDITMSG", "chore: land under the exception\n");
+
+    expect(await floor("commit-msg", msg)).toBe(0);
+    expect(readFileSync(msg, "utf8")).toContain(`Governance-Override: no-stash (until ${until}) — rebase drill`);
+  });
+
   test("pre-push: exit 0 on a clean surface, exit 1 when it leaks", async () => {
     const { repo } = publishedRepo();
     installHistoryShim();
