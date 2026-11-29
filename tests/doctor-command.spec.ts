@@ -181,12 +181,16 @@ function receipt(latency: number, outcome: "allow" | "deny", event = "PreToolUse
   });
 }
 
-/** Write the machine carrier this binary ships for claude-code, where the host reads it. */
+/** Write the machine carrier this binary ships for claude-code, where the host reads it, and
+ *  put a test-owned hook first on PATH: shipping the carrier is what makes the kill row reach
+ *  `killHook`, so no case may reach it with whatever `ai-eng` this machine happens to have. A
+ *  case that needs a mark or a quicker death prepends its own stand-in, so it still wins. */
 function shipClaudeCarrier(_home: string): void {
   const placement = machineCarrier(SURFACES.find((surface) => surface.id === "claude-code")!)!;
   const target = carrierPath(placement);
   mkdirSync(join(target, ".."), { recursive: true });
   writeFileSync(target, carrierFiles("claude-code")!.main);
+  blockingHook(join(tempDir("ai-eng-doc-kill-"), "started"));
 }
 
 /** A repo where every check the caller did not deliberately break is green: the
@@ -196,10 +200,6 @@ function healthy(config = GOVERNED): { home: string } {
   writeFileSync(join(box.root, "AGENTS.md"), agentsMd(6, 20));
   writeFloor(box.root);
   gitleaks(0);
-  // A hook the test owns, waiting for its payload the way the chain does: no case may reach
-  // `killHook` with whatever `ai-eng` this machine happens to have. A case that needs a mark
-  // or a quicker death prepends its own stand-in, so it still wins.
-  blockingHook(join(tempDir("ai-eng-doc-kill-"), "started"));
   installCanon(VERSION);
   writeFileSync(join(box.root, ".ai-engineering", "ai-eng.lock"), lockText({ version: VERSION, assets: {} }));
   mkdirSync(join(box.root, "src"));
@@ -925,9 +925,7 @@ describe("doctor · surface carriers", () => {
     expect(detail(run, "surface claude-code")).toBe("machine carrier ~/.claude/settings.json missing → ai-eng update · enforced");
     expect(run.code).toBe(2);
 
-    const placement = machineCarrier(SURFACES.find((surface) => surface.id === "claude-code")!)!;
-    mkdirSync(join(home, ".claude"), { recursive: true });
-    writeFileSync(carrierPath(placement), carrierFiles("claude-code")!.main);
+    shipClaudeCarrier(home);
     run = await doctor();
     expect(row(run, "surface claude-code")).toContain("✓");
     expect(detail(run, "surface claude-code")).toBe("machine carrier ~/.claude/settings.json carries the ai-eng entries · enforced");
