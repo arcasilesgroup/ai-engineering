@@ -9,6 +9,7 @@ import { noticeNow, refreshVersionCache, REFRESH_ENV } from "./notice.ts";
 import { info, warn } from "./ui.ts";
 import { chainMain } from "./chain/mod.ts";
 import { surfaceDialect, surfaceHasNoJudge } from "./surfaces/adapters.ts";
+import { canonicalSurfaceId } from "./env.ts";
 import { doctorMain } from "./commands/doctor.ts";
 import { initMain } from "./commands/init.ts";
 import { updateMain } from "./commands/update.ts";
@@ -140,7 +141,10 @@ const verbMain: Record<string, () => number | Promise<number>> = {
       return 2;
     }
     const raw = await readStdin();
-    const surface = surfaceList[0] ?? "claude-code";
+    // The typed token may be an alias (`copilot`, `vscode`): resolve it here, at the same
+    // boundary init and config resolve theirs, so the hook never silently answers in the
+    // claude dialect just because the id was spelled the way the host is installed.
+    const surface = canonicalSurfaceId(surfaceList[0] ?? "claude-code");
     chainMain(event, raw, { surface, dialect: surfaceDialect(surface), hasNoJudge: surfaceHasNoJudge(surface) });
     return 0; // chainMain exits on its own when it denies
   },
