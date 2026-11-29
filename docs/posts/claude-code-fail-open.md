@@ -1,7 +1,7 @@
 <!--
 DRAFT. Not published anywhere. Publishing is the captain's call.
 Before publishing, check each line and delete this comment:
-1. ai-engineering 4.0.1 is on npm (`npm view ai-engineering dist-tags`). If it is not, keep "goes out in 4.0.1"; if it is, say "ships in 4.0.1" and drop the sentence about 4.0.0.
+1. The release carrying PR #859 is on npm (`npm view ai-engineering dist-tags`). This post names no version, because the captain sets the number when the release is cut. Once it is out, you may name it here and in the demo paragraph.
 2. docs/demo-30-seconds.md has been recorded. If it has, link the recording and drop the sentence that says it has not.
 3. docs/what-this-misses.md still lists the same open rows. Re-read "What still misses" against it.
 4. Re-run the two sessions under "How we checked it" on the Claude Code version current that day.
@@ -68,7 +68,7 @@ The `kill test` row proves that the hook dies without an answer. It does not dri
 
 > ▲ kill test · killed ai-eng chain PreToolUse mid-call → no verdict · Claude Code lets the call through (an older settings file: the PreToolUse hook has no onFailure: block) → run npx ai-engineering@latest update, or remove the ai-eng hook entries from ~/.claude/settings.json · Claude Code 2.1.332 reads it
 
-The fix is merged and goes out in 4.0.1. 4.0.0 is still the npm release that carries the old template.
+The fix is merged ([#859](https://github.com/arcasilesgroup/ai-engineering/pull/859)) and ships in the next release. The version on npm today still carries the old template, because no release since the fix has been cut.
 
 ## What still misses
 
@@ -84,7 +84,7 @@ A way past that you find becomes a row within 48 hours, with your handle on it i
 
 ## The 30-second demo
 
-The demo is a script, not a recording yet. [`docs/demo-30-seconds.md`](../demo-30-seconds.md) lays out one take with no cuts: the guard dies, Claude Code refuses the call, and the same death with the flag removed lets a commit land. The recording waits for 4.0.1, because a build from the registry cannot show the `kill test` row today.
+The demo is a script, not a recording yet. [`docs/demo-30-seconds.md`](../demo-30-seconds.md) lays out one take with no cuts: the guard dies, Claude Code refuses the call, and the same death with the flag removed lets a commit land. The recording waits for the next release, because a build from the registry cannot show the `kill test` row today.
 
 ## Check it yourself
 
