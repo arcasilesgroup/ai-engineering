@@ -276,8 +276,9 @@ describe("adversarial · the gate (config.toml decides, not .git)", () => {
 // research/NNN-{name}.html, ai-security writes security/run-N/, ai-design writes
 // design/direction.html. A directory literal denied every one of them — a guard that stops
 // a session writing what its skill told it to write protects nothing and breaks the loop it
-// governs. What stays protected is what a session could use to unpin, unhook or re-date
-// itself: the four files the chain reads, the directory itself, and the git floor.
+// governs. What stays protected is the machinery, because it decides what a guard does or
+// which exception a commit claims: the four files the chain reads, the receipts the floor
+// builds its trailer from, the guard state, the directory itself, and the git floor.
 describe("adversarial · self-protect: the session writes its own artifacts, not the machinery", () => {
   const SLOTS = ["spec.html", "plan.html", "brainstorm.html", "recap.html"];
 
@@ -301,19 +302,21 @@ describe("adversarial · self-protect: the session writes its own artifacts, not
       expect(write(repo, "security", "run-3", "findings.json")?.deny ?? false).toBe(false);
       expect(write(repo, "security", "run-3", "REPORT.md")?.deny ?? false).toBe(false);
       expect(write(repo, "design", "direction.html")?.deny ?? false).toBe(false);
-      expect(write(repo, "receipts", "x.json")?.deny ?? false).toBe(false);
       expect(write(repo, "cache", "verdicts", "a.json")?.deny ?? false).toBe(false);
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }
   });
 
-  test("the four files the chain itself reads are denied", () => {
+  test("the four files the chain itself reads, and the receipts the floor reads, are denied", () => {
     const repo = slotRepo(false);
     try {
       for (const name of ["config.toml", "overrides.toml", "ai-eng.lock", "arch.rules.json"]) {
         expect(write(repo, name)?.deny).toBe(true);
       }
+      // A receipt is what tells commit-msg an exception was used: a session that writes one
+      // invents a `Governance-Override:` trailer for a commit nobody granted.
+      expect(write(repo, "receipts", "x.json")?.deny).toBe(true);
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }

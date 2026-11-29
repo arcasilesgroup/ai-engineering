@@ -45,3 +45,51 @@ the surface is **enforced** (synchronous pre-tool deny) or **advisory** (observa
 The [capability matrix](surface-capability-matrix.md) is the measured truth for what
 each host can and cannot enforce; [Global carriers](global-carriers.md) explains how
 the carrier files are installed and removed.
+
+## Exceptions
+
+`.ai-engineering/overrides.toml` is the one way to turn a guard off, and only a person writes
+it: `self-protect` denies the agent's own write. Each entry names one guard by its key, says
+why, and ends on a date:
+
+```toml
+[[guard.off]]
+name   = "loop"
+reason = "batch migration: 400 identical failures expected this week"
+until  = "2026-12-20"
+```
+
+| Key | What the exception lets through |
+|---|---|
+| `self-protect` | a write to `arch.rules.json` |
+| `no-verify` | a skipped hook or a silenced check |
+| `no-stash` | `git stash` |
+| `policy` | a command outside the command-scope policy |
+| `injection` | a read the injection scan refuses |
+| `loop` | a repeated call, or a tool failing again |
+| `spoken-secret` | a prompt that carries a credential |
+| `checkpoint` | a checkpoint gate: a plan write or a stop with work open |
+| `lease` | a write in a folder another session holds |
+
+The chain refuses an entry that has no reason, no `until`, an `until` more than 30 days
+after today, a key not in the table, or a wildcard such as `*`. A refused entry is silent no
+longer: the denial it would have excused names the entry and why it excuses nothing, so an
+old loop entry dated years out has to be rewritten with a nearer date before it applies
+again. A `self-protect` exception reaches only `arch.rules.json`: `config.toml`,
+`overrides.toml`, `ai-eng.lock` and its pinned `spec.html`, the git hooks, the surface
+settings, the machine canon, the checkpoint stop counter, the one-writer lease, the receipts
+and the secrets gate's files all stay denied. The `wrap` rewrite and the git floor take no
+exception.
+
+An exception leaves three marks. The receipt of a call it let through carries
+`override: [{key, reason, until}]`. The next commit carries a
+`Governance-Override: <key> (until <date>) — <reason>` trailer for every exception a
+receipt shows was used since the last commit, with the key, reason and date read back from
+`overrides.toml`: a receipt says which guard was used, never what it promised, so an edited
+or forged receipt cannot put an exception in git history that nobody granted. The window
+opens at the last commit, measured from when that commit's message was written: a use in
+that same second counts as part of it, and a `git commit -n` skips the hook and leaves no
+mark, so what it excused stays with it. Either way the exception still applied and its
+receipt still records it — it just never reaches a later commit's trailer. `ai-eng doctor`
+lists every entry with its days left, and names an expired or refused one with what to
+change. When `until` passes, the guard is on again.

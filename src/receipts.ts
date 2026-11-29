@@ -22,7 +22,13 @@ export type Receipt = {
   session_id?: string;
   /** True when a denial was later marked as a false positive for friction tracking. */
   false_positive?: boolean;
+  /** Every guard denial a written exception (`.ai-engineering/overrides.toml`) let through
+   *  on this call, one entry per guard: a list, because one call can meet two. */
+  override?: OverrideUse[];
 };
+
+/** One exception that excused a denial: the guard key, and the reason and date a person wrote. */
+export type OverrideUse = { key: string; reason: string; until: string };
 
 const AI_DIR = ".ai-engineering";
 const RECEIPTS_REL = `${AI_DIR}/receipts`;
@@ -390,9 +396,58 @@ export function receiptsTtlDays(config: Config): number {
 /** The names the receipt writers produce, and the only names retention deletes:
  *  writeReceipt's `<ISO stamp>-<event>-<8 hex>.json` (aged by that stamp) and wrap's
  *  `<8 hex>.log` full output (aged by its mtime). */
-const RECEIPT_NAME = /^(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z)-[A-Za-z0-9_-]+-[0-9a-f]{8}\.json$/;
+const RECEIPT_NAME = /^(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z)-([A-Za-z0-9_-]+)-[0-9a-f]{8}\.json$/;
 const WRAP_LOG_NAME = /^[0-9a-f]{8}\.log$/;
 const stampOf = (ms: number): string => new Date(ms).toISOString().replace(/[:.]/g, "-");
+/** `2026-11-29T10-20-30`: the stamp both a name and a commit's `%ct` agree on, where the
+ *  name carries milliseconds and the commit's time does not. */
+const SECOND_STAMP_CHARS = 19;
+/** The event the floor's own commit-msg hook writes, once per commit it stamped: the only
+ *  stamp in the store that says when a commit's message was written. */
+const COMMIT_MSG_EVENT = "git-commit-msg";
+
+/** Every exception that excused a denial after `sinceMs` (the last commit's time; null =
+ *  every receipt kept), once per key, the latest entry winning: what a commit made now was
+ *  made under. A receipt's name carries its stamp, so only the receipts after are opened.
+ *  A commit's `%ct` stops at the second, so it cannot say which side of the commit a receipt
+ *  sharing that second falls on. The commit-msg receipt the floor wrote for that commit has
+ *  the millisecond `%ct` lacks: a receipt after it was used after the commit and travels, and
+ *  one before it was the commit's own excused call (`git commit -n` skips the hook and leaves
+ *  no such stamp, so what it excused stays with that commit). */
+export function overridesUsedSince(dir: string | null, sinceMs: number | null): OverrideUse[] {
+  if (dir === null) return [];
+  let names: string[];
+  try {
+    names = readdirSync(dir).sort();
+  } catch {
+    return []; // no receipts yet
+  }
+  const since = sinceMs === null ? "" : stampOf(sinceMs).slice(0, SECOND_STAMP_CHARS);
+  // Names sort by stamp, so the last match is the newest commit-msg receipt the window covers.
+  let writtenAt = "";
+  for (const name of names) {
+    const match = RECEIPT_NAME.exec(name);
+    if (match === null || match[2] !== COMMIT_MSG_EVENT) continue;
+    if (match[1]!.slice(0, SECOND_STAMP_CHARS) <= since) writtenAt = match[1]!;
+  }
+  const isAfter = (stamp: string): boolean =>
+    writtenAt === "" ? stamp.slice(0, SECOND_STAMP_CHARS) > since : stamp > writtenAt;
+  const byKey = new Map<string, OverrideUse>();
+  for (const name of names) {
+    const stamp = RECEIPT_NAME.exec(name)?.[1];
+    if (stamp === undefined || !isAfter(stamp)) continue;
+    try {
+      const receipt = JSON.parse(readFileSync(join(dir, name), "utf8")) as Receipt;
+      for (const use of Array.isArray(receipt.override) ? receipt.override : []) {
+        if (typeof use?.key !== "string" || typeof use.reason !== "string") continue;
+        byKey.set(use.key, { key: use.key, reason: use.reason, until: typeof use.until === "string" ? use.until : "" });
+      }
+    } catch {
+      /* a torn write is data, not a crash */
+    }
+  }
+  return [...byKey.values()];
+}
 
 /** Fold the receipts this pass collected into summary.json. The daily series is the
  *  gc's long-term memory and is additive — each receipt is tallied once, on the pass

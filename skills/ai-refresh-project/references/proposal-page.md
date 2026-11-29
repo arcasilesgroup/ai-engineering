@@ -2,7 +2,7 @@
 
 Load this in phase (e), before you write `.ai-engineering/config-proposal.html`.
 
-The session may not write `.ai-engineering/config.toml`, `.ai-engineering/overrides.toml`, `.ai-engineering/ai-eng.lock`, or the layer-rules config and the manifest line that runs it. The page is how those changes reach the person, who applies them outside the governed session.
+The session may not write `.ai-engineering/config.toml`, `.ai-engineering/overrides.toml`, `.ai-engineering/ai-eng.lock`, the receipts, or the manifest line that runs the layer tool. The layer-rules config is writable only while a person's `self-protect` entry in `overrides.toml` is live; without one, the session fence denies it too. The page is how those changes reach the person, who applies them outside the governed session.
 
 ## What the page shows
 
@@ -15,7 +15,7 @@ Each change can be refused on its own. The page is a proposal, not a payload: no
 
 ## Overrides
 
-Every `[[guard.off]]` block in the proposal has `name`, `reason` and `until` (a date). A block without an `until` is not proposed at all.
+Every `[[guard.off]]` block in the proposal names one guard in `name`, carries a `reason` with the work it covers, and an `until` (a date) within 30 days. A block without an `until`, or dated further out, is not proposed at all: the chain refuses it and the denial it would have excused names why.
 
 ## The shell
 
