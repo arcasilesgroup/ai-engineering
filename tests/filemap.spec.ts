@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { BEGIN_MARKER, END_MARKER, renderFileMap, sourceFiles } from "../scripts/filemap.ts";
+import { BEGIN_MARKER, END_MARKER, isMappedPath, renderFileMap, sourceFiles } from "../scripts/filemap.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const FILEMAP = join(ROOT, "FILEMAP.md");
@@ -49,7 +49,7 @@ function gitSurfacedPaths(): string[] {
     if (!line.startsWith("?? ")) continue;
     paths.push(line.slice(3));
   }
-  return paths.sort();
+  return paths.filter(isMappedPath).sort();
 }
 
 describe("FILEMAP.md source tree", () => {
@@ -75,13 +75,34 @@ describe("FILEMAP.md source tree", () => {
     expect(generatedPaths()).toEqual(gitSurfacedPaths());
   });
 
+  // A toolchain or an editor drops these into a source folder on a real machine; git
+  // ignores them, and the map must too, or the gate demands a description of .DS_Store.
+  test("leaves a dropped local file out of the walk and out of git's list alike", () => {
+    const dropped = join(ROOT, "src", ".DS_Store");
+    writeFileSync(dropped, "");
+    try {
+      expect(sourceFiles()).not.toContain("src/.DS_Store");
+      expect(generatedPaths()).toEqual(gitSurfacedPaths());
+    } finally {
+      rmSync(dropped, { force: true });
+    }
+  });
+
   // The walk reads the disk, never the index, so it answers the same in a checkout and in
   // a copy outside any repository (the mutation sandbox). Consulting git there would
   // return nothing and be read as every described file having gone from the tree.
   test("walks a copy outside any git repository, skipping installs and dot-directories", () => {
     const copy = mkdtempSync(join(tmpdir(), "ai-eng-filemap-"));
     try {
-      const files = ["src/a.ts", "src/nested/b.ts", "scripts/c.ts", "node_modules/pkg/d.ts", "src/.cache/e.ts"];
+      const files = [
+        "src/a.ts",
+        "src/nested/b.ts",
+        "scripts/c.ts",
+        "node_modules/pkg/d.ts",
+        "src/.cache/e.ts",
+        "src/.DS_Store",
+        "scripts/trace.log",
+      ];
       for (const path of files) {
         mkdirSync(join(copy, dirname(path)), { recursive: true });
         writeFileSync(join(copy, path), "");

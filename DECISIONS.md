@@ -402,7 +402,7 @@ FILEMAP.md asked to be updated whenever files are added, moved or removed, and t
 
 ### Decision
 
-`scripts/filemap.ts` generates the tree between FILEMAP.md's two markers from the paths git would ship under those folders, with one hand-written description per file. `bun run filemap` rewrites it, refusing to write while a file is undescribed or a description names something removed; `tests/filemap.spec.ts` compares the result byte for byte with the suite. Everything outside the markers stays hand-written.
+`scripts/filemap.ts` generates the tree between FILEMAP.md's two markers from the files on disk under those folders, with one hand-written description per file. Installs, build output, dot-directories and the local files a toolchain drops are skipped, which is what stands in for git's ignore rules. `bun run filemap` rewrites it, refusing to write while a file is undescribed or a description names something removed; `tests/filemap.spec.ts` compares the result byte for byte with the suite. Everything outside the markers stays hand-written.
 
 ### Consequences
 

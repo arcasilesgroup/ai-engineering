@@ -121,8 +121,19 @@ export interface RenderedFileMap {
   stale: string[];
 }
 
-/** Directories that hold no source of ours: installs and build output. */
+/** Folders that hold no source of ours: installs and build output. */
 const SKIPPED_FOLDERS = new Set(["node_modules", "dist", "generated", "coverage"]);
+
+/** Files the map never lists: dot files, lockfiles of other package managers, logs and keys. */
+const SKIPPED_FILES = /^\.|^package-lock\.json$|\.(bun-build|log|pem|key)$/;
+
+/** Whether the map lists this repository-relative file path. */
+export function isMappedPath(path: string): boolean {
+  const segments = path.split("/");
+  const file = segments.pop() ?? "";
+  if (segments.some((folder) => folder.startsWith(".") || SKIPPED_FOLDERS.has(folder))) return false;
+  return !SKIPPED_FILES.test(file);
+}
 
 /** Every file under the generated roots, read from disk: no git index is needed. */
 function treePaths(root: string): Set<string> {
@@ -135,7 +146,7 @@ function treePaths(root: string): Set<string> {
         visit(path);
         continue;
       }
-      paths.push(path);
+      if (isMappedPath(path)) paths.push(path);
     }
   };
   for (const generated of GENERATED_ROOTS) visit(generated);
