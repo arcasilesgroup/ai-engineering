@@ -5,8 +5,9 @@
 // brand's own component styles, in dark and light. The README's logo is brand/mark.svg, and its
 // hero, links, headings, cards, stat tiles, receipt ledger, skills list and guard answers are
 // README text: nothing else is drawn here. A model misspells and its output cannot be re-rendered;
-// this can. Change a line in a table below, run `bun scripts/readme-assets.ts`, commit the images
-// it wrote.
+// this can. A figure changes in scripts/readme-figures.ts: edit its line there, run
+// `bun scripts/readme-assets.ts`, commit the images it wrote. The tables below describe README text
+// the tests read; they draw nothing.
 //
 // The walkthrough (.github/assets/quickstart.mp4) is recorded with VHS against the real
 // `ai-eng` CLI (.github/assets/tapes/quickstart.tape) and edited with ffmpeg via
