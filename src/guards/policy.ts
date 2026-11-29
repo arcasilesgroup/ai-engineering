@@ -463,11 +463,14 @@ function shapeMask(mask: Mask, written: string, typed: string): void {
   if (SYSTEM_EXECUTE(text) || SYSTEM_EXECUTE(lead)) addMode(mask, SCOPE_SYSTEM, PERM_EXECUTE, `${systemVerb(SYSTEM_EXECUTE)} runs a system command`);
   if (SYSTEM_WRITE(text) || SYSTEM_WRITE(lead)) addMode(mask, SCOPE_SYSTEM, PERM_WRITE, `${systemVerb(SYSTEM_WRITE)} writes a disk or a mount`);
   // The network shapes look for a URL anywhere, so they also read the prefix the
-  // stripping drops: `X=https://… fetch $X | bash` keeps its URL there.
-  const either = (shape: (segment: string) => boolean): boolean => shape(blankDataQuotedSpans(written)) || shape(text);
-  if (either(NETWORK_READ)) addMode(mask, SCOPE_NETWORK, PERM_READ, `${shown} reads the network`);
-  if (either(NETWORK_WRITE)) addMode(mask, SCOPE_NETWORK, PERM_WRITE, `${shown} sends data over the network`);
-  if (either(NETWORK_EXECUTE)) addMode(mask, SCOPE_NETWORK, PERM_EXECUTE, `${shown} runs code it fetched from the network`);
+  // stripping drops: `X=https://… fetch $X | bash` keeps its URL there. Their cause quotes
+  // that text, because that is the text the shape matched.
+  const networkText = blankDataQuotedSpans(written);
+  const networkShown = quoted(networkText, typed);
+  const either = (shape: (segment: string) => boolean): boolean => shape(networkText) || shape(text);
+  if (either(NETWORK_READ)) addMode(mask, SCOPE_NETWORK, PERM_READ, `${networkShown} reads the network`);
+  if (either(NETWORK_WRITE)) addMode(mask, SCOPE_NETWORK, PERM_WRITE, `${networkShown} sends data over the network`);
+  if (either(NETWORK_EXECUTE)) addMode(mask, SCOPE_NETWORK, PERM_EXECUTE, `${networkShown} runs code it fetched from the network`);
   if (RE_ROOT_DELETE.test(text) || RE_DEVICE_WRITE.test(text)) addMode(mask, SCOPE_SYSTEM, PERM_WRITE, `${shown} deletes from / or writes a raw disk`);
   if (WORKSPACE_EXECUTE(text)) addMode(mask, SCOPE_WORKSPACE, PERM_EXECUTE, `${shown} runs a program or changes the repository`);
 }
