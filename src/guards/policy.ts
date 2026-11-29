@@ -19,7 +19,7 @@
 import { readFileSync, realpathSync } from "node:fs";
 import { join, posix } from "node:path";
 import { homedir, tmpdir } from "node:os";
-import { commandIndex, expandedSegments, inlineShellPrograms, normalizeRedirects, quotedSpanEnd, readCommands, readCommandsLenient, shellWords, stripRedirectWords, type ShellCommand } from "./shell.ts";
+import { commandIndex, expandedSegments, inlineShellPrograms, normalizeRedirects, quotedSpanEnd, readCommands, readCommandsLenient, shellWords, stripRedirectWords, SUBSTITUTION, type ShellCommand, type ShellSegment } from "./shell.ts";
 
 /** What every install and new project gets while config.toml says nothing. System read
  *  includes the paths this file calls sensitive (~/.ssh, .env, *.pem): reading them is
@@ -103,14 +103,22 @@ function permissionWords(digit: number): string {
 /** One cause the mode does not cover, as "`sudo` runs a system command (system execute)",
  *  with the scopes that asked: the allowance is stated once for the whole refusal, so it is
  *  not repeated behind every cause. Undefined when the mode already covers the need. */
-type Cause = { readonly text: string; readonly scopes: readonly { readonly name: string; readonly shift: number }[] };
+type Cause = {
+  readonly text: string;
+  readonly bits: number;
+  readonly scopes: readonly { readonly name: string; readonly shift: number }[];
+};
+
+function isCause(cause: Cause | undefined): cause is Cause {
+  return cause !== undefined;
+}
 
 function describeNeed(need: Need, allowed: number): Cause | undefined {
   const missing = need.bits & (0o7777 ^ allowed);
   if (missing === 0) return undefined;
   const scopes = SCOPE_NAMES.map((name, index) => ({ name, shift: 9 - index * 3 })).filter(({ shift }) => ((missing >> shift) & 7) !== 0);
   const asked = scopes.map(({ name, shift }) => `${name} ${permissionWords((missing >> shift) & 7)}`).join(", ");
-  return { text: `${need.cause} (${asked})`, scopes };
+  return { text: `${need.cause} (${asked})`, bits: missing, scopes };
 }
 
 /** What the mode grants the scopes the named causes asked for: "system read only",
@@ -128,10 +136,16 @@ function allowanceClause(causes: readonly Cause[], allowed: number): string {
 
 export function denialReason(requiredMode: string, allowedMode: string, needs: readonly Need[] = []): string {
   const allowed = Number.parseInt(normalizeMode(allowedMode, "0000"), 8) || 0;
-  const described = needs.map((need) => describeNeed(need, allowed)).filter((cause): cause is Cause => cause !== undefined);
+  const required = Number.parseInt(normalizeMode(requiredMode, "0000"), 8) || 0;
+  const described = needs.map((need) => describeNeed(need, allowed)).filter(isCause);
   const unique = [...new Map(described.map((cause) => [cause.text, cause])).values()];
-  const causes = unique.slice(0, MAX_NAMED_CAUSES);
-  const omitted = unique.length - causes.length;
+  // Every bit the mode is missing gets named, whichever pass found it: the causes that
+  // survived are counted first, and the rest is said as what the command as a whole asks for.
+  const covered = unique.reduce((bits, cause) => bits | cause.bits, 0);
+  const unnamed = describeNeed({ bits: required & (0o7777 ^ allowed) & (0o7777 ^ covered), cause: "the command as a whole" }, allowed);
+  const all = unnamed === undefined ? unique : [...unique, unnamed];
+  const causes = all.slice(0, MAX_NAMED_CAUSES);
+  const omitted = all.length - causes.length;
   const more = omitted > 0 ? `; and ${omitted} more` : "";
   const named =
     causes.length > 0 ? `${causes.map((cause) => cause.text).join("; ")}${more}. The policy allows ${allowanceClause(causes, allowed)}. ` : "";
@@ -144,8 +158,20 @@ export function denialReason(requiredMode: string, allowedMode: string, needs: r
 
 /** A word or path as the refusal quotes it: short enough to read on one line. */
 function quoted(text: string): string {
-  const trimmed = text.trim();
+  const trimmed = text.trim().replaceAll(/\s+/g, " ");
   return `\`${trimmed.length > MAX_QUOTED_CHARS ? `${trimmed.slice(0, MAX_QUOTED_CHARS - 1)}…` : trimmed}\``;
+}
+
+/** The segment as written: each substitution back where the reader marked it, spelled
+ *  `$(…)` the way a shell would run it, so a shape reads the words the person typed and
+ *  `"$(curl …)"` stays one shell word instead of the reader's placeholder. */
+function asWritten(segment: ShellSegment): string {
+  let index = 0;
+  return segment.text.replaceAll(SUBSTITUTION, () => {
+    const inner = segment.substitutions[index++];
+    // A pass that reads the placeholder as literal text hands no body over; it stays as it is.
+    return inner === undefined ? SUBSTITUTION : `$(${inner})`;
+  });
 }
 
 function firstWord(text: string): string {
@@ -442,10 +468,10 @@ function nameShapes(mask: Mask, written: string, at: number): void {
 }
 
 /** One command classified. The words and the redirections come from the one shell model,
- *  so a construct another guard reads is a construct this classifier reads too. `line` is
- *  the pipeline this command sits in: the shapes read `curl … | bash` as one shape. */
-function scanCommand(mask: Mask, command: ShellCommand, line: string, cwd: string, isExpanded: boolean): void {
-  const written = [line.trim(), ...command.segment.substitutions].join(" ").trim();
+ *  so a construct another guard reads is a construct this classifier reads too. `written` is
+ *  the pipeline this command sits in, substitutions included: the shapes read `curl … | bash`
+ *  as one shape, and a substitution carries the very words the reader handed over apart. */
+function scanCommand(mask: Mask, command: ShellCommand, written: string, cwd: string, isExpanded: boolean): void {
   const lead = commandLead(written);
   const verbAt = command.verbIndex;
   const segment = written.replace(/^(?:[a-z_]\w*\+?=\S*\s+)*/, "").replace(/^\/\S*\/(?=[^\s/]+(?:\s|$))/, "");
@@ -578,11 +604,12 @@ function scanCommands(mask: Mask, text: string, cwd: string, isExpanded: boolean
     // A pipeline is one shape for the classification (`curl … | bash` is the
     // network-execute form); a `&&`, `||`, `;` or newline chain is not.
     if (!command.segment.isAfterPipe) pipelineStart = mask.needs.length;
-    pipeline = command.segment.isAfterPipe ? `${pipeline.trimEnd()} | ${command.segment.text.trim()}` : command.segment.text;
+    const written = asWritten(command.segment).trim();
+    pipeline = command.segment.isAfterPipe ? `${pipeline} | ${written}` : written;
     scanCommand(mask, command, pipeline, cwd, isExpanded);
     // The shapes read a pipeline as one form, so they are named when it closes: naming
     // every member would say the same cause once per member.
-    if (commands[index + 1]?.segment.isAfterPipe !== true) nameShapes(mask, pipeline.trim(), pipelineStart);
+    if (commands[index + 1]?.segment.isAfterPipe !== true) nameShapes(mask, pipeline, pipelineStart);
     // A heredoc's lines are judged as commands, whoever reads them: text alone cannot
     // tell a commit message from a program.
     for (const { body } of command.segment.heredocs) scanCommands(mask, body, cwd, isExpanded, depth);
