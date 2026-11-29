@@ -61,8 +61,9 @@ Options
 Checks
 ${CHECKS.map((check) => `  ${check.padEnd(13)} ${CHECK_SUMMARY[check]}`).join("\n")}
 
-Without --dir or --base, a web-floor.config.* in the working directory supplies the base URL,
-the routes, the widths and the storage state of a signed-in session; a flag always wins over it.
+A web-floor.config.* in the working directory is read on every run: its storage state always,
+its base URL and routes when no target is named, and its widths unless --widths is given. A
+flag overrides only the field it names.
 
 Exit codes: 0 no finding · 1 one or more findings · 2 usage error or a page that would not open`;
 
@@ -219,14 +220,12 @@ async function main(): Promise<number> {
     return 0;
   }
   let storageState: string | null = null;
-  if (cli.dir === null && cli.base === null) {
-    const config = await readFloorConfig(process.cwd());
-    if (config !== null) {
-      if (config.base !== undefined) cli.base = config.base;
-      if (config.routes !== undefined && cli.routes.length === 0) cli.routes = config.routes;
-      if (config.widths !== undefined && !cli.widthsGiven) cli.widths = config.widths;
-      if (config.storageState !== undefined) storageState = config.storageState;
-    }
+  const config = await readFloorConfig(process.cwd());
+  if (config !== null) {
+    if (config.base !== undefined && cli.base === null && cli.dir === null) cli.base = config.base;
+    if (config.routes !== undefined && cli.routes.length === 0 && cli.dir === null) cli.routes = config.routes;
+    if (config.widths !== undefined && !cli.widthsGiven) cli.widths = config.widths;
+    if (config.storageState !== undefined) storageState = config.storageState;
   }
   validate(cli);
   const targets = cli.dir === null ? routesOf(cli) : pagesIn(cli.dir);

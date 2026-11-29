@@ -16,10 +16,12 @@ bun run web-floor:test                           # the fixture suite, in real Ch
 
 A project declares what it measures in `web-floor.config.json` (or `.js`, `.mjs`, `.ts`): the
 base URL, the route list, the widths, and an optional `storageState` path to the project's own
-Playwright storage-state file. The engine reads it when the command line names no target, and
-a flag always wins over it. The engine never logs in and never stores credentials: the storage
-state holds the session cookies a signed-in browser would carry, so it must be gitignored and
-never committed — `ai-eng doctor` warns when it is tracked.
+Playwright storage-state file. The engine reads the config on every run, and a command-line
+flag overrides only the field it names: its storage state always applies, its base URL and
+route list when no target is named, and its widths unless `--widths` is given. The engine never
+logs in and never stores credentials: the storage state holds the session cookies a signed-in
+browser would carry, so it must be gitignored and never committed — `ai-eng doctor` warns when
+it is tracked.
 
 ## What it is not
 

@@ -29,8 +29,9 @@ Serve the **built** output and point the floor at it. A dev server with hot relo
    package. A project that declares `web-floor.config.*` needs no target flags: the config
    carries the base URL, the routes, the widths, and — for a route behind a login — the path to
    its own Playwright storage state, which holds session cookies and must be gitignored and
-   never committed. A repository without that script has no floor: say so and stop, rather
-   than measuring by hand and calling the result evidence.
+   never committed. A flag overrides only the field it names: even a `--base` run picks up the
+   config's routes and storage state. A repository without that script has no floor: say so and
+   stop, rather than measuring by hand and calling the result evidence.
 
 2. Judge every finding against the code beside it. [reading.md](references/reading.md) names
    the shapes that look like defects and are not; a report that lists them next to the real

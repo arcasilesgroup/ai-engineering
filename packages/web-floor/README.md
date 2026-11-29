@@ -36,11 +36,12 @@ floor it missed.
 
 `--checks` selects passes; `--widths` defaults to `320 390 820 1440`; `--json out.json` writes
 every finding plus the position of every run of text, so `--baseline before.json` can say how
-many runs moved since. `web-floor.config.json` (or `.js`, `.mjs`, `.ts`) supplies the base URL,
-the route list, the widths and an optional `storageState` file when the command line does not;
-a flag always wins over it. The storage state is the project's own Playwright session — the
-cookies a signed-in browser carries, never credentials this engine writes — so keep it out of
-git and never commit it.
+many runs moved since. `web-floor.config.json` (or `.js`, `.mjs`, `.ts`) is read on every run:
+its base URL and route list apply when the command line names no target, its widths unless
+`--widths` is given, and its optional `storageState` file always. A flag overrides only the
+field it names — `--base` still picks up the config's routes and session. The storage state is
+the project's own Playwright session — the cookies a signed-in browser carries, never
+credentials this engine writes — so keep it out of git and never commit it.
 
 ## Why the measurements are these measurements
 

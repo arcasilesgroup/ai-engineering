@@ -635,15 +635,46 @@ describe("the command line", () => {
     }
   }, 60_000);
 
-  test("an explicit target never imports the project's config", () => {
+  test("an explicit target still reads the config, so a broken one is refused", () => {
     const one = mkdtempSync(join(tmpdir(), "web-floor-config-"));
     try {
       writeFileSync(join(one, "page.html"), soundPage());
       writeFileSync(join(one, "web-floor.config.ts"), 'throw new Error("the config is broken");\n');
       const run = cliIn(one, "--dir", ".", "--widths", "390", "--checks", "links");
-      expect(run.status, run.stderr).toBe(0);
+      expect(run.status).toBe(2);
+      expect(run.stderr).toContain("the config is broken");
     } finally {
       rmSync(one, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  test("a --base run still picks up the config's routes and storage state", async () => {
+    const server = Bun.serve({
+      port: 0,
+      fetch(request) {
+        const cookie = request.headers.get("cookie") ?? "";
+        if (new URL(request.url).pathname === "/app" && !cookie.includes("session=ok")) {
+          return new Response("unauthorized", { status: 401 });
+        }
+        return new Response(soundPage(), { headers: { "content-type": "text/html" } });
+      },
+    });
+    const one = mkdtempSync(join(tmpdir(), "web-floor-auth-"));
+    try {
+      writeFileSync(
+        join(one, "state.json"),
+        JSON.stringify({ cookies: [{ name: "session", value: "ok", domain: "127.0.0.1", path: "/" }], origins: [] }),
+      );
+      writeFileSync(
+        join(one, "web-floor.config.json"),
+        JSON.stringify({ base: "http://127.0.0.1:1/", routes: ["/app"], storageState: "state.json" }),
+      );
+      const run = await cliAsync(one, "--base", `http://127.0.0.1:${server.port}/`, "--widths", "390", "--checks", "links");
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.stdout).toContain("ok   /app @390px");
+    } finally {
+      rmSync(one, { recursive: true, force: true });
+      await server.stop(true);
     }
   }, 60_000);
 
