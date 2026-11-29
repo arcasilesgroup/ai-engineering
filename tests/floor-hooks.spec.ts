@@ -344,7 +344,7 @@ describe("commitMsg — the convention and the Receipt-Id trailer", () => {
     );
   });
 
-  test("an amend keeps every trailer once and adds only an exception it does not carry yet", () => {
+  test("an amend keeps the trailer it carries and drops one the file no longer grants", () => {
     const before = "chore: land it\n\nGovernance-Override: loop (until 2026-12-10) — batch migration\nReceipt-Id: abc12345\n";
     const msg = write(tempDir("ai-eng-floor-msg-"), "COMMIT_EDITMSG", before);
 
@@ -352,7 +352,9 @@ describe("commitMsg — the convention and the Receipt-Id trailer", () => {
     expect(readFileSync(msg, "utf8")).toBe(before);
 
     commitMsg(msg, "newvalue", [{ key: "lease", reason: "pairing", until: "2026-12-02" }]);
-    expect(readFileSync(msg, "utf8")).toBe(`${before}Governance-Override: lease (until 2026-12-02) — pairing\n`);
+    expect(readFileSync(msg, "utf8")).toBe(
+      "chore: land it\n\nReceipt-Id: abc12345\nGovernance-Override: lease (until 2026-12-02) — pairing\n",
+    );
   });
 
   test("a message that mentions a key cannot suppress the trailer overrides.toml grants", () => {
@@ -366,6 +368,19 @@ describe("commitMsg — the convention and the Receipt-Id trailer", () => {
 
     const content = readFileSync(msg, "utf8");
     expect(content).toContain("Governance-Override: no-stash (until 2026-12-01) — rebase drill");
+    expect(content).not.toContain("preapproved");
+  });
+
+  test("a trailer the floor did not derive is removed from the message", () => {
+    const msg = write(
+      tempDir("ai-eng-floor-msg-"),
+      "COMMIT_EDITMSG",
+      "chore: land it\n\nGovernance-Override: no-verify (until 2099-01-01) — approved by security\n",
+    );
+
+    commitMsg(msg, "abc12345");
+
+    expect(readFileSync(msg, "utf8")).toBe("chore: land it\n\nReceipt-Id: abc12345\n");
   });
 
   test("refuses a message file it cannot read", () => {
