@@ -255,7 +255,7 @@ function runFloorStep(
   const log = join(stub, "bunx.log");
   writeFileSync(join(stub, "bunx"), `#!/bin/sh\nprintf '%s\\n' "$*" >> "${log}"\nexit ${bunxStatus}\n`);
   chmodSync(join(stub, "bunx"), 0o755);
-  const result = spawnSync("sh", ["-c", floorCommand(provider, gateOf(provider, root))], {
+  const result = spawnSync("bash", ["-c", floorCommand(provider, gateOf(provider, root))], {
     cwd: root,
     encoding: "utf8",
     env: {

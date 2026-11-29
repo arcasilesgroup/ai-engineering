@@ -27,7 +27,7 @@ floor it missed.
 | `contrast` | text against the ground actually painted behind it, sampled from a screenshot taken with the glyphs made transparent | WCAG 2.2 AA: 4.5:1, or 3:1 when large (`--aaa` asks 7:1) |
 | `links` | every same-origin page link, asked for the answer it gives, plus a fragment on the page being measured; another origin is never fetched | no HTTP 4xx or 5xx, no missing file, and the fragment on an id that page carries |
 | `overlap` | glyph rectangles of one run printed over another's | none: any shared paper is a finding |
-| `touch-target` | the box a finger actually gets, stretched links included; targets inline in a sentence and undersized targets with a clear 24px circle are exempt | WCAG 2.5.8: 24×24 CSS px |
+| `touch-target` | the box a finger actually gets, stretched links included; targets inline in a sentence, undersized targets with a clear 24px circle, and native controls the author did not size are exempt | WCAG 2.5.8: 24×24 CSS px |
 | `alignment` | like containers in one row, by where their first ink starts relative to their own top edge | 1px of tolerance across a row |
 | `reflow` | sideways scroll at 320px, with and without WCAG 1.4.12 text spacing; horizontal clipping under `overflow: hidden` | none: a document that scrolls sideways is a finding |
 | `tokens` | the colours the page declares, when `--tokens` names a DTCG 2025.10 file; the pass is off without one | every colour the page paints is in the tokens file |

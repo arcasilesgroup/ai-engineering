@@ -282,11 +282,24 @@ const COLLECT = (settings: CollectSettings): LayoutData => {
   }
 
   /* touch targets ------------------------------------------------------- */
-  // WCAG 2.5.8: 24×24, unless the target is inline in a sentence (its size is the size of
-  // the words around it) or it is undersized but spaced so a 24px circle around it reaches
-  // no other target. Everything else has to be big enough for a finger.
+  // WCAG 2.5.8: 24×24, with three exemptions: a target inline in a sentence, an undersized
+  // target whose 24px circle reaches no other target, and a native form control whose size
+  // the author never declared. An exempt target stays in the pool: a circle still meets it.
   const TARGET_SIZE = 24;
   const INLINE_LEVEL = new Set(["inline", "inline-block", "inline-flex", "inline-grid"]);
+  const NATIVE_CONTROLS = new Set(["BUTTON", "INPUT", "SELECT", "TEXTAREA"]);
+  const SIZED_PROPERTIES = [
+    "width",
+    "height",
+    "min-width",
+    "min-height",
+    "padding",
+    "padding-top",
+    "padding-right",
+    "padding-bottom",
+    "padding-left",
+    "font-size",
+  ];
 
   /** Inline-level, with the block that carries it saying something around it. A control in
    *  a row of controls shares no text with its neighbours and is not in a sentence. */
@@ -298,6 +311,45 @@ const COLLECT = (settings: CollectSettings): LayoutData => {
     return [...container.childNodes].some((node) => node.nodeType === 3 && (node.textContent ?? "").trim().length > 1);
   };
 
+  const declaresSize = (style: CSSStyleDeclaration): boolean =>
+    SIZED_PROPERTIES.some((property) => style.getPropertyValue(property) !== "");
+
+  const ruleDeclaresSize = (element: Element, rules: CSSRuleList): boolean => {
+    for (const rule of rules) {
+      if (rule instanceof CSSStyleRule) {
+        try {
+          if (element.matches(rule.selectorText) && declaresSize(rule.style)) return true;
+        } catch {
+          // A selector the browser cannot match here, a pseudo-element say, names no element.
+        }
+        continue;
+      }
+      if (rule instanceof CSSMediaRule) {
+        if (window.matchMedia(rule.media.mediaText).matches && ruleDeclaresSize(element, rule.cssRules)) return true;
+        continue;
+      }
+      const nested = (rule as CSSGroupingRule).cssRules;
+      if (nested !== undefined && ruleDeclaresSize(element, nested)) return true;
+    }
+    return false;
+  };
+
+  /** Whether the author declared any part of this element's size, inline or in a rule that
+   *  matches it. A sheet the page cannot read contributes nothing. */
+  const authorSized = (element: Element): boolean => {
+    if ((element instanceof HTMLElement || element instanceof SVGElement) && declaresSize(element.style)) return true;
+    for (const sheet of document.styleSheets) {
+      let rules: CSSRuleList;
+      try {
+        rules = sheet.cssRules;
+      } catch {
+        continue;
+      }
+      if (ruleDeclaresSize(element, rules)) return true;
+    }
+    return false;
+  };
+
   interface TargetRow {
     readonly selector: string;
     readonly text: string;
@@ -305,6 +357,8 @@ const COLLECT = (settings: CollectSettings): LayoutData => {
     readonly top: number;
     readonly width: number;
     readonly height: number;
+    /** Exempt from being reported, but still a target the spacing test must clear. */
+    readonly exempt: boolean;
   }
 
   const targets: TargetRow[] = [];
@@ -335,8 +389,17 @@ const COLLECT = (settings: CollectSettings): LayoutData => {
         height = ancestorBox.height;
       }
     }
-    if (!stretched && isInSentence(element)) continue;
-    targets.push({ selector: labelOf(element), text: (element.textContent ?? "").trim().slice(0, 32), left, top, width, height });
+    const nativeUnsized = !stretched && NATIVE_CONTROLS.has(element.tagName) && !authorSized(element);
+    const exempt = !stretched && (nativeUnsized || isInSentence(element));
+    targets.push({
+      selector: labelOf(element),
+      text: (element.textContent ?? "").trim().slice(0, 32),
+      left,
+      top,
+      width,
+      height,
+      exempt,
+    });
   }
 
   /** The spacing exemption, from the target's own 24px circle: it must reach no other
@@ -356,6 +419,7 @@ const COLLECT = (settings: CollectSettings): LayoutData => {
 
   const smallTargets: SmallTargetRow[] = [];
   for (const target of targets) {
+    if (target.exempt) continue;
     if (target.width >= TARGET_SIZE && target.height >= TARGET_SIZE) continue;
     if (targets.every((other) => other === target || hasRoom(target, other))) continue;
     smallTargets.push({

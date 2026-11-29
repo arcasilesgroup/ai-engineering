@@ -95,6 +95,15 @@ const DEFECTS: Readonly<Record<string, { edit: (page: string) => string; check: 
       ),
     check: "touch-target",
   },
+  "sized-checkbox.html": {
+    // The author set the control's size, so the user-agent-control exemption does not apply.
+    edit: (page) =>
+      page.replace(
+        "</main>",
+        '<div><input type="checkbox" id="agree" style="margin: 0; width: 20px; height: 20px"><label for="agree">I agree</label></div>\n</main>',
+      ),
+    check: "touch-target",
+  },
   "svg-contrast.html": {
     // SVG glyphs paint with `fill`, and the ground is only the ground once they are hidden.
     edit: (page) =>
@@ -159,6 +168,23 @@ function stackedPage(): string {
   return soundPage().replace(
     /<div class="cards">[\s\S]*?<\/div>/,
     '<div style="display: block"><article class="card"><h2>First</h2><p>One measurement.</p></article><article class="card" style="padding-top: 24px"><h2>Second</h2><p>Another measurement.</p></article></div>',
+  );
+}
+
+/** The sound page with an unstyled checkbox and its label, a size the user agent set. */
+function checkboxPage(): string {
+  return soundPage().replace(
+    "</main>",
+    '<div><input type="checkbox" id="agree"><label for="agree">I agree</label></div>\n</main>',
+  );
+}
+
+/** The sound page with a sentence's link next to an undersized button: the link is exempt,
+ *  and still the nearest target the button's 24px circle must clear. */
+function linkNeighbourPage(): string {
+  return soundPage().replace(
+    "</main>",
+    '<p style="margin: 0"><a href="#top">x</a> is the method</p><button type="button" style="display: block; margin-top: -8px; padding: 0; width: 20px; height: 20px; border: 0">x</button>\n</main>',
   );
 }
 
@@ -394,6 +420,18 @@ describe("the targets WCAG 2.5.8 exempts", () => {
     expect(result.findings).toEqual([]);
   }, 60_000);
 
+  test("an unstyled native control is exempt", async () => {
+    writeFileSync(join(root, "checkbox.html"), checkboxPage());
+    const result = await runFloor({ targets: [target("checkbox.html")], widths: [390], checks: ["touch-target"] });
+    expect(result.findings).toEqual([]);
+  }, 60_000);
+
+  test("an exempt target still blocks its neighbour's spacing exemption", async () => {
+    writeFileSync(join(root, "neighbour.html"), linkNeighbourPage());
+    const result = await runFloor({ targets: [target("neighbour.html")], widths: [390], checks: ["touch-target"] });
+    expect(result.findings.map((finding) => finding.message).join("\n")).toContain("measures 20×20px");
+  }, 60_000);
+
   test("an undersized target with room for its 24px circle is exempt", async () => {
     writeFileSync(
       join(root, "spacing.html"),
@@ -433,6 +471,11 @@ describe("what each finding says", () => {
 
   test("a stretched link is measured as the chip it covers, not as the words in the sentence", () => {
     const [finding] = broken.get("stretched.html") ?? [];
+    expect(finding?.message).toMatch(/measures 20×20px/);
+  });
+
+  test("a native control the author sized is measured", () => {
+    const [finding] = broken.get("sized-checkbox.html") ?? [];
     expect(finding?.message).toMatch(/measures 20×20px/);
   });
 
