@@ -1,6 +1,6 @@
-// Layer 3 declares what this project measures: `web-floor.config.*` carries the base URL
-// and the route list, and nothing else. The engine reads it when the command line names no
-// target, and a flag always wins over it.
+// Layer 3 declares what this project measures: `web-floor.config.*` carries the base URL,
+// the route list and the widths, and nothing else. The engine reads it when the command line
+// names no target, and a flag always wins over it.
 
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -9,19 +9,34 @@ import { pathToFileURL } from "node:url";
 export interface FloorConfig {
   readonly base?: string;
   readonly routes?: string[];
+  readonly widths?: number[];
 }
 
 const CONFIG_NAMES = ["web-floor.config.json", "web-floor.config.js", "web-floor.config.mjs", "web-floor.config.ts"];
 
-function readValue(value: unknown): FloorConfig {
+function readWidths(value: unknown, file: string): number[] | null {
+  if (!Array.isArray(value)) {
+    throw new Error(`${file}: widths takes an array of positive integers, got ${JSON.stringify(value)}`);
+  }
+  for (const width of value) {
+    if (typeof width !== "number" || !Number.isInteger(width) || width < 1) {
+      throw new Error(`${file}: widths takes positive integers, got ${JSON.stringify(width)}`);
+    }
+  }
+  return value;
+}
+
+function readValue(value: unknown, file: string): FloorConfig {
   const record = typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
   const base = typeof record["base"] === "string" ? record["base"] : null;
   const routes = Array.isArray(record["routes"])
     ? record["routes"].filter((route): route is string => typeof route === "string")
     : null;
+  const widths = record["widths"] === undefined ? null : readWidths(record["widths"], file);
   return {
     ...(base === null ? {} : { base }),
     ...(routes === null ? {} : { routes }),
+    ...(widths === null ? {} : { widths }),
   };
 }
 
@@ -32,7 +47,7 @@ export async function readFloorConfig(root: string): Promise<FloorConfig | null>
   const name = CONFIG_NAMES.find((candidate) => existsSync(join(directory, candidate)));
   if (name === undefined) return null;
   const file = join(directory, name);
-  if (name.endsWith(".json")) return readValue(JSON.parse(readFileSync(file, "utf8")) as unknown);
+  if (name.endsWith(".json")) return readValue(JSON.parse(readFileSync(file, "utf8")) as unknown, name);
   const loaded = (await import(pathToFileURL(file).href)) as { default?: unknown };
-  return readValue(loaded.default);
+  return readValue(loaded.default, name);
 }

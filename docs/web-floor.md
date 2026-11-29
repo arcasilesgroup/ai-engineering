@@ -15,8 +15,10 @@ bun run web-floor:test                           # the fixture suite, in real Ch
 ```
 
 A project declares what it measures in `web-floor.config.json` (or `.js`, `.mjs`, `.ts`): the
-base URL and the route list. The engine reads it when the command line names no target, and a
-flag always wins over it.
+base URL, the route list and the widths, and nothing else. The engine reads it when the
+command line names no target, and a flag always wins over it. Auth fixtures stay out: the
+engine never authenticates, and a project's authenticated flows belong to its own Playwright
+tests.
 
 ## What it is not
 

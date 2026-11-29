@@ -424,7 +424,7 @@ const COLLECT = (settings: CollectSettings): LayoutData => {
       }
       if (!least || !most) continue;
       // Side by side only: a stacked pair is a column, and a column has no row to align.
-      if (least.box.right <= most.box.left || most.box.right <= least.box.left) continue;
+      if (least.box.bottom <= most.box.top || most.box.bottom <= least.box.top) continue;
       const spread = Math.round((most.ink - least.ink) * 10) / 10;
       if (spread <= 1) continue;
       misalignedRows.push({

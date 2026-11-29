@@ -42,7 +42,7 @@ function soundPage(): string {
   body { margin: 0; padding: 24px; font: 16px/1.5 system-ui, sans-serif; color: #1a1a1a; background: #ffffff; }
   main { max-width: 880px; }
   .cards { display: flex; flex-wrap: wrap; gap: 16px; margin: 24px 0; }
-  .card { flex: 1 1 160px; min-width: 0; padding: 24px; border: 1px solid #cccccc; background: #ffffff; }
+  .card { flex: 1 1 120px; min-width: 0; padding: 12px; border: 1px solid #cccccc; background: #ffffff; }
   .actions { margin-top: 24px; }
   .cta { display: inline-block; padding: 12px 20px; border: 1px solid #1a1a1a; }
 </style>
@@ -67,7 +67,7 @@ function soundPage(): string {
 const DEFECTS: Readonly<Record<string, { edit: (page: string) => string; check: CheckName }>> = {
   "misaligned.html": {
     // Same class list, different inset: the row starts reading on two different lines.
-    edit: (page) => page.replace('<article class="card"><h2>Second', '<article class="card" style="padding-top: 12px"><h2>Second'),
+    edit: (page) => page.replace('<article class="card"><h2>Second', '<article class="card" style="padding-top: 24px"><h2>Second'),
     check: "alignment",
   },
   "target.html": {
@@ -144,6 +144,17 @@ function tallPage(): string {
   return soundPage().replace(
     "</main>",
     '<p style="position: absolute; top: 890px; left: 24px; margin: 0; background: #ffffff">Straddling the band</p>\n</main>',
+  );
+}
+
+/**
+ * The sound page with its two cards stacked in a column, one inset differently: a column is
+ * not a row, so the alignment pass must say nothing about it.
+ */
+function stackedPage(): string {
+  return soundPage().replace(
+    /<div class="cards">[\s\S]*?<\/div>/,
+    '<div style="display: block"><article class="card"><h2>First</h2><p>One measurement.</p></article><article class="card" style="padding-top: 24px"><h2>Second</h2><p>Another measurement.</p></article></div>',
   );
 }
 
@@ -266,6 +277,14 @@ describe("a page measured across a band boundary", () => {
     const result = await runFloor({ targets: [target("tall.html")], widths: [390], checks: ["contrast", "links"] });
     expect(result.findings).toEqual([]);
   }, 180_000);
+});
+
+describe("the row guard", () => {
+  test("a stacked pair with different insets is a column, and is not reported", async () => {
+    writeFileSync(join(root, "stacked.html"), stackedPage());
+    const result = await runFloor({ targets: [target("stacked.html")], widths: [390], checks: ["alignment"] });
+    expect(result.findings).toEqual([]);
+  }, 60_000);
 });
 
 describe("a page that scrolls smoothly", () => {
@@ -563,13 +582,45 @@ describe("the command line", () => {
     const site = serveSite({ "/": soundPage() });
     const one = mkdtempSync(join(tmpdir(), "web-floor-config-"));
     try {
-      writeFileSync(join(one, "web-floor.config.json"), JSON.stringify({ base: `${site.url}/`, routes: ["/"] }));
+      writeFileSync(join(one, "web-floor.config.json"), JSON.stringify({ base: `${site.url}/`, routes: ["/"], widths: [820] }));
       const run = await cliAsync(one, "--widths", "390", "--checks", "links");
       expect(run.status, run.stderr).toBe(0);
       expect(run.stdout).toContain("ok   / @390px");
+      expect(run.stdout).not.toContain("@820px");
     } finally {
       rmSync(one, { recursive: true, force: true });
       site.stop();
+    }
+  }, 60_000);
+
+  test("web-floor.config.json supplies the viewport list when --widths does not", async () => {
+    const site = serveSite({ "/": soundPage() });
+    const one = mkdtempSync(join(tmpdir(), "web-floor-config-"));
+    try {
+      writeFileSync(join(one, "web-floor.config.json"), JSON.stringify({ base: `${site.url}/`, routes: ["/"], widths: [390] }));
+      const run = await cliAsync(one, "--checks", "links");
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.stdout).toContain("ok   / @390px");
+      expect(run.stdout).not.toContain("@820px");
+    } finally {
+      rmSync(one, { recursive: true, force: true });
+      site.stop();
+    }
+  }, 60_000);
+
+  test("a config whose widths are not positive integers is refused, naming the value and the file", () => {
+    for (const widths of [[390, -1], "wide"]) {
+      const one = mkdtempSync(join(tmpdir(), "web-floor-config-"));
+      try {
+        writeFileSync(join(one, "page.html"), soundPage());
+        writeFileSync(join(one, "web-floor.config.json"), JSON.stringify({ base: "http://127.0.0.1:4399/", routes: ["/"], widths }));
+        const run = cliIn(one, "--checks", "links");
+        expect(run.status).toBe(2);
+        expect(run.stderr).toContain("web-floor.config.json");
+        expect(run.stderr).toContain(JSON.stringify(Array.isArray(widths) ? widths[1] : widths));
+      } finally {
+        rmSync(one, { recursive: true, force: true });
+      }
     }
   }, 60_000);
 

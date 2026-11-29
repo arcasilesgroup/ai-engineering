@@ -26,6 +26,8 @@ interface Cli {
   base: string | null;
   routes: string[];
   widths: number[];
+  /** Whether `--widths` named them, which the config is not allowed to override. */
+  widthsGiven: boolean;
   checks: CheckName[];
   level: "aa" | "aaa";
   json: string | null;
@@ -75,6 +77,7 @@ function parse(argv: readonly string[]): Cli {
     base: null,
     routes: [],
     widths: [...DEFAULT_WIDTHS],
+    widthsGiven: false,
     checks: [...CHECKS],
     level: "aa",
     json: null,
@@ -90,7 +93,10 @@ function parse(argv: readonly string[]): Cli {
   const apply = (flag: { name: string; values: string[] }): void => {
     if (flag.values.length === 0) usageError(`--${flag.name} needs a value`);
     if (flag.name === "routes") cli.routes = flag.values;
-    else if (flag.name === "widths") cli.widths = flag.values.map(Number);
+    else if (flag.name === "widths") {
+      cli.widths = flag.values.map(Number);
+      cli.widthsGiven = true;
+    }
     else if (flag.name === "checks") cli.checks = flag.values as CheckName[];
     else if (flag.name === "dir") cli.dir = flag.values[0] ?? null;
     else if (flag.name === "base") cli.base = flag.values[0] ?? null;
@@ -217,6 +223,7 @@ async function main(): Promise<number> {
     if (config !== null) {
       if (config.base !== undefined) cli.base = config.base;
       if (config.routes !== undefined && cli.routes.length === 0) cli.routes = config.routes;
+      if (config.widths !== undefined && !cli.widthsGiven) cli.widths = config.widths;
     }
   }
   validate(cli);
