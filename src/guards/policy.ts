@@ -165,8 +165,10 @@ function asTyped(text: string, typed: string): string {
   const haystack = typed.toLowerCase();
   const first = haystack.indexOf(needle);
   // Two occurrences leave no way to tell which one was judged, and guessing names the wrong file.
-  if (first < 0 || haystack.indexOf(needle, first + 1) >= 0) return text;
-  return typed.slice(first, first + needle.length);
+  if (first >= 0 && haystack.indexOf(needle, first + 1) < 0) return typed.slice(first, first + needle.length);
+  // Words the line does not hold at all are the classifier's own concatenation (a
+  // substitution's body spliced in front of the pipeline's members): quote the line.
+  return first < 0 ? typed.trim() : text;
 }
 
 /** A word or path as the refusal quotes it: short enough to read on one line, spelled the way
