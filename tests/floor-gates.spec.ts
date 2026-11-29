@@ -19,7 +19,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { commitMsg, preCommit, prePush } from "../src/floor/index.ts";
+import { commitMsg, floorSubjects, preCommit, prePush, subjectProblem } from "../src/floor/index.ts";
 import { floor } from "../src/floor/entry.ts";
 import { resolveContext } from "../src/git/context.ts";
 import { compileGitleaksShim, gitleaksInstallHint, pathWithOnlyGit, useGitleaksShim } from "./fixtures/gitleaks-shim.ts";
@@ -496,6 +496,32 @@ describe("floor gates — commitMsg contract corners", () => {
 });
 
 
+// The finding this answers: the length rule refused the subjects `ai-eng` writes itself, so
+// `ai-eng worktree merge` aborted on its own landing commit (53 characters for an ordinary
+// branch) and the review invalidation commit was refused at the next push. Every subject the
+// tooling generates now spends the 50 characters AGENTS.md states, on the informative tail.
+describe("floor gates — the subjects ai-eng writes for its own commits", () => {
+  const longDetail = `fm/${"a".repeat(60)}`;
+
+  test("every generated subject fits the rule and the commit-msg hook accepts it", () => {
+    for (const [name, build] of Object.entries(floorSubjects)) {
+      const subject = build(longDetail);
+      // *50* comes from AGENTS.md, not from the code under test.
+      expect({ name, length: Array.from(subject).length <= 50 }).toEqual({ name, length: true });
+      expect({ name, problem: subjectProblem(subject) }).toEqual({ name, problem: null });
+      const msg = write(tempDir("ai-eng-gates-msg-"), "COMMIT_EDITMSG", `${subject}\n`);
+      expect({ name, result: commitMsg(msg, "abc12345") }).toEqual({ name, result: { ok: true, lines: [] } });
+    }
+  });
+
+  test("a branch name still says which branch, whole when it fits and by its beginning when not", () => {
+    for (const [name, build] of Object.entries(floorSubjects)) {
+      expect({ name, subject: build("fm/aie-commit-subject").includes("fm/aie-commit-subject") }).toEqual({ name, subject: true });
+      expect({ name, subject: build(longDetail).includes(longDetail.slice(0, 12)) }).toEqual({ name, subject: true });
+    }
+  });
+});
+
 describe("floor gates — the entry dispatcher", () => {
   test("outside any repository floor exits 0 in silence — no stderr, no receipt dir", async () => {
     const nowhere = tempDir("ai-eng-gates-nowhere-");
@@ -844,6 +870,24 @@ describe("floor gates — the commit rule follows every route to the push (check
       });
     } finally {
       restore();
+    }
+  });
+
+  test("the subjects ai-eng generates for itself are pushed, not refused by the floor that wrote them", () => {
+    const generated = [
+      floorSubjects.merge("fm/aie-commit-subject"),
+      floorSubjects.invalidateReview("fm/aie-commit-subject"),
+      floorSubjects.requestedChanges("aie-commit-subject"),
+    ];
+    for (const subject of generated) {
+      const { repo, sha } = branchOverPublishedMain(subject);
+      installStrictShim({ scanExit: 0 });
+      const restore = pushRefs("refs/heads/feature", sha, "refs/heads/feature");
+      try {
+        expect({ subject, result: prePush(repo) }).toEqual({ subject, result: { ok: true, lines: [] } });
+      } finally {
+        restore();
+      }
     }
   });
 

@@ -87,6 +87,20 @@ function render(template: string, values: Record<string, string>): string {
   return template.replace(/\{\{\.(\w+)\}\}/g, (_placeholder, name: string) => values[name] ?? `{{.${name}}}`);
 }
 
+/** The shape of the run that produced `4b85ff81`: one multi-paragraph verification log, the
+ *  kind the old pin stamped into the subject line whole. */
+const VERIFICATION_LOG = [
+  "Fix round: apply the findings",
+  "",
+  "git diff --stat: 7 files changed, 152 insertions(+), 28 deletions(-)",
+  "bun test tests/floor-gates.spec.ts: 46 pass, 0 fail, 39.4s",
+  "bun run typecheck: oxlint --type-aware --type-check exited 0",
+  "",
+  "Findings addressed: the length rule refused the subjects ai-eng writes itself; the pin's",
+  "test asserted source content instead of a rendered subject; the summary stays in the run's",
+  "step logs and the PR body because commit.fix_message has no body field.",
+].join("\n");
+
 /** The subject the pipeline stamps for one route, per step when the route is stepped. */
 function renderedSubjects(route: PipelineRoute, template: string): string[] {
   if (!route.isPerStep) return [render(template, route.samples)];
@@ -133,14 +147,22 @@ describe("CP26 pipeline commit routes", () => {
   });
 
   // The finding this pins: a 2,874-character subject (769f0b5f) is a verification log that
-  // reached the subject line because the template put `{{.Summary}}` there. The summary
-  // cannot move into the body through this key — no-mistakes refuses a template with a line
-  // break (`parse repo config: commit.fix_message must not contain control or unsafe Unicode
-  // format characters or line separators`) — so the pin keeps it out of the subject instead.
-  test("the pinned fix template keeps the step summary out of the subject", () => {
+  // reached the subject line because the template put `{{.Summary}}` there. The summary cannot
+  // move into the body through this key — the pipeline documents `commit.fix_message` as its
+  // "Auto-fix commit subject template", with `{{.Step}}`, `{{.Summary}}` and `{{.Branch}}` and
+  // no body field — so the pin keeps the log out of the subject instead.
+  test("the pinned fix template renders a subject that drops the step summary and its whole log", () => {
     const pinned = declared.find((route) => route.key === "commit.fix_message")?.template;
     expect(pinned).toBeDefined();
-    expect(pinned).not.toContain("{{.Summary}}");
+    // The pin this replaces, as the failing case: it carried the log into the subject.
+    const previousPin = "chore({{.Step}}): {{.Summary}}";
+    expect(subjectProblem(render(previousPin, { Step: "review", Summary: VERIFICATION_LOG }))).not.toBeNull();
+    const subject = render(pinned ?? previousPin, { Branch: "fm/example", Step: "review", Summary: VERIFICATION_LOG });
+    expect(subjectProblem(subject)).toBeNull();
+    // Not just short: the text itself is gone, however the placeholder was spelled.
+    for (const line of VERIFICATION_LOG.split("\n").filter((line) => line !== "")) {
+      expect({ line, inSubject: subject.includes(line) }).toEqual({ line, inSubject: false });
+    }
   });
 
   test("an unknown subject template and the pipeline default are both reported, not skipped", () => {
