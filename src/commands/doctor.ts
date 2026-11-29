@@ -137,22 +137,35 @@ function shownHooksDir(root: string, hooksDir: string): string {
   return `${shown.replaceAll("\\", "/")}/`;
 }
 
+/** The main checkout whose shared git dir a linked worktree reads, or `""` when this root
+ *  owns the hooks folder it fills. Init writes `<cwd>/.git/hooks`, and in a linked worktree
+ *  `.git` is a file naming another checkout's git dir, so init run here reaches nothing git
+ *  reads. A git dir no checkout owns (a bare repository) names no checkout either. */
+function initCheckout(root: string): string {
+  const located = personalGit(root, ["rev-parse", "--path-format=absolute", "--git-common-dir", "--git-dir"]);
+  if (located.status !== 0) return "";
+  const [common = "", own = ""] = located.stdout.trim().split("\n");
+  return common === own || basename(common) !== ".git" ? "" : dirname(common);
+}
+
 /** The next step for a missing floor, as `git config --show-scope --get core.hooksPath`
- *  answers it (`global\t/…`). Init installs in `.git/hooks/` and never redirects a
- *  `core.hooksPath` of the user's, so naming init alone sends the person round the same
+ *  answers it (`global\t/…`), with `checkout` naming the main checkout init has to run in
+ *  when this root is a linked worktree. Init installs in `.git/hooks/` and never redirects
+ *  a `core.hooksPath` of the user's, so naming init alone sends the person round the same
  *  FAIL; the unset has to carry the scope the value lives in, because `--unset` without a
  *  flag reaches the local one only, and an environment override is not a file to unset. */
-function repairForHooksPath(answered: string): string {
+function repairForHooksPath(answered: string, checkout: string): string {
+  const init = checkout === "" ? "run ai-eng init" : `run ai-eng init in the main checkout at ${checkout}`;
   const tab = answered.indexOf("\t");
   const scope = tab < 0 ? "" : answered.slice(0, tab);
   const value = (tab < 0 ? answered : answered.slice(tab + 1)).trim();
-  if (value.length === 0) return "run ai-eng init";
+  if (value.length === 0) return init;
   if (scope === "command") {
-    return `core.hooksPath is yours (${value}, environment): drop the GIT_CONFIG_COUNT override from the environment and run ai-eng init, or call the ai-eng shim from your own hook`;
+    return `core.hooksPath is yours (${value}, environment): drop the GIT_CONFIG_COUNT override from the environment and ${init}, or call the ai-eng shim from your own hook`;
   }
   const named = scope === "" || scope === "local" ? value : `${value}, ${scope}`;
   const flag = scope === "" || scope === "local" ? "" : ` --${scope}`;
-  return `core.hooksPath is yours (${named}): unset it with git config${flag} --unset core.hooksPath and run ai-eng init, or call the ai-eng shim from your own hook`;
+  return `core.hooksPath is yours (${named}): unset it with git config${flag} --unset core.hooksPath and ${init}, or call the ai-eng shim from your own hook`;
 }
 
 function checkGitFloor(root: string | null): CheckResult | null {
@@ -174,7 +187,7 @@ function checkGitFloor(root: string | null): CheckResult | null {
   const gitleaksLine = gitleaks.status === 0 ? "present" : "MISSING (HARD FAIL)";
   const shown = shownHooksDir(root, hooksDir);
   const configured = spawnSync("git", ["config", "--show-scope", "--get", "core.hooksPath"], { cwd: root, encoding: "utf8" });
-  const repair = repairForHooksPath((configured.stdout ?? "").trim());
+  const repair = repairForHooksPath((configured.stdout ?? "").trim(), initCheckout(root));
   const detail = wired ? `marker hooks in ${shown} · gitleaks ${gitleaksLine}` : `marker hooks missing from ${shown} — ${repair}`;
   let status: CheckResult["status"];
   if (wired && gitleaks.status === 0) status = "ok";

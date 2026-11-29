@@ -546,6 +546,44 @@ describe("doctor · the git floor", () => {
     expect(detail(run, "git floor")).not.toContain(".git/hooks/");
     expect(realpathSync(shown.replace(/\/$/, ""))).toBe(realpathSync(outside));
   });
+
+  test("from a linked worktree the repair runs init where the shared hooks folder lives", async () => {
+    const home = tempDir("ai-eng-doc-home-");
+    const main = tempDir("ai-eng-doc-main-");
+    const wt = tempDir("ai-eng-doc-wt-");
+    process.env.AI_ENG_HOME = home;
+    const git = (cwd: string, ...args: string[]) => spawnSync("git", args, { cwd, encoding: "utf8" });
+    expect(git(main, "init", "-q").status).toBe(0);
+    // A machine-wide init.templateDir can seed the floor into a fresh repo; this world is
+    // one where init never ran, so the shims go.
+    for (const name of FLOOR_HOOKS) rmSync(join(main, ".git", "hooks", name), { force: true });
+    mkdirSync(join(main, ".ai-engineering"), { recursive: true });
+    writeFileSync(join(main, ".ai-engineering", "config.toml"), GOVERNED);
+    writeFileSync(join(main, "seed.txt"), "seed\n");
+    commit(main, "seed");
+    rmSync(wt, { recursive: true, force: true });
+    expect(git(main, "worktree", "add", "-b", "lane", wt, "HEAD").status).toBe(0);
+    gitleaks(0);
+    const ownsMain = (text: string): void => {
+      expect(realpathSync(text)).toBe(realpathSync(main));
+    };
+
+    let run = await doctor({ cwd: wt });
+    expect(row(run, "git floor")).toContain("✗");
+    const [shown, repair] = detail(run, "git floor").split(" — ");
+    expect(realpathSync(shown!.replace("marker hooks missing from ", "").replace(/\/$/, ""))).toBe(realpathSync(join(main, ".git", "hooks")));
+    expect(repair!.startsWith("run ai-eng init in the main checkout at ")).toBe(true);
+    ownsMain(repair!.slice("run ai-eng init in the main checkout at ".length));
+
+    const custom = tempDir("ai-eng-doc-wt-hooks-");
+    expect(git(wt, "config", "core.hooksPath", custom).status).toBe(0);
+    run = await doctor({ cwd: wt });
+    const scoped = detail(run, "git floor").split(" — ")[1]!;
+    expect(scoped).toContain("unset it with git config --unset core.hooksPath and run ai-eng init in the main checkout at ");
+    const named = /the main checkout at (.+?), or call the ai-eng shim from your own hook$/.exec(scoped);
+    expect(named).not.toBeNull();
+    ownsMain(named![1]!);
+  });
 });
 
   test("a core.hooksPath from the environment is not sent to a local unset", async () => {
