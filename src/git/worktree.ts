@@ -1,6 +1,6 @@
 // src/git/worktree.ts — the reads every worktree verb shares: where worktrees live,
 // which ones git registers, whether one is clean, and whether an operation is mid-way.
-// Every read is isolated (R8) and a read that fails is reported, never treated as empty.
+// Every read is isolated (LEARNINGS R8) and a read that fails is reported, never treated as empty.
 
 import { existsSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";

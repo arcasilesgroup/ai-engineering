@@ -147,7 +147,7 @@ export function installMachineCarriers(surfaceIds: string[]): MachineReport {
       // Ours to rewrite once ai-eng recorded writing it, edited or not: a carrier is ai-eng's
       // file. The bundle is ours with its entry, or by the record alone (a removal that took
       // the entry and was refused the bundle). A file there that ai-eng never recorded is
-      // somebody else's, kept and named (R28).
+      // somebody else's, kept and named (LEARNINGS R28).
       const isRecorded = state.carriers[id] !== undefined;
       // 3.0.x wrote the bundle INSIDE OpenCode's plugin scan; the loader imported it as a
       // plugin entry and the host died. Ours by its generated header, so it goes first.

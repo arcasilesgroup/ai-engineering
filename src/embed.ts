@@ -309,7 +309,7 @@ export function recordCanonOwnership(homeDir: string, alsoKeep: readonly string[
   for (const [path, ref] of machinePayload()) {
     // A page template is recorded only once this run can see the regular file it
     // wrote. Stamping the embedded hash when `templates/` is a link or a file would
-    // make a later uninstall delete a page ai-eng never wrote (R39).
+    // make a later uninstall delete a page ai-eng never wrote (LEARNINGS R39).
     if (path.startsWith("templates/")) {
       const shipped = matchingTemplateHash(homeDir, path, ref);
       if (shipped !== null) files[path] = shipped;

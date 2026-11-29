@@ -19,7 +19,14 @@ import type { Dialect } from "../chain/dialect.ts";
 export type Surface = {
   readonly id: string;
   readonly label: string;
-  readonly tier: "core" | "experimental" | "best-effort" | "skills-only";
+  /** The hosts this one surface serves, when it serves more than itself: the Copilot
+   *  CLI and Copilot in VS Code read the same hook files, so they are one surface and two
+   *  hosts. Absent means the surface is its only host. */
+  readonly hosts?: readonly string[];
+  /** The date a live probe on the measuring machine saw a denied call really denied
+   *  (docs/surface-capability-matrix.md). Absent means never verified. The standing every
+   *  document prints is derived from this and `can.deny` (surfaceStanding). */
+  readonly verified?: string;
   /** The host's denial vocabulary in the chain (chain/dialect.ts). Absent for the
    *  hosts that run the chain in-process — their template turns the outcome into
    *  throw/block itself. */
@@ -261,4 +268,17 @@ export function surfaceHasNoJudge(id: string | undefined): boolean {
  *  split, with the fail-open / fail-closed nuance per host. */
 export function surfaceEnforcement(surface: Surface): "enforced" | "advisory" {
   return surfaceCanGovern(surface) && surface.carriers.length > 0 ? "enforced" : "advisory";
+}
+
+/** The one host taxonomy. The README, docs/configuration.md and doctor all print it from
+ *  here, so no document carries a label of its own that can disagree with the registry. */
+export type Standing = "enforced, verified" | "enforced, unverified" | "advisory";
+
+export function surfaceStanding(surface: Surface): Standing {
+  if (surfaceEnforcement(surface) === "advisory") return "advisory";
+  return surface.verified === undefined ? "enforced, unverified" : "enforced, verified";
+}
+
+export function surfaceHosts(surface: Surface): readonly string[] {
+  return surface.hosts ?? [surface.id];
 }

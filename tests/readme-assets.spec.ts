@@ -28,6 +28,7 @@ import {
 } from "../scripts/readme-assets.ts";
 import { TABLE } from "../src/chain/mod.ts";
 import { DIAGRAM_VARS, FIGURES, figureFile, figureSvg } from "../scripts/readme-figures.ts";
+import { readmeHostLines } from "../scripts/surface-docs.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const README = readFileSync(join(ROOT, "README.md"), "utf8");
@@ -103,9 +104,11 @@ describe("README structure is text a phone can read", () => {
   });
 
   test("the stat figures are list text, not headings", () => {
-    for (const stat of ["2,600+ tests in the suite.", "12 false alarms we fixed", "Under 3 ms added to a tool call", "7 of 10 agent hosts enforced and verified."]) {
+    for (const stat of ["2,600+ tests in the suite.", "12 false alarms we fixed", "Under 3 ms added to a tool call"]) {
       expect(README, stat).toContain(`- **${stat}`);
     }
+    // The hosts figure is rendered from the registry between the markers it owns, so it stays a line.
+    expect(README, "agent hosts").toContain(`- <!-- host line 3 -->${readmeHostLines()[2]}<!-- end of host line 3 -->`);
   });
 });
 
@@ -128,9 +131,12 @@ describe("README repeats the assets' words", () => {
   });
 
   test("the README has one top-level h1, and it wraps the hero", () => {
-    const h1Tags = README.match(/<h1\b[^>]*>/g) ?? [];
+    const rendered = README.replaceAll(/<!--[\s\S]*?-->/g, "");
+    const h1Tags = rendered.match(/<h1\b[^>]*>/g) ?? [];
     expect(h1Tags.length).toBe(1);
-    expect(README).toMatch(/<h1><picture>[\s\S]*?hero-light\.webp/);
+    expect(rendered).toMatch(/<h1><picture>[\s\S]*?hero-light\.webp/);
+    // The stat figures are list text; an h3 around a number puts it in the outline.
+    expect(rendered).not.toMatch(/<h3\b/i);
   });
 
 /** Minimal ISO BMFF (MP4) box reader so tests verify real video metadata without shelling out. */

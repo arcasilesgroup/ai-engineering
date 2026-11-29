@@ -50,7 +50,7 @@ afterEach(() => {
 const aSkillPath = (): string => [...canonSkills().keys()][0]!;
 const skillFolder = (): string => aSkillPath().split("/")[1]!;
 
-/** `templates/*.html.tpl` from the checkout, one level, never a hand list (R7). */
+/** `templates/*.html.tpl` from the checkout, one level, never a hand list (LEARNINGS R7). */
 function shippedPageTemplateKeys(): string[] {
   return readdirSync(join(root, "templates"), { withFileTypes: true })
     .filter((entry) => entry.isFile() && entry.name.endsWith(".html.tpl"))
@@ -392,7 +392,7 @@ describe("the canon sweep — a skill folder ai-eng ships is ai-eng's whole", ()
   });
 });
 
-describe("materialization never writes through a link (§14.3)", () => {
+describe("materialization never writes through a link", () => {
   const linkedLine = (paths: string[]): string =>
     `⚠ ${paths.length} path(s) where ai-eng installs are links or not its own folders or files — never written through, left as they are (the link and what it points at untouched): ${paths.join(", ")}. Move one aside to let ai-eng install there`;
 

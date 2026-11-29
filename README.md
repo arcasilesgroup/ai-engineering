@@ -2,7 +2,7 @@
 
 <h1><picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/hero-dark.webp">
-  <img src=".github/assets/readme/hero-light.webp" alt="{ai} engineering. Guardrails for the AI Coding Agents you already run" width="100%">
+  <img src=".github/assets/readme/hero-light.webp" alt="{ai} engineering. Guardrails for the AI coding agents you already run" width="100%">
 </picture></h1>
 
 <b>Turn any repo into a governed workspace.</b><br/>
@@ -10,7 +10,7 @@ The agent can't edit its own rules, and every refusal it gets is saved as a file
 
 <a href="#get-it"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/button-start-dark.webp"><img src=".github/assets/readme/button-start-light.webp" alt="Get started" width="180"></picture></a>&nbsp;&nbsp;<a href="#measured"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/button-proof-dark.webp"><img src=".github/assets/readme/button-proof-light.webp" alt="See the proof" width="200"></picture></a>
 
-<sub>Bun 1.4.4+ · macOS · Linux · Windows · Apache-2.0 · Runs on your machine and calls no model · 7 of 10 agent hosts enforced and verified on 2026-11-23</sub>
+<sub>Bun 1.4.4+ · macOS · Linux · Windows · Apache-2.0 · Runs on your machine and calls no model · <!-- host line 1 -->7 of 10 agent hosts enforced and verified on 2026-11-23<!-- end of host line 1 --></sub>
 
 <p>
   <a href="https://github.com/arcasilesgroup/ai-engineering/releases/latest"><img alt="release" src="https://img.shields.io/github/v/release/arcasilesgroup/ai-engineering?style=flat-square&amp;labelColor=001E2B&amp;color=00684A&amp;label=release"></a>
@@ -69,12 +69,12 @@ The agent can't edit its own rules, and every refusal it gets is saved as a file
 - a `review` verdict lets the call go ahead with a note
 - `ai-eng doctor` warns about drift and false alarms
 
-Seven protection guards read each governed tool call and answer before the tool runs. The two lists split what stops the agent from what only tells it. The hosts where a refusal stands are in [Where the agent still can](#where-it-stops).
+Ten guards answer before the agent acts. Seven refuse a tool call; `checkpoint` gates the workflow instead, `wrap` rewrites a test command instead of refusing it, and `spoken-secret` checks the prompts you submit. The two lists split what stops the agent from what only tells it. The hosts where a refusal stands are in [Where the agent still can](#where-it-stops).
 
 <details>
-<summary>The nine checks, in order</summary>
+<summary>The ten guards, in order</summary>
 
-Each guard runs only for the tools it governs, in this order, and the first refusal wins:
+Each guard runs where its surface applies, in this order, and the first refusal wins:
 
 1. `self-protect` refuses writes to anything that governs the agent: `.ai-engineering/` (except the milestone files a session owns), the agent settings, the git hooks, the installed skills.
 2. `no-verify` refuses anything that skips the git hooks: `--no-verify`, `git commit -n`, `HUSKY=0`, deleting the hooks folder, repointing `core.hooksPath`. And every comment that silences a linter or a type checker: ESLint, TypeScript, Ruff and Flake8, Bandit, clang-tidy.
@@ -85,8 +85,7 @@ Each guard runs only for the tools it governs, in this order, and the first refu
 7. `checkpoint` refuses phase and gate writes that break the active workflow checkpoint. It is the workflow gate, not a protection guard.
 8. `lease` refuses a write in a folder another session wrote in during the last 15 minutes. The second session goes to a worktree; `ai-eng work release` frees the folder.
 9. `wrap` refuses nothing. It rewrites a recognized test command to `ai-eng wrap test --base64 <encoded command>`, which prints only the failures and a summary.
-
-`spoken-secret` checks each prompt you submit, on agents with a prompt hook. It refuses a prompt that seems to contain a credential, and it never prints the value it found.
+10. `spoken-secret` refuses nothing before a tool call. It checks each prompt you submit and refuses one that seems to carry a credential, never printing the value it found.
 
 </details>
 
@@ -212,12 +211,12 @@ The exceptions are real. The Copilot adapter (CLI and VS Code) fails open on a t
 <a name="measured"></a>
 ## Numbers you can rerun
 
-<p>On our Mac, 95 in 100 checks add under 3 milliseconds; 7 of the 10 agents we list are enforced and tested. Each one can be rerun.</p>
+<p align="center">On our Mac, 95 in 100 checks add under 3 milliseconds; <!-- host line 2 -->7 of the 10 agents we list are enforced and tested<!-- end of host line 2 -->. Each one can be rerun.</p>
 
 - **2,600+ tests in the suite.** 2,695 passing, 1 skipped, 0 failing on 2026-11-23 · `bun test`
 - **12 false alarms we fixed, each paired with the attack it looks like.** Each one now passes, each paired attack is still refused · `bun test tests/friction-corpus.spec.ts`
 - **Under 3 ms added to a tool call, 95th percentile.** 2.56, 2.64 and 2.72 ms in three runs of 100 calls · `bun run bench`
-- **7 of 10 agent hosts enforced and verified.** 1 enforced but unverified, 2 advisory only · [capability matrix](docs/surface-capability-matrix.md)
+- <!-- host line 3 -->7 of 10 agent hosts enforced and verified; 1 enforced but unverified, 2 advisory only<!-- end of host line 3 --> · [capability matrix](docs/surface-capability-matrix.md)
 
 <sub>Measured by the maintainers on one Mac (arm64) on 2026-11-23, on top of commit <code>efc35b38</code>. Test results on our machine, not a promise about yours.</sub>
 
@@ -255,18 +254,18 @@ Want the figure for your repo? `ai-eng doctor` counts refusals per 1,000 real to
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/figure-4-surfaces-dark.webp">
-    <img src=".github/assets/readme/figure-4-surfaces-light.webp" alt="Figure 4. Ten agent hosts by what ai-eng can do on each, measured on 2026-11-23. Enforced and verified, seven: claude-code, cursor, copilot-cli, copilot-vscode, opencode, pi and oh-my-pi. Enforced but unverified, one: codex. Advisory, two: zed and agy. Copilot fails open on a timeout or when ai-eng is missing from PATH; codex fails open on a hook error." width="880">
+    <img src=".github/assets/readme/figure-4-surfaces-light.webp" alt="Figure 4. Ten agent hosts by what ai-eng can do on each, verified on 2026-11-23. Enforced and verified, seven: claude-code, oh-my-pi, opencode, cursor, copilot-cli, copilot-vscode and pi. Enforced but unverified, one: codex. Advisory, two: agy and zed. Copilot fails open on a timeout or when ai-eng is missing from PATH; codex fails open on a hook error." width="880">
   </picture>
-  <br/><sub><b>Figure 4.</b> Which hosts are enforced, which advise, which are unverified. Counts come from the capability matrix, measured 2026-11-23. The dashed box names the source.</sub>
+  <br/><sub><b>Figure 4.</b> Which hosts are enforced, which advise, which are unverified. Counts come from src/surfaces/surfaces.json, verified 2026-11-23. The dashed box names the source.</sub>
 </p>
 
 <details>
 <summary>Text version of figure 4</summary>
 
-1. Enforced and verified, 7: `claude-code`, `cursor`, `copilot-cli`, `copilot-vscode`, `opencode`, `pi` and `oh-my-pi`. A denial blocks the call, tested on the measuring machine. The two Copilot hosts fail open on a timeout or when `ai-eng` is not on `PATH`.
+1. Enforced and verified, 7: `claude-code`, `oh-my-pi`, `opencode`, `cursor`, `copilot-cli`, `copilot-vscode` and `pi`. A denial blocks the call, seen by a live probe on the measuring machine. The two Copilot hosts fail open on a timeout or when `ai-eng` is not on `PATH`.
 2. Enforced but unverified, 1: `codex`. It is wired to deny, but the CLI was not installed on the measuring machine. It fails open on a hook error.
-3. Advisory, 2: `zed` and `agy`. `zed` has no hook API; the `agy` hook file is a template that nothing installs. They offer skills and advice, never a refusal.
-4. The source of every count is `docs/surface-capability-matrix.md`, measured 2026-11-23 on macOS arm64.
+3. Advisory, 2: `agy` and `zed`. `zed` has no hook API. `agy` gets its hook file only from a hand-edited `[surfaces] enabled = ["agy"]` plus `ai-eng update`, and nothing of ours judges its calls yet. They offer skills and advice, never a refusal.
+4. The source of every count is `src/surfaces/surfaces.json`: `can.deny` and each host's `verified` date, 2026-11-23 on macOS arm64. `docs/surface-capability-matrix.md` holds the probes behind them.
 
 </details>
 
@@ -285,7 +284,7 @@ Some limits are not on the host list at all. ai-eng does not read test content, 
 <a name="under-the-hood"></a>
 ## One CLI, many hosts
 
-<p>Eight of the agent tools we list ask the same small program before each action; we have tested seven. It needs no server and calls no model.</p>
+<p align="center"><!-- host line 4 -->Eight of the agent tools we list ask the same small program before each action; we have tested seven.<!-- end of host line 4 --> It needs no server and calls no model.</p>
 
 <p align="center">
   <picture>
@@ -294,6 +293,8 @@ Some limits are not on the host list at all. ai-eng does not read test content, 
   </picture>
   <br/><sub><b>Figure 5.</b> One parse, many guards. Each guard asks a question of the same typed model, so none reads a command differently from the shell. The dashed box is a test, not a step.</sub>
 </p>
+
+<p align="center">The workflow gate, <code>checkpoint</code>, reads that same command model too.</p>
 
 <details>
 <summary>Text version of figure 5</summary>
@@ -311,7 +312,7 @@ Some limits are not on the host list at all. ai-eng does not read test content, 
 - **Answers in the host's own format.** The chain reads the host's payload on stdin and replies in the same dialect.
 - **Built with** Bun and TypeScript, with 2 runtime dependencies (`@clack/prompts`, `fast-wrap-ansi`).
 
-The two hosts that never call the command: Zed has no hook API, and the agy hook file is a template nothing installs.
+<!-- host line 5 -->The two advisory hosts: Antigravity CLI and Zed.<!-- end of host line 5 --> Zed has no hook API, and the Antigravity CLI has a hook file only when a person enables it by hand, with nothing of ours to judge its calls yet.
 
 <a name="release"></a>
 ## One way to ship
@@ -372,7 +373,7 @@ Once a day at most, and you can stop it. Commands you type ask the npm registry 
 <details>
 <summary><b>Which agents does it work with?</b></summary>
 
-Measured on 2026-11-23, it enforces and has verified Claude Code, Cursor, Copilot CLI, Copilot in VS Code, opencode, pi and oh-my-pi. It enforces Codex, but we have not verified Codex on our machine yet. On Zed and Antigravity it is advisory only. The [capability matrix](docs/surface-capability-matrix.md) has the details and the date. `ai-eng doctor` tells you which of your agents are enforced.
+<!-- host line 6 -->Measured on 2026-11-23, it enforces and has verified Claude Code, Oh My Pi, OpenCode, Cursor, GitHub Copilot (CLI + VS Code) and Pi. It enforces Codex CLI, but we have not verified it on our machine yet. On Antigravity CLI and Zed it is advisory only.<!-- end of host line 6 --> The [capability matrix](docs/surface-capability-matrix.md) has the details and the date. `ai-eng doctor` tells you which of your agents are enforced.
 
 </details>
 
@@ -440,6 +441,7 @@ bun install
 bun run build                  # compile the binary, skills, agents and templates inside
 bun test                       # unit, adversarial, gate and architecture tests
 bun run lint && bun run typecheck
+bun scripts/surface-docs.ts    # re-render the standing table and the README's host lines from src/surfaces/surfaces.json
 bun scripts/readme-assets.ts   # re-render the README's buttons, panels, skills grid, hero and figures
 ```
 

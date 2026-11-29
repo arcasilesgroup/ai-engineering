@@ -3,7 +3,7 @@
     {
       "id": "claude-code",
       "label": "Claude Code",
-      "tier": "core",
+      "verified": "2026-11-23",
       "dialect": "claude",
       "can": {
         "deny": true,
@@ -48,7 +48,7 @@
     {
       "id": "oh-my-pi",
       "label": "Oh My Pi",
-      "tier": "core",
+      "verified": "2026-11-23",
       "can": {
         "deny": true,
         "rewriteOut": true,
@@ -75,7 +75,7 @@
     {
       "id": "opencode",
       "label": "OpenCode",
-      "tier": "core",
+      "verified": "2026-11-23",
       "can": {
         "deny": "throw",
         "rewriteOut": true,
@@ -101,7 +101,7 @@
     {
       "id": "cursor",
       "label": "Cursor",
-      "tier": "core",
+      "verified": "2026-11-23",
       "dialect": "cursor",
       "can": {
         "deny": true,
@@ -134,7 +134,6 @@
     {
       "id": "codex",
       "label": "Codex CLI",
-      "tier": "experimental",
       "dialect": "codex",
       "can": {
         "deny": true,
@@ -168,7 +167,6 @@
     {
       "id": "agy",
       "label": "Antigravity CLI",
-      "tier": "skills-only",
       "can": {
         "deny": "host-only",
         "rewriteOut": false,
@@ -193,7 +191,8 @@
     {
       "id": "copilot-cli",
       "label": "GitHub Copilot (CLI + VS Code)",
-      "tier": "best-effort",
+      "hosts": ["copilot-cli", "copilot-vscode"],
+      "verified": "2026-11-23",
       "dialect": "copilot",
       "can": {
         "deny": true,
@@ -227,7 +226,7 @@
     {
       "id": "pi",
       "label": "Pi",
-      "tier": "core",
+      "verified": "2026-11-23",
       "can": {
         "deny": true,
         "rewriteOut": true,
@@ -255,7 +254,6 @@
     {
       "id": "zed",
       "label": "Zed",
-      "tier": "skills-only",
       "can": {
         "deny": "host-only",
         "rewriteOut": false,
