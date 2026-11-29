@@ -161,6 +161,10 @@ describe("withLauncher — only the call is renamed", () => {
     expect(stripSharedText(updated.text)).toBe(user);
   });
 
+  // Judged by the status alone, so the child's output is dropped: on Linux Bun returns from
+  // spawnSync only once the output pipes reach EOF, and this child's answer outlived them on
+  // ubuntu-latest (status null at the limit). The child's own limit stays under the test's
+  // budget, so a PowerShell that never answers fails here instead of timing the test out.
   test("PowerShell exits 2 when the shim is not on PATH, so onFailure: block fires", () => {
     if (POWER_SHELL === null) return; // no PowerShell on this machine: nothing to observe
     const command = windowsEvents("settings.claude.json.tpl")["PreToolUse"]![0]!;
@@ -170,11 +174,11 @@ describe("withLauncher — only the call is renamed", () => {
     const refused = spawnSync(POWER_SHELL, ["-NoProfile", "-NonInteractive", "-Command", command], {
       env: envWithPath(process.env, withoutShim),
       input: JSON.stringify({ tool_name: "Bash", tool_input: { command: "git commit --no-verify -m probe" } }),
-      encoding: "utf8",
-      timeout: 5000,
+      stdio: ["pipe", "ignore", "ignore"],
+      timeout: 10_000,
     });
-    expect({ status: refused.status, stdout: refused.stdout }).toEqual({ status: 2, stdout: "" });
-  });
+    expect(refused.status).toBe(2);
+  }, { timeout: 20_000 });
 
   test("the same line in the POSIX shell keeps the chain's status, and a shim that cannot start never answers 0", () => {
     if (process.platform === "win32") return; // Git Bash and PowerShell are the Windows pair
