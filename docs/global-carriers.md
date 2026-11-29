@@ -54,7 +54,7 @@ Existence is not enough for check 11, row a: a carrier counts only where its hos
 
 ## The git hooks
 
-`git init.templateDir` puts the three shims in every new clone. The shims stay in `.git/hooks/` — same place, same marker — so the sweep, the coexistence with husky and the contract do not change. Three rules, and none of them is "write over what is there":
+`git init.templateDir` puts the three shims in every new clone. The shims stay in `.git/hooks/` — same place, same marker — so the sweep, the coexistence with husky and the contract do not change. The `git floor` row of `ai-eng doctor` names the folder git actually reads: the `core.hooksPath` it resolves, relative inside the repo and absolute outside it, and `.git/hooks/` when none is set. Three rules, and none of them is "write over what is there":
 
 1. No `templateDir` → ours, in `~/.ai-engineering/git-template` so it is deleted with the rest on uninstall, and the previous value (none) is recorded.
 2. A `templateDir` the user already had → our shims are copied INTO it, marker-managed, and their setting is never touched. A `hooks/` directory holding someone else's hooks is left alone entirely.
