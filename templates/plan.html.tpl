@@ -405,12 +405,11 @@ footer{font-size:12px;letter-spacing:.02em}
 <section id="s2">
   <h2><span class="num">02</span>Risk &amp; parallelism</h2>
   <div class="card">
-    <p>A task that can run beside another opens with <code>[P]</code>: different files, no dependency. A task that waits opens with <code>[depends-on: 2]</code>, naming the checkpoints it waits for. Risky steps carry their rollback one line below.</p>
+    <p>A task that can run beside another opens with <code>[P]</code>: different files, no dependency. A task that waits opens with <code>[depends-on: 2]</code>, naming the checkpoints it waits for. The <code>checkpoint-planner</code> contract lists every tag the checkpoint hook refuses. Risky steps carry their rollback one line below.</p>
     <pre><code>"checkpoints": [
   { "id": 1, "files": ["src/pricing.ts"], "tasks": ["[P] add the discount rule to src/pricing.ts"] },
   { "id": 2, "files": ["src/order.ts"], "tasks": ["[depends-on: 1] show the discount on the order page"] }
 ]</code></pre>
-    <p>The checkpoint hook reads both tags — at the start of the task and in either case — and refuses a plan whose tags cannot be true: a tag it cannot read, a <code>depends-on</code> that names no checkpoint, a <code>[P]</code> checkpoint naming a file outside the repository or no file at all, two <code>[P]</code> checkpoints naming the same file (the same path written two ways counts once — <code>./</code>, <code>..</code>, slash, and case where the filesystem folds it — and a directory named in <code>files</code> overlaps the files inside it), a <code>[P]</code> checkpoint that also waits, and a <code>depends-on</code> that names a checkpoint the plan does not have, its own checkpoint, or a later one. A tag is a claim; the plan's own <code>files</code> and <code>checkpoints</code> decide.</p>
   </div>
 </section>
 
