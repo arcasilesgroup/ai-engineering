@@ -285,7 +285,7 @@ Some limits are not on the host list at all. ai-eng does not read test content, 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/figure-5-single-parse-dark.webp">
-    <img src=".github/assets/readme/figure-5-single-parse-light.webp" alt="Figure 5. One command goes through one shell parse in src/guards/shell.ts into a typed command model. Six guards read that model as predicates: no-verify, no-stash, policy, self-protect, lease and injection. A dashed check, tests/shell-guard-contract.spec.ts, pins what the one reader returns." width="880">
+    <img src=".github/assets/readme/figure-5-single-parse-light.webp" alt="Figure 5. One command goes through one shell parse in src/guards/shell.ts into a typed command model. Seven guards read that model as predicates: self-protect, no-verify, no-stash, policy, injection, checkpoint and lease. A dashed check, tests/shell-guard-contract.spec.ts, pins what the one reader returns." width="880">
   </picture>
   <br/><sub><b>Figure 5.</b> One parse, many guards. Each guard asks a question of the same typed model, so none reads a command differently from the shell. The dashed box is a test, not a step.</sub>
 </p>
@@ -298,7 +298,7 @@ Some limits are not on the host list at all. ai-eng does not read test content, 
 1. A command arrives as text, for example `git commit -n -m fix`.
 2. One reader, `src/guards/shell.ts`, parses it the way the shell will: quotes, escapes, substitutions and heredocs.
 3. The result is a typed command model: segments, their words, and which text is code and which is data.
-4. Six guards read that model as predicates: `no-verify` asks whether a hook is skipped, `no-stash` whether a stash is created, `policy` whether the call is inside the scope, `self-protect` whether a rule is edited, `lease` whether another session is writing there, and `injection` whether the text carries orders for the model.
+4. Seven guards read that model as predicates: `self-protect` asks whether a rule is edited, `no-verify` asks whether a hook is skipped, `no-stash` asks whether a stash is created, `policy` asks whether the call is inside the scope, `injection` asks whether the text carries orders for the model, `checkpoint` asks whether the write breaks the active checkpoint and `lease` asks whether another session is writing there.
 5. The check on the reader is `tests/shell-guard-contract.spec.ts`. It pins what every guard reads, so a reader that splits or decodes one character differently from the shell fails.
 
 </details>

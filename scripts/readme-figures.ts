@@ -13,6 +13,7 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { TABLE } from "../src/chain/mod.ts";
 import { capitalised, hostsByStanding, numberWord, spokenHostsInCode, spokenList, verifiedOn } from "./surface-docs.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -255,14 +256,49 @@ function layerStackFigure(): string {
 // Figure 5: the single parse
 // ---------------------------------------------------------------------------
 
-const GUARD_PREDICATES = [
-  ["no-verify", "is a hook skipped?"],
-  ["no-stash", "is a stash created?"],
-  ["policy", "is it inside the scope?"],
-  ["self-protect", "is a rule edited?"],
-  ["lease", "is another session here?"],
-  ["injection", "does it carry orders?"],
-] as const;
+/** What one guard asks the model, in the two forms figure 5 speaks it: `asks` is the node's
+ *  question and `clause` is what the text version says the guard does with it. */
+type ShellQuestion = { asks: string; clause: string };
+
+/** The question each guard asks of the one shell model. A guard contributes a row only while
+ *  it reads that model, so the list below is the prose each guard owes, never the roster: the
+ *  roster is derived by `shellGuards()` from the guard table and the modules themselves. */
+const SHELL_QUESTIONS: Record<string, ShellQuestion> = {
+  "self-protect": { asks: "is a rule edited?", clause: "asks whether a rule is edited" },
+  "no-verify": { asks: "is a hook skipped?", clause: "asks whether a hook is skipped" },
+  "no-stash": { asks: "is a stash created?", clause: "asks whether a stash is created" },
+  policy: { asks: "is it inside the scope?", clause: "asks whether the call is inside the scope" },
+  injection: { asks: "does it carry orders?", clause: "asks whether the text carries orders for the model" },
+  checkpoint: { asks: "is a checkpoint broken?", clause: "asks whether the write breaks the active checkpoint" },
+  lease: { asks: "is another session here?", clause: "asks whether another session is writing there" },
+};
+
+/**
+ * The guards that read the one shell model, in the order the chain runs them: the guard table
+ * names every guard and the order, and a guard reads the model when its own module imports
+ * `src/guards/shell.ts`. Deriving it is what keeps the figure honest: a guard that starts
+ * reading the model fails here until its question is written, and a question whose guard
+ * stopped reading it fails too, so neither a stale count nor a missing name can ship.
+ */
+function shellGuards(): { name: string; asks: string; clause: string }[] {
+  const names: string[] = [...new Set((TABLE.PreToolUse ?? []).map((row) => row.name))];
+  const readers = names.filter((name) => readFileSync(join(ROOT, "src", "guards", `${name}.ts`), "utf8").includes('from "./shell.ts"'));
+  const stale = Object.keys(SHELL_QUESTIONS).filter((name) => !readers.includes(name));
+  if (stale.length > 0) throw new Error(`these guards no longer read src/guards/shell.ts, so figure 5 must forget them: ${stale.join(", ")}`);
+  return readers.map((name) => {
+    const question = SHELL_QUESTIONS[name];
+    if (question === undefined) throw new Error(`src/guards/${name}.ts now reads the shell model: add its question to SHELL_QUESTIONS in scripts/readme-figures.ts`);
+    return { name, ...question };
+  });
+}
+
+const SHELL_GUARDS = shellGuards();
+
+/** `Seven`, from the count the figures derive, so a new reader guard cannot leave "six" behind. */
+const SHELL_GUARD_COUNT = capitalised(numberWord(SHELL_GUARDS.length));
+
+/** `self-protect, no-verify, … and lease`: the names in the order the chain runs them. */
+const SHELL_GUARD_NAMES = spokenList(SHELL_GUARDS.map((guard) => guard.name));
 
 function singleParseFigure(): string {
   const guardTop = 38;
@@ -271,7 +307,7 @@ function singleParseFigure(): string {
   const parse: NodeSpec = { x: 246, y: 161, w: 200, title: "one shell parse", lines: ["src/guards/shell.ts", "reads quotes, escapes,", "substitutions, heredocs"], kind: "ok" };
   const model: NodeSpec = { x: 488, y: 170, w: 210, title: "typed command model", lines: ["segments and their words", "what is code, what is data"], kind: "ok" };
   const contract: NodeSpec = { x: 246, y: 340, w: 452, title: "the check on the one reader", lines: ["tests/shell-guard-contract.spec.ts pins what every guard", "reads. A reader that splits or decodes one character", "differently from the shell fails."], kind: "gate" };
-  const guards: NodeSpec[] = GUARD_PREDICATES.map(([name, question], index) => ({ x: 744, y: guardTop + index * guardStep, w: 192, title: name, lines: [question] }));
+  const guards: NodeSpec[] = SHELL_GUARDS.map(({ name, asks }, index) => ({ x: 744, y: guardTop + index * guardStep, w: 192, title: name, lines: [asks] }));
   return [
     ...[command, parse, model, ...guards, contract].map(node),
     edge({ from: anchor(command, "right"), to: anchor(parse, "left") }),
@@ -279,7 +315,7 @@ function singleParseFigure(): string {
     fanOut(anchor(model, "right"), guards.map((guard) => ({ at: anchor(guard, "left") }))),
     label(744, 26, "guards, each a predicate", " is-key"),
     fanOut(anchor(contract, "top"), [{ at: anchor(parse, "bottom"), isCheck: true }, { at: anchor(model, "bottom"), isCheck: true }], "v"),
-    legend(24, 470, "a step", "a test, not a step"),
+    legend(24, 556, "a step", "a test, not a step"),
   ].join("");
 }
 
@@ -372,14 +408,14 @@ export const FIGURES: readonly Figure[] = [
   {
     n: 5,
     slug: "single-parse",
-    height: 504,
-    alt: "Figure 5. One command goes through one shell parse in src/guards/shell.ts into a typed command model. Six guards read that model as predicates: no-verify, no-stash, policy, self-protect, lease and injection. A dashed check, tests/shell-guard-contract.spec.ts, pins what the one reader returns.",
+    height: 580,
+    alt: `Figure 5. One command goes through one shell parse in src/guards/shell.ts into a typed command model. ${SHELL_GUARD_COUNT} guards read that model as predicates: ${SHELL_GUARD_NAMES}. A dashed check, tests/shell-guard-contract.spec.ts, pins what the one reader returns.`,
     caption: "Figure 5. One parse, many guards. Each guard asks a question of the same typed model, so none reads a command differently from the shell. The dashed box is a test, not a step.",
     textVersion: [
       "A command arrives as text, for example `git commit -n -m fix`.",
       "One reader, `src/guards/shell.ts`, parses it the way the shell will: quotes, escapes, substitutions and heredocs.",
       "The result is a typed command model: segments, their words, and which text is code and which is data.",
-      "Six guards read that model as predicates: `no-verify` asks whether a hook is skipped, `no-stash` whether a stash is created, `policy` whether the call is inside the scope, `self-protect` whether a rule is edited, `lease` whether another session is writing there, and `injection` whether the text carries orders for the model.",
+      `${SHELL_GUARD_COUNT} guards read that model as predicates: ${spokenList(SHELL_GUARDS.map((guard) => `\`${guard.name}\` ${guard.clause}`))}.`,
       "The check on the reader is `tests/shell-guard-contract.spec.ts`. It pins what every guard reads, so a reader that splits or decodes one character differently from the shell fails.",
     ],
     svg: singleParseFigure,
