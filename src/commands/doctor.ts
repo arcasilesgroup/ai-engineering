@@ -129,7 +129,7 @@ function shownHooksDir(root: string, hooksDir: string): string {
   // keeps the row the same on every platform — comparing its answer against a
   // re-resolved root instead disagreed on Windows, where the two spell the drive, the
   // separators and a short temp name differently.
-  const spelled = spawnSync("git", ["rev-parse", "--git-path", "hooks"], { cwd: root, encoding: "utf8" });
+  const spelled = personalGit(root, ["rev-parse", "--git-path", "hooks"]);
   const own = spelled.status === 0 ? spelled.stdout.trim() : "";
   // No repository to answer from: the floor's own folder under the root is the one the
   // row has always named, and the one `ai-eng init` would fill.
@@ -186,7 +186,7 @@ function checkGitFloor(root: string | null): CheckResult | null {
   const gitleaks = spawnSync("gitleaks", ["version"], { encoding: "utf8" });
   const gitleaksLine = gitleaks.status === 0 ? "present" : "MISSING (HARD FAIL)";
   const shown = shownHooksDir(root, hooksDir);
-  const configured = spawnSync("git", ["config", "--show-scope", "--get", "core.hooksPath"], { cwd: root, encoding: "utf8" });
+  const configured = personalGit(root, ["config", "--show-scope", "--get", "core.hooksPath"]);
   const repair = repairForHooksPath((configured.stdout ?? "").trim(), initCheckout(root));
   const detail = wired ? `marker hooks in ${shown} · gitleaks ${gitleaksLine}` : `marker hooks missing from ${shown} — ${repair}`;
   let status: CheckResult["status"];

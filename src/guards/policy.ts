@@ -170,7 +170,8 @@ function asWritten(segment: ShellSegment): string {
   return segment.text.replaceAll(SUBSTITUTION, () => {
     const inner = segment.substitutions[index++];
     // A pass that reads the placeholder as literal text hands no body over; it stays as it is.
-    return inner === undefined ? SUBSTITUTION : `$(${inner})`;
+    if (inner === undefined) return SUBSTITUTION;
+    return inner === "" ? "$(…)" : `$(${inner})`;
   });
 }
 

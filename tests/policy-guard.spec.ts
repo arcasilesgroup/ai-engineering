@@ -51,6 +51,22 @@ describe("classification — quoted message data is not shell", () => {
   });
 });
 
+describe("classification — a substitution holding several commands", () => {
+  test("it stays one substitution instead of becoming an empty call nobody wrote", () => {
+    assertClassification([
+      ['echo "$(a; b)"', "0004"],
+      ['echo "$(cd x && ls)"', "0004"],
+      ["cat $(a; b)", "0004"],
+      ["vim $(a; b)", "0004"],
+      ["$(cd x && ls) > out.txt", "0002"],
+      ["rm -rf $(a; b)", "0002"],
+      ["doas $(a; b)", "1000"],
+      ["echo `a; b`", "0004"],
+      ["echo hi | tee $(cd x && ls)", "0002"],
+    ]);
+  });
+});
+
 describe("classification — ported from policy.rs (workspace and temp paths)", () => {
   test("workspace reads, writes, and redirects", () => {
     assertClassification([
