@@ -444,6 +444,17 @@ function commandLead(written: string): string {
   return rest;
 }
 
+/** The privileged wrapper the person wrote, as they spelled it: the lead respells every one
+ *  of them `sudo`, so a cause built from the lead would name a program that is not there.
+ *  A command whose wrapper sits behind a word the lead skips (`nohup doas ls`) has none
+ *  other than the one written, which is what this returns. */
+const SYSTEM_WRAPPER = /^(?:.*\/)?(?:sudo|su|doas)$/;
+
+function writtenWrapper(written: string): string {
+  const wrapper = stripRedirectWords(shellWords(normalizeRedirects(written))).find((word) => SYSTEM_WRAPPER.test(word.value));
+  return wrapper?.value ?? firstWord(written);
+}
+
 /** The modes the shapes read off one line of shell text, as written: a program name, a URL,
  *  a pipeline form or a destructive shape. A substitution, the command that holds it and
  *  the shell a pipeline hands it to are one shape, though the reader hands them over as
@@ -458,8 +469,9 @@ function shapeMask(mask: Mask, written: string, typed: string): void {
   // sensitive write.
   const text = blankDataQuotedSpans(segment);
   const shown = quoted(text, typed);
-  // The text names the wrapper as written (`doas`); the lead spells every wrapper `sudo`.
-  const systemVerb = (shape: (segment: string) => boolean): string => quoted(firstWord(shape(text) ? text : lead), typed);
+  // The text names the wrapper as written (`doas`); when only the lead matched, its spelling
+  // is the respelled one, so the wrapper comes from the words the person typed.
+  const systemVerb = (shape: (segment: string) => boolean): string => quoted(shape(text) ? firstWord(text) : writtenWrapper(written), typed);
   if (SYSTEM_EXECUTE(text) || SYSTEM_EXECUTE(lead)) addMode(mask, SCOPE_SYSTEM, PERM_EXECUTE, `${systemVerb(SYSTEM_EXECUTE)} runs a system command`);
   if (SYSTEM_WRITE(text) || SYSTEM_WRITE(lead)) addMode(mask, SCOPE_SYSTEM, PERM_WRITE, `${systemVerb(SYSTEM_WRITE)} writes a disk or a mount`);
   // The network shapes look for a URL anywhere, so they also read the prefix the

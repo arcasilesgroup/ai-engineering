@@ -600,6 +600,17 @@ describe("policy: what a command needs", () => {
     expect(reason).not.toContain("`git commit -m fix` writes the workspace");
   });
 
+  test("a system cause names the wrapper the person wrote, never a respelling", () => {
+    const reason = (command: string): string => runPolicy(command, workspace, "4667")?.reason ?? "allowed";
+    // `nohup` puts a word in front of the wrapper, which is where the lead respells every
+    // wrapper `sudo`; the cause has to name the program that is actually in the command.
+    expect(reason("nohup doas ls")).toContain("`doas` runs a system command");
+    expect(reason("nohup doas ls")).not.toContain("`sudo`");
+    expect(reason("doas ls")).toContain("`doas` runs a system command");
+    expect(reason("nohup doas mkfs /dev/sda")).not.toContain("`sudo`");
+    expect(reason("nohup doas mkfs /dev/sda")).toContain("`doas`");
+  });
+
   test("an assignment prefix is part of what a network cause names", () => {
     // The URL lives in the prefix the per-command pass strips, so the clause quotes the text
     // the shape matched; naming the pipeline alone would drop the URL that read the network.
