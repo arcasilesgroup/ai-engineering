@@ -375,7 +375,8 @@ footer{font-size:12px;letter-spacing:.02em}
   <a href="#s0"><b>00</b>Context chain</a>
   <a href="#s1"><b>01</b>Steps → gates</a>
   <a href="#s2"><b>02</b>Risk</a>
-  <a href="#s3"><b>03</b>Gates ledger</a>
+  <a href="#s3"><b>03</b>Artifacts</a>
+  <a href="#s4"><b>04</b>Gates ledger</a>
 </nav>
 
 <main id="main">
@@ -409,7 +410,21 @@ footer{font-size:12px;letter-spacing:.02em}
 </section>
 
 <section id="s3">
-  <h2><span class="num">03</span>Gates ledger</h2>
+  <h2><span class="num">03</span>Artifacts</h2>
+  <div class="card">
+    <p>The checkpoint JSON carries <code>schema: 2</code> and a <code>plan</code> block. <code>phases</code> says which files each phase writes (<code>generates</code>) and needs (<code>requires</code>), and the checkpoint hook refuses <code>ready-to-merge</code> while any of them is missing from the working tree.</p>
+    <pre><code>"schema": 2,
+"plan": {
+  "phases": [
+    { "phase": "implementation", "generates": ["src/feature.ts"] },
+    { "phase": "ready-to-merge", "requires": ["src/feature.ts"] }
+  ]
+}</code></pre>
+  </div>
+</section>
+
+<section id="s4">
+  <h2><span class="num">04</span>Gates ledger</h2>
   <div class="tbl-wrap">
   <table class="is-stackable">
     <caption>Every gate, its state and its receipt</caption>

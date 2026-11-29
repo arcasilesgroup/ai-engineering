@@ -40,6 +40,13 @@ Write `.ai-engineering/workflow/checkpoints/<feature-slug>.json` in exactly this
     "reviewed_base": null,
     "reviewed_feature": null
   },
+  "schema": 2,
+  "plan": {
+    "phases": [
+      { "phase": "implementation", "generates": ["<pure logic module>", "<its unit test file>"] },
+      { "phase": "ready-to-merge", "requires": ["<pure logic module>"] }
+    ]
+  },
   "checkpoints": [
     {
       "id": 1,
@@ -89,6 +96,7 @@ Field rules:
   - Scope **grows** checkpoint by checkpoint on the same prototype: each later checkpoint's scope includes everything the earlier ones covered, plus what it adds. The last checkpoint on a screen covers every region.
   - `states` only names states whose regions are all in scope.
 - `gates`: `behavior` and `review` start as `"pending"`. `ui` starts as `"pending"` when `ui` is set and `"n/a"` when it's `null`.
+- `schema` is `2` and `plan.phases` lists, per phase (`awaiting-plan-approval`, `implementation`, `awaiting-app-review`, `ready-to-merge`), the repository-relative files it `generates` or `requires`, written as the plan expects them at the end, so they do not exist yet. The checkpoint hook refuses `ready-to-merge` while any of them is missing from the working tree. At least one file is declared, and nothing else goes in `plan`.
 - Every `status` starts as `"pending"`. Only the orchestrator (or the implementer) changes a gate's status, after that gate's checks pass. It never edits `tasks`, `files` or `verify` to make a gate pass.
 
 Validate the file with `python3 -m json.tool .ai-engineering/workflow/checkpoints/<slug>.json > /dev/null`. Then reply with the file path and a one-line list of the checkpoints (`1 xs: … → 2 s: … → …`).
