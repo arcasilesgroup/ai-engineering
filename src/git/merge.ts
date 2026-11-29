@@ -14,7 +14,7 @@ import { printable } from "../env.ts";
 import { assertCheckpointTransition, checkpointFileIdentity, parseCheckpoint, readCheckpoint, serializeCheckpoint, type Checkpoint, type CheckpointContext } from "../workflow/checkpoint.ts";
 import { resolveContext } from "./context.ts";
 import { MERGED_KEY } from "./lanes.ts";
-import { commitIdentityEnv, isolatedGit, runGit } from "./run.ts";
+import { commitIdentityEnv, isolatedGit } from "./run.ts";
 import {
   canonicalize,
   gitOperationState,
@@ -361,7 +361,7 @@ function invalidateReview(repo: string, source: ReadySource, context: Checkpoint
     const cleanup = cleanupTemporary(repo, transaction, source.featureTip, source.featureTip);
     return `could not stage only ${source.checkpointPath}${writeError ? ` (${writeError})` : ""}${cleanup ? `; ${cleanup}` : ""}`;
   }
-  const committed = runGit(["commit", "-m", `chore(${source.branch}): invalidate stale review`], { cwd: transaction, isolated: true, env: identity });
+  const committed = isolatedGit(transaction, ["commit", "-m", `chore(${source.branch}): invalidate stale review`], { env: identity });
   const transition = fullCommit(transaction, "HEAD");
   const parents = transition === null ? null : mergeParents(repo, transition);
   const changed = transition === null
@@ -627,7 +627,7 @@ export function worktreeMerge(slug: string, cwd = process.cwd()): { code: number
   if (added.status !== 0) {
     return { code: 1, out: "", err: `worktree merge: could not create detached transaction at ${transaction}: ${printable(added.stderr.trim())}; preserve the feature checkout.\n` };
   }
-  const merged = runGit(["merge", "--no-commit", "--no-ff", source.featureTip], { cwd: transaction, isolated: true, env: identity });
+  const merged = isolatedGit(transaction, ["merge", "--no-commit", "--no-ff", source.featureTip], { env: identity });
   if (merged.status !== 0) {
     const cleanup = cleanupTemporary(repo, transaction, source.reviewedBase, source.featureTip);
     return { code: 1, out: "", err: `worktree merge: no-ff merge failed: ${printable(merged.stderr.trim())}${cleanup ? `; ${cleanup}` : ""}; rerun \`ai-eng worktree merge ${slug}\` after resolving the conflict.\n` };
@@ -641,7 +641,7 @@ export function worktreeMerge(slug: string, cwd = process.cwd()): { code: number
     const cleanup = cleanupTemporary(repo, transaction, source.reviewedBase, source.featureTip);
     return { code: 1, out: "", err: `worktree merge: temporary merge tree or parent differs from the reviewed feature${cleanup ? `; ${cleanup}` : ""}; rerun \`ai-eng worktree merge ${slug}\` after review.\n` };
   }
-  const committed = runGit(["commit", "-m", `chore(${slug}): merge ${source.branch}`], { cwd: transaction, isolated: true, env: identity });
+  const committed = isolatedGit(transaction, ["commit", "-m", `chore(${slug}): merge ${source.branch}`], { env: identity });
   const mergeCommit = fullCommit(transaction, "HEAD");
   const parents = mergeCommit === null ? null : mergeParents(repo, mergeCommit);
   const committedTree = mergeCommit === null ? null : fullObject(repo, `${mergeCommit}^{tree}`);

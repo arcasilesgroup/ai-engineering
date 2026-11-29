@@ -9,7 +9,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { loadConfig } from "../env.ts";
 import { namedBaseTrackingRef } from "./context.ts";
-import { isolatedGit, runGit } from "./run.ts";
+import { isolatedGit } from "./run.ts";
 import { listWorktrees, worktreeStatus } from "./worktree.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -207,7 +207,7 @@ export function landingProof(
   const tree = isolatedGit(root, ["rev-parse", `${branch.tip}^{tree}`]).stdout.trim();
   if (!tree || tree === isolatedGit(root, ["rev-parse", `${mergeBase}^{tree}`]).stdout.trim()) return null; // no change of its own
   const identity = { GIT_AUTHOR_NAME: "ai-eng", GIT_AUTHOR_EMAIL: "ai-eng@localhost", GIT_COMMITTER_NAME: "ai-eng", GIT_COMMITTER_EMAIL: "ai-eng@localhost" };
-  const squash = runGit(["commit-tree", tree, "-p", mergeBase, "-m", "ai-eng landing proof"], { cwd: root, isolated: true, env: identity });
+  const squash = isolatedGit(root, ["commit-tree", tree, "-p", mergeBase, "-m", "ai-eng landing proof"], { env: identity });
   if (squash.status !== 0) return null;
   // `git cherry` marks with "-" a commit whose change the base already has.
   const cherry = isolatedGit(root, ["cherry", base.commit, squash.stdout.trim()]).stdout.trim();
@@ -268,7 +268,7 @@ export function lanes(root: string, opts: { refresh: boolean; now?: number }): B
     // A session start has 200 ms: it skips the per-folder status, which only tells an
     // active lane with uncommitted work from an orphan — the board a person asks for reads it.
     const status = opts.refresh && worktree !== null && !worktree.prunable ? worktreeStatus(worktree.path) : null;
-    const inBase = baseCommit !== null && runGit(["merge-base", "--is-ancestor", tip, baseCommit], { cwd: root, isolated: true }).status === 0;
+    const inBase = baseCommit !== null && isolatedGit(root, ["merge-base", "--is-ancestor", tip, baseCommit]).status === 0;
     const pr = pullFor(branch, tip);
     // The forge already answered for a merged PR: no need to prove it twice.
     const isForgeMerged = pr?.state === "MERGED" && pr.headRefOid === tip;
@@ -313,7 +313,7 @@ export function lanes(root: string, opts: { refresh: boolean; now?: number }): B
 export function archiveTip(root: string, branch: string, tip: string, now: number = Date.now()): string | null {
   const isTaken = isolatedGit(root, ["rev-parse", "--verify", "--quiet", `refs/archive/${branch}`]).status === 0;
   const archive = isTaken ? `refs/archive/${branch}-${new Date(now).toISOString().slice(0, 10)}` : `refs/archive/${branch}`;
-  return runGit(["update-ref", archive, tip, "0".repeat(tip.length)], { cwd: root, isolated: true }).status === 0 ? archive : null;
+  return isolatedGit(root, ["update-ref", archive, tip, "0".repeat(tip.length)]).status === 0 ? archive : null;
 }
 
 export type Closing = { isClosed: boolean; text: string };
@@ -339,12 +339,12 @@ export function closeLane(root: string, lane: Lane, current: string | null, isHe
   const archive = archiveTip(root, lane.name, lane.tip);
   if (archive === null) return kept(`its tip could not be archived under refs/archive/${lane.name}`);
   if (lane.path !== null) {
-    const removed = runGit(["worktree", "remove", lane.path], { cwd: root, isolated: true });
+    const removed = isolatedGit(root, ["worktree", "remove", lane.path]);
     if (removed.status !== 0) return kept(`git worktree remove refused: ${removed.stderr.trim()} (tip kept at ${archive})`);
   }
-  const deleted = runGit(["update-ref", "-d", `refs/heads/${lane.name}`, lane.tip], { cwd: root, isolated: true });
+  const deleted = isolatedGit(root, ["update-ref", "-d", `refs/heads/${lane.name}`, lane.tip]);
   if (deleted.status !== 0) return kept(`it moved since the board read it (tip kept at ${archive})`);
-  runGit(["config", "--remove-section", `branch.${lane.name}`], { cwd: root, isolated: true });
+  isolatedGit(root, ["config", "--remove-section", `branch.${lane.name}`]);
   const folder = lane.path === null ? "" : `, and its folder ${lane.path}`;
   return { isClosed: true, text: `${lane.name} removed — ${lane.detail}${folder}; kept at ${archive}` };
 }

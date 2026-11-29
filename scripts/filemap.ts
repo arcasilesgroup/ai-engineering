@@ -45,7 +45,7 @@ const TREE_DESCRIPTIONS: Record<string, string> = {
   "src/git/context.ts": "resolveContext: root, branch or detached head, linked worktree, and the base with where it came from",
   "src/git/lanes.ts": "The lane model: one task, one branch, one folder and, where there is a forge, one PR",
   "src/git/merge.ts": "Reviewed-SHA merge transaction: exact parents and tree, base-ref compare-and-swap, safe refresh",
-  "src/git/run.ts": "The one Git runner: status, raw stdout and stderr, optional config isolation, commit identity",
+  "src/git/run.ts": "The one Git runner: status, raw stdout and stderr, optional config isolation, commit identity — and `isolatedGit`, the one call every other module makes",
   "src/git/shared-worktree.ts": "Where a worktree lives, what a slug may be, and the git argv every `ai-eng worktree` verb runs",
   "src/git/worktree.ts": "The reads every worktree verb shares: location, registered list, cleanliness, in-progress operation",
   "src/guards/": "The guards, each a predicate over the payload or over the shared shell model",

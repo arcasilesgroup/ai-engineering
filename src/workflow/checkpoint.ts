@@ -2,7 +2,7 @@ import { lstatSync, readFileSync, realpathSync, type Stats } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { resolveContext } from "../git/context.ts";
 import { canonicalize } from "../git/worktree.ts";
-import { isolatedGit, runGit } from "../git/run.ts";
+import { isolatedGit } from "../git/run.ts";
 
 export type CheckpointPhase =
   | "awaiting-plan-approval"
@@ -100,10 +100,7 @@ function baseCommit(context: CheckpointContext): string {
   } catch (error) {
     fail("base_ref", error instanceof Error ? error.message : String(error));
   }
-  const result = runGit(
-    ["rev-parse", "--verify", `${context.baseRef}^{commit}`],
-    { cwd: root, isolated: true },
-  );
+  const result = isolatedGit(root, ["rev-parse", "--verify", `${context.baseRef}^{commit}`]);
   const commit = result.stdout.trim();
   if (result.status !== 0 || result.stderr.trim() !== "" || !SHA_PATTERN.test(commit)) {
     fail("base_ref", `cannot read ${context.baseRef} as a commit`);

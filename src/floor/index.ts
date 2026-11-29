@@ -10,6 +10,10 @@ import { repoRoot } from "../env.ts";
 import { namedBase, namedBaseTrackingRef } from "../git/context.ts";
 import { isolatedGit, runGit } from "../git/run.ts";
 
+/** These reads keep the environment git gave this process. The floor runs as a hook inside
+ *  git's own run, where GIT_DIR and GIT_INDEX_FILE name the repository and index git is
+ *  operating on; the isolated runner drops them, which in a worktree or a custom index
+ *  would judge the wrong tree. Everything else in the codebase reads through isolatedGit. */
 type FloorResult = { ok: boolean; lines: string[] };
 
 /** The install line both gitleaks hints print: pre-commit and pre-push must never drift
@@ -249,7 +253,7 @@ function outgoingRevisions(cwd: string, tuples: PushTuple[]): { tips: string[]; 
  *  is sized for a range of a quarter million commits: the default would turn a long-lived
  *  branch's first push into a spawn failure the person cannot read as a subject problem. */
 function outgoingSubjects(cwd: string, revisions: string[]): Array<[string, string]> | { refused: string } {
-  const done = runGit(["log", "--format=%H%x1f%s", ...revisions], { cwd, isolated: true, maxBuffer: 64 * 1024 * 1024 });
+  const done = isolatedGit(cwd, ["log", "--format=%H%x1f%s", ...revisions], { maxBuffer: 64 * 1024 * 1024 });
   if (done.status !== 0) return { refused: `pre-push: cannot read the commits this push sends: ${done.stderr.trim().slice(0, 200)}` };
   return done.stdout
     .split("\n")

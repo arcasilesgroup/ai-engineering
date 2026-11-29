@@ -16,7 +16,7 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { resolveContext } from "../git/context.ts";
-import { runGit } from "../git/run.ts";
+import { isolatedGit } from "../git/run.ts";
 import { readNoFollowFile, writeNoFollowFile } from "../shared-project-fs.ts";
 import { inlineShellPrograms, jsonToolOperands, readCommands, readCommandsLenient, readsOperandsOnly, type ShellCommand, type ShellWord } from "./shell.ts";
 import {
@@ -348,7 +348,7 @@ function rawLifecycle(text: string): unknown {
  *  can when it is the committed plan, so nothing wrote it behind the gates, and the repair
  *  keeps its lifecycle, so a broken file never becomes a new approval. */
 function repairProblem(context: CheckpointContext, previousText: string, nextText: string): string | null {
-  const committed = runGit(["show", `HEAD:${CHECKPOINTS_DIR}/${context.slug}.json`], { cwd: context.repoPath, isolated: true });
+  const committed = isolatedGit(context.repoPath, ["show", `HEAD:${CHECKPOINTS_DIR}/${context.slug}.json`]);
   if (committed.status !== 0 || committed.stdout !== previousText) {
     return `cannot repair ${CHECKPOINTS_DIR}/${context.slug}.json: it does not validate and is not the committed plan`;
   }

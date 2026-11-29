@@ -19,7 +19,7 @@ import { isDeepStrictEqual } from "node:util";
 import { pathIsWithin } from "../shared-project-fs.ts";
 import { loadConfig, printable } from "../env.ts";
 import { namedBase, resolveContext } from "./context.ts";
-import { commitIdentityEnv, isolatedGit, runGit } from "./run.ts";
+import { commitIdentityEnv, isolatedGit } from "./run.ts";
 import { reviewedFeatureChainProblem } from "./merge.ts";
 import { lanes } from "./lanes.ts";
 import {
@@ -1091,7 +1091,7 @@ export function worktreeRequestChanges(slug: string, expectedCheckpointCommit: s
     };
   }
 
-  const committed = runGit(["commit", "-m", `chore(${slug}): record requested changes`], { cwd: transactionPath, isolated: true, env: identity });
+  const committed = isolatedGit(transactionPath, ["commit", "-m", `chore(${slug}): record requested changes`], { env: identity });
   if (committed.status !== 0) {
     const cleanup = cleanupRequestChangesWorktree(repo, transactionPath, expectedCheckpointCommit, checkpointRelative);
     return {
