@@ -378,13 +378,13 @@ function readTaskMarkers(task: string): TaskMarkers {
  *  separators, and case folded where the filesystem folds it — or null when it names no file
  *  inside the repository. */
 function comparableFile(path: string, caseInsensitive: boolean): string | null {
-  const slashed = path.replace(/\\/g, "/");
+  const slashed = path.trim().replace(/\\/g, "/");
   const normalized = posix.normalize(slashed);
-  if (isAbsolute(path) || posix.isAbsolute(slashed) || normalized === "." || normalized === ".." ||
-    normalized.startsWith("../")) {
+  if (isAbsolute(slashed) || normalized === ".." || normalized.startsWith("../")) {
     return null;
   }
-  const trimmed = normalized.endsWith("/") ? normalized.slice(0, -1) : normalized;
+  const trimmed = normalized.replace(/\/+$/, "");
+  if (trimmed === "" || trimmed === ".") return null;
   return caseInsensitive ? trimmed.toLowerCase() : trimmed;
 }
 
@@ -455,7 +455,7 @@ export function taskMarkerProblems(checkpoint: Checkpoint, repoPath: string): st
       else files.add(comparable);
     }
     if (rejected.length > 0) {
-      problems.push(`CP${item.id} declares a [P] task and a file outside the repository: ${rejected.join(", ")}`);
+      problems.push(`CP${item.id} declares a [P] task and a files entry that names no file inside the repository: ${rejected.join(", ")}`);
       continue;
     }
     if (files.size === 0) {

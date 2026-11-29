@@ -342,7 +342,7 @@ describe("task markers are checked against the plan, not believed", () => {
     expect(result.stderr).toContain("CP1 and CP2 both declare a [P] task and share src/lexer.ts");
   });
 
-  test("the same file written with a backslash or a directory is still the same file", () => {
+  test("the same file written with a backslash, padding, a directory or the root is one file", () => {
     const fixture = createFixture("parallel-slash-and-directory");
     const slashed = marked(
       fixture,
@@ -366,6 +366,28 @@ describe("task markers are checked against the plan, not believed", () => {
 
     expect(nested.status).toBe(2);
     expect(nested.stderr).toContain("share src/pricing and src/pricing/display.ts");
+
+    const padded = marked(
+      fixture,
+      { tasks: ["[P] add the discount"], files: ["src/pricing.ts "] },
+      { tasks: ["[P] add the display"], files: ["src/pricing.ts"] },
+    );
+
+    const spaces = writeCheckpoint(fixture, text(padded));
+
+    expect(spaces.status).toBe(2);
+    expect(spaces.stderr).toContain("CP1 and CP2 both declare a [P] task and share src/pricing.ts");
+
+    const root = marked(
+      fixture,
+      { tasks: ["[P] add the discount"], files: ["./"] },
+      { tasks: ["[P] add the display"], files: ["src/pricing.ts"] },
+    );
+
+    const whole = writeCheckpoint(fixture, text(root));
+
+    expect(whole.status).toBe(2);
+    expect(whole.stderr).toContain("CP1 declares a [P] task and a files entry that names no file inside the repository: ./");
   });
 
   test("a file differs by case only where the filesystem folds it", () => {
@@ -403,7 +425,7 @@ describe("task markers are checked against the plan, not believed", () => {
     const refused = writeCheckpoint(fixture, text(tagged));
 
     expect(refused.status).toBe(2);
-    expect(refused.stderr).toContain("CP1 declares a [P] task and a file outside the repository: /Users/someone/src/lexer.ts");
+    expect(refused.stderr).toContain("CP1 declares a [P] task and a files entry that names no file inside the repository: /Users/someone/src/lexer.ts");
     expect(refused.stderr).not.toContain("checkpoint schema");
   });
 
