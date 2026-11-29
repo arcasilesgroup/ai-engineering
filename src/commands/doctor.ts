@@ -155,7 +155,16 @@ function checkGitFloor(root: string | null): CheckResult | null {
   const gitleaks = spawnSync("gitleaks", ["version"], { encoding: "utf8" });
   const gitleaksLine = gitleaks.status === 0 ? "present" : "MISSING (HARD FAIL)";
   const shown = shownHooksDir(root, hooksDir);
-  const detail = wired ? `marker hooks in ${shown} · gitleaks ${gitleaksLine}` : `marker hooks missing from ${shown} — run ai-eng init`;
+  // The repair has to be one that reaches the folder git reads: init installs in
+  // `.git/hooks/` and never redirects a `core.hooksPath` of the user's, so naming init
+  // alone would send the person round the same FAIL.
+  const configured = spawnSync("git", ["config", "--local", "--get", "core.hooksPath"], { cwd: root, encoding: "utf8" });
+  const ownHooksPath = (configured.stdout ?? "").trim();
+  const repair =
+    ownHooksPath.length > 0
+      ? `core.hooksPath is yours (${ownHooksPath}): unset it with git config --unset core.hooksPath and run ai-eng init, or call the ai-eng shim from your own hook`
+      : "run ai-eng init";
+  const detail = wired ? `marker hooks in ${shown} · gitleaks ${gitleaksLine}` : `marker hooks missing from ${shown} — ${repair}`;
   let status: CheckResult["status"];
   if (wired && gitleaks.status === 0) status = "ok";
   else if (wired) status = "warn";

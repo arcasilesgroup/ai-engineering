@@ -531,7 +531,10 @@ describe("doctor · the git floor", () => {
     expect(spawnSync("git", ["init", "-q"], { cwd: root }).status).toBe(0);
     expect(spawnSync("git", ["config", "core.hooksPath", "custom-hooks"], { cwd: root }).status).toBe(0);
     let run = await doctor();
-    expect(detail(run, "git floor")).toBe("marker hooks missing from custom-hooks/ — run ai-eng init");
+    expect(detail(run, "git floor")).toBe(
+      "marker hooks missing from custom-hooks/ — core.hooksPath is yours (custom-hooks): " +
+        "unset it with git config --unset core.hooksPath and run ai-eng init, or call the ai-eng shim from your own hook",
+    );
 
     const outside = tempDir("ai-eng-doc-hookspath-");
     expect(spawnSync("git", ["config", "core.hooksPath", outside], { cwd: root }).status).toBe(0);
@@ -539,7 +542,7 @@ describe("doctor · the git floor", () => {
     // A hookspath outside the repo is named in full, and the row promises the folder git
     // reads — so compare the folders, not their spelling: git, the filesystem and Windows
     // each resolve a temp path their own way (/var is /private/var on macOS).
-    const shown = detail(run, "git floor").replace("marker hooks missing from ", "").replace(" — run ai-eng init", "");
+    const shown = detail(run, "git floor").slice("marker hooks missing from ".length).split(" — ")[0]!;
     expect(detail(run, "git floor")).not.toContain(".git/hooks/");
     expect(realpathSync(shown.replace(/\/$/, ""))).toBe(realpathSync(outside));
   });

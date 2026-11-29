@@ -249,10 +249,10 @@ export function resolveParentSegments(path: string, cwd: string, homeDirectory =
 }
 
 const SCOPE_PATH_WORDS: Record<number, string> = {
-  [SCOPE_SYSTEM]: "is a system or sensitive path",
-  [SCOPE_EXTERNAL]: "is outside the workspace",
-  [SCOPE_NETWORK]: "is a network socket",
-  [SCOPE_WORKSPACE]: "is in the workspace",
+  [SCOPE_SYSTEM]: "counts as a system or sensitive path",
+  [SCOPE_EXTERNAL]: "counts as an external path",
+  [SCOPE_NETWORK]: "counts as a network socket",
+  [SCOPE_WORKSPACE]: "counts as a workspace path",
 };
 
 function addPath(mask: Mask, rawPath: string, permissions: number, cwd: string): void {
