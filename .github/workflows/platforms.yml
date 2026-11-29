@@ -69,3 +69,24 @@ jobs:
           echo "" | "$GITHUB_WORKSPACE/dist/ai-eng" uninstall
           test -f AGENTS.md && test -f DECISIONS.md
           echo "uninstall left the contract files in place"
+
+  agy-hook-windows:
+    # The one line this repository renders and, until here, never ran: agy's hook for
+    # cmd.exe. agy turns a single non-zero exit into a denial of EVERY tool call, so a hook
+    # it cannot parse does not break a feature, it locks the editor. The serial suite above
+    # already executes the line inside its Windows arm; a fact buried in that run is not a
+    # measurement anyone can point at, so this job runs the rendered bytes alone, prints
+    # them, and fails on any arm that drifts (scripts/agy-hook-proof.ts).
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Same reason as the job above: the action policy allows no third-party action, and
+      # node is on every hosted runner.
+      - run: npm install -g bun@1.4.4
+      - run: bun install --frozen-lockfile
+      - name: Tested revision (agy hook)
+        shell: bash
+        run: git rev-parse HEAD
+      - name: Execute the rendered agy hook line under cmd.exe
+        shell: bash
+        run: bun scripts/agy-hook-proof.ts

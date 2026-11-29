@@ -1,0 +1,2 @@
+where ai-eng.cmd >nul 2>nul || ( echo ai-eng: not found in PATH, allowing this call 1>&2 & exit /b 0 ) & ai-eng.cmd chain PreToolUse --surface agy
+where ai-eng.cmd >nul 2>nul || ( echo ai-eng: not found in PATH, allowing this call 1>&2 & exit /b 0 ) & ai-eng.cmd chain PostToolUse --surface agy

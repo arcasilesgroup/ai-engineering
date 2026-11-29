@@ -92,6 +92,7 @@ const TREE_DESCRIPTIONS: Record<string, string> = {
   "scripts/brand.ts": "The brand system compiled: brand/tokens.json into src/theme.ts, the CSS and the gallery",
   "scripts/build.ts": "The one build entry point: compile the binary to a scratch file and rename it into place",
   "scripts/chain-bundle.ts": "Build the chain module the in-process hosts import, as one self-contained file",
+  "scripts/agy-hook-proof.ts": "Run the rendered agy hook line under cmd.exe on a Windows runner: absent allows with one reason line, present denies on stdout",
   "scripts/chain-entry.ts": "The `ai-eng chain` entry point those hosts import: chain(event, payload, opts)",
   "scripts/filemap.ts": "This generator: the source tree in FILEMAP.md, derived from the tree",
   "scripts/findings-check.ts": "Maintainer instrument: annotate a review round's findings with the evidence Git can check; never a gate",

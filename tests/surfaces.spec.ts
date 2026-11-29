@@ -16,6 +16,7 @@ import { canonSkills, embeddedPath, embeddedTemplate } from "../src/embed.ts";
 import { portableHookText } from "../src/install.ts";
 import { canonicalSurfaceId, machineBase } from "../src/env.ts";
 import { runChain } from "../src/chain/mod.ts";
+import { agyCommands, goldenAgyHooks } from "./agy-hook.ts";
 
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
 let sandbox: string;
@@ -221,28 +222,16 @@ test("machine carrier paths match each host's documented root, with source and d
   expect(surfaceEnforcement(agy)).toBe("advisory");
 });
 
-/** The two hook commands a rendered agy carrier carries, in event order. */
-function agyCommands(rendered: string): string[] {
-  const settings = JSON.parse(rendered) as Record<string, Record<string, { hooks: { command: string }[] }[]>>;
-  return Object.values(settings["ai-eng-guard"]!)
-    .flatMap((entries) => entries.flatMap((entry) => entry.hooks.map((hook) => hook.command)));
-}
-
 test("the agy carrier renders its guard for the shell that will run it, per OS", () => {
   // agy denies any non-zero exit, so the guard must answer 0 when it cannot judge — in the
   // shell the host has. cmd.exe has no `command -v`, no `{ …; }`, and `;` there only breaks
   // tokens rather than starting the next command, so the call after the guard is joined
-  // with `&`. The two expected lines below are the contract, written by hand from those two
-  // shells, not read back from the renderer.
+  // with `&`. The expected lines are the golden fixtures under tests/fixtures/agy-hook/,
+  // written by hand from those two shells, not read back from the renderer. Also the input
+  // scripts/agy-hook-proof.ts executes on a Windows runner.
   const template = embeddedTemplate("settings.agy.json.tpl");
-  expect(agyCommands(withLauncher(template, "ai-eng"))).toEqual([
-    "command -v ai-eng >/dev/null 2>&1 || { echo ai-eng: not found in PATH, allowing this call >&2; exit 0; }; ai-eng chain PreToolUse --surface agy",
-    "command -v ai-eng >/dev/null 2>&1 || { echo ai-eng: not found in PATH, allowing this call >&2; exit 0; }; ai-eng chain PostToolUse --surface agy",
-  ]);
-  expect(agyCommands(withLauncher(template, "ai-eng.cmd"))).toEqual([
-    "where ai-eng.cmd >nul 2>nul || ( echo ai-eng: not found in PATH, allowing this call 1>&2 & exit /b 0 ) & ai-eng.cmd chain PreToolUse --surface agy",
-    "where ai-eng.cmd >nul 2>nul || ( echo ai-eng: not found in PATH, allowing this call 1>&2 & exit /b 0 ) & ai-eng.cmd chain PostToolUse --surface agy",
-  ]);
+  expect(agyCommands(withLauncher(template, "ai-eng"))).toEqual(goldenAgyHooks("posix"));
+  expect(agyCommands(withLauncher(template, "ai-eng.cmd"))).toEqual(goldenAgyHooks("windows"));
   // Uninstall recognises the carrier whichever shell wrote it: one marker, not two.
   const writtenHere = agyCommands(template);
   for (const [index, command] of agyCommands(withLauncher(template, "ai-eng.cmd")).entries()) {

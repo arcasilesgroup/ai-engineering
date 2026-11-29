@@ -77,6 +77,7 @@ src/                             The governor: the CLI, the chain of guards, the
     index.ts                     `ai-eng wrap test --base64 <cmd>`: run the real command, print only failures and a summary
     paint.ts                     Pure painters for `ai-eng wrap test`: text in, failure blocks out, one shape per runner
 scripts/                         Maintenance and release tooling, none of it on the shipped binary's runtime path
+  agy-hook-proof.ts              Run the rendered agy hook line under cmd.exe on a Windows runner: absent allows with one reason line, present denies on stdout
   artifact-a11y.ts               The static accessibility gate: the part of WCAG 2.2 AA that markup alone can prove
   artifact-axe.ts                The browser gate `bun run a11y`: axe-core in system Chrome, keyboard, reflow, no script
   bench-chain.ts                 `bun run bench`: the chain's p95 latency in a scratch repo; a measurement, never a gate
