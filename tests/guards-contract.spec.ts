@@ -609,6 +609,9 @@ describe("policy: what a command needs", () => {
     expect(reason("doas ls")).toContain("`doas` runs a system command");
     expect(reason("nohup doas mkfs /dev/sda")).not.toContain("`sudo`");
     expect(reason("nohup doas mkfs /dev/sda")).toContain("`doas`");
+    // A skipped prefix is not a program: `nohup` runs mkfs, it does not write a disk.
+    expect(reason("nohup mkfs /dev/sda")).toContain("`mkfs` writes a disk or a mount");
+    expect(reason("nohup mkfs /dev/sda")).not.toContain("`nohup`");
   });
 
   test("an assignment prefix is part of what a network cause names", () => {

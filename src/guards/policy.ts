@@ -469,9 +469,14 @@ function shapeMask(mask: Mask, written: string, typed: string): void {
   // sensitive write.
   const text = blankDataQuotedSpans(segment);
   const shown = quoted(text, typed);
-  // The text names the wrapper as written (`doas`); when only the lead matched, its spelling
-  // is the respelled one, so the wrapper comes from the words the person typed.
-  const systemVerb = (shape: (segment: string) => boolean): string => quoted(shape(text) ? firstWord(text) : writtenWrapper(written), typed);
+  // The text names the wrapper as written (`doas`); when only the lead matched, the only
+  // word it can get wrong is a wrapper's spelling, so the wrapper is taken from the words
+  // the person typed and every other program comes from the lead.
+  const systemVerb = (shape: (segment: string) => boolean): string => {
+    if (shape(text)) return quoted(firstWord(text), typed);
+    const program = firstWord(lead);
+    return quoted(program === "sudo" ? writtenWrapper(written) : program, typed);
+  };
   if (SYSTEM_EXECUTE(text) || SYSTEM_EXECUTE(lead)) addMode(mask, SCOPE_SYSTEM, PERM_EXECUTE, `${systemVerb(SYSTEM_EXECUTE)} runs a system command`);
   if (SYSTEM_WRITE(text) || SYSTEM_WRITE(lead)) addMode(mask, SCOPE_SYSTEM, PERM_WRITE, `${systemVerb(SYSTEM_WRITE)} writes a disk or a mount`);
   // The network shapes look for a URL anywhere, so they also read the prefix the
