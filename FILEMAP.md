@@ -18,6 +18,7 @@ src/                             The governor: the CLI, the chain of guards, the
   commands/                      One module per CLI verb
     config-ci.ts                 The CI half of `ai-eng config`: the [ci].provider rewrite and the gate file swapped with it
     config.ts                    `ai-eng config`: add or remove surfaces, or switch the CI provider
+    contract.ts                  `ai-eng contract suggest`: AGENTS.md lines argued by refusals that repeat across sessions, printed and never written
     doctor.ts                    `ai-eng doctor`: the check registry, a real adversarial payload and measured latency
     init-shared.ts               The install entries for one surface set, shared by init and update so the two never disagree
     init.ts                      `ai-eng init`: install the governor in this repository, asking about the machine side first

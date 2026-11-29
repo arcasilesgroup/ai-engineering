@@ -17,6 +17,7 @@ import { uninstallMain } from "./commands/uninstall.ts";
 import { configMain } from "./commands/config.ts";
 import { worktreeMain } from "./commands/worktree.ts";
 import { workMain } from "./commands/work.ts";
+import { contractMain } from "./commands/contract.ts";
 import { wrapMain } from "./wrap/index.ts";
 import { floor } from "./floor/entry.ts";
 import { suggestVerb, renderVerbHelp, HUMAN_VERBS, MACHINE_VERBS, ALL_VERBS } from "./shared-verbs.ts";
@@ -162,6 +163,7 @@ const verbMain: Record<string, () => number | Promise<number>> = {
   },
   update: () => updateMain({ yes: flags.yes === true }),
   work: () => workMain(flags._.slice(1).map(String), { json: flags.json === true, ...(typeof flags.until === "string" ? { until: flags.until } : {}) }),
+  contract: () => contractMain(flags._.slice(1).map(String)),
   uninstall: () => uninstallMain(),
 };
 const unhandledVerbs = ALL_VERBS.filter((name) => !(name in verbMain));
