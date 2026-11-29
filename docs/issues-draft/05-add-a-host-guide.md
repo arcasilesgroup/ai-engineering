@@ -4,7 +4,7 @@ Labels: `good first issue`, `docs`
 
 ## What is wrong
 
-Ten hosts are listed, and each one is a few lines in `src/surfaces/surfaces.json`, a carrier template, and a probe. Nothing explains the steps, so adding an eleventh host means reading the registry, the adapters and the tests until the pattern shows. `CONTRIBUTING.md` says where code lives and nothing about hosts.
+Ten hosts are listed across nine registry entries, the two Copilot hosts sharing one, and each of them is a few lines in `src/surfaces/surfaces.json`, a probe, and a carrier template where the host has a carrier: `zed` is skills only, and the module hosts (`oh-my-pi`, `opencode`, `pi`) ship a plugin template rather than a settings one. Nothing explains the steps, so adding an eleventh host means reading the registry, the adapters and the tests until the pattern shows. `CONTRIBUTING.md` says where code lives and nothing about hosts.
 
 ## What to do
 
