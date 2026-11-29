@@ -243,28 +243,17 @@ export function runChain(rawPayload: Record<string, unknown>, event: string, opt
     const verdict = cachedVerdict(cacheFile, fp);
     if (verdict !== null) {
       if (verdict.deny) {
-        // The record says what the guard decided before a person wrote the exception; a
-        // duplicate delivery after that must meet the exception, as the live path does.
-        const excusedNow = excusingOverride(verdict.by as GuardName, payload, ctx);
-        if (excusedNow !== null) {
-          const receipt = recordReceipt({
-            event,
-            surface: options.surface ?? "unknown",
-            tool,
-            guards: { ran: [], denied_by: null },
-            latency_ms: Math.max(1, Date.now() - started),
-            outcome: "allow",
-            session_id: sessionId(),
-            override: [{ key: excusedNow.name, reason: excusedNow.reason, until: excusedNow.until ?? "" }],
-          }, root);
-          return { action: "allow", guards: [], receiptId: receipt?.operation_id ?? null };
+        // The record says what the guard decided before a person wrote the exception. When
+        // that guard is excused now, the call is judged live instead: every guard the live
+        // path runs still decides it, so a later denial is never replayed as an allow.
+        if (excusingOverride(verdict.by as GuardName, payload, ctx) === null) {
+          return denyOutcome(verdict.by ?? "chain", verdict.message ?? "denied", [], event, options, started, root, tool);
         }
-        return denyOutcome(verdict.by ?? "chain", verdict.message ?? "denied", [], event, options, started, root, tool);
-      }
-      if (verdict.review !== undefined) {
+      } else if (verdict.review !== undefined) {
         return { action: "review", by: verdict.review.by ?? "chain", reason: verdict.review.reason, rule: verdict.review.rule, guards: [], receiptId: null };
+      } else {
+        return { action: "allow", guards: [], receiptId: null };
       }
-      return { action: "allow", guards: [], receiptId: null };
     }
   }
 
