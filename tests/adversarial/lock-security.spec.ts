@@ -230,7 +230,7 @@ test("update rebuilds the lock without claiming user-owned files (recovery state
     // A user-owned floor: husky's own pre-commit. install() never makes this ours, so
     // the lock must never claim it — that is the invariant this test exists for, and a
     // settings file can no longer carry it: ours are MERGED into those by marker now,
-    // which makes them ours by entry (see carrier-merge.test.ts).
+    // which makes them ours by entry (see carrier-merge.spec.ts).
     mkdirSync(join(repo, ".git", "hooks"), { recursive: true });
     const husky = "#!/bin/sh\n# husky: my own hook\nnpx lint-staged\n";
     writeFileSync(join(repo, ".git", "hooks", "pre-commit"), husky);

@@ -26,7 +26,7 @@ follow from it.
 
 | Surface | Host CLI (measured) | Hook mechanism | Denial | Denied call really denied | Broken guard | Prompt hook | Enforced? |
 |---|---|---|---|---|---|---|---|
-| `claude-code` | claude 2.1.330 | sync pre-tool (`PreToolUse`) in `.claude/settings.json` | exit 2 + stderr | yes (verified in `tests/surfaces.test.ts`) | fail closed (exit 2 blocks) | `UserPromptSubmit` blocks via exit 2 | **enforced** |
+| `claude-code` | claude 2.1.330 | sync pre-tool (`PreToolUse`) in `.claude/settings.json` | exit 2 + stderr | yes (verified in `tests/surfaces.spec.ts`) | fail closed (exit 2 blocks) | `UserPromptSubmit` blocks via exit 2 | **enforced** |
 | `oh-my-pi` | omp 19.1.0 | in-process module (`.omp/agent/hooks/pre/ai-eng.ts`) | throw in-process | yes | fail closed (throw) | none (no prompt-submit event) | **enforced** |
 | `opencode` | opencode v2.2.7 | in-process plugin (`.config/opencode/plugins/ai-eng.ts`) | throw in-process | yes | fail closed (throw) | none | **enforced** |
 | `cursor` | cursor-agent 2026.11.22 | sync pre-tool (`preToolUse`) in `.cursor/hooks.json` | stdout JSON `permission: deny`, exit 0 | yes | fail closed (`failClosed: true`) | `beforeSubmitPrompt` not wired | **enforced** |
@@ -113,7 +113,7 @@ when the carrier is written** — next to the launcher rewrite, never chosen at 
   `powershell` field for Copilot for exactly that reason. If agy runs the hook through
   PowerShell, that string does not parse, exits non-zero, and agy denies every tool call.
   Until a Windows machine runs the rendered line — the golden fixture in
-  `tests/surfaces.test.ts` and its `skipIf(platform !== "win32")` arm are the artefacts that
+  `tests/surfaces.spec.ts` and its `skipIf(platform !== "win32")` arm are the artefacts that
   will execute it — nobody claims the Windows form works, and the surface stays advisory
   everywhere.
 - **The reason goes to stderr, never stdout.** agy reads stdout as its decision document:

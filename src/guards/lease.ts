@@ -17,7 +17,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, wr
 import { basename, dirname, join, resolve } from "node:path";
 import { loadConfig } from "../env.ts";
 import type { Payload } from "../payload.ts";
-import type { GuardResult } from "./no-verify.ts";
+import type { GuardResult } from "./result.ts";
 import { commandIndex, fileRedirectTargets, inlineShellPrograms, normalizeRedirects, shellSegments, shellWords, stripRedirectWords, type ShellWord } from "./shell.ts";
 
 const MINUTE_MS = 60 * 1000;

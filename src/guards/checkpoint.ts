@@ -32,8 +32,7 @@ import {
 } from "../workflow/checkpoint.ts";
 import type { Payload } from "../payload.ts";
 import { embeddedPatchPaths } from "../payload.ts";
-
-type CheckpointGuardResult = { deny: true; reason: string } | { deny: false } | undefined;
+import type { GuardResult } from "./result.ts";
 
 const GATES = ["behavior", "ui", "review"] as const;
 const STAGES = new Set(["tests", "implement", "behavior", "ui", "review", "fix"]);
@@ -69,7 +68,7 @@ const isCodeWriter = (name: string): boolean => CODE_WRITER.test(name);
 const isOpaqueWriter = (name: string): boolean => OPAQUE_WRITER.test(name);
 const MAX_STOP_BLOCKS = 3;
 
-function deny(checkpoint: string, gate: string, detail: string, next: string): CheckpointGuardResult {
+function deny(checkpoint: string, gate: string, detail: string, next: string): GuardResult {
   return {
     deny: true,
     reason: `${checkpoint} cannot pass: ${gate} ${detail}. Next: ${next}.`,
@@ -246,7 +245,7 @@ function started(checkpoint: CheckpointItem): boolean {
   });
 }
 
-function requireSequentialCheckpoints(checkpoint: Checkpoint, source: string): CheckpointGuardResult | undefined {
+function requireSequentialCheckpoints(checkpoint: Checkpoint, source: string): GuardResult | undefined {
   for (const [index, item] of checkpoint.checkpoints.entries()) {
     if (item.id !== index + 1) {
       return deny(`CP${item.id}`, "checkpoint schema", `IDs in ${source} must be sequential starting at 1`, "renumber the checkpoints and retry the guarded write");
@@ -284,7 +283,7 @@ function hasAppReviewClaim(checkpoint: Checkpoint): boolean {
     (lifecycle.phase === "blocked" && lifecycle.app_review !== "not-started");
 }
 
-function assertProgress(previous: Checkpoint | null, next: Checkpoint): CheckpointGuardResult | undefined {
+function assertProgress(previous: Checkpoint | null, next: Checkpoint): GuardResult | undefined {
   for (const checkpoint of next.checkpoints) {
     const behavior = checkpoint.gates.behavior.status;
     const ui = checkpoint.gates.ui.status;
@@ -307,7 +306,7 @@ function assertProgress(previous: Checkpoint | null, next: Checkpoint): Checkpoi
   return undefined;
 }
 
-function checkFirstPlan(root: string, checkpoint: Checkpoint): CheckpointGuardResult | undefined {
+function checkFirstPlan(root: string, checkpoint: Checkpoint): GuardResult | undefined {
   const state = checkpoint.lifecycle;
   if (
     state.phase !== "implementation" ||
@@ -363,7 +362,7 @@ function writtenPath(input: Record<string, unknown>): unknown {
   return input.file_path ?? input.notebook_path ?? input.path;
 }
 
-function checkPlanWrite(payload: Payload, repoRoot: string): CheckpointGuardResult {
+function checkPlanWrite(payload: Payload, repoRoot: string): GuardResult {
   const filePath = writtenPath(payload.tool_input);
   const target = checkpointTarget(repoRoot, filePath);
   if (target === null) {
@@ -443,7 +442,7 @@ function checkPlanWrite(payload: Payload, repoRoot: string): CheckpointGuardResu
   return { deny: false };
 }
 
-function checkMarker(payload: Payload, repoRoot: string): CheckpointGuardResult {
+function checkMarker(payload: Payload, repoRoot: string): GuardResult {
   const prompt = payload.tool_input.prompt;
   if (typeof prompt !== "string") return undefined;
   const match = MARKER.exec(prompt);
@@ -761,7 +760,7 @@ function commandsWriteIntoCheckpoints(commands: readonly ShellCommand[], cwd: st
   return false;
 }
 
-function checkBash(payload: Payload, repoRoot: string): CheckpointGuardResult {
+function checkBash(payload: Payload, repoRoot: string): GuardResult {
   const command = payload.tool_input.command;
   if (typeof command !== "string") return undefined;
   const hostCwd = payload["cwd"];
@@ -890,11 +889,11 @@ function isContinuingAfterStop(payload: Payload): boolean {
   return payload["stop_hook_active"] === true;
 }
 
-function faultRefusal(payload: Payload, refusal: CheckpointGuardResult): CheckpointGuardResult {
+function faultRefusal(payload: Payload, refusal: GuardResult): GuardResult {
   return isContinuingAfterStop(payload) ? { deny: false } : refusal;
 }
 
-function checkStop(payload: Payload, repoRoot: string): CheckpointGuardResult {
+function checkStop(payload: Payload, repoRoot: string): GuardResult {
   if (payload.stop_reason === "user_interrupt" || payload.stop_reason === "ask_user_question") {
     return { deny: false };
   }
@@ -976,7 +975,7 @@ function checkStop(payload: Payload, repoRoot: string): CheckpointGuardResult {
   return deny("Checkpoint", "Stop gate", `${reason}. Continue the checkpoint loop; if a human must take over, record halted with its reason and checkpoint`, "continue the loop or set the top-level halted reason before stopping");
 }
 
-export function runCheckpointGuard(payload: Payload, repoRoot: string | null): CheckpointGuardResult {
+export function runCheckpointGuard(payload: Payload, repoRoot: string | null): GuardResult {
   if (repoRoot === null) return undefined;
   try {
     if (payload._event === "Stop" || payload.hook_event_name === "Stop") {

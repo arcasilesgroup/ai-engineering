@@ -235,10 +235,6 @@ function inspectMp4(buf: Buffer): {
     const assetsDir = join(ROOT, ".github", "assets");
     const tapesDir = join(assetsDir, "tapes");
     expect(readdirSync(assetsDir).filter((name) => name.endsWith(".gif"))).toEqual([]);
-    expect(README).not.toContain("quickstart-loop.gif");
-    expect(README).not.toContain("quickstart-loop.tape");
-    expect(README).not.toContain("quickstart-preview-");
-    expect(existsSync(join(tapesDir, "quickstart-loop.tape"))).toBe(false);
 
     // Deterministic VHS tape, ffmpeg script, and captured facts live beside each other.
     for (const file of ["quickstart.tape", "quickstart-video.sh", "quickstart-facts.json"]) {

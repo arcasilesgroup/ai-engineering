@@ -46,7 +46,7 @@ export default {
   // it into the sandbox, and CI never has the directory.
   // dist/ and an interrupted build's *.bun-build scratch are ~250 MB a sandbox, read by no
   // test (the suite runs before the build, on purpose).
-  ignorePatterns: ["tests/generated-payload.test.ts", ".codegraph/**", "dist/**", "*.bun-build"],
+  ignorePatterns: ["tests/generated-payload.spec.ts", ".codegraph/**", "dist/**", "*.bun-build"],
   // The cache is what makes the pull-request job cheap: ~35s warm against ~8min cold.
   // A cached kill survives only while its killing test is unchanged (research 005 §01).
   incremental: true,

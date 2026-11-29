@@ -9,6 +9,7 @@ import { join } from "node:path";
 import type { Payload } from "../payload.ts";
 import { isReadOrControl, loopExact, loopSignature } from "../payload.ts";
 import { guardLimits, home, printable, sessionId } from "../env.ts";
+import type { GuardResult } from "./result.ts";
 
 const SIGNATURES_KEPT = 20; // distinct failing signatures remembered per session
 
@@ -98,8 +99,6 @@ function failed(payload: Payload): boolean {
   }
   return false;
 }
-
-type GuardResult = { deny: true; reason: string } | { deny: false } | undefined;
 
 export function runLoopGuard(payload: Payload, overridesActiveLoop: boolean): GuardResult {
   if (overridesActiveLoop) return undefined; // written exception: reason already visible in commit+receipt

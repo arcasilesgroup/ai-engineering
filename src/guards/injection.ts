@@ -18,6 +18,7 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Payload } from "../payload.ts";
 import { collectStrings, evaluateLocalRules, localRuleReason, type LocalRule } from "./local-rules.ts";
+import type { InjectionGuardResult } from "./result.ts";
 import { isNetworkPath } from "./self-protect.ts";
 import { inlineShellPrograms, printsFileContent, readCommands, readCommandsLenient } from "./shell.ts";
 
@@ -159,8 +160,6 @@ function responseText(response: unknown): string {
   return parts.reverse().join("\n");
 }
 
-export type GuardResult = { deny: true; reason: string } | { deny: false } | { review: true; deny: false; reason: string; rule: LocalRule } | undefined;
-
 /** Tools that run a command line: a `cat` through one of these reads exactly what the
  *  Read tool reads, so it gets the same pre-read scan. */
 const SHELL_TOOLS = /^(Bash|PowerShell|shell|command)$/;
@@ -262,10 +261,10 @@ function passiveShellAnnotation(found: { path: string; advisory: string }): { re
   };
 }
 
-export function runInjection(payload: Payload, repoRoot?: string | null): GuardResult {
+export function runInjection(payload: Payload, repoRoot?: string | null): InjectionGuardResult {
   // Phase 1: evaluate local rules from config.toml. Block rules deny immediately;
   // review rules are kept and returned only if no built-in external deny fires.
-  let localReview: GuardResult;
+  let localReview: InjectionGuardResult;
   const localRules = (payload as Record<string, unknown>)["localRules"];
   if (Array.isArray(localRules) && localRules.length > 0) {
     const matches = evaluateLocalRules(payload, localRules as LocalRule[]);
@@ -284,8 +283,8 @@ export function runInjection(payload: Payload, repoRoot?: string | null): GuardR
     if (SHELL_TOOLS.test(payload.tool_name)) {
       const command = args["command"];
       if (typeof command !== "string") return localReview;
-      let firstPartyReview: GuardResult;
-      let passiveReview: GuardResult;
+      let firstPartyReview: InjectionGuardResult;
+      let passiveReview: InjectionGuardResult;
       let scannedFiles = 0;
       for (const target of readTargets(command)) {
         const found = scanPath(target, payload.cwd, repoRoot);

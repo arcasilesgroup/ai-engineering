@@ -5,6 +5,7 @@ import { basename, resolve, isAbsolute, join, relative, win32 } from "node:path"
 import { realpathSync } from "node:fs";
 import type { Payload } from "../payload.ts";
 import { argumentWords, COMMAND_PREFIXES, commandIndex, fileRedirectTargets, inlineShellPrograms, normalizeRedirects, RESERVED_WORDS, shellSegments, shellWords, staticPrintfValue, SUBSTITUTION, unquoteShell, type ShellSegment, type ShellWord } from "./shell.ts";
+import type { GuardResult } from "./result.ts";
 
 type Skip = { pattern: RegExp; label: string };
 
@@ -248,8 +249,6 @@ export function hooksPathElsewhere(value: string, repoRoot: string | null): bool
     return true;
   }
 }
-
-export type GuardResult = { deny: true; reason: string } | { deny: false } | undefined;
 
 /** Judge a Bash command for hook skips. */
 function skipDenial(label: string): GuardResult {

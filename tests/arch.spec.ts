@@ -231,4 +231,23 @@ describe("architecture (arch.rules.json — single source of truth)", () => {
       .sort();
     expect(checkpointReaders).toEqual(["workflow/checkpoint.ts"]);
   });
+
+  test("the guard verdict union is declared once, in src/guards/result.ts", () => {
+    // Five copies drifted apart once; a sixth would drift again.
+    const declarations = files
+      .filter((path) => path.endsWith(".ts"))
+      .filter((path) => /\btype\s+\w*GuardResult\b\s*=/.test(readFileSync(join(SRC, path), "utf8")));
+    expect(declarations).toEqual(["guards/result.ts"]);
+  });
+
+  test("test files use one suffix", () => {
+    const tests = resolve(import.meta.dir, "..", "tests");
+    const testSuffix = (directory: string): string[] =>
+      readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+        const path = join(directory, entry.name);
+        if (entry.isDirectory()) return testSuffix(path);
+        return entry.isFile() && entry.name.endsWith(".test.ts") ? [relative(tests, path).replace(/\\/g, "/")] : [];
+      });
+    expect(testSuffix(tests)).toEqual([]);
+  });
 });
