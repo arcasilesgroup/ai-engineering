@@ -480,6 +480,32 @@ describe("floor gates — commitMsg contract corners", () => {
     expect(readFileSync(msg, "utf8")).toBe(`${subject}\n\nWhy it changed.\n\nReceipt-Id: abc12345\n`);
   });
 
+  // git runs the hook on the editor's bytes, before its own stripspace cleanup, so an editor
+  // that saves CRLF hands the hook a carriage return the author never typed. The rule counts
+  // characters a person reads, so the CRLF line ending is not one of them.
+  test("a CRLF message at exactly 50 characters passes", () => {
+    const subject = `feat(floor): ${"y".repeat(37)}`;
+    expect(subject.length).toBe(50);
+    const msg = write(tempDir("ai-eng-gates-msg-"), "COMMIT_EDITMSG", `${subject}\r\n\r\nWhy it changed.\r\n`);
+    expect(commitMsg(msg, "abc12345")).toEqual({ ok: true, lines: [] });
+    expect(readFileSync(msg, "utf8").endsWith("Receipt-Id: abc12345\n")).toBe(true);
+  });
+
+  test("a CRLF message one character over the rule is refused, the refusal quoting no carriage return", () => {
+    const subject = `feat(floor): ${"y".repeat(38)}`;
+    expect(subject.length).toBe(51);
+    const before = `${subject}\r\n\r\nWhy it changed.\r\n`;
+    const msg = write(tempDir("ai-eng-gates-msg-"), "COMMIT_EDITMSG", before);
+    const result = commitMsg(msg, "abc12345");
+    expect(result.ok).toBe(false);
+    expect(result.lines).toEqual([
+      `the message has a 51-character subject and the rule allows 50: "${subject}"`,
+      "Keep the subject to 50 characters or fewer, with the detail in the body",
+    ]);
+    expect(result.lines.some((line) => line.includes("\r"))).toBe(false);
+    expect(readFileSync(msg, "utf8")).toBe(before);
+  });
+
   test("an already-trailered message is not rewritten — prove it with a read-only file", () => {
     const before = "fix: keep the trailer\n\nReceipt-Id: deadbeef\n";
     const msg = write(tempDir("ai-eng-gates-msg-"), "COMMIT_EDITMSG", before);
