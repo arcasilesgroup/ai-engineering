@@ -54,9 +54,9 @@ function hashNames(hash: string): string[] {
 
 /**
  * Broken links: a same-origin page link whose target does not answer (an HTTP 4xx or 5xx,
- * a file that is not on disk, or no answer at all), and a fragment no element on the page
- * carries. Another origin is never fetched — the floor measures the pages it was given,
- * and nothing else.
+ * except a protected 401 or 403, a file that is not on disk, or no answer at all), and a
+ * fragment no element on the page carries. Another origin is never fetched — the floor
+ * measures the pages it was given, and nothing else.
  */
 export function linkFindings(
   data: LayoutData,
@@ -85,7 +85,7 @@ export function linkFindings(
       });
       continue;
     }
-    if (typeof answer === "number" && answer >= 400) {
+    if (typeof answer === "number" && answer >= 400 && answer !== 401 && answer !== 403) {
       findings.push({
         check: "links",
         page: where.page,

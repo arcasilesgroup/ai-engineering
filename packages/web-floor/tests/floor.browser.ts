@@ -775,6 +775,42 @@ describe("the command line", () => {
     }
   }, 60_000);
 
+  test("link probes are anonymous, and a protected 401 counts as existing", async () => {
+    const probes: { path: string; cookie: string }[] = [];
+    const page = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>App</title></head><body><main id="top"><h1>App</h1><a href="/logout">Sign out</a><a href="/private">Private</a></main></body></html>`;
+    const server = Bun.serve({
+      port: 0,
+      fetch(request) {
+        const url = new URL(request.url);
+        const cookie = request.headers.get("cookie") ?? "";
+        probes.push({ path: url.pathname, cookie });
+        if (url.pathname === "/app" && !cookie.includes("session=ok")) return new Response("unauthorized", { status: 401 });
+        if (url.pathname === "/private") return new Response("unauthorized", { status: 401 });
+        return new Response(page, { headers: { "content-type": "text/html" } });
+      },
+    });
+    const one = mkdtempSync(join(tmpdir(), "web-floor-auth-"));
+    try {
+      writeFileSync(
+        join(one, "state.json"),
+        JSON.stringify({ cookies: [{ name: "session", value: "ok", domain: "127.0.0.1", path: "/" }], origins: [] }),
+      );
+      writeFileSync(
+        join(one, "web-floor.config.json"),
+        JSON.stringify({ base: `http://127.0.0.1:${server.port}/`, routes: ["/app"], widths: [390], storageState: "state.json" }),
+      );
+      const run = await cliAsync(one, "--checks", "links");
+      expect(run.status, run.stderr).toBe(0);
+      const logout = probes.filter((probe) => probe.path === "/logout");
+      expect(logout.length).toBeGreaterThan(0);
+      expect(logout.every((probe) => !probe.cookie.includes("session=ok"))).toBe(true);
+      expect(probes.find((probe) => probe.path === "/app")?.cookie).toContain("session=ok");
+    } finally {
+      rmSync(one, { recursive: true, force: true });
+      await server.stop(true);
+    }
+  }, 60_000);
+
   test("a config whose storageState is not a path is refused, naming the file", () => {
     const one = mkdtempSync(join(tmpdir(), "web-floor-config-"));
     try {

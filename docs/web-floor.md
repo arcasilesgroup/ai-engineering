@@ -21,7 +21,9 @@ flag overrides only the field it names: its storage state always applies, its ba
 route list when no target is named, and its widths unless `--widths` is given. The engine never
 logs in and never stores credentials: the storage state holds the session cookies a signed-in
 browser would carry, so it must be gitignored and never committed — `ai-eng doctor` warns when
-it is tracked.
+it is tracked. The link check probes from its own anonymous context: it never carries that
+session, so a link such as `/logout` cannot act as the reader, and a protected link answering
+401 or 403 counts as existing.
 
 ## What it is not
 

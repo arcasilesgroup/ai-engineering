@@ -73,8 +73,10 @@ scroll and so hides from the sideways check.
 
 **links** — every same-origin page link, asked for the answer it gives (an HTTP 4xx or 5xx,
 a missing file and no answer at all are findings), plus a fragment on the page being measured,
-resolved against that page's ids. Another origin is never fetched: the floor measures what it
-was given, and an external link is not its business.
+resolved against that page's ids. The probe is anonymous: it never carries the signed-in
+session, so a link such as `/logout` cannot act as the reader, and a protected link answering
+401 or 403 counts as existing. Another origin is never fetched: the floor measures what it was
+given, and an external link is not its business.
 
 **tokens** — the colours the page declares, when `--tokens` names a DTCG 2025.10 file. The
 pass is off without one; with one, every colour the page paints that the file does not define
