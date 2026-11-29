@@ -3,6 +3,7 @@ import { isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { resolveContext } from "../git/context.ts";
 import { canonicalize } from "../git/worktree.ts";
 import { isolatedGit } from "../git/run.ts";
+import { isCaseInsensitive } from "../shared-project-fs.ts";
 
 export type CheckpointPhase =
   | "awaiting-plan-approval"
@@ -373,51 +374,39 @@ function readTaskMarkers(task: string): TaskMarkers {
   return { parallel, dependsOn, unread: TAG_LIKE.exec(rest)?.[0] ?? null, empty };
 }
 
-/** A declared file as the repository-relative posix form the overlap check compares, or null
- *  when it does not name one. */
-function comparableFile(path: string): string | null {
-  const normalized = posix.normalize(path);
-  if (isAbsolute(path) || normalized === "." || normalized === ".." || normalized.startsWith("../")) {
+/** A declared file as the repository-relative form the overlap check compares — `/`
+ *  separators, and case folded where the filesystem folds it — or null when it names no file
+ *  inside the repository. */
+function comparableFile(path: string, caseInsensitive: boolean): string | null {
+  const slashed = path.replace(/\\/g, "/");
+  const normalized = posix.normalize(slashed);
+  if (isAbsolute(path) || posix.isAbsolute(slashed) || normalized === "." || normalized === ".." ||
+    normalized.startsWith("../")) {
     return null;
   }
-  return normalized.endsWith("/") ? normalized.slice(0, -1) : normalized;
+  const trimmed = normalized.endsWith("/") ? normalized.slice(0, -1) : normalized;
+  return caseInsensitive ? trimmed.toLowerCase() : trimmed;
 }
 
-/** Tasks whose dependency edges revisit a checkpoint already on the current path. */
-function cyclesInDependencies(edges: Map<number, number[]>, ids: number[]): string[] {
-  const problems: string[] = [];
-  const finished = new Set<number>();
-  const reported = new Set<string>();
-  const walk = (id: number, path: number[]): void => {
-    if (finished.has(id)) return;
-    const start = path.indexOf(id);
-    if (start !== -1) {
-      const cycle = [...path.slice(start), id];
-      const key = [...new Set(cycle)].sort((left, right) => left - right).join(",");
-      if (!reported.has(key)) {
-        reported.add(key);
-        problems.push(`checkpoints ${cycle.join(", ")} form a dependency cycle`);
-      }
-      return;
-    }
-    for (const next of edges.get(id) ?? []) walk(next, [...path, id]);
-    finished.add(id);
-  };
-  for (const id of ids) walk(id, []);
-  return problems;
+/** The wording for two declared paths that meet: the same file, or a declared directory and a
+ *  file inside it. Null when they are apart. */
+function fileOverlap(left: string, right: string): string | null {
+  if (left === right) return left;
+  if (left.startsWith(`${right}/`)) return `${right} and ${left}`;
+  if (right.startsWith(`${left}/`)) return `${left} and ${right}`;
+  return null;
 }
 
 /** What the tasks' own tags claim, read against the plan they sit in — because a tag is an
  *  assertion and the plan is the reality: a tag the plan does not read, a `[P]` checkpoint that
  *  shares a file with another `[P]` one or names no file inside the repository, a `[P]` checkpoint
- *  that also waits on something, a dependency on an id the plan does not have, and a cycle. An
- *  empty list means every tag holds. */
-export function taskMarkerProblems(checkpoint: Checkpoint): string[] {
+ *  that also waits on something, and a dependency on a checkpoint the plan does not have or that
+ *  does not run before this one. An empty list means every tag holds. */
+export function taskMarkerProblems(checkpoint: Checkpoint, repoPath: string): string[] {
+  const caseInsensitive = isCaseInsensitive(repoPath);
   const items = checkpoint.checkpoints;
-  const ids = items.map((item) => item.id);
-  const known = new Set(ids);
+  const known = new Set(items.map((item) => item.id));
   const problems: string[] = [];
-  const edges = new Map<number, number[]>();
   const parallel = new Set<number>();
   // What a checkpoint waits for, as written, from tasks that are not themselves [P].
   const waits = new Map<number, string[]>();
@@ -445,8 +434,8 @@ export function taskMarkerProblems(checkpoint: Checkpoint): string[] {
           problems.push(`${where} depends-on ${declared}, its own checkpoint`);
         } else if (!known.has(id)) {
           problems.push(`${where} depends-on ${declared}, which is not a checkpoint in this plan`);
-        } else {
-          edges.set(item.id, [...(edges.get(item.id) ?? []), id]);
+        } else if (id > item.id) {
+          problems.push(`${where} depends-on ${declared}, but checkpoints run in order, so CP${item.id} cannot wait for a later one`);
         }
       }
     }
@@ -455,14 +444,13 @@ export function taskMarkerProblems(checkpoint: Checkpoint): string[] {
     if (!parallel.has(id)) continue;
     problems.push(`CP${id} declares a [P] task and ${declared.join(", ")}, but a checkpoint that runs in parallel waits on nothing`);
   }
-  problems.push(...cyclesInDependencies(edges, ids));
   const evidence = new Map<number, Set<string>>();
   for (const item of items) {
     if (!parallel.has(item.id)) continue;
     const files = new Set<string>();
     const rejected: string[] = [];
     for (const path of item.files ?? []) {
-      const comparable = comparableFile(path);
+      const comparable = comparableFile(path, caseInsensitive);
       if (comparable === null) rejected.push(path);
       else files.add(comparable);
     }
@@ -482,7 +470,8 @@ export function taskMarkerProblems(checkpoint: Checkpoint): string[] {
     for (const second of items.slice(index + 1)) {
       const theirFiles = evidence.get(second.id);
       if (theirFiles === undefined) continue;
-      const shared = [...firstFiles].filter((path) => theirFiles.has(path));
+      const shared = [...new Set([...firstFiles].flatMap((left) =>
+        [...theirFiles].map((right) => fileOverlap(left, right)).filter((overlap): overlap is string => overlap !== null)))];
       if (shared.length === 0) continue;
       problems.push(`CP${first.id} and CP${second.id} both declare a [P] task and share ${shared.join(", ")}, so they cannot run in parallel`);
     }

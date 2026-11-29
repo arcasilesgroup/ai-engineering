@@ -7,7 +7,7 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -342,6 +342,53 @@ describe("task markers are checked against the plan, not believed", () => {
     expect(result.stderr).toContain("CP1 and CP2 both declare a [P] task and share src/lexer.ts");
   });
 
+  test("the same file written with a backslash or a directory is still the same file", () => {
+    const fixture = createFixture("parallel-slash-and-directory");
+    const slashed = marked(
+      fixture,
+      { tasks: ["[P] add the discount"], files: ["src\\pricing.ts"] },
+      { tasks: ["[P] add the display"], files: ["src/pricing.ts"] },
+    );
+    seed(fixture, text(slashed));
+
+    const backslash = writeCheckpoint(fixture, text(slashed));
+
+    expect(backslash.status).toBe(2);
+    expect(backslash.stderr).toContain("CP1 and CP2 both declare a [P] task and share src/pricing.ts");
+
+    const directory = marked(
+      fixture,
+      { tasks: ["[P] add the discount"], files: ["src/pricing"] },
+      { tasks: ["[P] add the display"], files: ["src/pricing/display.ts"] },
+    );
+
+    const nested = writeCheckpoint(fixture, text(directory));
+
+    expect(nested.status).toBe(2);
+    expect(nested.stderr).toContain("share src/pricing and src/pricing/display.ts");
+  });
+
+  test("a file differs by case only where the filesystem folds it", () => {
+    const fixture = createFixture("parallel-case-fold");
+    writeArtifacts(fixture, "src/pricing.ts");
+    const folds = existsSync(join(fixture.repo, "src", "PRICING.TS"));
+    const plan = marked(
+      fixture,
+      { tasks: ["[P] add the discount"], files: ["src/pricing.ts"] },
+      { tasks: ["[P] add the display"], files: ["src/PRICING.TS"] },
+    );
+    seed(fixture, text(plan));
+
+    const result = writeCheckpoint(fixture, text(plan));
+
+    if (!folds) {
+      expect(result.status).toBe(0);
+      return;
+    }
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("share src/pricing.ts");
+  });
+
   test("a files entry outside the repository is accepted until a [P] task rests on it", () => {
     const fixture = createFixture("parallel-file-outside");
     const untagged = marked(fixture, { tasks: ["add the lexer"], files: ["/Users/someone/src/lexer.ts", "./src/lexer.ts"] });
@@ -457,20 +504,25 @@ describe("task markers are checked against the plan, not believed", () => {
     expect(accepted.status).toBe(0);
   });
 
-  test("a dependency cycle, and a task that waits on its own checkpoint, are refused", () => {
-    const fixture = createFixture("dependency-cycle");
+  test("a dependency on a later checkpoint is refused without any cycle", () => {
+    const fixture = createFixture("forward-dependency");
     const plan = marked(
       fixture,
       { tasks: ["add the lexer"], files: ["src/lexer.ts"] },
       { tasks: ["[depends-on: 3] add the parser"], files: ["src/parser.ts"] },
-      { tasks: ["[depends-on: 2] wire the parser"], files: ["src/app.ts"] },
+      { tasks: ["add the app"], files: ["src/app.ts"] },
     );
     seed(fixture, text(plan));
 
-    const cycle = writeCheckpoint(fixture, text(plan));
-    expect(cycle.status).toBe(2);
-    expect(cycle.stderr).toContain("checkpoints 2, 3, 2 form a dependency cycle");
+    const result = writeCheckpoint(fixture, text(plan));
 
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("CP2 task 1 depends-on 3, but checkpoints run in order, so CP2 cannot wait for a later one");
+    expect(result.stderr).not.toContain("dependency cycle");
+  });
+
+  test("a task that waits on its own checkpoint is refused", () => {
+    const fixture = createFixture("dependency-self");
     seed(fixture, text(marked(fixture, { tasks: ["add the lexer"], files: ["src/lexer.ts"] })));
     const own = marked(
       fixture,

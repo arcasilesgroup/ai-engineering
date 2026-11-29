@@ -4,8 +4,22 @@
 // assets so the chain bundle can import it.
 
 import { createHash } from "node:crypto";
-import { closeSync, constants, fstatSync, ftruncateSync, lstatSync, openSync, readFileSync, readSync, realpathSync, rmdirSync, unlinkSync, writeSync, type BigIntStats } from "node:fs";
+import { closeSync, constants, fstatSync, ftruncateSync, lstatSync, openSync, readFileSync, readSync, realpathSync, rmdirSync, statSync, unlinkSync, writeSync, type BigIntStats } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+
+/** True when the filesystem holding `path` ignores case (macOS and Windows defaults):
+ *  the same folder answers under the case-swapped name. */
+export function isCaseInsensitive(path: string): boolean {
+  const swapped = path.replace(/[a-z]/gi, (letter) => (letter === letter.toLowerCase() ? letter.toUpperCase() : letter.toLowerCase()));
+  if (swapped === path) return false;
+  try {
+    const named = statSync(path, { bigint: true });
+    const other = statSync(swapped, { bigint: true });
+    return named.dev === other.dev && named.ino === other.ino;
+  } catch {
+    return false;
+  }
+}
 
 export function safeProjectPath(root: string, rel: string): string | null {
   let canonicalRoot: string;
