@@ -1,7 +1,9 @@
 // Root-bound file operations, shared by the canon sweep, carrier cleanup, uninstall and
 // receipt retention: a file is read, rewritten or removed only through its checked parent,
-// and only while it is still the exact file that was read (LEARNINGS R38). Kept free of the embedded
-// assets so the chain bundle can import it.
+// and only while it is still the exact file that was read (LEARNINGS R38). It also answers
+// whether the filesystem folds case, so the checkpoint path guard and the plan's [P] file
+// overlap check fold it the same way. Kept free of the embedded assets so the chain bundle
+// can import it.
 
 import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, ftruncateSync, lstatSync, openSync, readFileSync, readSync, realpathSync, rmdirSync, statSync, unlinkSync, writeSync, type BigIntStats } from "node:fs";
