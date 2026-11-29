@@ -1,7 +1,9 @@
 /**
  * A plan declares the artifacts of each phase, and ready-to-merge needs every one of them in
- * the working tree. These run through the public CLI, `ai-eng chain PreToolUse`, because that
- * is the path a real checkpoint write takes: the refusal a person reads is the guard's own.
+ * the working tree. Its tasks may also carry `[P]` and `[depends-on: …]` tags, which the plan
+ * itself has to hold up: a shared file or a dependency that cannot be satisfied is refused.
+ * These run through the public CLI, `ai-eng chain PreToolUse`, because that is the path a real
+ * checkpoint write takes: the refusal a person reads is the guard's own.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
@@ -265,5 +267,131 @@ describe("a checkpoint written before plans declared artifacts finishes under th
 
     expect(result.stderr).not.toContain("plan artifacts");
     expect(result.status).toBe(0);
+  });
+});
+
+type PlanTask = { tasks: string[]; files: string[] };
+
+/** A plan of two or three pending checkpoints, each with its own tasks and files. */
+function marked(fixture: Fixture, ...items: PlanTask[]): Json {
+  const checkpoints = items.map((item, index) => {
+    const built = checkpointJson(fixture, "implementation", "not-started").checkpoints as Json[];
+    const first = built[0] ?? {};
+    return {
+      ...first,
+      id: index + 1,
+      title: `Checkpoint ${index + 1}`,
+      tasks: item.tasks,
+      files: item.files,
+      status: "pending",
+      changed_files: [],
+      gates: {
+        behavior: { status: "pending", attempts: 0, findings: [] },
+        ui: { status: "n/a", attempts: 0, findings: [] },
+        review: { status: "pending", attempts: 0, findings: [] },
+      },
+    };
+  });
+  return checkpointJson(fixture, "implementation", "not-started", { schema: 2, plan: PLAN, checkpoints });
+}
+
+describe("task markers are checked against the plan, not believed", () => {
+  test("two [P] checkpoints that name the same file are refused", () => {
+    const fixture = createFixture("parallel-shared-file");
+    const plan = marked(
+      fixture,
+      { tasks: ["[P] add the lexer"], files: ["src/lexer.ts"] },
+      { tasks: ["[P] add the parser"], files: ["src/lexer.ts", "src/parser.ts"] },
+    );
+    seed(fixture, text(plan));
+
+    const result = writeCheckpoint(fixture, text(plan));
+
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("CP1 and CP2 both declare a [P] task and share src/lexer.ts");
+    expect(result.stderr).toContain("cannot run in parallel");
+  });
+
+  test("the same tags pass once the parallel tasks touch different files", () => {
+    const fixture = createFixture("parallel-apart");
+    const plan = marked(
+      fixture,
+      { tasks: ["[P] add the lexer"], files: ["src/lexer.ts"] },
+      { tasks: ["[P] add the parser"], files: ["src/parser.ts"] },
+    );
+    seed(fixture, text(plan));
+
+    const result = writeCheckpoint(fixture, text(plan));
+
+    expect(result.stderr).not.toContain("plan task markers");
+    expect(result.status).toBe(0);
+  });
+
+  test("a task marked [P] that also waits on a checkpoint is refused", () => {
+    const fixture = createFixture("parallel-with-dependency");
+    const plan = marked(
+      fixture,
+      { tasks: ["add the lexer"], files: ["src/lexer.ts"] },
+      { tasks: ["[P] add the parser", "[depends-on: 1] wire the parser"], files: ["src/parser.ts"] },
+    );
+    seed(fixture, text(plan));
+
+    const result = writeCheckpoint(fixture, text(plan));
+
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("CP2 declares a [P] task and task 2 depends-on 1, but a checkpoint that runs in parallel waits on nothing");
+  });
+
+  test("a dependency on a checkpoint the plan does not have is refused, and a real one is accepted", () => {
+    const fixture = createFixture("unknown-dependency");
+    const written = { tasks: ["add the lexer"], files: ["src/lexer.ts"] };
+    const wired = { tasks: ["[depends-on: 1] wire the lexer"], files: ["src/app.ts"] };
+
+    const unknown = marked(fixture, written, { ...wired, tasks: ["[depends-on: 7] wire the lexer"] });
+    seed(fixture, text(marked(fixture, written, wired)));
+    const refusedWrite = writeCheckpoint(fixture, text(unknown));
+    expect(refusedWrite.status).toBe(2);
+    expect(refusedWrite.stderr).toContain("CP2 task 1 depends-on 7, which is not a checkpoint in this plan");
+
+    const accepted = writeCheckpoint(fixture, text(marked(fixture, written, wired)));
+    expect(accepted.status).toBe(0);
+  });
+
+  test("a dependency cycle, and a task that waits on its own checkpoint, are refused", () => {
+    const fixture = createFixture("dependency-cycle");
+    const plan = marked(
+      fixture,
+      { tasks: ["add the lexer"], files: ["src/lexer.ts"] },
+      { tasks: ["[depends-on: 3] add the parser"], files: ["src/parser.ts"] },
+      { tasks: ["[depends-on: 2] wire the parser"], files: ["src/app.ts"] },
+    );
+    seed(fixture, text(plan));
+
+    const cycle = writeCheckpoint(fixture, text(plan));
+    expect(cycle.status).toBe(2);
+    expect(cycle.stderr).toContain("checkpoints 2, 3, 2 form a dependency cycle");
+
+    seed(fixture, text(marked(fixture, { tasks: ["add the lexer"], files: ["src/lexer.ts"] })));
+    const own = marked(
+      fixture,
+      { tasks: ["[depends-on: 1] add the lexer"], files: ["src/lexer.ts"] },
+    );
+    const self = writeCheckpoint(fixture, text(own));
+    expect(self.status).toBe(2);
+    expect(self.stderr).toContain("CP1 task 1 depends-on 1, its own checkpoint");
+  });
+
+  test("an id that is not a number is refused instead of read as text", () => {
+    const fixture = createFixture("malformed-dependency");
+    const plan = marked(
+      fixture,
+      { tasks: ["[depends-on: first] add the lexer"], files: ["src/lexer.ts"] },
+    );
+    seed(fixture, text(marked(fixture, { tasks: ["add the lexer"], files: ["src/lexer.ts"] })));
+
+    const result = writeCheckpoint(fixture, text(plan));
+
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("CP1 task 1 depends-on first, which is not a checkpoint id");
   });
 });

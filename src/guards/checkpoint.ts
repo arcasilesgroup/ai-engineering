@@ -27,6 +27,7 @@ import {
   parseCheckpoint,
   readCheckpoint,
   readCheckpointText,
+  taskMarkerProblems,
   type Checkpoint,
   type CheckpointContext,
   type CheckpointItem,
@@ -383,6 +384,14 @@ function planArtifactError(
   return deny(`Checkpoint ${next.slug}`, gate, `cannot be ready-to-merge: the plan declares ${missing.join(", ")}, which ${missing.length === 1 ? "is" : "are"} not in the working tree`, "create the missing files, or return to implementation");
 }
 
+/** A `[P]` or `depends-on` tag is the writer's claim about the plan; the check holds it against
+ *  the plan's own checkpoints, so an impossible tag is refused instead of believed. */
+function planTaskMarkerError(next: Checkpoint): CheckpointGuardResult | undefined {
+  const problems = taskMarkerProblems(next);
+  if (problems.length === 0) return undefined;
+  return deny(`Checkpoint ${next.slug}`, "plan task markers", `are impossible in this plan: ${problems.join("; ")}`, "drop the impossible tag, or change the plan to match it: [P] tasks touch different files and wait on nothing, and depends-on names checkpoints that exist without forming a cycle");
+}
+
 function checkPlanWrite(payload: Payload, repoRoot: string): CheckpointGuardResult {
   const filePath = writtenPath(payload.tool_input);
   const target = checkpointTarget(repoRoot, filePath);
@@ -444,6 +453,8 @@ function checkPlanWrite(payload: Payload, repoRoot: string): CheckpointGuardResu
 
   const artifactError = planArtifactError(previous, next, context.repoPath);
   if (artifactError !== undefined) return artifactError;
+  const markerError = planTaskMarkerError(next);
+  if (markerError !== undefined) return markerError;
 
   if (previous === null) {
     return checkFirstPlan(context.repoPath, next) ?? { deny: false };

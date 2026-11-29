@@ -333,6 +333,114 @@ export function missingPlanArtifacts(checkpoint: Checkpoint, repoPath: string): 
   return [...new Set(declared)].filter((path) => !existsSync(resolve(repoPath, path)));
 }
 
+/** The two tags a task may open with: `[P]` (it can run in parallel: other files, no
+ *  dependency) and `[depends-on: 2,3]` (it waits for those checkpoints). */
+const PARALLEL_TAG = /^\s*\[P\]\s*/;
+const DEPENDS_ON_TAG = /^\s*\[depends-on:\s*([^\]]*)\]\s*/i;
+
+interface TaskMarkers {
+  parallel: boolean;
+  /** The ids as written, so a malformed one is quoted back unchanged. */
+  dependsOn: string[];
+}
+
+function readTaskMarkers(task: string): TaskMarkers {
+  let rest = task;
+  let parallel = false;
+  const dependsOn: string[] = [];
+  for (;;) {
+    const parallelTag = PARALLEL_TAG.exec(rest);
+    if (parallelTag !== null) {
+      parallel = true;
+      rest = rest.slice(parallelTag[0].length);
+      continue;
+    }
+    const dependsOnTag = DEPENDS_ON_TAG.exec(rest);
+    if (dependsOnTag === null) return { parallel, dependsOn };
+    dependsOn.push(...(dependsOnTag[1] ?? "").split(/[,\s]+/).filter((id) => id !== ""));
+    rest = rest.slice(dependsOnTag[0].length);
+  }
+}
+
+/** Tasks whose dependency edges revisit a checkpoint already on the current path. */
+function cyclesInDependencies(edges: Map<number, number[]>, ids: number[]): string[] {
+  const problems: string[] = [];
+  const finished = new Set<number>();
+  const reported = new Set<string>();
+  const walk = (id: number, path: number[]): void => {
+    if (finished.has(id)) return;
+    const start = path.indexOf(id);
+    if (start !== -1) {
+      const cycle = [...path.slice(start), id];
+      const key = [...new Set(cycle)].sort((left, right) => left - right).join(",");
+      if (!reported.has(key)) {
+        reported.add(key);
+        problems.push(`checkpoints ${cycle.join(", ")} form a dependency cycle`);
+      }
+      return;
+    }
+    for (const next of edges.get(id) ?? []) walk(next, [...path, id]);
+    finished.add(id);
+  };
+  for (const id of ids) walk(id, []);
+  return problems;
+}
+
+/** What the tasks' own tags claim, read against the plan they sit in — because a tag is an
+ *  assertion and the plan is the reality: a `[P]` checkpoint that shares a file with another
+ *  `[P]` one, a `[P]` checkpoint that also waits on something, a dependency on an id the plan
+ *  does not have, and a cycle. An empty list means every tag holds. */
+export function taskMarkerProblems(checkpoint: Checkpoint): string[] {
+  const items = checkpoint.checkpoints;
+  const ids = items.map((item) => item.id);
+  const known = new Set(ids);
+  const problems: string[] = [];
+  const edges = new Map<number, number[]>();
+  const parallel = new Set<number>();
+  // What a checkpoint waits for, as written, from tasks that are not themselves [P].
+  const waits = new Map<number, string[]>();
+  for (const item of items) {
+    for (const [index, task] of (item.tasks ?? []).entries()) {
+      const where = `CP${item.id} task ${index + 1}`;
+      const markers = readTaskMarkers(task);
+      if (markers.parallel) parallel.add(item.id);
+      for (const declared of markers.dependsOn) {
+        if (markers.parallel) {
+          problems.push(`${where} carries [P] and depends-on ${declared}, but a task that runs in parallel waits on nothing`);
+        } else {
+          waits.set(item.id, [...(waits.get(item.id) ?? []), `task ${index + 1} depends-on ${declared}`]);
+        }
+        const id = Number(declared);
+        if (!/^\d+$/.test(declared)) {
+          problems.push(`${where} depends-on ${declared}, which is not a checkpoint id`);
+        } else if (id === item.id) {
+          problems.push(`${where} depends-on ${declared}, its own checkpoint`);
+        } else if (!known.has(id)) {
+          problems.push(`${where} depends-on ${declared}, which is not a checkpoint in this plan`);
+        } else {
+          edges.set(item.id, [...(edges.get(item.id) ?? []), id]);
+        }
+      }
+    }
+  }
+  for (const [id, declared] of waits) {
+    if (!parallel.has(id)) continue;
+    problems.push(`CP${id} declares a [P] task and ${declared.join(", ")}, but a checkpoint that runs in parallel waits on nothing`);
+  }
+  problems.push(...cyclesInDependencies(edges, ids));
+  for (const [index, first] of items.entries()) {
+    if (!parallel.has(first.id)) continue;
+    for (const second of items.slice(index + 1)) {
+      if (!parallel.has(second.id)) continue;
+      const theirFiles = new Set(second.files ?? []);
+      const shared = [...new Set(first.files ?? [])].filter((path) => theirFiles.has(path));
+      if (shared.length === 0) continue;
+      problems.push(`CP${first.id} and CP${second.id} both declare a [P] task and share ${shared.join(", ")}, so they cannot run in parallel`);
+    }
+  }
+  return problems;
+}
+
 function normalizeCheckpoint(value: unknown, context: CheckpointContext): Checkpoint {
   if (!SLUG_PATTERN.test(context.slug) || /\p{C}/u.test(context.slug)) {
     fail("slug", "context must contain a valid feature slug");

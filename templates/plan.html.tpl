@@ -394,9 +394,9 @@ footer{font-size:12px;letter-spacing:.02em}
   <div class="tbl-wrap">
   <table class="is-stackable">
     <caption>Each step and the gate that closes it</caption>
-    <thead><tr><th scope="col">#</th><th scope="col">Step</th><th scope="col">Closes</th><th scope="col">State</th></tr></thead>
+    <thead><tr><th scope="col">#</th><th scope="col">Step</th><th scope="col">Markers</th><th scope="col">Closes</th><th scope="col">State</th></tr></thead>
     <tbody>
-      <tr><td>1</td><td>…</td><td>G1</td><td>🟡</td></tr>
+      <tr><td>1</td><td>…</td><td><code>[P]</code></td><td>G1</td><td>🟡</td></tr>
     </tbody>
   </table>
   </div>
@@ -405,7 +405,12 @@ footer{font-size:12px;letter-spacing:.02em}
 <section id="s2">
   <h2><span class="num">02</span>Risk &amp; parallelism</h2>
   <div class="card">
-    <p><code>Jobs:</code> marks steps that must never run in parallel (shared files, migrations, lock contention). Risky steps carry their rollback one line below.</p>
+    <p>A task that can run beside another opens with <code>[P]</code>: different files, no dependency. A task that waits opens with <code>[depends-on: 2]</code>, naming the checkpoints it waits for. Risky steps carry their rollback one line below.</p>
+    <pre><code>"tasks": [
+  "[P] add the discount rule to src/pricing.ts",
+  "[depends-on: 1] show the discount on the order page"
+]</code></pre>
+    <p>The checkpoint hook reads both tags and refuses a plan whose tags cannot be true: two <code>[P]</code> checkpoints naming the same file, a <code>[P]</code> checkpoint that also waits, and a <code>depends-on</code> that names a checkpoint the plan does not have or closes a cycle. A tag is a claim; the plan's own <code>files</code> and <code>checkpoints</code> decide.</p>
   </div>
 </section>
 
