@@ -399,10 +399,16 @@ export function receiptsTtlDays(config: Config): number {
 const RECEIPT_NAME = /^(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z)-[A-Za-z0-9_-]+-[0-9a-f]{8}\.json$/;
 const WRAP_LOG_NAME = /^[0-9a-f]{8}\.log$/;
 const stampOf = (ms: number): string => new Date(ms).toISOString().replace(/[:.]/g, "-");
+/** `2026-11-29T10-20-30`: the stamp both a name and a commit's `%ct` agree on, where the
+ *  name carries milliseconds and the commit's time does not. */
+const SECOND_STAMP_CHARS = 19;
 
-/** Every exception that excused a denial since `sinceMs` (the last commit's time; null =
+/** Every exception that excused a denial after `sinceMs` (the last commit's time; null =
  *  every receipt kept), once per key, the latest entry winning: what a commit made now was
- *  made under. A receipt's name carries its stamp, so only the receipts since are opened. */
+ *  made under. A receipt's name carries its stamp, so only the receipts after are opened.
+ *  The window is the second a commit and a receipt both name: a receipt stamped in the last
+ *  commit's own second may come from that commit's excused call (`git commit -n` skips the
+ *  hooks and stamps nothing), so it belongs to it and never travels again. */
 export function overridesUsedSince(dir: string | null, sinceMs: number | null): OverrideUse[] {
   if (dir === null) return [];
   let names: string[];
@@ -411,11 +417,11 @@ export function overridesUsedSince(dir: string | null, sinceMs: number | null): 
   } catch {
     return []; // no receipts yet
   }
-  const since = sinceMs === null ? "" : stampOf(sinceMs);
+  const since = sinceMs === null ? "" : stampOf(sinceMs).slice(0, SECOND_STAMP_CHARS);
   const byKey = new Map<string, OverrideUse>();
   for (const name of names) {
-    const stamp = RECEIPT_NAME.exec(name)?.[1];
-    if (stamp === undefined || stamp < since) continue;
+    const stamp = RECEIPT_NAME.exec(name)?.[1]?.slice(0, SECOND_STAMP_CHARS);
+    if (stamp === undefined || stamp <= since) continue;
     try {
       const receipt = JSON.parse(readFileSync(join(dir, name), "utf8")) as Receipt;
       for (const use of Array.isArray(receipt.override) ? receipt.override : []) {
