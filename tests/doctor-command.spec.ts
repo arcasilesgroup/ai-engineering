@@ -941,7 +941,7 @@ describe("doctor · surface carriers", () => {
     const refuses = "Claude Code refuses the call (the PreToolUse hook sets onFailure: block)";
     const host = "Claude Code 2.1.330 reads it";
     if (process.platform === "win32") {
-      expect(detail(run, "kill test")).toBe(`${refuses} · the Windows line exits 2 when the shim cannot start · ${host}; the kill itself is a live-host follow-up`);
+      expect(detail(run, "kill test")).toBe(`${refuses} · the Windows line answers non-zero when the shim cannot start: 2 under PowerShell, 127 in Git Bash · ${host}; the kill itself is a live-host follow-up`);
       return;
     }
     expect(readFileSync(mark, "utf8")).toBe("started\n");

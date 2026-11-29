@@ -696,14 +696,15 @@ async function checkKillTest(surfaces: string[]): Promise<CheckResult | null> {
       ? "Claude Code refuses the call (the PreToolUse hook sets onFailure: block)"
       : "the PreToolUse hook sets onFailure: block; whether this host blocks a crash on it is not established";
   const status: CheckResult["status"] = isCurrent ? "ok" : "warn";
-  // The hook line is a POSIX shell command; the Windows render is PowerShell, so the kill waits
-  // for a Windows probe. The row then reads the installed line instead: PowerShell answers 0
-  // for a shim that never started unless the line defaults the status before the call.
+  // The hook line is a POSIX shell command, so on Windows the kill waits for a Windows probe
+  // and the row reads the installed line instead. PowerShell answers 0 for a shim that never
+  // started unless the line defaults the status before the call; the same default is inert in
+  // Git Bash, which reports the chain's own 127 there, and both statuses block.
   if (process.platform === "win32") {
     if (!preToolUse.command.includes(EXIT_STATUS_DEFAULT)) {
-      return { name: "kill test", status: "warn", detail: `the Windows line answers 0 when the shim cannot start, so an older settings file lets the call through (onFailure: block ${preToolUse.isBlocking ? "set" : "missing"}) → ${CLAUDE_HOOK_RECOVERY} · ${hostText}; the kill itself is a live-host follow-up` };
+      return { name: "kill test", status: "warn", detail: `the Windows line has no fail-closed status default, so PowerShell answers 0 when the shim cannot start and an older settings file can let the call through (onFailure: block ${preToolUse.isBlocking ? "set" : "missing"}) → ${CLAUDE_HOOK_RECOVERY} · ${hostText}; the kill itself is a live-host follow-up` };
     }
-    return { name: "kill test", status, detail: `${verdict} · the Windows line exits 2 when the shim cannot start · ${hostText}; the kill itself is a live-host follow-up` };
+    return { name: "kill test", status, detail: `${verdict} · the Windows line answers non-zero when the shim cannot start: 2 under PowerShell, 127 in Git Bash · ${hostText}; the kill itself is a live-host follow-up` };
   }
   const killed = await killHook(preToolUse.command);
   if (!killed.isKilled) {
