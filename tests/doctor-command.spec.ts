@@ -2,7 +2,7 @@
 // machine whose branches are different worlds. Each test builds the world its branch
 // needs, runs the real doctorMain against it, and asserts what a caller can observe:
 // the number it returns and the rows it prints. Nothing here reaches inside a check —
-// the row text IS the contract (§14.2).
+// the row text IS the contract.
 //
 // Every sandbox is a mkdtemp(): AI_ENG_HOME points into one, the repo into another,
 // and neither is ever the developer's real home.
@@ -12,9 +12,10 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import { doctorMain } from "../src/commands/doctor.ts";
 import { canonSkills, embeddedTemplate } from "../src/embed.ts";
-import { lockText, sha256 } from "../src/install.ts";
+import { lockText } from "../src/install.ts";
 import * as receiptsModule from "../src/receipts.ts";
 import { carrierDefinition, carrierFiles, carrierPath, machineCarrier, SURFACES, withLauncher } from "../src/surfaces/adapters.ts";
 import { installCanon } from "../src/surfaces/canon-install.ts";
@@ -49,6 +50,9 @@ afterEach(() => {
 
 type Run = { code: number; out: string };
 
+/** The words a reader sees, with the ANSI paint a real terminal would show taken off. */
+const plain = (text: string): string => stripVTControlCharacters(text);
+
 /** doctorMain writes through clack, which writes to process.stdout — so both the
  *  stream and console.log are captured, and the ANSI a real terminal would show is
  *  stripped: the assertion is about the words, not the paint. */
@@ -63,7 +67,7 @@ async function doctor(flags: { gc?: boolean; cwd?: string } = {}): Promise<Run> 
   }) as never);
   try {
     const code = await doctorMain(flags);
-    return { code, out: chunks.join("").replace(/\u001b\[[0-9;]*[A-Za-z]/g, "") };
+    return { code, out: plain(chunks.join("")) };
   } finally {
     stdout.mockRestore();
     log.mockRestore();
@@ -598,8 +602,8 @@ describe("doctor · receipts and overrides", () => {
       chunks.push(`${args.map(String).join(" ")}\n`);
     }) as never);
     try {
-      const code = await doctorMain({ cwd: root });
-      const out = chunks.join("").replace(/\u001b\[[0-9;]*[A-Za-z]/g, "");
+      await doctorMain({ cwd: root });
+      const out = plain(chunks.join(""));
       const canary = out.split("\n").filter((l) => l.includes("CANARY-injected-row"));
       expect(canary.length).toBe(1);
       expect(canary[0]).toContain("receipts ·");
@@ -846,7 +850,7 @@ describe("doctor · surface carriers", () => {
     expect(detail(run, "surface oh-my-pi")).toBe("machine carrier ~/.omp/agent/hooks/pre/ai-eng.ts matches the binary · enforced");
   });
 
-  test("a repo carrier is required for cursor, best-effort for copilot, and absent for zed", async () => {
+  test("a repo carrier is required for cursor, a warning for copilot with two carriers, and absent for zed", async () => {
     const { root } = sandbox('[surfaces]\nenabled = ["cursor", "copilot-cli", "zed"]\n');
     let run = await doctor();
     expect(row(run, "surface cursor")).toContain("✗");

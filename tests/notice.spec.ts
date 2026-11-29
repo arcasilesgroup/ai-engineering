@@ -1,4 +1,4 @@
-// tests/notice.spec.ts — the two version signals (§14.0): a newer ai-eng on the
+// tests/notice.spec.ts — the two version signals: a newer ai-eng on the
 // registry, and a repo installed by an older binary. One registry read a day at most,
 // remembered whether it answered or failed; silence when offline; two ways to switch it
 // off. No test reaches the real registry: each one serves its own answer on a local

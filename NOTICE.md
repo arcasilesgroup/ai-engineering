@@ -1,7 +1,7 @@
-# NOTICE.md — the ONLY truth of attribution (§11.4): author, license SPDX, source
-# URL, integrated version per skill. The frontmatter of each SKILL.md carries no
-# metadata block; upstreams without a license are integrated with attribution here
-# while the license issue (H4) is resolved.
+# NOTICE.md — the only record of attribution: author, license SPDX, source URL and
+# integrated version per skill. Each SKILL.md carries no metadata block; an upstream
+# without a license enters with attribution here. The rights questions this file used
+# to leave open are answered under Resolved rights questions.
 
 Format: skill — source (integrated verbatim) — author — license — URL — redistribution.
 
@@ -21,11 +21,11 @@ Format: skill — source (integrated verbatim) — author — license — URL �
 | ai-visual-recap | visual-recap | ai-engineering | Apache-2.0 | https://github.com/arcasilesgroup/ai-engineering/tree/main/skills/ai-visual-recap | verified |
 | ai-audit-design | installed skill lineage (SKILL.md, scripts/audit.mjs, references/), content supplied by the maintainer | ai-engineering | owner-supplied (rights attested 2026-11-06; no third-party license claimed) | https://github.com/arcasilesgroup/ai-engineering | verified |
 | ai-writing-behavior | writing-agent-behavior (agentbehavior) | Braintrust + Basis | Apache-2.0 | https://github.com/braintrustdata/agentbehavior | verified |
-| ai-agents-md | agents.md convention + published sample layouts | agents.md (OpenAI/Codex et al.) | MIT | https://agents.md/ · https://github.com/agentsmd/agents.md | verified |
+| ai-refresh-project | agents.md convention + published sample layouts (`references/agents-md.md`) | agents.md (OpenAI/Codex et al.) | MIT | https://agents.md/ · https://github.com/agentsmd/agents.md | verified |
 | ai-stress-test | original | ai-engineering | Apache-2.0 | https://github.com/arcasilesgroup/ai-engineering | verified |
 | src/guards/spoken-secret.ts | spoken-secret classifier, agit-secret-guard lineage (content supplied by the maintainer) | ai-engineering | owner-supplied (rights attested 2026-11-06; no third-party license claimed) | https://github.com/arcasilesgroup/ai-engineering | verified |
 
-## The brand (§22)
+## The brand
 
 The visual identity is neither a skill nor bundled content: it is a palette.
 `brand/tokens.json` copies the colour families **verbatim** from
@@ -40,7 +40,7 @@ Circular A, MongoDB Value Serif) are commercial and are not shipped; Archivo sta
 for them, and that substitution is named in the landing site's `DESIGN.md` rather than
 left for a reader to discover.
 
-## Resolved H4 issues (rights held by the maintainer — owner attestation, 2026-11-06)
+## Resolved rights questions (rights held by the maintainer — owner attestation, 2026-11-06)
 - graph-engineering (ai-verify), headstart (ai-architect), ai-audit-design and
   agit-secret-guard (the classifier in `src/guards/spoken-secret.ts`) entered this
   repository as content supplied by the maintainer. On 2026-11-06 the owner attested

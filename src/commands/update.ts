@@ -21,7 +21,7 @@ import { installCanon } from "../surfaces/canon-install.ts";
 import { installMachineCarriers, sweepMovedRepoCarriers } from "../surfaces/carriers-install.ts";
 import { machineStateFile } from "../surfaces/machine-state.ts";
 import { retireNpmPowerShellShim } from "../surfaces/adapters.ts";
-import { runGit } from "../git/run.ts";
+import { isolatedGit } from "../git/run.ts";
 import { updateBinary } from "./update-binary.ts";
 import { installLineRow, planEntries, refuseText } from "./init-shared.ts";
 import { retiredPaths, retiredPlanNote, sweepRetiredAssets } from "./uninstall.ts";
@@ -330,7 +330,7 @@ export async function updateMain(opts: { yes?: boolean; binary?: boolean } = {})
     return 1;
   }
   ui.section("Recorded", [{ mark: "ok", text: `ai-eng.lock · ${Object.keys(lock.assets).length} assets with sha256` }]);
-  const status = runGit(["status", "--porcelain"], { cwd: root });
+  const status = isolatedGit(root, ["status", "--porcelain"]);
   const changesAreVisible = status.status !== 0 || status.stdout.trim().length > 0;
   ui.end(changesAreVisible ? "Review the diff. Next: ai-eng doctor" : "Nothing to commit. Next: ai-eng doctor");
   return 0;

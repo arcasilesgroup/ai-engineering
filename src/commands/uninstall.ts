@@ -7,7 +7,7 @@
 // project's and stays, contract files survive "This project", and "Everything" asks
 // twice.
 
-import { spawnSync } from "node:child_process";
+import { isolatedGit } from "../git/run.ts";
 import { existsSync, readFileSync, unlinkSync, readdirSync, rmSync, lstatSync, rmdirSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { MOVED_REPO_CARRIERS, removeMachineArtifacts, removeMachineCarriers } from "../surfaces/carriers-install.ts";
@@ -482,10 +482,10 @@ export async function uninstallMain(): Promise<number> {
   // Only the local value, and only the path an older release wrote. A global
   // setting stays, a path that merely contains "ai-eng" stays, and a repo with
   // nothing set is not told that something was reverted.
-  const hooksPath = spawnSync("git", ["-C", root, "config", "--local", "--get", "core.hooksPath"], { encoding: "utf8" });
-  const hooksPathValue = (hooksPath.stdout ?? "").trim();
+  const hooksPath = isolatedGit(root, ["config", "--local", "--get", "core.hooksPath"]);
+  const hooksPathValue = hooksPath.stdout.trim();
   if (isLegacyHooksPath(hooksPathValue)) {
-    const unset = spawnSync("git", ["-C", root, "config", "--local", "--unset", "core.hooksPath"], { encoding: "utf8" });
+    const unset = isolatedGit(root, ["config", "--local", "--unset", "core.hooksPath"]);
     if (unset.status === 0) removed.push(ui.fileRow("updated", "core.hooksPath", "reverted to default"));
   }
   sweepProjectSide(root, declared, removed);

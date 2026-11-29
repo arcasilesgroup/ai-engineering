@@ -1,4 +1,4 @@
-// The per-surface wire contract (§10.1): one guard, four denial vocabularies.
+// The per-surface wire contract: one guard, four denial vocabularies.
 // Against each host's documented contract:
 // - Claude Code blocks on exit 2 + stderr;
 // - Codex, Cursor and Copilot read JSON on stdout and expect exit 0 — Cursor
@@ -10,11 +10,11 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { SURFACES, machineCarrier, repoCarrier, carrierFiles, surfaceCanGovern, surfaceEnforcement, withLauncher } from "../src/surfaces/adapters.ts";
+import { SURFACES, machineCarrier, repoCarrier, carrierFiles, surfaceCanGovern, surfaceEnforcement, surfaceHosts, surfaceStanding, withLauncher } from "../src/surfaces/adapters.ts";
 import { removeMachineArtifacts } from "../src/surfaces/carriers-install.ts";
 import { canonSkills, embeddedPath, embeddedTemplate } from "../src/embed.ts";
 import { portableHookText } from "../src/install.ts";
-import { machineBase } from "../src/env.ts";
+import { canonicalSurfaceId, machineBase } from "../src/env.ts";
 import { runChain } from "../src/chain/mod.ts";
 
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
@@ -670,4 +670,30 @@ test("a surface's loop claim carries its measurement", () => {
   // Neither surface exposes a loop hook.
   expect(SURFACES.find((s) => s.id === "pi")?.can.loop).toBe("none");
   expect(SURFACES.find((s) => s.id === "zed")?.can.loop).toBe("none");
+});
+
+test("a host's standing is derived from can.deny and its verified date, never declared", () => {
+  // One taxonomy for every document: the README, docs/configuration.md and doctor read the
+  // standing from here, so no surface carries a label that can disagree with what it does.
+  const offenders: string[] = [];
+  for (const surface of SURFACES) {
+    if ("tier" in surface) offenders.push(`${surface.id}: declares a tier`);
+    if (surface.verified !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(surface.verified)) offenders.push(`${surface.id}: verified is not a date`);
+    if (surfaceEnforcement(surface) === "advisory" && surface.verified !== undefined) offenders.push(`${surface.id}: advisory, yet verified`);
+    // A host the surface serves is a name `--surface` accepts for it.
+    for (const host of surfaceHosts(surface)) if (canonicalSurfaceId(host) !== surface.id) offenders.push(`${surface.id}: host ${host} selects another surface`);
+  }
+  expect(offenders).toEqual([]);
+  expect(Object.fromEntries(SURFACES.map((surface) => [surface.id, surfaceStanding(surface)]))).toEqual({
+    "claude-code": "enforced, verified",
+    "oh-my-pi": "enforced, verified",
+    opencode: "enforced, verified",
+    cursor: "enforced, verified",
+    codex: "enforced, unverified",
+    agy: "advisory",
+    "copilot-cli": "enforced, verified",
+    pi: "enforced, verified",
+    zed: "advisory",
+  });
+  expect(surfaceHosts(SURFACES.find((surface) => surface.id === "copilot-cli")!)).toEqual(["copilot-cli", "copilot-vscode"]);
 });

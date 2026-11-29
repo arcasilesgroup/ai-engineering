@@ -51,7 +51,7 @@ const plain = (text: string): string => stripVTControlCharacters(text);
  *  plus what it returned. */
 async function capture<T>(fn: () => Promise<T> | T): Promise<{ result: T; out: string; raw: string }> {
   const chunks: string[] = [];
-  const original = process.stdout.write;
+  const original = process.stdout.write.bind(process.stdout);
   process.stdout.write = ((chunk: string | Uint8Array): boolean => {
     chunks.push(typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8"));
     return true;
@@ -681,7 +681,7 @@ describe("ui · the frame layer", () => {
   });
 });
 
-describe("the rewrite never turns a governed repo ungoverned (§09.2 regression)", () => {
+describe("the rewrite never turns a governed repo ungoverned (regression)", () => {
   // A second [surfaces] table appended to a file that already had one is not cosmetic:
   // the file stops parsing, declaration() reports the repo undeclared, and the verb whose
   // whole job is the declaration switches governance off at exit 0 — a fail-open.

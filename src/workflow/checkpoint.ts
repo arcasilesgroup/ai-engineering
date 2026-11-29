@@ -2,7 +2,7 @@ import { lstatSync, readFileSync, realpathSync, type Stats } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { resolveContext } from "../git/context.ts";
 import { canonicalize } from "../git/worktree.ts";
-import { runGit } from "../git/run.ts";
+import { isolatedGit } from "../git/run.ts";
 
 export type CheckpointPhase =
   | "awaiting-plan-approval"
@@ -84,10 +84,6 @@ function textList(value: unknown, field: string): value is string[] {
   return true;
 }
 
-function git(context: CheckpointContext, args: string[]) {
-  return runGit(args, { cwd: context.repoPath, isolated: true });
-}
-
 function baseRefName(context: CheckpointContext): string {
   const prefix = "refs/heads/";
   if (!context.baseRef.startsWith(prefix) || context.baseRef.length === prefix.length) {
@@ -104,10 +100,7 @@ function baseCommit(context: CheckpointContext): string {
   } catch (error) {
     fail("base_ref", error instanceof Error ? error.message : String(error));
   }
-  const result = runGit(
-    ["rev-parse", "--verify", `${context.baseRef}^{commit}`],
-    { cwd: root, isolated: true },
-  );
+  const result = isolatedGit(root, ["rev-parse", "--verify", `${context.baseRef}^{commit}`]);
   const commit = result.stdout.trim();
   if (result.status !== 0 || result.stderr.trim() !== "" || !SHA_PATTERN.test(commit)) {
     fail("base_ref", `cannot read ${context.baseRef} as a commit`);
@@ -116,7 +109,7 @@ function baseCommit(context: CheckpointContext): string {
 }
 
 function currentFeatureTip(context: CheckpointContext): string {
-  const branch = git(context, ["symbolic-ref", "--quiet", "HEAD"]);
+  const branch = isolatedGit(context.repoPath, ["symbolic-ref", "--quiet", "HEAD"]);
   const ref = branch.stdout.trim();
   if (
     branch.status !== 0 ||
@@ -126,11 +119,11 @@ function currentFeatureTip(context: CheckpointContext): string {
   ) {
     fail("reviewed_feature", "cannot resolve the current feature branch ref");
   }
-  const validRef = git(context, ["check-ref-format", ref]);
+  const validRef = isolatedGit(context.repoPath, ["check-ref-format", ref]);
   if (validRef.status !== 0 || validRef.stderr.trim() !== "") {
     fail("reviewed_feature", "current feature branch ref is invalid");
   }
-  const tip = git(context, ["rev-parse", "--verify", `${ref}^{commit}`]);
+  const tip = isolatedGit(context.repoPath, ["rev-parse", "--verify", `${ref}^{commit}`]);
   const sha = tip.stdout.trim();
   if (tip.status !== 0 || tip.stderr.trim() !== "" || !SHA_PATTERN.test(sha)) {
     fail("reviewed_feature", `cannot read current feature tip from ${ref}`);
@@ -139,7 +132,7 @@ function currentFeatureTip(context: CheckpointContext): string {
 }
 
 function knownCommit(context: CheckpointContext, sha: string, field: string): void {
-  const result = git(context, ["cat-file", "-e", `${sha}^{commit}`]);
+  const result = isolatedGit(context.repoPath, ["cat-file", "-e", `${sha}^{commit}`]);
   if (result.status !== 0 || result.stderr.trim() !== "") {
     fail(field, `${sha} is not a known commit`);
   }
@@ -151,7 +144,7 @@ function requireAncestor(
   descendant: string,
   field: string,
 ): void {
-  const result = git(context, ["merge-base", "--is-ancestor", ancestor, descendant]);
+  const result = isolatedGit(context.repoPath, ["merge-base", "--is-ancestor", ancestor, descendant]);
   if (result.status !== 0 || result.stderr.trim() !== "") {
     fail(field, `${descendant} is not a descendant of reviewed_base ${ancestor}`);
   }

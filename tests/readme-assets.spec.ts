@@ -4,45 +4,40 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
-  BUTTONS,
-  buttonFile,
-  CARDS,
-  cardFile,
   GUARD_LANES,
   guardCountFor,
-  guardsRefusedAlt,
-  guardsRefusedFile,
-  HEADINGS,
-  headingFile,
-  HERO,
-  heroFile,
-  loadQuickstartFacts,
+  guardLaneLine,
+  MODES,
   OUT_DIR,
-  quickstartPosterAlt,
-  quickstartPosterFile,
-  receiptFilename,
-  receiptsLedgerAlt,
-  receiptsLedgerFile,
+  receiptLine,
   renderedFiles,
   SAMPLE_RECEIPTS,
   SKILL_GROUPS,
-  skillsGridAlt,
-  skillsGridFile,
-  THEMES,
   verifyGuardLane,
 } from "../scripts/readme-assets.ts";
 import { TABLE } from "../src/chain/mod.ts";
 import { DIAGRAM_VARS, FIGURES, figureFile, figureSvg } from "../scripts/readme-figures.ts";
+import type { QuickstartFacts } from "../scripts/quickstart-video.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const README = readFileSync(join(ROOT, "README.md"), "utf8");
 
-const referenced = (): string[] => [...README.matchAll(/(?:src|srcset)="(\.github\/assets\/[^"#]+)/g)].map((match) => match[1] as string);
+const QUICKSTART_FACTS_PATH = join(ROOT, ".github", "assets", "tapes", "quickstart-facts.json");
 
-function altFor(file: string): string {
-  const tag = (README.match(/<img\b[^>]*>/g) ?? []).find((entry) => entry.includes(`src=".github/assets/readme/${file}"`));
+const README_ASSETS = ".github/assets/readme";
+
+const loadQuickstartFacts = (): QuickstartFacts => JSON.parse(readFileSync(QUICKSTART_FACTS_PATH, "utf8")) as QuickstartFacts;
+
+/** Every repo-relative image the README references, dark and light sources alike; remote badges are not files. */
+const referenced = (): string[] =>
+  [...README.matchAll(/(?:src|srcset)="([^"#]+)"/g)]
+    .map((match) => match[1] as string)
+    .filter((path) => !/^[a-z][a-z\d+.-]*:/i.test(path));
+
+function altFor(path: string): string {
+  const tag = (README.match(/<img\b[^>]*>/g) ?? []).find((entry) => entry.includes(`src="${path}"`));
   const alt = tag?.match(/\balt="([^"]*)"/)?.[1];
-  expect(alt, `alt attribute for ${file}`).toBeDefined();
+  expect(alt, `alt attribute for ${path}`).toBeDefined();
   return alt as string;
 }
 
@@ -83,48 +78,70 @@ describe("README images", () => {
   test("every image carries alt text", () => {
     for (const tag of README.match(/<img\b[^>]*>/g) ?? []) expect(tag, tag).toMatch(/\balt="[^"]+"/);
   });
+
+  test("the only images the README carries are the logo and the five figures", () => {
+    const figures = new Set(MODES.flatMap((mode) => FIGURES.map((figure) => `${README_ASSETS}/${figureFile(figure, mode)}`)));
+    for (const path of referenced()) expect(path === "brand/mark.svg" || figures.has(path), `${path} is an image of text`).toBe(true);
+    expect(referenced()).toContain("brand/mark.svg");
+  });
+});
+
+// WCAG 1.4.5 and 1.3.1: on a phone an image of text shrinks to a few pixels and a heading made of an
+// image has no text for GitHub's outline, search or anchors. github.com gives a README a 324px column
+// at a 390px viewport, and every table measured there scrolled sideways.
+describe("README structure is text a phone can read", () => {
+  test("every section heading is a Markdown heading, and each nav label is the heading it jumps to", () => {
+    expect(README).not.toMatch(/<h[2-6]\b/);
+    const sections = [...README.matchAll(/^<a name="([^"]+)"><\/a>\n## (.+)$/gm)].map((match) => [match[1], match[2]]);
+    expect(sections.length).toBeGreaterThanOrEqual(12);
+    const nav = README.split("\n").find((line) => line.startsWith('<sub><a href="#')) ?? "";
+    const links = [...nav.matchAll(/<a href="#([^"]+)">([^<]+)<\/a>/g)].map((match) => [match[1], match[2]]);
+    expect(links).toEqual(sections);
+  });
+
+  test("the README holds no table", () => {
+    expect(README).not.toMatch(/<table\b/i);
+    expect(README).not.toMatch(/^\|.*\|\s*$/m);
+  });
+
+  test("the five guard verdicts are README lines that name the real guard's answer", () => {
+    for (const lane of GUARD_LANES) expect(README.split("\n"), lane.input).toContain(guardLaneLine(lane));
+  });
+
+  test("the stat figures are list text, not headings", () => {
+    for (const stat of ["2,600+ tests in the suite.", "12 false alarms we fixed", "Under 3 ms added to a tool call"]) {
+      expect(README, stat).toContain(`- **${stat}`);
+    }
+    // The host-coverage figure is a list line the registry renders between its own markers; tests/docs-lint.spec.ts owns its values.
+    expect(README, "host coverage").toMatch(/^- \*\*Host coverage\.\*\* <!-- host line 5 -->[^<]+<!-- end of host line 5 -->/m);
+  });
 });
 
 describe("README repeats the assets' words", () => {
-  test("each heading's text is the alt text of its image", () => {
-    for (const heading of HEADINGS) expect(altFor(headingFile(heading.slug, "light"))).toBe(heading.text);
-  });
-
-  test("each button's text is the alt text of its image", () => {
-    for (const button of BUTTONS) expect(altFor(buttonFile(button.slug, "light"))).toBe(button.text);
-  });
-
   test("each figure's alt text, caption and text version are in the README", () => {
     for (const figure of FIGURES) {
-      expect(altFor(figureFile(figure, "light")), `alt of figure ${figure.n}`).toBe(figure.alt);
+      expect(altFor(`${README_ASSETS}/${figureFile(figure, "light")}`), `alt of figure ${figure.n}`).toBe(figure.alt);
       expect(README, `caption of figure ${figure.n}`).toContain(figure.caption.replace(/^Figure (\d)\./, "<b>Figure $1.</b>"));
       expect(README, `text version of figure ${figure.n}`).toContain(`<summary>Text version of figure ${figure.n}</summary>`);
       figure.textVersion.forEach((step, index) => expect(README, `step ${index + 1} of figure ${figure.n}`).toContain(`${index + 1}. ${step}`));
     }
   });
 
-  test("each card's chip, title, bullets and closing line are in its alt text", () => {
-    for (const card of CARDS) {
-      const alt = altFor(cardFile(card.slug, "light"));
-      expect(alt.toLowerCase(), `chip of ${card.slug}`).toContain(card.chip.toLowerCase());
-      expect(alt, `title of ${card.slug}`).toContain(card.title);
-      for (const bullet of card.bullets) expect(alt, `bullet of ${card.slug}`).toContain(bullet.replaceAll("`", ""));
-      expect(alt, `closing of ${card.slug}`).toContain(card.closing);
-    }
+  test("the hero is the mark plus the claim as real text, so the outline and the find bar can read it", () => {
+    const hero = (README.replaceAll(/<!--[\s\S]*?-->/g, "").match(/<h1>([\s\S]*?)<\/h1>/)?.[1] ?? "");
+    expect(hero).toContain('src="brand/mark.svg"');
+    expect(altFor("brand/mark.svg")).toBe("ai-engineering");
+    const claim = hero.replaceAll(/<[^>]*>/g, "").replaceAll(/\s+/g, " ").trim();
+    expect(claim).toBe("Guardrails for the AI coding agents you already run");
   });
 
-  test("the hero's alt text is the wordmark and the claim, word for word", () => {
-    expect(altFor(heroFile("light"))).toBe(`${HERO.wordmark}. ${HERO.claim}`);
-  });
-
-  test("the README has one top-level h1 wrapping the hero and h3 stat cells with no h1 inside table cells", () => {
-    const h1Tags = README.match(/<h1\b[^>]*>/g) ?? [];
+  test("the README has one top-level h1, and it holds the mark and the claim", () => {
+    const rendered = README.replaceAll(/<!--[\s\S]*?-->/g, "");
+    const h1Tags = rendered.match(/<h1\b[^>]*>/g) ?? [];
     expect(h1Tags.length).toBe(1);
-    expect(README).toMatch(/<h1><picture>[\s\S]*?hero-light\.webp/);
-    expect(README).not.toMatch(/<td\b[^>]*>(?:(?!<\/td>)[\s\S])*?<h1\b/i);
-    for (const metric of ["2,600+", "12", "under 3 ms", "7 of 10"]) {
-      expect(README, `stat cell ${metric}`).toContain(`<td align="center"><h3>${metric}</h3>`);
-    }
+    expect(rendered).toMatch(/<h1>\s*<img src="brand\/mark\.svg"[^>]*>/);
+    // The stat figures are list text; an h3 around a number puts it in the outline.
+    expect(rendered).not.toMatch(/<h3\b/i);
   });
 
 /** Minimal ISO BMFF (MP4) box reader so tests verify real video metadata without shelling out. */
@@ -212,7 +229,7 @@ function inspectMp4(buf: Buffer): {
   };
 }
 
-  test("the quickstart walkthrough's poster links to the recording and no autoplaying loop remains", () => {
+  test("the quickstart walkthrough is a text link to the recording, and no autoplaying loop remains", () => {
     // No autoplaying GIF loop remains anywhere in the assets or the README (WCAG 2.2.2).
     const facts = loadQuickstartFacts();
     const assetsDir = join(ROOT, ".github", "assets");
@@ -228,11 +245,9 @@ function inspectMp4(buf: Buffer): {
       expect(existsSync(join(tapesDir, file)), `tapes/${file}`).toBe(true);
     }
 
-    // The dark/light poster is the section's inline figure inside a link to the MP4, so it never
-    // autoplays and a reader opens the recording from the image itself.
-    expect(README).toMatch(/<a href="\.github\/assets\/quickstart\.mp4">\s*<picture>[\s\S]*?quickstart-poster-dark\.webp[\s\S]*?quickstart-poster-light\.webp[\s\S]*?<\/picture>\s*<\/a>/);
-    expect(altFor(quickstartPosterFile("light"))).toBe(quickstartPosterAlt());
-    expect(README).toContain(quickstartPosterFile("dark"));
+    // The walkthrough is a text link to the MP4, so a phone reads the sentence and no poster shrinks it.
+    expect(README).toMatch(/<a href="\.github\/assets\/quickstart\.mp4"><b>Watch the walkthrough<\/b><\/a>/);
+    expect(README).not.toContain("quickstart-poster-");
 
     // Real MP4 metadata: 16:9 H.264, faststart (moov before mdat), silent (no audio track), sensible size, human-paced duration.
     const mp4Bytes = readFileSync(join(assetsDir, "quickstart.mp4"));
@@ -270,43 +285,49 @@ function inspectMp4(buf: Buffer): {
     }
   });
 
-  test("the guards panel matches live no-verify and wrap verdicts and carries its claim in alt text", () => {
+  test("the guard verdicts the README lists quote each guard's own answer and cite their source", () => {
     expect(GUARD_LANES.some((lane) => lane.kind === "bash-deny")).toBe(true);
     expect(GUARD_LANES.some((lane) => lane.kind === "edit-deny")).toBe(true);
     expect(GUARD_LANES.some((lane) => lane.kind === "bash-rewrite" && lane.verdict === "rewrite")).toBe(true);
     for (const lane of GUARD_LANES) {
-      expect(verifyGuardLane(lane).length).toBeGreaterThan(0);
+      const answer = verifyGuardLane(lane);
+      const quoted = lane.reason
+        .replaceAll(/[`"]/g, "")
+        .split("…")
+        .map((piece) => piece.trim())
+        .filter((piece) => piece.length > 0);
+      expect(quoted.length, `quoted answer of ${lane.input}`).toBeGreaterThan(0);
+      let from = 0;
+      for (const piece of quoted) {
+        const at = answer.indexOf(piece, from);
+        expect(at, `${lane.input} quotes "${piece}" after the piece before it`).toBeGreaterThanOrEqual(0);
+        from = at + piece.length;
+      }
     }
-    expect(altFor(guardsRefusedFile("light"))).toBe(guardsRefusedAlt());
-    expect(README).toContain(guardsRefusedFile("dark"));
     expect(README).toContain('href="src/guards/no-verify.ts"');
     expect(README).toContain('href="src/guards/wrap.ts"');
-    expect(README).not.toMatch(/<a\s+href="src\/guards\/(?:no-verify|wrap)\.ts"><picture>/);
-    expect(README).not.toContain("payload-bash-");
-    expect(README).not.toContain("payload-edit-");
   });
 
-  test("the receipts ledger panel matches real receipt filenames and per-tool guard counts, keeps the log-not-proof caveat, and carries its claim in alt text", () => {
+  test("the receipts the README lists are the chain's own guard counts, and the log-not-proof caveat stays", () => {
     expect(SAMPLE_RECEIPTS.length).toBeGreaterThanOrEqual(2);
-    const receiptNamePattern = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z-[A-Za-z0-9_-]+-[0-9a-f]{8}\.json$/;
     for (const receipt of SAMPLE_RECEIPTS) {
-      expect(receiptFilename(receipt), `filename of ${receipt.operation_id}`).toMatch(receiptNamePattern);
       const matching = (TABLE[receipt.event] ?? []).filter((row) => row.matcher.test(receipt.tool)).map((row) => row.name);
       expect(guardCountFor(receipt.event, receipt.tool), `guard count for ${receipt.tool}`).toBe(matching.length);
       expect(receipt.guards.ran).toEqual(matching.slice(0, receipt.guards.ran.length));
+      expect(README.split("\n"), receipt.operation_id).toContain(receiptLine(receipt));
     }
     expect(guardCountFor("PreToolUse", "Edit")).toBe(5);
     expect(guardCountFor("PreToolUse", "Bash")).toBe(9);
-    expect(altFor(receiptsLedgerFile("light"))).toBe(receiptsLedgerAlt());
-    expect(README).toContain(receiptsLedgerFile("dark"));
-    expect(README).not.toMatch(/<a\s+href="src\/receipts\.ts"><picture>/);
-    expect(altFor(receiptsLedgerFile("light")).toLowerCase()).toContain("a receipt is a log, not proof");
+    expect(README).toContain("**Log, not proof.**");
   });
 
-  test("the skills grid names exactly the skills in skills/, once each, and its alt text lists them", () => {
+  test("the skills list names exactly the skills in skills/, once each, in the README's own groups", () => {
     const onDisk = readdirSync(join(ROOT, "skills")).filter((name) => existsSync(join(ROOT, "skills", name, "SKILL.md"))).sort();
     expect(SKILL_GROUPS.flatMap((group) => group.skills).sort()).toEqual(onDisk);
-    expect(altFor(skillsGridFile("light"))).toBe(skillsGridAlt());
+    for (const group of SKILL_GROUPS) {
+      expect(README, group.title).toContain(`**${group.title}**`);
+      for (const skill of group.skills) expect(README, skill).toContain(`\`${skill}\`: `);
+    }
     expect(README).toContain(`${onDisk.length} skills, grouped by job.`);
   });
 
@@ -349,24 +370,4 @@ describe("the figures stay legible in both modes", () => {
     }
   });
 
-  test("hero, heading, button, card and showcase panel text clear their contrast floors", () => {
-    for (const mode of ["dark", "light"] as const) {
-      const theme = THEMES[mode];
-      for (const text of [theme.ink, theme.muted, theme.panelMuted, theme.accent, theme.badText, theme.goodText, theme.warnText]) {
-        expect(contrast(text, theme.field), `${mode} ${text} on field`).toBeGreaterThanOrEqual(4.5);
-        expect(contrast(text, theme.well), `${mode} ${text} on well`).toBeGreaterThanOrEqual(4.5);
-      }
-      for (const text of [theme.ink, theme.muted, theme.badText, theme.goodText, theme.warnText]) {
-        expect(contrast(text, theme.raised), `${mode} ${text} on card`).toBeGreaterThanOrEqual(4.5);
-        expect(contrast(text, theme.termWell), `${mode} ${text} on termWell`).toBeGreaterThanOrEqual(4.5);
-        expect(contrast(text, theme.denyWell), `${mode} ${text} on denyWell`).toBeGreaterThanOrEqual(4.5);
-      }
-      for (const text of [theme.ink, theme.panelMuted, theme.goodText, theme.badText]) {
-        expect(contrast(text, theme.chrome), `${mode} ${text} on chrome`).toBeGreaterThanOrEqual(4.5);
-      }
-      expect(contrast(theme.buttonInk, theme.fill), `${mode} button text on fill`).toBeGreaterThanOrEqual(4.5);
-      expect(contrast(theme.border, theme.field), `${mode} outline button border on field`).toBeGreaterThanOrEqual(3);
-      expect(contrast(theme.warn, theme.field), `${mode} caveat dashed border on field`).toBeGreaterThanOrEqual(3);
-    }
-  });
 });

@@ -10,8 +10,7 @@
 #   bash .github/assets/tapes/quickstart-video.sh
 #
 # Why this video has no 5-second ceiling: WCAG 2.2.2 governs motion that starts on its own.
-# The README embeds a static poster image linking to .github/assets/quickstart.mp4, so nothing
-# autoplays.
+# The README links to .github/assets/quickstart.mp4 as text, so nothing autoplays.
 
 Output raw.mp4
 Output raw.ascii

@@ -4,7 +4,7 @@
 # Records the real local `ai-eng` CLI via quickstart.tape in a throwaway repository, renders the
 # 1920x1080 brand cards, burned-in captions, and non-colour-only highlight overlays from
 # brand/tokens.json, composites them with ffmpeg into a silent 16:9 H.264 MP4, and updates
-# .github/assets/tapes/quickstart-facts.json so the README poster and tests stay pinned to the
+# .github/assets/tapes/quickstart-facts.json so the README and tests stay pinned to the
 # exact numbers from this recording.
 #
 # Usage:
@@ -75,7 +75,7 @@ ffmpeg -y -loglevel error \
   -fflags +bitexact \
   "$OUT_MP4"
 
-# Record the exact muxed duration back into facts JSON so poster & tests match the MP4 to 0.1 s.
+# Record the exact muxed duration back into facts JSON so the README and tests match the MP4 to 0.1 s.
 ACTUAL_DURATION=$(ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "$OUT_MP4")
 bun -e '
 import { readFileSync, writeFileSync } from "node:fs";
@@ -87,5 +87,3 @@ writeFileSync(factsPath!, `${JSON.stringify(facts, null, 2)}\n`, "utf8");
 
 SIZE_BYTES=$(wc -c < "$OUT_MP4" | tr -d ' ')
 echo "ok  .github/assets/quickstart.mp4 (${SIZE_BYTES} bytes, ${ACTUAL_DURATION}s)"
-
-bun "$REPO_ROOT/scripts/readme-assets.ts" quickstart-poster

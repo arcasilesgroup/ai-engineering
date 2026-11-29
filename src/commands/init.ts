@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, writeFileSync, chmodSync } from "node:fs";
-import { spawnSync, execFileSync } from "node:child_process";
+import { isolatedGit, personalGit } from "../git/run.ts";
 import { PassThrough } from "node:stream";
 // `ai-eng init` — one verb, two phases. Outside a repo: phase 1, the
 // machine (canon + mirrors). Inside a repo: both phases — first the canon (missing
@@ -17,7 +17,7 @@ import { installMachineCarriers } from "../surfaces/carriers-install.ts";
 import { SURFACES, surfaceCanGovern, machineCarrier, retireNpmPowerShellShim } from "../surfaces/adapters.ts";
 import { install, buildLock, lockText, parseLock, type PlanEntry } from "../install.ts";
 import { canonDrift, type CanonDrift } from "../embed.ts";
-import { canonicalSurfaceId, home, isCiProvider, CI_PROVIDERS, type CiProvider } from "../env.ts";
+import { canonicalSurfaceId, declaration, home, isCiProvider, isGoverned, repoRoot, CI_PROVIDERS, type CiProvider } from "../env.ts";
 import { planEntries, contractEntries, hasAdapter, advisoryRefusal, installLineRow, SURFACE_PICK_MESSAGE, surfaceOptions, refuseLine, refuseText, AZURE_PORTAL_STEPS, CI_PICK_MESSAGE, ciOptions, isLegacyHooksPath } from "./init-shared.ts";
 import { configMain } from "./config.ts";
 import { updateMain } from "./update.ts";
@@ -42,8 +42,8 @@ type InitFlags = { yes?: boolean; global?: boolean; surface?: string[]; ci?: str
 /** Where the origin remote is hosted — a suggestion for the CI question, never a
  *  decision: a GitHub repository can build on Azure Pipelines and the other way round. */
 function detectedCiProvider(cwd: string): CiProvider {
-  const origin = spawnSync("git", ["-C", cwd, "remote", "get-url", "origin"], { encoding: "utf8" });
-  const url = (origin.stdout ?? "").trim();
+  const origin = isolatedGit(cwd, ["remote", "get-url", "origin"]);
+  const url = origin.stdout.trim();
   return /dev\.azure\.com|visualstudio\.com/.test(url) ? "azure-pipelines" : "github-actions";
 }
 
@@ -98,11 +98,11 @@ function scaffoldProject(surfaces: string[], ci: CiProvider, contract: PlanEntry
   // the one line that fixes it, and a value we set ourselves in an older release is
   // cleaned up because it IS ours. `--local` so an environment or global value is not
   // mistaken for this repo's. A path that merely contains "ai-eng" is still the user's.
-  const hooksPath = spawnSync("git", ["-C", cwd, "config", "--local", "--get", "core.hooksPath"], { encoding: "utf8" });
-  const hooksPathValue = (hooksPath.stdout ?? "").trim();
+  const hooksPath = isolatedGit(cwd, ["config", "--local", "--get", "core.hooksPath"]);
+  const hooksPathValue = hooksPath.stdout.trim();
   if (hooksPathValue.length > 0) {
     if (isLegacyHooksPath(hooksPathValue)) {
-      spawnSync("git", ["-C", cwd, "config", "--local", "--unset", "core.hooksPath"]);
+      isolatedGit(cwd, ["config", "--local", "--unset", "core.hooksPath"]);
       rows.push(ui.fileRow("updated", "core.hooksPath", `unset — was ${hooksPathValue}`));
     } else {
       rows.push({ mark: "warn", text: `core.hooksPath is yours (${hooksPathValue}): git will not read .git/hooks, so the ai-eng floor does not run. Keep it and call \`ai-eng git pre-commit\` from your hook, or unset it.` });
@@ -186,13 +186,14 @@ async function ensureRepo(
       ui.cancelled("Inside a repo, ai-eng init governs it too.");
       return 0;
     }
-    try {
-      execFileSync("git", ["init", "-q"], { cwd });
-      ui.ok("git init -q");
-    } catch {
+    // The declared exception to R8: this run creates the repository, so the person's
+    // init.defaultBranch and init.templateDir are the ones they asked for.
+    const created = personalGit(cwd, ["init", "-q"]);
+    if (created.status !== 0) {
       ui.fail("git init failed — aborting: without a repo there is no floor.");
       return 2;
     }
+    ui.ok("git init -q");
   }
   return null;
 }
@@ -205,6 +206,20 @@ async function reinitHandoff(
 ): Promise<number | null> {
   // ── Phase 2: the repo is governed — idempotent re-init never tramples your work.
   if (existsSync(join(cwd, ".ai-engineering", "config.toml"))) {
+    // --surface naming other hosts than the declared ones is a settings change: it goes
+    // straight to config's surface step — ticked with those hosts, or applied with --yes.
+    // The declaration compared here is this folder's own, and config would write the repo
+    // that governs, so a folder the governing repo does not cover is refused instead.
+    const declared = declaration(cwd);
+    const requested = flags.surface ?? [];
+    if ("surfaces" in declared && requested.length > 0 && !sameSurfaces(requested, declared.surfaces)) {
+      const governing = repoRoot(cwd);
+      if (governing !== null && governing !== cwd) {
+        ui.fail(`--surface is refused here: it would rewrite ${join(governing, ".ai-engineering", "config.toml")}, the declaration of ${governing}, which governs this folder — not ${join(cwd, ".ai-engineering", "config.toml")}, which the gate never reads and you edit by hand.`);
+        return 2;
+      }
+      return configMain({ surfaces: requested, yes: flags.yes === true });
+    }
     // --yes resolves the hand-off question: rewrite ours, never yours. Without
     // it, a non-TTY stdin cancels the select and init exits having installed
     // nothing — the recovery path for a half-uninstalled repo has to exist
@@ -230,8 +245,12 @@ async function reinitHandoff(
   return null;
 }
 
-/** Pick which surfaces govern this project. Detected hosts start ticked; on a first
- *  install --yes takes the list as given (`--surface` included) and skips the prompt.
+function sameSurfaces(left: string[], right: string[]): boolean {
+  return left.length === right.length && left.every((id) => right.includes(id));
+}
+
+/** Pick which surfaces govern this project. The --surface hosts start ticked, else the
+ *  detected ones; --yes takes that list as given and skips the prompt.
  *  A governed repo is handed off in reinitHandoff() and never reaches here. */
 async function pickSurfaces(
   flags: InitFlags,
@@ -245,7 +264,7 @@ async function pickSurfaces(
     const answer = await multiselect({
       message: SURFACE_PICK_MESSAGE,
       options: surfaceOptions().map((s) => ({ value: s.id, label: s.label })),
-      initialValues: detectedSurfaces(cwd),
+      initialValues: flags.surface && flags.surface.length > 0 ? flags.surface : detectedSurfaces(cwd),
       required: true,
       input: input as never,
     });
@@ -258,15 +277,11 @@ async function pickSurfaces(
   return picked.map(canonicalSurfaceId);
 }
 
-/** Pick where the merge gate runs. The origin remote preselects; --ci and --yes skip the prompt. */
-async function pickCi(flags: InitFlags, cwd: string, input: NodeJS.ReadStream | PassThrough): Promise<number | CiProvider> {
-  if (flags.ci !== undefined) {
-    if (isCiProvider(flags.ci)) return flags.ci;
-    ui.fail(`--ci "${flags.ci}" is not a CI provider: use ${CI_PROVIDERS.join(", ")}.`);
-    return 2;
-  }
+/** Pick where the merge gate runs once no --ci was given: the origin remote preselects,
+ *  and --yes takes that suggestion. */
+async function pickCi(yes: boolean, cwd: string, input: NodeJS.ReadStream | PassThrough): Promise<number | CiProvider> {
   const detected = detectedCiProvider(cwd);
-  if (flags.yes === true) return detected;
+  if (yes) return detected;
   const answer = await select({
     message: CI_PICK_MESSAGE,
     options: ciOptions(),
@@ -327,8 +342,8 @@ async function scaffoldAndCarriers(
   if (agents !== undefined && existsSync(agentsPath) && readFileSync(agentsPath, "utf8") !== agents.ours) {
     let overwrite = false;
     if (flags.yes !== true) {
-      const lsFiles = spawnSync("git", ["-C", cwd, "ls-files", "--", "AGENTS.md"], { encoding: "utf8" });
-      const untrackedHint = lsFiles.status === 0 && (lsFiles.stdout ?? "").trim() === "" ? " Not in git: overwriting loses it for good." : "";
+      const lsFiles = isolatedGit(cwd, ["ls-files", "--", "AGENTS.md"]);
+      const untrackedHint = lsFiles.status === 0 && lsFiles.stdout.trim() === "" ? " Not in git: overwriting loses it for good." : "";
       overwrite = await confirmWithInput(`AGENTS.md already exists in this project.${untrackedHint} Overwrite it with the ai-engineering contract file?`, false);
     }
     contract = contract.filter((entry) => entry.path !== "AGENTS.md");
@@ -397,6 +412,29 @@ async function resolvePhase(
 ): Promise<number | { picked: string[]; ci: CiProvider }> {
   const machineExit = resolveMachineSide(flags);
   if (machineExit !== null) return machineExit;
+  // Every flag value is checked before any question, so a typo is refused on every path —
+  // no repo created, no repo files installed — and both the fresh picker and a governed
+  // repo's hand-off see canonical ids, each of them once.
+  if (flags.surface !== undefined && flags.surface.length > 0) {
+    const requested = [...new Set(flags.surface.map(canonicalSurfaceId))];
+    flags = { ...flags, surface: requested };
+    const refused = validateSurfaces(requested);
+    if (refused !== null) return refused;
+  }
+  let requestedCi: CiProvider | undefined;
+  if (flags.ci !== undefined) {
+    if (!isCiProvider(flags.ci)) {
+      ui.fail(`--ci "${flags.ci}" is not a CI provider: use ${CI_PROVIDERS.join(", ")}.`);
+      return 2;
+    }
+    requestedCi = flags.ci;
+  }
+  // --ci writes the CI template on a first install and never on a re-init, so on a repo
+  // that is already governed it is refused rather than accepted and dropped.
+  if (requestedCi !== undefined && isGoverned(cwd)) {
+    ui.fail(`--ci is not applied on a repo that is already governed — change the provider with \`ai-eng config --ci <provider>\` (${CI_PROVIDERS.join(", ")}).`);
+    return 2;
+  }
   const repoCode = await ensureRepo(flags, inRepo, cwd, confirmWithInput);
   if (repoCode !== null) return repoCode;
   const handoff = await reinitHandoff(flags, cwd, input);
@@ -405,7 +443,7 @@ async function resolvePhase(
   if (typeof pickedResult === "number") return pickedResult;
   const invalid = validateSurfaces(pickedResult);
   if (invalid !== null) return invalid;
-  const ci = await pickCi(flags, cwd, input);
+  const ci = requestedCi !== undefined ? requestedCi : await pickCi(flags.yes === true, cwd, input);
   if (typeof ci === "number") return ci;
   return { picked: pickedResult, ci };
 }
