@@ -682,16 +682,19 @@ async function checkKillTest(surfaces: string[]): Promise<CheckResult | null> {
       : `the ai-eng PreToolUse hook is missing from ~/${machine.path}, so every tool call goes unguarded`;
     return { name: "kill test", status: "warn", detail: `${state} → ${CLAUDE_HOOK_RECOVERY}` };
   }
-  const verdict = preToolUse.isBlocking
-    ? "Claude Code refuses the call (the PreToolUse hook sets onFailure: block)"
-    : `Claude Code lets the call through (an older settings file: the PreToolUse hook has no onFailure: block) → ${CLAUDE_HOOK_RECOVERY}`;
   const hostVersion = claudeHostVersion();
+  const isHostCurrent = hostVersion !== null && compareVersions(hostVersion, CLAUDE_ONFAILURE_VERSION) >= 0;
   const hostText = hostVersion === null
     ? "this host's Claude Code version could not be read, and a crash blocks on 2.1.295 and later only → update Claude Code, then run ai-eng doctor"
-    : compareVersions(hostVersion, CLAUDE_ONFAILURE_VERSION) >= 0
+    : isHostCurrent
       ? `Claude Code ${hostVersion} reads it`
       : `Claude Code ${hostVersion} predates 2.1.295, the first release that blocks on a crash → update Claude Code`;
-  const isCurrent = preToolUse.isBlocking && hostVersion !== null && compareVersions(hostVersion, CLAUDE_ONFAILURE_VERSION) >= 0;
+  const isCurrent = preToolUse.isBlocking && isHostCurrent;
+  const verdict = !preToolUse.isBlocking
+    ? `Claude Code lets the call through (an older settings file: the PreToolUse hook has no onFailure: block) → ${CLAUDE_HOOK_RECOVERY}`
+    : isHostCurrent
+      ? "Claude Code refuses the call (the PreToolUse hook sets onFailure: block)"
+      : "the PreToolUse hook sets onFailure: block; whether this host blocks a crash on it is not established";
   const status: CheckResult["status"] = isCurrent ? "ok" : "warn";
   // The hook line is a POSIX shell command; the Windows render is PowerShell, so the kill waits
   // for a Windows probe. The row then reads the installed line instead: PowerShell answers 0

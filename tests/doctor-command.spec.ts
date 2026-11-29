@@ -955,6 +955,10 @@ describe("doctor · surface carriers", () => {
     claudeHost("2.1.100");
     const run = await doctor();
     expect(row(run, "kill test")).toContain("▲");
+    // The row may not claim a refusal and its opposite in one sentence: on this host it says
+    // the flag is set and the version decides.
+    expect(detail(run, "kill test")).not.toContain("refuses the call");
+    expect(detail(run, "kill test")).toContain("the PreToolUse hook sets onFailure: block; whether this host blocks a crash on it is not established");
     expect(detail(run, "kill test")).toContain("Claude Code 2.1.100 predates 2.1.295, the first release that blocks on a crash → update Claude Code");
     expect(run.code).toBe(0);
   });
@@ -964,6 +968,8 @@ describe("doctor · surface carriers", () => {
     claudeHost(null);
     const run = await doctor();
     expect(row(run, "kill test")).toContain("▲");
+    expect(detail(run, "kill test")).not.toContain("refuses the call");
+    expect(detail(run, "kill test")).toContain("the PreToolUse hook sets onFailure: block; whether this host blocks a crash on it is not established");
     expect(detail(run, "kill test")).toContain("this host's Claude Code version could not be read, and a crash blocks on 2.1.295 and later only → update Claude Code, then run ai-eng doctor");
     expect(run.code).toBe(0);
   });
