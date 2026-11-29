@@ -1,12 +1,12 @@
 #!/usr/bin/env bun
-// scripts/readme-assets.ts — renders the README's images from the repo, with no image model.
+// scripts/readme-assets.ts — renders the README's five figures from the repo, with no image model.
 //
-// Every pixel here is the five figures (scripts/readme-figures.ts), drawn from brand/tokens.json
-// and the brand's own component styles, in dark and light. The logo, the hero, the buttons, the
-// section headings, cards, stat tiles, the receipt ledger, the skills list, the video link, the
-// guard verdicts and the guard table are README text, never images. A model misspells and its
-// output cannot be re-rendered; this can. Change a line in a table below, run
-// `bun scripts/readme-assets.ts`, commit the images it wrote.
+// Every pixel here is a figure (scripts/readme-figures.ts), drawn from brand/tokens.json and the
+// brand's own component styles, in dark and light. The README's logo is brand/mark.svg, and its
+// hero, links, headings, cards, stat tiles, receipt ledger, skills list and guard answers are
+// README text: nothing else is drawn here. A model misspells and its output cannot be re-rendered;
+// this can. Change a line in a table below, run `bun scripts/readme-assets.ts`, commit the images
+// it wrote.
 //
 // The walkthrough (.github/assets/quickstart.mp4) is recorded with VHS against the real
 // `ai-eng` CLI (.github/assets/tapes/quickstart.tape) and edited with ffmpeg via
@@ -19,7 +19,7 @@
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Locator, Page } from "playwright-core";
+import type { Page } from "playwright-core";
 import { TABLE } from "../src/chain/mod.ts";
 import { checkBash, checkContent } from "../src/guards/no-verify.ts";
 import { isTestCommand, rewrite } from "../src/guards/wrap.ts";
@@ -204,11 +204,11 @@ function figurePage(figureIndex: number, mode: Mode): string {
 // Rendering
 // ---------------------------------------------------------------------------
 
-type Job = { file: string; html: string; families: string[]; isFigure: boolean };
+type Job = { file: string; html: string; families: string[] };
 
 function jobs(): Job[] {
   return MODES.flatMap((mode) =>
-    FIGURES.map((figure, index) => ({ file: figureFile(figure, mode), html: figurePage(index, mode), families: ["Archivo", "JetBrains Mono"], isFigure: true })),
+    FIGURES.map((figure, index) => ({ file: figureFile(figure, mode), html: figurePage(index, mode), families: ["Archivo", "JetBrains Mono"] })),
   );
 }
 
@@ -234,7 +234,7 @@ async function main(): Promise<void> {
       const hasFonts = await tab.evaluate((wanted) => wanted.every((family) => [...document.fonts].some((face) => face.family === family && face.status === "loaded")), job.families);
       if (!hasFonts) throw new Error(`Google Fonts did not load for ${job.file}; check the network and run again`);
       const box = tab.locator("#asset");
-      const overflow = job.isFigure ? await svgTextOverflow(tab) : await boxTextOverflow(box);
+      const overflow = await svgTextOverflow(tab);
       if (overflow) throw new Error(`${job.file}: ${overflow}`);
       const png = join(scratch, `${job.file}.png`);
       await box.screenshot({ path: png, omitBackground: true });
@@ -248,36 +248,6 @@ async function main(): Promise<void> {
   }
 }
 
-async function boxTextOverflow(box: Locator): Promise<string | null> {
-  const culprit = await box.evaluate((element): string | null => {
-    if (element.scrollWidth > element.clientWidth || element.scrollHeight > element.clientHeight) return `the canvas scrolls (${element.scrollWidth}x${element.scrollHeight} in ${element.clientWidth}x${element.clientHeight})`;
-    const style = getComputedStyle(element);
-    const rect = element.getBoundingClientRect();
-    const contentLeft = rect.left + Number.parseFloat(style.borderLeftWidth) + Number.parseFloat(style.paddingLeft);
-    const contentRight = rect.right - Number.parseFloat(style.borderRightWidth) - Number.parseFloat(style.paddingRight);
-    const contentTop = rect.top + Number.parseFloat(style.borderTopWidth) + Number.parseFloat(style.paddingTop);
-    const contentBottom = rect.bottom - Number.parseFloat(style.borderBottomWidth) - Number.parseFloat(style.paddingBottom);
-    const slack = 0.5;
-    for (const child of element.querySelectorAll("*")) {
-      // A box that draws outside itself on purpose (the hero's crosshairs, the glow round the mark) says so with data-overhang.
-      if (!child.hasAttribute("data-overhang") && child.scrollWidth > child.clientWidth) return `<${child.tagName.toLowerCase()} class="${child.className}"> is wider than its box`;
-      if (getComputedStyle(child).position === "absolute") continue;
-      const childRect = child.getBoundingClientRect();
-      if (
-        childRect.left < contentLeft - slack ||
-        childRect.right > contentRight + slack ||
-        childRect.top < contentTop - slack ||
-        childRect.bottom > contentBottom + slack
-      ) {
-        return `<${child.tagName.toLowerCase()} class="${child.className}"> leaves the canvas content box`;
-      }
-    }
-    return null;
-  });
-  return culprit ? `text overflows its canvas: ${culprit}` : null;
-}
-
-/** SVG text never wraps: any line that leaves its node, column or the canvas is a layout bug. */
 async function svgTextOverflow(tab: Page): Promise<string | null> {
   return tab.evaluate(() => {
     const svg = document.querySelector("svg") as SVGSVGElement;

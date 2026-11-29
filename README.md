@@ -433,7 +433,7 @@ bun run build                  # compile the binary, skills, agents and template
 bun test                       # unit, adversarial, gate and architecture tests
 bun run lint && bun run typecheck
 bun scripts/surface-docs.ts    # re-render the standing table and the README's host lines from src/surfaces/surfaces.json
-bun scripts/readme-assets.ts   # re-render the README's buttons and figures
+bun scripts/readme-assets.ts   # re-render the README's figures, dark and light
 ```
 
 The walkthrough is recorded with [VHS](https://github.com/charmbracelet/vhs) against the installed `ai-eng` CLI and edited with `ffmpeg`: run `bash .github/assets/tapes/quickstart-video.sh` (see `.github/assets/tapes/quickstart.tape`). Versions come from [changesets](.changeset/README.md); [docs/history](docs/history/recap.html) holds the early design record, which is history.
