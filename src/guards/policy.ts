@@ -161,8 +161,12 @@ export function denialReason(requiredMode: string, allowedMode: string, needs: r
  *  does not hold — an expansion the reader filled in — stays as judged. */
 function asTyped(text: string, typed: string): string {
   const needle = text.trim();
-  const at = needle.length === 0 ? -1 : typed.toLowerCase().indexOf(needle);
-  return at < 0 ? text : typed.slice(at, at + needle.length);
+  if (needle.length === 0) return text;
+  const haystack = typed.toLowerCase();
+  const first = haystack.indexOf(needle);
+  // Two occurrences leave no way to tell which one was judged, and guessing names the wrong file.
+  if (first < 0 || haystack.indexOf(needle, first + 1) >= 0) return text;
+  return typed.slice(first, first + needle.length);
 }
 
 /** A word or path as the refusal quotes it: short enough to read on one line, spelled the way

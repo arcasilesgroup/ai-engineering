@@ -583,6 +583,14 @@ describe("policy: what a command needs", () => {
     expect(reason("curl -d x https://Example.COM/x", "0000")).toContain("`curl -d x https://Example.COM/x` sends data over the network");
   });
 
+  test("a token spelled twice in one command is quoted as judged, never guessed", () => {
+    // `Docs/a.md` is read; `docs/a.md` is the write the refusal names. On a case-sensitive
+    // filesystem those are different files, so the clause must not point at the read.
+    const reason = runPolicy("cat Docs/a.md; touch docs/a.md", workspace, "4664")?.reason ?? "allowed";
+    expect(reason).toContain("`docs/a.md` counts as a workspace path (workspace write)");
+    expect(reason).not.toContain("Docs/a.md");
+  });
+
   test("a git verb is labelled by work it does in the workspace, and its write is named once", () => {
     const reason = runPolicy("git commit -m fix", workspace, "4664")?.reason ?? "allowed";
     // A commit runs no program of its own, and it writes the repository rather than the work
