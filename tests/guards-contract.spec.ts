@@ -583,6 +583,15 @@ describe("policy: what a command needs", () => {
     expect(reason("curl -d x https://Example.COM/x", "0000")).toContain("`curl -d x https://Example.COM/x` sends data over the network");
   });
 
+  test("a git verb is labelled by work it does in the workspace, and its write is named once", () => {
+    const reason = runPolicy("git commit -m fix", workspace, "4664")?.reason ?? "allowed";
+    // A commit runs no program of its own, and it writes the repository rather than the work
+    // tree, so the two clauses it earns are the two things it does.
+    expect(reason).toContain("`git commit -m fix` runs a program or changes the repository (workspace execute)");
+    expect(reason).toContain("`git commit -m fix` writes the repository (workspace write)");
+    expect(reason).not.toContain("`git commit -m fix` writes the workspace");
+  });
+
   test("only a fetcher or a URL reads the network", () => {
     expect(needs("ls")).toBe("0004");
     expect(needs(`${"cu" + "rl"} example.com`)).toBe("0040");

@@ -465,7 +465,7 @@ function shapeMask(mask: Mask, written: string, typed: string): void {
   if (either(NETWORK_WRITE)) addMode(mask, SCOPE_NETWORK, PERM_WRITE, `${shown} sends data over the network`);
   if (either(NETWORK_EXECUTE)) addMode(mask, SCOPE_NETWORK, PERM_EXECUTE, `${shown} runs code it fetched from the network`);
   if (RE_ROOT_DELETE.test(text) || RE_DEVICE_WRITE.test(text)) addMode(mask, SCOPE_SYSTEM, PERM_WRITE, `${shown} deletes from / or writes a raw disk`);
-  if (WORKSPACE_EXECUTE(text)) addMode(mask, SCOPE_WORKSPACE, PERM_EXECUTE, `${shown} runs a program or a shell construct`);
+  if (WORKSPACE_EXECUTE(text)) addMode(mask, SCOPE_WORKSPACE, PERM_EXECUTE, `${shown} runs a program or changes the repository`);
 }
 
 /** The shapes of one closed pipeline, with the causes that name them, added to the mask.
@@ -491,6 +491,7 @@ function scanCommand(mask: Mask, command: ShellCommand, written: string, cwd: st
 
   let pathPermissions = PERM_READ;
   let flags = 0;
+  let namedWrite = false;
   // The writer is judged by the program it runs, whatever sits before it: a shell keyword
   // (`then /bin/rm …`), an env prefix or an absolute path.
   const writerShape = text
@@ -505,6 +506,7 @@ function scanCommand(mask: Mask, command: ShellCommand, written: string, cwd: st
     // is data and pathspecs. Commit writes it, stash writes it.
     addMode(mask, SCOPE_WORKSPACE, PERM_WRITE, `${shown} writes the repository`);
     flags = 1;
+    namedWrite = true;
   }
 
   const judgeRedirect = (target: string, permissions: number): void => {
@@ -571,7 +573,7 @@ function scanCommand(mask: Mask, command: ShellCommand, written: string, cwd: st
       }
     }
   }
-  if (flags === 1 && !text.includes("/tmp/")) addMode(mask, SCOPE_WORKSPACE, PERM_WRITE, `${shown} writes the workspace`);
+  if (flags === 1 && !namedWrite && !text.includes("/tmp/")) addMode(mask, SCOPE_WORKSPACE, PERM_WRITE, `${shown} writes the workspace`);
 }
 
 function scanScript(script: string, cwd: string, typed: string): Mask {
