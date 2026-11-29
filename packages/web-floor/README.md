@@ -16,9 +16,9 @@ cat web-floor.config.json   # { "base": "http://127.0.0.1:4399/", "routes": ["/"
 bun packages/web-floor/src/cli.ts --tokens tokens.json
 ```
 
-Exit codes: `0` no finding, `1` one or more findings, `2` a usage error or a page that would
-not open. Nothing is waived — every finding names the page, the width, the measurement and the
-floor it missed.
+Exit codes: `0` nothing to fix — a warning to confirm does not fail the run, `1` one or more
+problems, `2` a usage error or a page that would not open. Nothing is waived — every finding
+names the page, the width, the measurement and the floor it missed.
 
 ## The passes
 

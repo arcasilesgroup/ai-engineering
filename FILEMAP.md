@@ -129,7 +129,7 @@ SECURITY.md                    How to report a vulnerability
 CODE_OF_CONDUCT.md             Contributor Covenant: how we treat each other in issues, PRs and reviews
 LICENSE                        Apache-2.0: the terms this project ships under
 package.json                   Version, scripts, the two runtime dependencies, published files
-tsconfig.json                  Type checked paths: src, tests and scripts
+tsconfig.json                  Type checked paths: src, tests, scripts and packages
 .gitattributes                 Keeps LF line endings on every checkout, Windows included
 .gitignore                     What git must never ship: build output, installs, local state
 .gitleaksrc.toml               The secret scan's rules: what gitleaks lets through
@@ -164,6 +164,7 @@ docs/
   git-floor.md                 Every commit route, which ones the subject rule (convention and length) judges, and the bypasses it writes down
   troubleshooting.md           Symptom, cause, fix
   skills.md                    The build loop, its triggers and the catalogue of all 27 skills
+  web-floor.md                 The web floor: what it measures, the project's config, where it runs, and what it is not
   history/                     Records, never rewritten: the early blueprint, the recap, the learnings log
 .ai-engineering/
   PRD.html                     Product scope, roles, business rules
@@ -191,6 +192,8 @@ skills/                        Installed skill canon
   ai-writing-behavior/         Agent behavior specification and calibration
   ai-stress-test/              Adversarial stress-test planning
   <skill-name>/                Every other shipped skill and its resources
+packages/                      Code that ships on its own terms, next to the governor
+  web-floor/                   `@arcasiles/web-floor`: the engine behind ai-audit-design; private, never published
 templates/                     Scaffolds init and update write into a governed repo
   *.tpl                        Page, settings, hook and config shells, installed or embedded
   FILEMAP.md.tpl               The file map a governed project starts from
