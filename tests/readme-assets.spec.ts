@@ -27,14 +27,20 @@ const README = readFileSync(join(ROOT, "README.md"), "utf8");
 
 const QUICKSTART_FACTS_PATH = join(ROOT, ".github", "assets", "tapes", "quickstart-facts.json");
 
+const README_ASSETS = ".github/assets/readme";
+
 const loadQuickstartFacts = (): QuickstartFacts => JSON.parse(readFileSync(QUICKSTART_FACTS_PATH, "utf8")) as QuickstartFacts;
 
-const referenced = (): string[] => [...README.matchAll(/(?:src|srcset)="(\.github\/assets\/[^"#]+)/g)].map((match) => match[1] as string);
+/** Every repo-relative image the README references, dark and light sources alike; remote badges are not files. */
+const referenced = (): string[] =>
+  [...README.matchAll(/(?:src|srcset)="([^"#]+)"/g)]
+    .map((match) => match[1] as string)
+    .filter((path) => !/^[a-z][a-z\d+.-]*:/i.test(path));
 
-function altFor(file: string): string {
-  const tag = (README.match(/<img\b[^>]*>/g) ?? []).find((entry) => entry.includes(`src=".github/assets/readme/${file}"`));
+function altFor(path: string): string {
+  const tag = (README.match(/<img\b[^>]*>/g) ?? []).find((entry) => entry.includes(`src="${path}"`));
   const alt = tag?.match(/\balt="([^"]*)"/)?.[1];
-  expect(alt, `alt attribute for ${file}`).toBeDefined();
+  expect(alt, `alt attribute for ${path}`).toBeDefined();
   return alt as string;
 }
 
@@ -110,12 +116,12 @@ describe("README structure is text a phone can read", () => {
 
 describe("README repeats the assets' words", () => {
   test("each button's text is the alt text of its image", () => {
-    for (const button of BUTTONS) expect(altFor(buttonFile(button.slug, "light"))).toBe(button.text);
+    for (const button of BUTTONS) expect(altFor(`${README_ASSETS}/${buttonFile(button.slug, "light")}`)).toBe(button.text);
   });
 
   test("each figure's alt text, caption and text version are in the README", () => {
     for (const figure of FIGURES) {
-      expect(altFor(figureFile(figure, "light")), `alt of figure ${figure.n}`).toBe(figure.alt);
+      expect(altFor(`${README_ASSETS}/${figureFile(figure, "light")}`), `alt of figure ${figure.n}`).toBe(figure.alt);
       expect(README, `caption of figure ${figure.n}`).toContain(figure.caption.replace(/^Figure (\d)\./, "<b>Figure $1.</b>"));
       expect(README, `text version of figure ${figure.n}`).toContain(`<summary>Text version of figure ${figure.n}</summary>`);
       figure.textVersion.forEach((step, index) => expect(README, `step ${index + 1} of figure ${figure.n}`).toContain(`${index + 1}. ${step}`));
@@ -125,7 +131,7 @@ describe("README repeats the assets' words", () => {
   test("the hero is the mark plus the claim as real text, so the outline and the find bar can read it", () => {
     const hero = (README.replaceAll(/<!--[\s\S]*?-->/g, "").match(/<h1>([\s\S]*?)<\/h1>/)?.[1] ?? "");
     expect(hero).toContain('src="brand/mark.svg"');
-    expect(hero).toContain('alt="ai-engineering"');
+    expect(altFor("brand/mark.svg")).toBe("ai-engineering");
     const claim = hero.replaceAll(/<[^>]*>/g, "").replaceAll(/\s+/g, " ").trim();
     expect(claim).toBe("Guardrails for the AI coding agents you already run");
   });
