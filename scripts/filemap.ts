@@ -6,8 +6,7 @@
 // here: `bun run filemap` rewrites it, and tests/filemap.spec.ts compares it byte for
 // byte, failing on a file nobody described or a description left behind by a removed one.
 
-import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "..");
@@ -122,14 +121,25 @@ export interface RenderedFileMap {
   stale: string[];
 }
 
-/** What git would ship from the generated roots: tracked, or untracked and not ignored. */
-function treePaths(): Set<string> {
-  const listed = execFileSync(
-    "git",
-    ["-C", ROOT, "ls-files", "--cached", "--others", "--exclude-standard", "--", ...GENERATED_ROOTS],
-    { encoding: "utf8" },
-  );
-  return new Set(listed.split("\n").filter((path) => path !== ""));
+/** Directories that hold no source of ours: installs and build output. */
+const SKIPPED_FOLDERS = new Set(["node_modules", "dist", "generated", "coverage"]);
+
+/** Every file under the generated roots, read from disk: no git index is needed. */
+function treePaths(root: string): Set<string> {
+  const paths: string[] = [];
+  const visit = (folder: string): void => {
+    for (const entry of readdirSync(join(root, folder), { withFileTypes: true })) {
+      const path = `${folder}/${entry.name}`;
+      if (entry.isDirectory()) {
+        if (entry.name.startsWith(".") || SKIPPED_FOLDERS.has(entry.name)) continue;
+        visit(path);
+        continue;
+      }
+      paths.push(path);
+    }
+  };
+  for (const generated of GENERATED_ROOTS) visit(generated);
+  return new Set(paths);
 }
 
 /** Folder → its children, `true` for a folder and `false` for a file. */
@@ -167,8 +177,8 @@ function describe(path: string, missing: string[]): string {
   return description;
 }
 
-function renderSourceTree(): { lines: string[]; missing: string[]; stale: string[] } {
-  const paths = treePaths();
+function renderSourceTree(root: string): { lines: string[]; missing: string[]; stale: string[] } {
+  const paths = treePaths(root);
   const tree = treeOf(paths);
   const lines: string[] = [];
   const missing: string[] = [];
@@ -186,8 +196,8 @@ function renderSourceTree(): { lines: string[]; missing: string[]; stale: string
     lines.push(`${start}${description}`);
   };
 
-  // Every path comes from git, never from the disk: a new source file is listed even when
-  // untracked, so it fails until described, while a file git ignores cannot.
+  // Every path comes from the disk, so a new source file is listed before anyone commits
+  // it and fails until described, while installs and dot-directories never appear.
   const walk = (folder: string, depth: number): void => {
     const children = tree.get(folder);
     if (children === undefined) return;
@@ -212,8 +222,8 @@ function renderSourceTree(): { lines: string[]; missing: string[]; stale: string
   return { lines, missing, stale };
 }
 
-export function sourceFiles(): string[] {
-  return [...treePaths()].sort();
+export function sourceFiles(root = ROOT): string[] {
+  return [...treePaths(root)].sort();
 }
 
 /**
@@ -221,8 +231,8 @@ export function sourceFiles(): string[] {
  *
  * Everything outside the markers is hand-written and passed through untouched.
  */
-export function renderFileMap(filemap: string): RenderedFileMap {
-  const { lines, missing, stale } = renderSourceTree();
+export function renderFileMap(filemap: string, root = ROOT): RenderedFileMap {
+  const { lines, missing, stale } = renderSourceTree(root);
   const begin = filemap.indexOf(BEGIN_MARKER);
   const end = filemap.indexOf(END_MARKER);
   if (begin === -1 || end === -1 || end < begin) {

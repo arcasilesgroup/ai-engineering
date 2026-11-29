@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { BEGIN_MARKER, END_MARKER, renderFileMap, sourceFiles } from "../scripts/filemap.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
@@ -29,12 +30,18 @@ function generatedPaths(): string[] {
   return paths.sort();
 }
 
+/** The worktree top git resolves from here: the oracle asks the repository, not the copy. */
+function gitTop(): string {
+  return execFileSync("git", ["-C", ROOT, "rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
+}
+
 /** The paths git holds under the generated roots, from two surfaces the generator does not use. */
 function gitSurfacedPaths(): string[] {
-  const tracked = execFileSync("git", ["-C", ROOT, "ls-files", "--cached", "--", "src", "scripts"], {
+  const top = gitTop();
+  const tracked = execFileSync("git", ["-C", top, "ls-files", "--cached", "--", "src", "scripts"], {
     encoding: "utf8",
   });
-  const status = execFileSync("git", ["-C", ROOT, "status", "--porcelain", "-uall", "--", "src", "scripts"], {
+  const status = execFileSync("git", ["-C", top, "status", "--porcelain", "-uall", "--", "src", "scripts"], {
     encoding: "utf8",
   });
   const paths = tracked.split("\n").filter((path) => path !== "");
@@ -66,5 +73,22 @@ describe("FILEMAP.md source tree", () => {
   // checkout has none, so both sides would still agree with `--others` gone.
   test("lists exactly the paths git holds under src/ and scripts/", () => {
     expect(generatedPaths()).toEqual(gitSurfacedPaths());
+  });
+
+  // The walk reads the disk, never the index, so it answers the same in a checkout and in
+  // a copy outside any repository (the mutation sandbox). Consulting git there would
+  // return nothing and be read as every described file having gone from the tree.
+  test("walks a copy outside any git repository, skipping installs and dot-directories", () => {
+    const copy = mkdtempSync(join(tmpdir(), "ai-eng-filemap-"));
+    try {
+      const files = ["src/a.ts", "src/nested/b.ts", "scripts/c.ts", "node_modules/pkg/d.ts", "src/.cache/e.ts"];
+      for (const path of files) {
+        mkdirSync(join(copy, dirname(path)), { recursive: true });
+        writeFileSync(join(copy, path), "");
+      }
+      expect(sourceFiles(copy)).toEqual(["scripts/c.ts", "src/a.ts", "src/nested/b.ts"]);
+    } finally {
+      rmSync(copy, { recursive: true, force: true });
+    }
   });
 });
