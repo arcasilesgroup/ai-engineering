@@ -1187,6 +1187,11 @@ describe("carriers on the machine", () => {
     expect(pi.chain).toInclude("function chain(");
     expect(pi.main).toInclude('from "./.ai-eng-chain.ts"');
     expect(carrierFiles("cursor")!.main).toInclude('"failClosed": true');
+    // Claude Code lets a hook that dies, cannot start or times out go on to the action unless
+    // the hook says so: every hook line carries the flag that makes a crash block.
+    const claude = carrierFiles("claude-code")!.main;
+    expect(claude.match(/"command": "ai-eng chain /g)).toHaveLength(6);
+    expect(claude.match(/"onFailure": "block"/g)).toHaveLength(6);
   });
 
   test("installMachineCarriers: a missing settings carrier and its folder are created; a dangling link at that name is refused", () => {

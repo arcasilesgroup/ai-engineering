@@ -187,7 +187,7 @@ None of this is required to get the refusals above. The triggers that send a cha
 
 <p>If a check breaks or cannot decide, the answer is no. Copilot and Codex are the exceptions, and this section says when.</p>
 
-- **Crash means refuse.** A guard that crashes refuses the call.
+- **Crash means refuse — where the host lets it.** Inside the chain, a guard that throws denies. Across the host boundary the host decides, so `ai-eng init` sets the flag that makes a crash block: `onFailure: block` on Claude Code (2.1.295+), `failClosed: true` on Cursor, in-process on OpenCode, Pi and Oh My Pi. `ai-eng doctor` kills the guard to prove it, and warns when an older settings file is missing the flag. Copilot and Codex still fail open; the matrix says where.
 - **Unsure means refuse.** A guard that cannot decide refuses it too.
 - **One written bypass.** The loop guard reads `.ai-engineering/overrides.toml`; an entry there needs a `reason` and an `until` date. No other guard reads that file.
 - **Expiry turns it back on.** `ai-eng doctor` lists every active entry with its time left. When the date passes, the loop guard is on again.

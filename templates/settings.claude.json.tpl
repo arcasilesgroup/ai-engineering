@@ -8,7 +8,8 @@
           {
             "type": "command",
             "command": "ai-eng chain PreToolUse",
-            "timeout": 5
+            "timeout": 5,
+            "onFailure": "block"
           }
         ]
       }
@@ -19,7 +20,8 @@
           {
             "type": "command",
             "command": "ai-eng chain Stop",
-            "timeout": 5
+            "timeout": 5,
+            "onFailure": "block"
           }
         ]
       }
@@ -31,7 +33,8 @@
           {
             "type": "command",
             "command": "ai-eng chain PostToolUse",
-            "timeout": 5
+            "timeout": 5,
+            "onFailure": "block"
           }
         ]
       }
@@ -42,7 +45,8 @@
           {
             "type": "command",
             "command": "ai-eng chain UserPromptSubmit",
-            "timeout": 5
+            "timeout": 5,
+            "onFailure": "block"
           }
         ]
       }
@@ -53,7 +57,8 @@
           {
             "type": "command",
             "command": "ai-eng chain SessionStart",
-            "timeout": 5
+            "timeout": 5,
+            "onFailure": "block"
           }
         ]
       }
@@ -64,7 +69,8 @@
           {
             "type": "command",
             "command": "ai-eng chain SessionEnd",
-            "timeout": 5
+            "timeout": 5,
+            "onFailure": "block"
           }
         ]
       }

@@ -904,6 +904,33 @@ describe("doctor · surface carriers", () => {
     expect(detail(run, "surface claude-code")).toBe("machine carrier ~/.claude/settings.json carries the ai-eng entries · enforced");
   });
 
+  test("the kill test kills the Claude Code hook and reports that the host refuses the call", async () => {
+    healthy();
+    const run = await doctor();
+    expect(row(run, "kill test")).toContain("✓");
+    const killed = process.platform === "win32" ? "" : "killed ai-eng chain PreToolUse mid-call → no verdict · ";
+    expect(detail(run, "kill test")).toBe(`${killed}Claude Code refuses the call (onFailure: block on 6/6 ai-eng hooks)`);
+  });
+
+  test("an older settings file without onFailure is a warning that names the fix, not a failure", async () => {
+    healthy();
+    const settings = JSON.parse(carrierFiles("claude-code")!.main) as { hooks: Record<string, Array<{ hooks: Array<Record<string, unknown>> }>> };
+    for (const matchers of Object.values(settings.hooks)) for (const matcher of matchers) for (const hook of matcher.hooks) delete hook["onFailure"];
+    const placement = machineCarrier(SURFACES.find((surface) => surface.id === "claude-code")!)!;
+    writeFileSync(carrierPath(placement), `${JSON.stringify(settings, null, 2)}\n`);
+
+    const run = await doctor();
+    expect(row(run, "kill test")).toContain("▲");
+    expect(detail(run, "kill test")).toContain("Claude Code lets the call through (onFailure: block on 0/6 ai-eng hooks; an older settings file) → ai-eng update");
+    expect(run.code).toBe(0);
+  });
+
+  test("a repo that does not use Claude Code has no kill test row", async () => {
+    sandbox('[surfaces]\nenabled = ["cursor"]\n');
+    const run = await doctor();
+    expect(run.out).not.toContain("kill test");
+  });
+
   test("agy is reported advisory, never enforced, and its row closes with the marker", async () => {
     sandbox('[surfaces]\nenabled = ["agy"]\n');
     const placement = machineCarrier(SURFACES.find((surface) => surface.id === "agy")!)!;
