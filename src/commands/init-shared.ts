@@ -1,7 +1,7 @@
 // Shared between init and update: the install entries for one surface set. One
 // definition — the payload init installs is exactly the payload update re-installs.
 
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { PlanEntry } from "../install.ts";
 import type { Row } from "../ui.ts";
@@ -93,6 +93,87 @@ function render(template: string, vars: Record<string, string>): string {
   return out;
 }
 
+function objectAt(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
+
+function manifestOf(root: string): Record<string, unknown> {
+  try {
+    return objectAt(JSON.parse(readFileSync(join(root, "package.json"), "utf8")));
+  } catch {
+    return {};
+  }
+}
+
+/** The packages that put a page in a browser: UI frameworks and static-site generators. */
+const FRONTEND_PACKAGES = new Set([
+  "@11ty/eleventy",
+  "@angular/core",
+  "@builder.io/qwik",
+  "@docusaurus/core",
+  "@remix-run/react",
+  "@sveltejs/kit",
+  "astro",
+  "gatsby",
+  "lit",
+  "next",
+  "nuxt",
+  "preact",
+  "react",
+  "react-dom",
+  "solid-js",
+  "svelte",
+  "vitepress",
+  "vue",
+]);
+
+/** A static site's own config, by names only a site uses: Hugo's modern ones and Jekyll's. */
+const STATIC_SITE_FILES = new Set(["hugo.toml", "hugo.yaml", "hugo.json", "_config.yml"]);
+
+/** A config name a service also uses: it only names a site when the site's folders sit beside it. */
+const GENERIC_SITE_CONFIGS = new Set(["config.toml", "config.yaml", "config.json"]);
+const SITE_DIRECTORIES = new Set(["content", "_posts", "layouts", "_includes"]);
+
+/** A project that publishes pages: a rendering stack in its manifest, or a static site's own
+ *  config. A hint for doctor only; the CI gate is selected by `hasWebFloorConfig` alone. */
+export function looksLikeFrontend(root: string = repoTemplateRoot()): boolean {
+  const manifest = manifestOf(root);
+  const declared = ["dependencies", "devDependencies"].flatMap((field) => Object.keys(objectAt(manifest[field])));
+  if (declared.some((name) => FRONTEND_PACKAGES.has(name))) return true;
+  try {
+    const entries = readdirSync(root, { withFileTypes: true });
+    if (entries.some((entry) => STATIC_SITE_FILES.has(entry.name))) return true;
+    const hasSiteFolder = entries.some((entry) => entry.isDirectory() && SITE_DIRECTORIES.has(entry.name));
+    return hasSiteFolder && entries.some((entry) => GENERIC_SITE_CONFIGS.has(entry.name));
+  } catch {
+    return false;
+  }
+}
+
+/** The names the engine loads (packages/web-floor/src/config.ts), and nothing else: an
+ *  example file or an extension it cannot import is not an opt-in. */
+const FLOOR_CONFIG_NAMES = new Set([
+  "web-floor.config.json",
+  "web-floor.config.js",
+  "web-floor.config.mjs",
+  "web-floor.config.ts",
+]);
+
+/** The explicit opt-in: the file that declares the base URL, the routes and the widths the
+ *  floor measures. */
+export function hasWebFloorConfig(root: string = repoTemplateRoot()): boolean {
+  try {
+    return readdirSync(root).some((name) => FLOOR_CONFIG_NAMES.has(name));
+  } catch {
+    return false;
+  }
+}
+
+/** The script names a project declares in its manifest. */
+export function declaredScripts(root: string = repoTemplateRoot()): string[] {
+  return Object.keys(objectAt(manifestOf(root)["scripts"]));
+}
+
 /** Commands for the tree being governed. The default is this framework's own
  *  checkout, which is what the unit seam asserts. `init` passes the target cwd:
  *  a Python project must not inherit this repo's bun/oxlint line. */
@@ -144,16 +225,24 @@ export const AZURE_PORTAL_STEPS: Row[] = [
   { mark: "sub", text: "Repos → Branches → default branch → Branch policies → Build validation → this pipeline, Required" },
 ];
 
+/** The a11y/web-floor job is generated only for a project that opted in with a floor
+ *  config: every other project's gate stays byte-for-byte what it always was. */
+function ciGate(templateName: string, root: string): string {
+  const template = embeddedTemplate(templateName);
+  if (hasWebFloorConfig(root)) return template.replace(/^# ai-eng:a11y-(?:start|end)\n/gm, "");
+  return template.replace(/^# ai-eng:a11y-start\n[\s\S]*?\n# ai-eng:a11y-end\n/m, "");
+}
+
 /** The merge gate for one CI provider. It belongs to the project, not to one editor:
  *  it once hung off the claude-code case, so choosing any other surface installed
  *  guards and adapters with no workflow at all, and nothing said so. */
-export function ciEntries(provider: CiProvider): PlanEntry[] {
-  if (provider === "github-actions") return [{ path: ".github/workflows/ai-eng-check.yml", ours: embeddedTemplate("ci.yml.tpl") }];
-  if (provider === "azure-pipelines") return [{ path: AZURE_PIPELINE_PATH, ours: embeddedTemplate("azure-pipelines.yml.tpl") }];
+export function ciEntries(provider: CiProvider, root: string = repoTemplateRoot()): PlanEntry[] {
+  if (provider === "github-actions") return [{ path: ".github/workflows/ai-eng-check.yml", ours: ciGate("ci.yml.tpl", root) }];
+  if (provider === "azure-pipelines") return [{ path: AZURE_PIPELINE_PATH, ours: ciGate("azure-pipelines.yml.tpl", root) }];
   return [];
 }
 
-export function planEntries(surfaces: string[], ci: CiProvider): PlanEntry[] {
+export function planEntries(surfaces: string[], ci: CiProvider, root: string = repoTemplateRoot()): PlanEntry[] {
   return [
     { path: ".ai-engineering/overrides.toml", ours: embeddedTemplate("overrides.toml.tpl") },
     {
@@ -166,7 +255,7 @@ export function planEntries(surfaces: string[], ci: CiProvider): PlanEntry[] {
     // A review report quotes the vulnerable code it found, and templates/gitignore.tpl is the
     // person's file once init has written it: the folder ignores itself instead.
     { path: ".ai-engineering/reviews/.gitignore", ours: "*\n" },
-    ...ciEntries(ci),
+    ...ciEntries(ci, root),
     ...gitHookEntries(),
     ...surfaces.flatMap(surfaceEntries),
   ];

@@ -14,8 +14,8 @@ Bundled third-party content:
 - writing-agent-behavior (braintrustdata/agentbehavior, `ai-writing-behavior`) — Apache-2.0
   — © Braintrust + Basis
 - agents.md convention (https://agents.md/, `ai-refresh-project`, `references/agents-md.md`) — MIT
-- graph-engineering (`ai-verify`), headstart (`ai-architect`), ai-audit-design and
-  agit-secret-guard (the spoken-secret classifier in `src/guards/spoken-secret.ts`) —
+- graph-engineering (`ai-verify`), headstart (`ai-architect`) and agit-secret-guard (the
+  spoken-secret classifier in `src/guards/spoken-secret.ts`) —
   content supplied by the maintainer; the owner attested authorship and ownership on
   2026-11-06, so no third-party license applies and no permission is outstanding
 
@@ -39,6 +39,6 @@ Dev dependencies: @changesets/changelog-github (MIT), @changesets/cli (MIT),
 @types/bun (MIT), axe-core (MPL-2.0), oxlint (MIT), oxlint-tsgolint (MIT),
 playwright-core (Apache-2.0).
 
-axe-core is a dev dependency only: `bun run a11y` injects its source into each page it
-opens and ships no copy of it. playwright-core drives the system Chrome and downloads
-no browser; neither package is bundled into the published tarball.
+axe-core is a dev dependency only: `bun run a11y` and `@arcasiles/web-floor` inject its source
+into each page they open and ship no copy of it. playwright-core drives the system Chrome and
+downloads no browser; neither package is bundled into the published tarball.

@@ -5,7 +5,9 @@
 // and every install warned 404. The runtime replaces the binaries — engines.bun is
 // the requirement v0.13.0 carried as `requires-python`.
 import { test, expect } from "bun:test";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 import { runCommand } from "../scripts/package-consumer-smoke.ts";
 
@@ -65,6 +67,53 @@ test("the manifest declares the Bun executable and exact runtime contract", () =
     "THIRD-PARTY-NOTICES.md",
     "CHANGELOG.md",
   ]);
+});
+
+// The web floor is a separate package on purpose: `ai-eng` carries two runtime
+// dependencies and a p95 under three milliseconds, and a browser engine inside it would
+// charge every Go, Rust and Python repository for a check about the web. Two oracles hold
+// that: the import graph the bundler resolves from every src file, and the artifact the
+// bundler emits. The first names the file that reached for the engine; the second proves
+// nothing reached for it, including through a module outside src.
+test("the governor's import graph holds no browser engine: every src file is scanned", () => {
+  const scanner = new Bun.Transpiler({ loader: "ts" });
+  const offenders = filesBelow(join(root, "src"))
+    .filter((file) => file.endsWith(".ts"))
+    .flatMap((file) =>
+      scanner
+        // The bundler accepts a shebang in a module it is pointed at; the scanner wants
+        // source, so the line is commented out rather than dropped from the walk.
+        .scanImports(readFileSync(file, "utf8").replace(/^#!/, "//"))
+        .map((record) => record.path)
+        .filter((path) => /^(?:playwright-core|axe-core|@arcasiles\/web-floor)(?:\/|$)/.test(path))
+        .map((path) => `${relative(root, file).split(sep).join("/")} imports ${path}`),
+    );
+  expect(offenders).toEqual([]);
+});
+
+// The engine is a dev dependency, so it would resolve and bundle silently if a src file
+// imported it; these strings are what it would bring into the shipped artifact.
+test("the governor ships no browser engine: the bundle it builds carries none of the floor's code", () => {
+  const out = mkdtempSync(join(tmpdir(), "ai-eng-bundle-"));
+  try {
+    const built = spawnSync(
+      process.execPath,
+      ["build", join(root, "src", "cli.ts"), "--target=bun", "--format=esm", `--outdir=${out}`],
+      { encoding: "utf8" },
+    );
+    expect(built.status).toBe(0);
+    const bundle = readdirSync(out)
+      .map((name) => readFileSync(join(out, name), "utf8"))
+      .join("\n");
+    // The control: the bundle really is the governor, so the absence below means something.
+    expect(bundle).toContain("ai-eng");
+    expect(bundle).not.toContain("chromium");
+    expect(bundle).not.toContain("axe.min.js");
+    expect(bundle).not.toContain("__webFloorVitals");
+    expect(bundle).not.toContain("Google Chrome was not found");
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
 });
 
 test("the source-only package declares no optional platform dependencies", () => {

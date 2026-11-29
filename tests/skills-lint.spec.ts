@@ -269,7 +269,7 @@ describe("CP11 skills lint", () => {
 const RETIRED_REFERENCES: readonly { readonly name: string; readonly pattern: RegExp }[] = [
   { name: ".claude/reviews", pattern: /\.claude\/reviews/ },
   { name: "/ai-design", pattern: /\/ai-design(?![\w-])/ },
-  { name: "node scripts/audit.mjs", pattern: /node scripts\/audit\.mjs/ },
+  { name: "scripts/audit.mjs", pattern: /scripts\/audit\.mjs/ },
   { name: "skills/ai-review-ui/capture.cjs", pattern: /skills\/ai-review-ui\/capture\.cjs/ },
 ];
 

@@ -1,6 +1,6 @@
 # Accessibility checklist reference
 
-The a11y pass in `ai-audit-design` checks HTML rendered in a browser. This reference covers what it cannot reach: downloadable documents, screen-reader behaviour, orientation lock, and non-text contrast.
+The axe pass in `ai-audit-design` checks HTML rendered in a browser. This reference covers what it cannot reach: downloadable documents, screen-reader behaviour, orientation lock, and non-text contrast.
 
 ## How to interpret the a11y audit output
 
@@ -16,7 +16,7 @@ When several high findings land on the same element, one fix often resolves them
 
 ## Ally severity taxonomy
 
-Ally (the automated checker used in Blackboard/Anthology learning environments) uses **Severe**, **Major**, and **Minor**. The a11y pass maps to a coarser three-tier system. Here is how to judge each:
+Ally (the automated checker used in Blackboard/Anthology learning environments) uses **Severe**, **Major**, and **Minor**. The axe pass maps to a coarser three-tier system. Here is how to judge each:
 
 | Ally label | a11y equivalent | How to judge |
 |---|---|---|
@@ -24,11 +24,11 @@ Ally (the automated checker used in Blackboard/Anthology learning environments) 
 | Major | high or medium | A clear violation that a real user will hit. Missing labels, invalid ARIA, no heading structure on long pages, untagged documents. Fix in the same sprint. |
 | Minor | medium or low | A quality gap that does not block core use. Wrong language tag, missing table scope, a heading level that could be tighter. Fix when the code is in the area. |
 
-When the a11y pass and Ally disagree, trust the a11y pass for HTML (it runs against the live DOM) and trust Ally for the document file (it parses the binary).
+When the axe pass and Ally disagree, trust the axe pass for HTML (it runs against the live DOM) and trust Ally for the document file (it parses the binary).
 
 ## Downloadable document checklist
 
-The a11y pass cannot evaluate PDF, Word, or PPTX files — these do not render in the browser. Use the manual checklists below, or run Ally / `pdfjs` / `mammoth.js` against the files directly.
+The axe pass cannot evaluate PDF, Word, or PPTX files — these do not render in the browser. Use the manual checklists below, or run Ally / `pdfjs` / `mammoth.js` against the files directly.
 
 ### PDF
 
@@ -78,7 +78,7 @@ The a11y pass cannot evaluate PDF, Word, or PPTX files — these do not render i
 
 ## Non-text contrast
 
-WCAG 2.5.8 (Target Size) and 1.4.11 (Non-text Contrast) require a 3:1 ratio against adjacent colours for UI components and graphical objects. The `contrast` pass in `ai-audit-design` only measures text against its immediate background. Non-text contrast on icons, dividers, form borders, and focus rings is not measured.
+WCAG 2.5.8 (Target Size) and 1.4.11 (Non-text Contrast) require a 3:1 ratio against adjacent colours for UI components and graphical objects. The `contrast` pass in `ai-audit-design` only measures text against the ground painted behind it. Non-text contrast on icons, dividers, form borders, and focus rings is not measured.
 
 **How to check:** open DevTools, pick the element, inspect `background` and `border` / `outline` colours, compute the ratio with any contrast checker. If a UI element (button outline, tab border, input border) is indistinguishable on a white background without colour, it fails.
 

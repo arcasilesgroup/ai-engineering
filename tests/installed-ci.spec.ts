@@ -4,10 +4,11 @@
 //
 // The rules the template must satisfy live here rather than in a proof script: this
 // file runs on every push through `bun test`, and scripts/proof-installed-ci.sh proves
-// (P2) that what `init` installs is byte-identical to templates/ci.yml.tpl.
+// (P2) that what `init` installs is the template with the conditional a11y job removed for
+// a project that renders no page — the same bytes every non-frontend repo already carries.
 import { test, expect, beforeAll, afterAll } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { hasAdapter } from "../src/commands/init-shared.ts";
@@ -18,6 +19,25 @@ const PIPELINE = ".azure-pipelines/ai-eng-check.yml";
 const TEMPLATE = join(import.meta.dir, "..", "templates", "ci.yml.tpl");
 const AZURE_TEMPLATE = join(import.meta.dir, "..", "templates", "azure-pipelines.yml.tpl");
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
+const FIXTURES = join(import.meta.dir, "fixtures", "ci");
+
+/** The pin moves with every release; every other byte of the installed gate is the contract. */
+const withoutPinValue = (text: string): string => text.replace(/^( *AI_ENG_VERSION: )v\S+$/m, "$1<value>");
+
+/** Every `uses:` the gate really declares, read from its parsed steps. */
+function actionRefs(gate: string): string[] {
+  const parsed = Bun.YAML.parse(gate) as { jobs?: Record<string, { steps?: Array<{ uses?: string }> }> };
+  return Object.values(parsed.jobs ?? {}).flatMap((job) => (job.steps ?? []).flatMap((step) => (step.uses === undefined ? [] : [step.uses])));
+}
+
+/** The jobs a generated gate declares, read through YAML rather than searched as text. */
+function installedJobs(file: string): string[] {
+  const parsed = Bun.YAML.parse(readFileSync(file, "utf8")) as {
+    jobs?: Record<string, unknown> | Array<{ job: string }>;
+  };
+  const jobs = parsed.jobs ?? {};
+  return Array.isArray(jobs) ? jobs.map((job) => job.job) : Object.keys(jobs);
+}
 
 let sandbox: string;
 let home: string;
@@ -63,20 +83,48 @@ test("the provenance check does not demand a tag ref the release never records",
 });
 
 test("the installed template cannot be skipped anywhere, and names one version", () => {
-  const template = readFileSync(TEMPLATE, "utf8");
-  const unpinned = template.split("\n").filter((line) => line.includes("uses: ") && !/@[0-9a-f]{40}/.test(line));
+  const refs = actionRefs(readFileSync(TEMPLATE, "utf8"));
+  expect(refs.length).toBeGreaterThan(0);
+  const unpinned = refs.filter((ref) => !/@[0-9a-f]{40}/.test(ref));
   expect(unpinned, `unpinned actions: ${unpinned.join(" | ")}`).toEqual([]);
 });
 
 // The CI host is the repo's choice, not the surface's: one flag, one file, recorded in
 // config.toml so update re-installs the same gate.
-test("--ci azure-pipelines installs the Azure gate, byte-identical to its template, and no GitHub workflow", () => {
+test("--ci azure-pipelines installs the Azure gate a non-frontend already carries, and no GitHub workflow", () => {
   const dir = join(sandbox, "repos", "ci-azure");
   const run = init("claude-code", dir, ["--ci", "azure-pipelines"]);
   expect(run.status, run.stderr).toBe(0);
-  expect(readFileSync(join(dir, PIPELINE), "utf8")).toBe(readFileSync(AZURE_TEMPLATE, "utf8"));
+  expect(withoutPinValue(readFileSync(join(dir, PIPELINE), "utf8"))).toBe(
+    withoutPinValue(readFileSync(join(FIXTURES, "non-frontend-azure-pipelines.yml"), "utf8")),
+  );
   expect(existsSync(join(dir, WORKFLOW))).toBe(false);
   expect(readFileSync(join(dir, ".ai-engineering", "config.toml"), "utf8")).toContain('provider = "azure-pipelines"');
+});
+
+test("the GitHub gate a non-frontend project receives is the bytes ai-eng already installed", () => {
+  const dir = join(sandbox, "repos", "gate-github-plain");
+  const run = init("claude-code", dir);
+  expect(run.status, run.stderr).toBe(0);
+  expect(withoutPinValue(readFileSync(join(dir, WORKFLOW), "utf8"))).toBe(
+    withoutPinValue(readFileSync(join(FIXTURES, "non-frontend-ci.yml"), "utf8")),
+  );
+});
+
+// The opt-in is decided from the project's own root, so a real init — not a second call to
+// the renderer — is the only place the root threading can be falsified.
+test("a project that opted in receives the a11y job from a real init, on either host", () => {
+  for (const [provider, file] of [
+    ["github-actions", WORKFLOW],
+    ["azure-pipelines", PIPELINE],
+  ] as const) {
+    const dir = join(sandbox, "repos", `gate-optin-${provider}`);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "web-floor.config.json"), JSON.stringify({ base: "http://127.0.0.1:4399/", routes: ["/"] }));
+    const run = init("claude-code", dir, ["--ci", provider]);
+    expect(run.status, run.stderr).toBe(0);
+    expect(installedJobs(join(dir, file))).toContain("a11y");
+  }
 });
 
 test("--ci=none installs no CI file at all", () => {
@@ -111,7 +159,7 @@ test("the Azure template parses, runs on push, and pins what the GitHub one pins
   const github = readFileSync(TEMPLATE, "utf8");
   const parsed = Bun.YAML.parse(azure) as { trigger?: unknown; jobs?: Array<{ job: string }> };
   expect(parsed.trigger).toBeDefined();
-  expect((parsed.jobs ?? []).map((job) => job.job)).toEqual(["check", "security"]);
+  expect((parsed.jobs ?? []).map((job) => job.job)).toEqual(["check", "security", "a11y"]);
   // No marketplace task: a task version floats, and an organization may not allow it.
   expect(azure).not.toMatch(/^\s*-?\s*task:/m);
   expect(azure).not.toMatch(/--source-ref\s+\S/);

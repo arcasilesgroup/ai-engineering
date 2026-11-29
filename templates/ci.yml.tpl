@@ -103,3 +103,33 @@ jobs:
           echo "2ae6fe3ee734b7fdf11335663e18c75ea12dccc76062f09f164a3b0f8be4371a  trivy.tgz" | sha256sum -c -
           tar -xzf trivy.tgz trivy
           ./trivy fs --scanners vuln,misconfig --severity HIGH,CRITICAL --exit-code 1 --quiet .
+# ai-eng:a11y-start
+
+  a11y:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: npm install -g bun@1.4.4
+      - name: Dependencies (only when the project is a JavaScript one)
+        run: |
+          set -euo pipefail
+          if [ -f bun.lock ] || [ -f bun.lockb ]; then bun install --frozen-lockfile
+          elif [ -f package.json ]; then echo "package.json without a bun lockfile — install with your own package manager step"
+          else echo "no package.json — the project brings its own runtime"; fi
+      # Chrome is preinstalled on ubuntu-latest, and the floor downloads no browser of its own.
+      # An opted-in project declares the script that measures it; with none declared this
+      # step fails, naming the script that is missing. Nothing to run is never a green job.
+      - name: The web floor — the project's own script
+        run: |
+          set -euo pipefail
+          declared=""
+          if [ -f package.json ]; then
+            declared="$(bun -e 'const scripts = require("./package.json").scripts ?? {}; process.stdout.write(["a11y", "web:floor", "web-floor"].find((name) => scripts[name]) ?? "")')"
+          fi
+          if [ -z "$declared" ]; then
+            echo "web-floor: no a11y, web:floor or web-floor script is declared — add the script that measures the built pages" >&2
+            exit 1
+          fi
+          echo "→ bun run $declared"
+          bun run "$declared"
+# ai-eng:a11y-end

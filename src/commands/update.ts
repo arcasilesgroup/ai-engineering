@@ -180,7 +180,7 @@ export async function updateMain(opts: { yes?: boolean; binary?: boolean } = {})
     ui.end("Next: fix .ai-engineering/config.toml");
     return 2;
   }
-  const shipped = planEntries(surfaces, ci);
+  const shipped = planEntries(surfaces, ci, root);
   // In a linked worktree `.git` is a file naming the shared git dir, and the hooks there are
   // the main checkout's: git runs the same shims for every worktree. Writing them from here
   // would mkdir under a file (ENOTDIR); the lock keeps their entries all the same, so a lock

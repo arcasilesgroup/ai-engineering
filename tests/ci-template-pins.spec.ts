@@ -1,8 +1,9 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
+import { ciEntries } from "../src/commands/init-shared.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const TEMPLATE = resolve(ROOT, "templates/ci.yml.tpl");
@@ -148,6 +149,143 @@ describe("the version bump rewrites the template pins", () => {
     expect(run.stderr).toContain(orphan);
     expect(run.stderr).toContain("AI_ENG_VERSION");
   });
+});
+
+// The a11y job is opt-in through the project's own floor config. The bytes in
+// tests/fixtures/ci are the gate ai-eng has already installed in every repository that did
+// not opt in: update must never move them, so they are the contract here.
+type Provider = "github-actions" | "azure-pipelines";
+const BASE_GATES: Readonly<Record<Provider, string>> = {
+  "github-actions": resolve(ROOT, "tests/fixtures/ci/non-frontend-ci.yml"),
+  "azure-pipelines": resolve(ROOT, "tests/fixtures/ci/non-frontend-azure-pipelines.yml"),
+};
+
+function project(manifest: Record<string, unknown> | null): string {
+  const root = mkdtempSync(join(tmpdir(), "a11y-gate-"));
+  scratchRoots.push(root);
+  if (manifest !== null) writeFileSync(join(root, "package.json"), JSON.stringify(manifest));
+  return root;
+}
+
+function optedIn(manifest: Record<string, unknown> | null = null, name = "web-floor.config.json"): string {
+  const root = project(manifest);
+  writeFileSync(join(root, name), JSON.stringify({ base: "http://127.0.0.1:4399/", routes: ["/"] }));
+  return root;
+}
+
+function gateOf(provider: Provider, root: string): string {
+  return ciEntries(provider, root)[0]?.ours ?? "";
+}
+
+type GateStep = { name?: string; displayName?: string; uses?: string; run?: string; bash?: string };
+type GateJob = { steps?: GateStep[] };
+
+function parsedJobs(provider: Provider, gate: string): GateJob[] {
+  const parsed = Bun.YAML.parse(gate) as { jobs?: Record<string, GateJob> | GateJob[] };
+  const jobs = parsed.jobs ?? {};
+  return Array.isArray(jobs) ? jobs : Object.values(jobs);
+}
+
+/** The jobs a YAML gate declares, through a parser rather than a search of its text. */
+function jobsOf(provider: Provider, gate: string): string[] {
+  const parsed = Bun.YAML.parse(gate) as { jobs?: Record<string, unknown> | Array<{ job: string }> };
+  const jobs = parsed.jobs ?? {};
+  return Array.isArray(jobs) ? jobs.map((job) => job.job) : Object.keys(jobs);
+}
+
+/** Every `uses:` the gate really declares, read from its parsed steps. */
+function actionRefs(provider: Provider, gate: string): string[] {
+  return parsedJobs(provider, gate).flatMap((job) => (job.steps ?? []).flatMap((step) => (step.uses === undefined ? [] : [step.uses])));
+}
+
+describe("the a11y job is generated only for a project that opted in", () => {
+  for (const provider of ["github-actions", "azure-pipelines"] as const) {
+    const base = readFileSync(BASE_GATES[provider], "utf8");
+    const withoutJob = jobsOf(provider, base);
+
+    test(`${provider}: web-floor.config.* adds one job, pinned like the rest`, () => {
+      const gate = gateOf(provider, optedIn({ dependencies: { react: "19.0.0" } }));
+      expect(jobsOf(provider, gate)).toEqual([...withoutJob, "a11y"]);
+      const refs = actionRefs(provider, gate);
+      // Azure uses no `uses:` at all: its steps are bash and a checkout shorthand.
+      if (provider === "github-actions") expect(refs.length).toBeGreaterThan(0);
+      expect(refs.filter((ref) => !/@[0-9a-f]{40}/.test(ref))).toEqual([]);
+    });
+
+    test(`${provider}: a project that did not opt in keeps the bytes already installed`, () => {
+      expect(withoutPinValue(gateOf(provider, project(null)))).toBe(withoutPinValue(base));
+    });
+
+    test(`${provider}: a rendering stack alone does not select the job`, () => {
+      const gate = gateOf(provider, project({ dependencies: { "@docusaurus/core": "3.7.0" } }));
+      expect(jobsOf(provider, gate)).toEqual(withoutJob);
+    });
+  }
+
+  test("a .ts config opts in too", () => {
+    const root = optedIn(null, "web-floor.config.ts");
+    expect(jobsOf("github-actions", gateOf("github-actions", root))).toContain("a11y");
+  });
+
+  test("only the names the engine can load opt in", () => {
+    for (const name of ["web-floor.config.json.example", "web-floor.config.mts", "web-floor.config.cjs"]) {
+      const root = project({ dependencies: { react: "19.0.0" } });
+      writeFileSync(join(root, name), "{}");
+      expect(jobsOf("github-actions", gateOf("github-actions", root)), name).not.toContain("a11y");
+    }
+  });
+});
+
+/** The floor step a generated gate runs, exactly as the gate declares it. */
+function floorCommand(provider: Provider, gate: string): string {
+  const steps = parsedJobs(provider, gate).flatMap((job) => job.steps ?? []);
+  const step = steps.find((candidate) => `${candidate.name ?? ""}${candidate.displayName ?? ""}`.includes("web floor"));
+  if (step === undefined) throw new Error("the gate declares no floor step");
+  return step.run ?? step.bash ?? "";
+}
+
+/** Run the gate's own floor step with a stand-in for `bunx`, so a registry fetch would show. */
+function runFloorStep(
+  provider: Provider,
+  root: string,
+): { status: number | null; stdout: string; stderr: string; bunx: string } {
+  const stub = mkdtempSync(join(tmpdir(), "a11y-bunx-"));
+  scratchRoots.push(stub);
+  const log = join(stub, "bunx.log");
+  writeFileSync(join(stub, "bunx"), `#!/bin/sh\nprintf '%s\\n' "$*" >> "${log}"\nexit 0\n`);
+  chmodSync(join(stub, "bunx"), 0o755);
+  const result = spawnSync("bash", ["-c", floorCommand(provider, gateOf(provider, root))], {
+    cwd: root,
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      PATH: `${stub}${delimiter}${dirname(process.execPath)}${delimiter}${process.env.PATH ?? ""}`,
+    },
+  });
+  return {
+    status: result.status,
+    stdout: result.stdout ?? "",
+    stderr: result.stderr ?? "",
+    bunx: existsSync(log) ? readFileSync(log, "utf8") : "",
+  };
+}
+
+describe("the generated floor step runs something, or fails naming the gap", () => {
+  for (const provider of ["github-actions", "azure-pipelines"] as const) {
+    test(`${provider}: the project's own script runs the floor`, () => {
+      const run = runFloorStep(provider, optedIn({ scripts: { "web:floor": "echo ran-the-floor" } }));
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.stdout).toContain("ran-the-floor");
+      expect(run.bunx).toBe("");
+    });
+
+    test(`${provider}: a project with no script fails loudly, without fetching a package`, () => {
+      const run = runFloorStep(provider, optedIn({ name: "site" }));
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain("no a11y, web:floor or web-floor script is declared");
+      expect(run.bunx).toBe("");
+    });
+  }
 });
 
 // The fix is only a fix if the release runs it. The command comes from the changesets/action

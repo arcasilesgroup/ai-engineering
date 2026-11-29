@@ -416,7 +416,7 @@ ai-eng doctor
 
 </details>
 
-More: [install edge cases](docs/install.md) (from source, no administrator rights, Windows) · [CLI](docs/cli.md) · [lanes](docs/lanes.md) · [configuration](docs/configuration.md) · [troubleshooting](docs/troubleshooting.md) · [skills](docs/skills.md) (the triggers that send a change to a skill) · [the commit rule on every route](docs/git-floor.md).
+More: [install edge cases](docs/install.md) (from source, no administrator rights, Windows) · [CLI](docs/cli.md) · [lanes](docs/lanes.md) · [configuration](docs/configuration.md) · [troubleshooting](docs/troubleshooting.md) · [skills](docs/skills.md) (the triggers that send a change to a skill) · [the web floor](docs/web-floor.md) · [the commit rule on every route](docs/git-floor.md).
 
 <a name="build-with-us"></a>
 ## Found a way past it?

@@ -127,6 +127,11 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: axe-core, the tab keyboard pattern, reflow and the no-script reading
         run: bun run a11y
+      # The reusable engine, proven on its own fixtures: a misaligned row, a small touch
+      # target, low contrast, overlapping text, a layout shift and a missing alt. Its
+      # suite is not part of `bun test` for the same reason the gate above is not.
+      - name: web-floor, measured on one sound page and one page per defect
+        run: bun run web-floor:test
 
   # The two gates that need an external account (SONAR_TOKEN, SNYK_TOKEN). A fork PR is
   # handed no secret, and a job-level `if` cannot read one, so the tokens are probed in

@@ -39,7 +39,7 @@ const verdict = (command: string) => runSelfProtect({ tool_name: "Bash", tool_in
 describe("self-protect — an interpreter may run a governed script", () => {
   test("the script operand of node, bun, deno and python is a run, not a write", () => {
     for (const command of [
-      `node ${skills}/ai-audit-design/scripts/audit.mjs --routes / --widths 320 390`,
+      `node ${skills}/ai-triage/scripts/resolve-target.mjs --repo owner/name`,
       `bun ${skills}/archify/bin/archify.mjs finalize out.html`,
       `deno run --allow-read ${skills}/x/mod.ts`,
       `python3 -u "${skills}/x/run.py" report.txt`,

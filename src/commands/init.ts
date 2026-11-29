@@ -75,7 +75,7 @@ function scaffoldProject(surfaces: string[], ci: CiProvider, contract: PlanEntry
     const hash = carried?.assets[path];
     return hash ? `sha256:${hash}` : null;
   };
-  const entries = planEntries(surfaces, ci);
+  const entries = planEntries(surfaces, ci, cwd);
   const report = install(cwd, entries, recordedHash);
   for (const written of report.written) rows.push(ui.fileRow("installed", written));
   for (const path of report.yours) rows.push(ui.fileRow("unchanged", path, "already here and not written by ai-eng: yours, untouched"));

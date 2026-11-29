@@ -19,7 +19,7 @@ Format: skill — source (integrated verbatim) — author — license — URL �
 | ai-issue-report | original | ai-engineering | Apache-2.0 | https://github.com/arcasilesgroup/ai-engineering | verified |
 | ai-research | original | ai-engineering | Apache-2.0 | https://github.com/arcasilesgroup/ai-engineering | verified |
 | ai-visual-recap | visual-recap | ai-engineering | Apache-2.0 | https://github.com/arcasilesgroup/ai-engineering/tree/main/skills/ai-visual-recap | verified |
-| ai-audit-design | installed skill lineage (SKILL.md, scripts/audit.mjs, references/), content supplied by the maintainer | ai-engineering | owner-supplied (rights attested 2026-11-06; no third-party license claimed) | https://github.com/arcasilesgroup/ai-engineering | verified |
+| ai-audit-design | original; the measurement engine it invokes is `packages/web-floor` in this repository | ai-engineering | Apache-2.0 | https://github.com/arcasilesgroup/ai-engineering | verified |
 | ai-writing-behavior | writing-agent-behavior (agentbehavior) | Braintrust + Basis | Apache-2.0 | https://github.com/braintrustdata/agentbehavior | verified |
 | ai-refresh-project | agents.md convention + published sample layouts (`references/agents-md.md`) | agents.md (OpenAI/Codex et al.) | MIT | https://agents.md/ · https://github.com/agentsmd/agents.md | verified |
 | ai-stress-test | original | ai-engineering | Apache-2.0 | https://github.com/arcasilesgroup/ai-engineering | verified |
@@ -41,9 +41,9 @@ for them, and that substitution is named in the landing site's `DESIGN.md` rathe
 left for a reader to discover.
 
 ## Resolved rights questions (rights held by the maintainer — owner attestation, 2026-11-06)
-- graph-engineering (ai-verify), headstart (ai-architect), ai-audit-design and
-  agit-secret-guard (the classifier in `src/guards/spoken-secret.ts`) entered this
-  repository as content supplied by the maintainer. On 2026-11-06 the owner attested
+- graph-engineering (ai-verify), headstart (ai-architect) and agit-secret-guard (the
+  classifier in `src/guards/spoken-secret.ts`) entered this repository as content supplied
+  by the maintainer. On 2026-11-06 the owner attested
   that authorship and ownership of that supplied content sit with the maintainer, so
   no third-party license applies and no upstream permission is outstanding. The lineage
   column stays as attribution; the rights question is closed.

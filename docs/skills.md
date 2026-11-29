@@ -35,7 +35,7 @@ Five triggers send work to the skill that declares them. A **path** trigger read
 | `ai-adversarial-loop` | Debates a critic and a fixer, round after round, until the code is clean. The review gate of the loop |
 | `ai-architect` | Advises on approach, stack, cost and prior art before the build starts |
 | `ai-audit-code` | Finds the simplest solution that works: least code, fewest dependencies |
-| `ai-audit-design` | Finds and fixes visual defects in a rendered page, by measurement |
+| `ai-audit-design` | Measures a rendered page with `@arcasiles/web-floor`, then fixes what it found |
 | `ai-audit-docs` | Checks the docs against the repository: dead links, false claims, stale versions |
 | `ai-brainstorm` | Questions a fuzzy idea until it fits in plain words, then asks for approval |
 | `ai-codegraph` | Maps call chains, blast radius and cross-file links |

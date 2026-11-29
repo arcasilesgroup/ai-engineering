@@ -917,6 +917,92 @@ describe("doctor · arch", () => {
   });
 });
 
+describe("doctor · the web floor", () => {
+  test("the opt-in is the config, and it is only green once a script can run it", async () => {
+    const { root } = sandbox();
+    let run = await doctor();
+    expect(row(run, "web floor")).toContain("✓");
+    expect(detail(run, "web floor")).toBe("no frontend yet — the floor arrives with a page");
+
+    writeFileSync(join(root, "package.json"), JSON.stringify({ dependencies: { react: "19.0.0" } }));
+    run = await doctor();
+    expect(row(run, "web floor")).toContain("▲");
+    expect(detail(run, "web floor")).toBe(
+      "a frontend project declares no web-floor.config.* — add one to opt into the floor and its CI job",
+    );
+
+    writeFileSync(join(root, "web-floor.config.json"), JSON.stringify({ base: "http://127.0.0.1:4399/", routes: ["/"] }));
+    run = await doctor();
+    expect(row(run, "web floor")).toContain("▲");
+    expect(detail(run, "web floor")).toBe(
+      "web-floor.config.* exists but no a11y, web:floor or web-floor script runs it — add the script that measures the built pages",
+    );
+
+    writeFileSync(join(root, "package.json"), JSON.stringify({ dependencies: { react: "19.0.0" }, scripts: { "web:floor": "web-floor" } }));
+    run = await doctor();
+    expect(row(run, "web floor")).toContain("✓");
+    expect(detail(run, "web floor")).toBe("opted in with web-floor.config.* and web:floor");
+  });
+
+  test("a config the engine cannot load is not an opt-in", async () => {
+    const { root } = sandbox();
+    writeFileSync(join(root, "package.json"), JSON.stringify({ dependencies: { react: "19.0.0" } }));
+    writeFileSync(join(root, "web-floor.config.json.example"), "{}");
+    const run = await doctor();
+    expect(row(run, "web floor")).toContain("▲");
+    expect(detail(run, "web floor")).toContain("declares no web-floor.config.*");
+  });
+
+  test("a generic config only names a site when the site's own folder sits beside it", async () => {
+    const { root } = sandbox();
+    writeFileSync(join(root, "config.toml"), "baseURL = '/'" + "\n");
+    expect(detail(await doctor(), "web floor")).toBe("no frontend yet — the floor arrives with a page");
+
+    mkdirSync(join(root, "content"));
+    const run = await doctor();
+    expect(row(run, "web floor")).toContain("▲");
+    expect(detail(run, "web floor")).toContain("web-floor.config.*");
+  });
+
+  test("a config only a static site uses is the hint on its own", async () => {
+    const { root } = sandbox();
+    writeFileSync(join(root, "hugo.toml"), "baseURL = '/'" + "\n");
+    const run = await doctor();
+    expect(row(run, "web floor")).toContain("▲");
+    expect(detail(run, "web floor")).toContain("web-floor.config.*");
+  });
+
+  test("a storage state tracked by git warns, and an untracked one does not", async () => {
+    const { root } = sandbox();
+    writeFileSync(join(root, "package.json"), JSON.stringify({ scripts: { "web:floor": "web-floor" } }));
+    writeFileSync(
+      join(root, "web-floor.config.json"),
+      JSON.stringify({ base: "http://127.0.0.1:4399/", routes: ["/"], storageState: ".auth/state.json" }),
+    );
+    mkdirSync(join(root, ".auth"));
+    writeFileSync(join(root, ".auth", "state.json"), "{}");
+    writeFileSync(join(root, ".gitignore"), ".auth/\n");
+    gitInit(root);
+
+    let run = await doctor();
+    expect(row(run, "web floor")).toContain("✓");
+    expect(detail(run, "web floor")).toBe("opted in with web-floor.config.* and web:floor");
+
+    spawnSync("git", ["-C", root, "add", "-f", ".auth/state.json"], { encoding: "utf8" });
+    commit(root, "track the session cookies by mistake");
+    run = await doctor();
+    expect(row(run, "web floor")).toContain("▲");
+    expect(detail(run, "web floor")).toContain("tracked by git");
+    expect(detail(run, "web floor")).toContain(".auth/state.json");
+  });
+
+  test("a repository that renders nothing is held to nothing", async () => {
+    const { root } = sandbox();
+    writeFileSync(join(root, "package.json"), JSON.stringify({ dependencies: { express: "4.21.2" }, scripts: { test: "node test.js" } }));
+    expect(detail(await doctor(), "web floor")).toBe("no frontend yet — the floor arrives with a page");
+  });
+});
+
 describe("doctor · surface carriers", () => {
   test("a core machine carrier missing is a FAIL; the bytes this binary ships are ok", async () => {
     const { home } = sandbox();

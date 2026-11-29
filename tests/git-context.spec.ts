@@ -24,7 +24,16 @@ import { restoreSandboxEnv, snapshotSandboxEnv } from "./fixtures/sandbox-env.ts
 const sandboxEnv = snapshotSandboxEnv();
 const priorSystemConfig = process.env["GIT_CONFIG_SYSTEM"];
 const priorTerminalPrompt = process.env["GIT_TERMINAL_PROMPT"];
-// `.native` expands Windows 8.3 names (RUNNER~1) the way git and the resolver do.
+// A harness can hand git configuration through the environment (`GIT_CONFIG_COUNT` plus
+// `GIT_CONFIG_KEY_n`/`GIT_CONFIG_VALUE_n`, or a packed `GIT_CONFIG_PARAMETERS`). Command-line
+// config outranks both `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_SYSTEM`, so a suite that isolates
+// those two still answers with the machine's own hooks path — and fails on the machine a fleet
+// harness runs on, for a reason it did not create. The suite sees the environment first and
+// hands it back afterwards, like every other variable it sandboxes.
+const INJECTED_CONFIG = Object.keys(process.env).filter(
+  (name) => name === "GIT_CONFIG_COUNT" || name === "GIT_CONFIG_PARAMETERS" || /^GIT_CONFIG_(?:KEY|VALUE)_\d+$/.test(name),
+);
+const injectedConfig = new Map(INJECTED_CONFIG.map((name) => [name, process.env[name]]));
 const sandboxRoot = realpathSync.native(mkdtempSync(join(tmpdir(), "ai-eng-git-context-")));
 const emptyGitConfig = join(sandboxRoot, "empty-gitconfig");
 writeFileSync(emptyGitConfig, "");
@@ -35,6 +44,7 @@ function restoreVar(name: string, prior: string | undefined): void {
 }
 
 beforeAll(() => {
+  for (const name of INJECTED_CONFIG) delete process.env[name];
   process.env.GIT_CONFIG_GLOBAL = emptyGitConfig;
   process.env["GIT_CONFIG_SYSTEM"] = emptyGitConfig;
   process.env["GIT_TERMINAL_PROMPT"] = "0";
@@ -44,6 +54,7 @@ afterAll(() => {
   restoreSandboxEnv(sandboxEnv);
   restoreVar("GIT_CONFIG_SYSTEM", priorSystemConfig);
   restoreVar("GIT_TERMINAL_PROMPT", priorTerminalPrompt);
+  for (const [name, value] of injectedConfig) if (value !== undefined) process.env[name] = value;
   rmSync(sandboxRoot, { recursive: true, force: true });
 });
 
