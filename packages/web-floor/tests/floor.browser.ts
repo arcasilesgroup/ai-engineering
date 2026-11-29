@@ -1,0 +1,243 @@
+// The web floor, proven from outside: a sound page and one page per defect, measured
+// through the package's own interface in a real browser.
+//
+// Every page below is the sound page with exactly one edit, so a passing run proves the
+// defect fires and that nothing else fired with it. A gate nobody has seen fail is a
+// gate nobody knows works.
+//
+// The accessibility pass runs in its own measurement because axe-core overlaps this
+// package on purpose: its `color-contrast` and `target-size` rules see two of these
+// defects as well, and a test that demanded one finding per page would be asserting
+// against the standards rather than against this code.
+//
+// Not part of `bun test`: this drives the system Chrome, and the suite has to pass on a
+// machine that has none. `bun run web-floor:test` runs it, and CI runs that.
+
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { spawnSync } from "node:child_process";
+import { runFloor } from "../src/floor.ts";
+import { CHECKS, type CheckName, type Finding, type PageReport } from "../src/types.ts";
+
+const CLI = join(import.meta.dir, "..", "src", "cli.ts");
+const WIDTHS = [390, 820];
+const LAYOUT_CHECKS = CHECKS.filter((check) => check !== "axe");
+
+/**
+ * A page that breaks no floor: readable ink on white, two like cards that start their
+ * text on the same line, a target a finger can hit, no overlap, no shift, valid markup.
+ * Cards wrap below 320px, so the reflow pass finds nothing at the WCAG width either.
+ */
+function soundPage(): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Web floor fixture</title>
+<style>
+  body { margin: 0; padding: 24px; font: 16px/1.5 system-ui, sans-serif; color: #1a1a1a; background: #ffffff; }
+  main { max-width: 880px; }
+  .cards { display: flex; flex-wrap: wrap; gap: 16px; margin: 24px 0; }
+  .card { flex: 1 1 160px; min-width: 0; padding: 24px; border: 1px solid #cccccc; background: #ffffff; }
+  .actions { margin-top: 24px; }
+  .cta { display: inline-block; padding: 12px 20px; border: 1px solid #1a1a1a; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Reading the floor</h1>
+  <p class="lead">A stylesheet is a claim. The painted pixel is the evidence.</p>
+  <div class="cards">
+    <article class="card"><h2>First</h2><p>One measurement.</p></article>
+    <article class="card"><h2>Second</h2><p>Another measurement.</p></article>
+  </div>
+  <div class="actions"><a class="cta" href="#top">Read the method</a></div>
+</main>
+</body>
+</html>
+`;
+}
+
+/** The sound page with one defect seeded into it, and the pass that must catch it. */
+const DEFECTS: Readonly<Record<string, { edit: (page: string) => string; check: CheckName }>> = {
+  "misaligned.html": {
+    // Same class list, different inset: the row starts reading on two different lines.
+    edit: (page) => page.replace('<article class="card"><h2>Second', '<article class="card" style="padding-top: 12px"><h2>Second'),
+    check: "alignment",
+  },
+  "target.html": {
+    edit: (page) =>
+      page.replace('<div class="actions">', '<div class="actions"><button type="button" style="padding: 0; font-size: 10px">x</button>'),
+    check: "touch-target",
+  },
+  "contrast.html": {
+    edit: (page) => page.replace('<p class="lead">', '<p class="lead" style="color: #8a8a8a">'),
+    check: "contrast",
+  },
+  "overlap.html": {
+    edit: (page) =>
+      page.replace(
+        '<div class="actions">',
+        '<div style="position: relative; height: 48px"><span style="position: absolute; top: 0; left: 0">Painted over</span><span style="position: absolute; top: 6px; left: 10px">printed under</span></div><div class="actions">',
+      ),
+    check: "overlap",
+  },
+  "vitals.html": {
+    edit: (page) =>
+      page.replace(
+        "</main>",
+        `<script>addEventListener("load", () => setTimeout(() => document.body.insertAdjacentHTML("afterbegin", '<div style="height: 160px"></div>'), 40));</script>
+</main>`,
+      ),
+    check: "vitals",
+  },
+};
+
+const AXE_DEFECT = {
+  name: "axe.html",
+  edit: (page: string): string =>
+    page.replace("</main>", '<img width="8" height="8" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">\n</main>'),
+};
+
+let root = "";
+let soundPages: PageReport[] = [];
+let soundFindings: Finding[] = [];
+const broken = new Map<string, Finding[]>();
+
+function target(name: string): { label: string; url: string } {
+  return { label: name, url: pathToFileURL(join(root, name)).href };
+}
+
+beforeAll(async () => {
+  root = mkdtempSync(join(tmpdir(), "web-floor-fixture-"));
+  writeFileSync(join(root, "sound.html"), soundPage());
+  for (const [name, defect] of Object.entries(DEFECTS)) writeFileSync(join(root, name), defect.edit(soundPage()));
+  writeFileSync(join(root, AXE_DEFECT.name), AXE_DEFECT.edit(soundPage()));
+
+  const layout = await runFloor({
+    targets: ["sound.html", ...Object.keys(DEFECTS)].map(target),
+    widths: WIDTHS,
+    checks: LAYOUT_CHECKS,
+  });
+  const axe = await runFloor({ targets: [target("sound.html"), target(AXE_DEFECT.name)], widths: WIDTHS, checks: ["axe"] });
+
+  soundPages = layout.pages.filter((page) => page.page === "sound.html");
+  soundFindings = [
+    ...layout.findings.filter((finding) => finding.page === "sound.html"),
+    ...axe.findings.filter((finding) => finding.page === "sound.html"),
+  ];
+  for (const name of [...Object.keys(DEFECTS), AXE_DEFECT.name]) broken.set(name, []);
+  for (const finding of [...layout.findings, ...axe.findings]) broken.set(finding.page, [...(broken.get(finding.page) ?? []), finding]);
+}, 180_000);
+
+afterAll(() => {
+  if (root !== "") rmSync(root, { recursive: true, force: true });
+});
+
+describe("a page that breaks nothing", () => {
+  test("is measured at every width, at the reflow width, and reports no finding", () => {
+    // The three measurements are the proof that the run happened: two widths plus the
+    // reflow pass, which has its own width whatever `--widths` asked for.
+    expect(soundPages.map((page) => page.width)).toEqual([...WIDTHS, 320]);
+    expect(soundFindings).toEqual([]);
+  });
+
+  test("records where its text was painted, so a later run can prove nothing moved", () => {
+    const anchors = soundPages[0]?.measurements.anchors ?? [];
+    expect(anchors.length).toBeGreaterThan(4);
+    expect(anchors.every((anchor) => anchor.key.includes("|") && Number.isFinite(anchor.x))).toBe(true);
+  });
+});
+
+describe("each defect fires, and nothing else fires with it", () => {
+  for (const [name, { check }] of Object.entries(DEFECTS)) {
+    test(`${name} reports ${check} and nothing else`, () => {
+      const findings = broken.get(name) ?? [];
+      expect(findings.length).toBeGreaterThan(0);
+      expect([...new Set(findings.map((finding) => finding.check))]).toEqual([check]);
+    });
+  }
+});
+
+describe("what each finding says", () => {
+  test("misalignment names both containers and the gap between them", () => {
+    const [finding] = broken.get("misaligned.html") ?? [];
+    expect(finding?.message).toMatch(/starts its first line 12px lower than/);
+    expect(finding?.message).toContain("siblings in");
+    expect(finding?.width).toBe(WIDTHS[0]);
+  });
+
+  test("a touch target names the box it got and the floor it missed", () => {
+    const [finding] = broken.get("target.html") ?? [];
+    expect(finding?.message).toMatch(/measures \d+(\.\d)?×\d+(\.\d)?px; the floor is 24×24px/);
+  });
+
+  test("contrast reports the measured ratio, both colours and the floor", () => {
+    const [finding] = broken.get("contrast.html") ?? [];
+    expect(finding?.message).toMatch(/measures \d+\.\d\d:1/);
+    expect(finding?.message).toContain("on #ffffff");
+    expect(finding?.message).toContain("the floor is 4.5:1");
+    const measured = Number(/(\d+\.\d\d):1/.exec(finding?.message ?? "")?.[1] ?? "99");
+    expect(measured).toBeLessThan(4.5);
+  });
+
+  test("overlap quotes both runs and the pixels they share", () => {
+    const [finding] = broken.get("overlap.html") ?? [];
+    expect(finding?.message).toContain("Painted over");
+    expect(finding?.message).toContain("printed under");
+    expect(finding?.message).toMatch(/\(\d+×\d+px shared\)/);
+  });
+
+  test("layout shift reports the number during load", () => {
+    const [finding] = broken.get("vitals.html") ?? [];
+    expect(finding?.message).toMatch(/cumulative layout shift is \d+\.\d+ during load; the floor is 0/);
+  });
+
+  test("every accessibility finding names the rule and the node", () => {
+    const findings = broken.get(AXE_DEFECT.name) ?? [];
+    expect(findings.length).toBeGreaterThan(0);
+    expect(findings.every((finding) => finding.message.startsWith("image-alt on img"))).toBe(true);
+  });
+});
+
+describe("the command line", () => {
+  function cli(...args: string[]): { status: number | null; stdout: string; stderr: string } {
+    const result = spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8" });
+    return { status: result.status, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
+  }
+
+  test("a page that breaks a floor exits 1 and prints the finding", () => {
+    const run = cli("--dir", root, "--checks", "contrast", "--widths", "390");
+    expect(run.status).toBe(1);
+    expect(run.stdout).toContain("FAIL contrast.html @390px");
+    expect(run.stderr).toContain("Fix the page; there is no waiver.");
+  }, 180_000);
+
+  test("a page that breaks nothing exits 0", () => {
+    const one = mkdtempSync(join(tmpdir(), "web-floor-sound-"));
+    try {
+      writeFileSync(join(one, "sound.html"), soundPage());
+      const run = cli("--dir", one, "--widths", "390");
+      expect(run.stdout).toContain("web-floor: 2 page measurement(s), 0 problems.");
+      expect(run.status).toBe(0);
+    } finally {
+      rmSync(one, { recursive: true, force: true });
+    }
+  }, 180_000);
+
+  test("--help lists every pass and explains the exit codes", () => {
+    const run = cli("--help");
+    expect(run.status).toBe(0);
+    for (const check of CHECKS) expect(run.stdout).toContain(check);
+    expect(run.stdout).toContain("Exit codes: 0 no finding · 1 one or more findings · 2 usage error");
+  });
+
+  test("an unknown flag, or no page at all, exits 2 without measuring", () => {
+    expect(cli("--nope").status).toBe(2);
+    expect(cli().status).toBe(2);
+  });
+});

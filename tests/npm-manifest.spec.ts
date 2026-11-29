@@ -67,6 +67,29 @@ test("the manifest declares the Bun executable and exact runtime contract", () =
   ]);
 });
 
+// The web floor is a separate package on purpose: `ai-eng` carries two runtime
+// dependencies and a p95 under three milliseconds, and a browser engine inside it would
+// charge every Go, Rust and Python repository for a check about the web. The published
+// `dependencies` are pinned above; what that pin cannot see is an import of a dev
+// dependency, which resolves in a checkout and ships in the binary. The import graph is
+// read by the bundler's own scanner — the same code that decides what the bundle pulls in
+// — rather than by a regex over source, and every src file is asked.
+test("the governor carries no browser engine: no src file imports the floor or its engines", () => {
+  const scanner = new Bun.Transpiler({ loader: "ts" });
+  const offenders = filesBelow(join(root, "src"))
+    .filter((file) => file.endsWith(".ts"))
+    .flatMap((file) =>
+      scanner
+        // The bundler accepts a shebang in a module it is pointed at; the scanner wants
+        // source, so the line is commented out rather than dropped from the walk.
+        .scanImports(readFileSync(file, "utf8").replace(/^#!/, "//"))
+        .map((record) => record.path)
+        .filter((path) => /^(?:playwright-core|axe-core|@arcasiles\/web-floor)(?:\/|$)/.test(path))
+        .map((path) => `${relative(root, file).split(sep).join("/")} imports ${path}`),
+    );
+  expect(offenders).toEqual([]);
+});
+
 test("the source-only package declares no optional platform dependencies", () => {
   expect(pkg.optionalDependencies).toBeUndefined();
 });

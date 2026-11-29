@@ -16,6 +16,6 @@
     "allowImportingTsExtensions": true,
     "resolveJsonModule": true
   },
-  "include": ["src", "tests", "scripts"],
+  "include": ["src", "tests", "scripts", "packages"],
   "exclude": ["skills", "templates", "node_modules", "dist"]
 }

@@ -1,0 +1,75 @@
+# @arcasiles/web-floor
+
+The web quality floor: a deterministic engine that measures a rendered page and reports what
+it measured. No model, no network, no telemetry, no opinion about your design.
+
+```bash
+# every .html below a folder, opened as files
+bun packages/web-floor/src/cli.ts --dir dist
+
+# a running build: one route per page
+bun packages/web-floor/src/cli.ts --base http://127.0.0.1:4399 --routes / /about /pricing
+```
+
+Exit codes: `0` no finding, `1` one or more findings, `2` a usage error or a page that would
+not open. Nothing is waived — every finding names the page, the width, the measurement and the
+floor it missed.
+
+## The passes
+
+| Pass | What it measures | Floor |
+|---|---|---|
+| `contrast` | text against the ground actually painted behind it, sampled from a screenshot taken with the glyphs made transparent | WCAG 2.2 AA: 4.5:1, or 3:1 when large (`--aaa` asks 7:1) |
+| `overlap` | glyph rectangles of one run printed over another's | none: any shared paper is a finding |
+| `touch-target` | the box a finger actually gets, stretched links included, inline text links exempt | WCAG 2.5.8: 24×24 CSS px (`--target`) |
+| `alignment` | like containers in one row, by where their first ink starts relative to their own top edge | 1px of tolerance across a row |
+| `reflow` | sideways scroll at 320px, with and without WCAG 1.4.12 text spacing; horizontal clipping under `overflow: hidden` | none: a document that scrolls sideways is a finding |
+| `vitals` | cumulative layout shift for the load; largest contentful paint reported, never gated | CLS 0 |
+| `axe` | axe-core's WCAG 2.0, 2.1 and 2.2 A and AA rules, at every width and again in forced colours | axe's own thresholds |
+
+`--checks` selects passes; `--widths` defaults to `320 390 820 1440`; `--json out.json` writes
+every finding plus the position of every run of text, so `--baseline before.json` can say how
+many runs moved since.
+
+## Why the measurements are these measurements
+
+- **The ground is sampled, not inferred.** A token system cannot predict the colour of a
+  photograph under a caption. The screenshot is taken with `-webkit-text-fill-color:
+  transparent`, which is paint-only: no box moves, and the crop holds ground and nothing else.
+  Each crop's fifth percentile against the ink is used, so grain does not read as a defect and
+  a dark patch under a heading still does.
+- **Glyph rectangles, not element boxes.** Boxes overlap constantly and mean nothing.
+- **Two device pixels per CSS pixel.** At 1×, antialiasing fuses ink and ground into the same
+  colours exactly when they are close — the case a contrast floor exists to catch.
+- **Bands, never one tall capture.** A tall page times a 2× scale runs past the compositor's
+  texture limit and comes back stitched, and every coordinate then points at a pixel it does
+  not describe.
+- **Pinned chrome is hidden, never unpinned.** `position: fixed` is out of flow: making it
+  static puts it back in and pushes the whole document down after the coordinates were
+  collected, which reports a misaligned page nobody has.
+- **CLS is measured for the load only**, before the page is walked, and LCP is never a gate:
+  a shared runner's CPU jitter makes a millisecond budget red on Tuesday and green on Thursday.
+
+## Requirements
+
+- Google Chrome on the machine. The engine drives the system Chrome through Playwright's
+  `channel: "chrome"` and downloads no browser, so it works on an air-gapped machine and on a
+  CI image that already ships one.
+- `playwright-core` and `axe-core` as peer dependencies. In this repository both are root dev
+  dependencies; the package is not published.
+
+## Tests
+
+```bash
+bun run web-floor:test     # from the repository root
+```
+
+The suite measures one sound fixture page and one page per defect — a misaligned row, a small
+touch target, low contrast, overlapping text, a layout shift, an image with no alt — through the
+package's own interface in a real browser. Each defect page is the sound page with exactly one
+edit, so a passing run proves the defect fires and that nothing else fired with it. Not part of
+`bun test`: that suite has to pass on a machine with no Chrome.
+
+## Licence
+
+Apache-2.0, the same as the rest of this repository.

@@ -1,0 +1,25 @@
+{
+  "name": "@arcasiles/web-floor",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The web quality floor: measured defects in a rendered page, with numbers and no opinions",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "web-floor": "./src/cli.ts"
+  },
+  "exports": {
+    ".": "./src/floor.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "engines": {
+    "bun": ">=1.4.4"
+  },
+  "peerDependencies": {
+    "axe-core": "^4.14.0",
+    "playwright-core": "^1.65.0"
+  }
+}
