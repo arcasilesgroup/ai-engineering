@@ -158,7 +158,7 @@ docs/
   install.md                   Install edge cases: from source, no administrator rights, the Windows gitleaks fallback
   cli.md                       Every CLI verb, by who runs it
   lanes.md                     One task, one lane: list, tidy, park, drop, worktrees
-  configuration.md             config.toml tables, the command-scope policy, the per-host standing table
+  configuration.md             config.toml tables, the command-scope policy, the guard exceptions, the per-host standing table
   git-floor.md                 Every commit route, which ones the subject rule (convention and length) judges, and the bypasses it writes down
   troubleshooting.md           Symptom, cause, fix
   skills.md                    The build loop, its triggers and the catalogue of all 27 skills
@@ -167,7 +167,7 @@ docs/
   PRD.html                     Product scope, roles, business rules
   brainstorm.html              The interview behind this feature: what was wanted, what was refused
   config.toml                  This project's settings: surfaces, guards, policy, CI provider, git base
-  overrides.toml               The only guard-off switch, each entry with a reason and an end date
+  overrides.toml               The only guard-off switch: one guard key per entry, a reason, an end date at most 30 days out
   ai-eng.lock                  Every file the install wrote, by sha256, and the version that wrote it
   arch.rules.json              The layer rules tests/arch.spec.ts enforces
   allowlist-baseline.txt       The remote-command study the allowlist was measured against
