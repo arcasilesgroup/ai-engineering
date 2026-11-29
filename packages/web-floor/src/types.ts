@@ -69,6 +69,8 @@ export interface FloorOptions {
   /** The colours a DTCG 2025.10 tokens file defines, as `#rrggbb`. Absent or null turns the
    *  token pass off; an empty list reports every colour the page paints. */
   readonly tokens?: readonly string[] | null;
+  /** The project's own Playwright storage state, holding session cookies for every page. */
+  readonly storageState?: string | null;
   /** Called once per page and width as it finishes, so a long run shows progress. */
   readonly onPage?: (report: PageReport) => void;
 }

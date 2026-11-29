@@ -12,7 +12,7 @@ bun packages/web-floor/src/cli.ts --dir dist
 bun packages/web-floor/src/cli.ts --base http://127.0.0.1:4399 --routes / /about /pricing
 
 # the project's own declaration, read when no --dir or --base is given
-cat web-floor.config.json   # { "base": "http://127.0.0.1:4399/", "routes": ["/", "/about"], "widths": [390, 1440] }
+cat web-floor.config.json   # { "base": "http://127.0.0.1:4399/", "routes": ["/", "/about"], "widths": [390, 1440], "storageState": ".auth/state.json" }
 bun packages/web-floor/src/cli.ts --tokens tokens.json
 ```
 
@@ -37,7 +37,10 @@ floor it missed.
 `--checks` selects passes; `--widths` defaults to `320 390 820 1440`; `--json out.json` writes
 every finding plus the position of every run of text, so `--baseline before.json` can say how
 many runs moved since. `web-floor.config.json` (or `.js`, `.mjs`, `.ts`) supplies the base URL,
-the route list and the widths when the command line does not; a flag always wins over it.
+the route list, the widths and an optional `storageState` file when the command line does not;
+a flag always wins over it. The storage state is the project's own Playwright session — the
+cookies a signed-in browser carries, never credentials this engine writes — so keep it out of
+git and never commit it.
 
 ## Why the measurements are these measurements
 

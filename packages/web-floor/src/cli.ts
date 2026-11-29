@@ -62,7 +62,7 @@ Checks
 ${CHECKS.map((check) => `  ${check.padEnd(13)} ${CHECK_SUMMARY[check]}`).join("\n")}
 
 Without --dir or --base, a web-floor.config.* in the working directory supplies the base URL,
-the routes and the widths; a flag always wins over it.
+the routes, the widths and the storage state of a signed-in session; a flag always wins over it.
 
 Exit codes: 0 no finding · 1 one or more findings · 2 usage error or a page that would not open`;
 
@@ -218,12 +218,14 @@ async function main(): Promise<number> {
     process.stdout.write(`${USAGE}\n`);
     return 0;
   }
+  let storageState: string | null = null;
   if (cli.dir === null && cli.base === null) {
     const config = await readFloorConfig(process.cwd());
     if (config !== null) {
       if (config.base !== undefined) cli.base = config.base;
       if (config.routes !== undefined && cli.routes.length === 0) cli.routes = config.routes;
       if (config.widths !== undefined && !cli.widthsGiven) cli.widths = config.widths;
+      if (config.storageState !== undefined) storageState = config.storageState;
     }
   }
   validate(cli);
@@ -234,6 +236,7 @@ async function main(): Promise<number> {
     checks: cli.checks,
     contrastLevel: cli.level,
     tokens: cli.tokens === null ? null : readTokenColours(cli.tokens),
+    storageState,
     onPage: (report) => printPage(report, cli.quiet),
   });
 

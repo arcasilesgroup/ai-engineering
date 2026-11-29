@@ -972,6 +972,30 @@ describe("doctor · the web floor", () => {
     expect(detail(run, "web floor")).toContain("web-floor.config.*");
   });
 
+  test("a storage state tracked by git warns, and an untracked one does not", async () => {
+    const { root } = sandbox();
+    writeFileSync(join(root, "package.json"), JSON.stringify({ scripts: { "web:floor": "web-floor" } }));
+    writeFileSync(
+      join(root, "web-floor.config.json"),
+      JSON.stringify({ base: "http://127.0.0.1:4399/", routes: ["/"], storageState: ".auth/state.json" }),
+    );
+    mkdirSync(join(root, ".auth"));
+    writeFileSync(join(root, ".auth", "state.json"), "{}");
+    writeFileSync(join(root, ".gitignore"), ".auth/\n");
+    gitInit(root);
+
+    let run = await doctor();
+    expect(row(run, "web floor")).toContain("✓");
+    expect(detail(run, "web floor")).toBe("opted in with web-floor.config.* and web:floor");
+
+    spawnSync("git", ["-C", root, "add", "-f", ".auth/state.json"], { encoding: "utf8" });
+    commit(root, "track the session cookies by mistake");
+    run = await doctor();
+    expect(row(run, "web floor")).toContain("▲");
+    expect(detail(run, "web floor")).toContain("tracked by git");
+    expect(detail(run, "web floor")).toContain(".auth/state.json");
+  });
+
   test("a repository that renders nothing is held to nothing", async () => {
     const { root } = sandbox();
     writeFileSync(join(root, "package.json"), JSON.stringify({ dependencies: { express: "4.21.2" }, scripts: { test: "node test.js" } }));

@@ -1,27 +1,18 @@
 // Where a link actually lands. The floor asks the target and never walks the site: only a
 // link on the same origin is requested, its fragment is not sent, and a redirect is read
-// as the answer it is rather than followed off the origin.
+// as the answer it is rather than followed off the origin. The request goes through the
+// browser context, so the session a storage state signed in carries with it.
 
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import type { Page } from "playwright-core";
 import type { LinkRow } from "./collect.ts";
 import { isPageLink, withoutFragment } from "./rules.ts";
 
-async function answer(url: string): Promise<number | null> {
-  const target = new URL(url);
-  if (target.protocol === "file:") return existsSync(fileURLToPath(target)) ? 200 : 404;
-  try {
-    const head = await fetch(target, { method: "HEAD", redirect: "manual" });
-    if (head.status !== 405) return head.status;
-    return (await fetch(target, { method: "GET", redirect: "manual" })).status;
-  } catch {
-    return null;
-  }
-}
-
 /** The answer for every same-origin page link on one page, keyed by URL without fragment. */
-export async function resolveLinks(links: readonly LinkRow[], pageUrl: string): Promise<Map<string, number | null>> {
+export async function resolveLinks(page: Page, links: readonly LinkRow[], pageUrl: string): Promise<Map<string, number | null>> {
   const here = new URL(pageUrl);
+  const request = page.context().request;
   const answers = new Map<string, number | null>();
   for (const link of links) {
     let target: URL;
@@ -33,7 +24,20 @@ export async function resolveLinks(links: readonly LinkRow[], pageUrl: string): 
     if (!isPageLink(target) || target.origin !== here.origin) continue;
     const key = withoutFragment(link.url);
     if (answers.has(key)) continue;
-    answers.set(key, await answer(key));
+    if (target.protocol === "file:") {
+      answers.set(key, existsSync(fileURLToPath(target)) ? 200 : 404);
+      continue;
+    }
+    try {
+      const head = await request.fetch(key, { method: "HEAD", maxRedirects: 0, failOnStatusCode: false });
+      const status =
+        head.status() === 405
+          ? (await request.fetch(key, { method: "GET", maxRedirects: 0, failOnStatusCode: false })).status()
+          : head.status();
+      answers.set(key, status);
+    } catch {
+      answers.set(key, null);
+    }
   }
   return answers;
 }

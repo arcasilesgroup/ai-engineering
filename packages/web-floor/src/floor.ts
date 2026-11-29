@@ -43,6 +43,8 @@ interface Settings {
   readonly axe: string | null;
   /** The colours the tokens file defines, or null when no file is configured. */
   readonly tokenColours: ReadonlySet<string> | null;
+  /** The project's storage state path, or null when the run is anonymous. */
+  readonly storageState: string | null;
 }
 
 function anchors(data: LayoutData): TextAnchor[] {
@@ -63,10 +65,11 @@ function measurementsOf(reading: VitalsReading, data: LayoutData): Measurements 
   };
 }
 
-async function open(browser: Browser, target: FloorTarget, width: number): Promise<Page> {
+async function open(browser: Browser, target: FloorTarget, width: number, storageState: string | null): Promise<Page> {
   const context = await browser.newContext({
     viewport: { width, height: VIEWPORT_HEIGHT },
     deviceScaleFactor: DEVICE_SCALE,
+    ...(storageState === null ? {} : { storageState }),
     // Animations that move a box mid-measurement turn one page into two, and the one
     // measured is the one nobody visits. `reduce` asks the page to hold still.
     reducedMotion: "reduce",
@@ -191,7 +194,7 @@ async function contrastPass(page: Page, data: LayoutData, where: { page: string;
 
 /** Every pass that needs a rendered page, at one width, once. */
 async function measurePage(browser: Browser, target: FloorTarget, width: number, settings: Settings): Promise<PageReport> {
-  const page = await open(browser, target, width);
+  const page = await open(browser, target, width, settings.storageState);
   const where = { page: target.label, width };
   try {
     await settle(page);
@@ -207,7 +210,7 @@ async function measurePage(browser: Browser, target: FloorTarget, width: number,
       findings.push(...tokenFindings(data.colours, settings.tokenColours, where));
     }
     if (settings.checks.has("links")) {
-      findings.push(...linkFindings(data, await resolveLinks(data.links, data.url), where));
+      findings.push(...linkFindings(data, await resolveLinks(page, data.links, data.url), where));
     }
     if (settings.checks.has("vitals")) findings.push(...vitalsFindings(vitals, where));
     if (settings.checks.has("axe") && settings.axe) {
@@ -225,8 +228,8 @@ async function measurePage(browser: Browser, target: FloorTarget, width: number,
 }
 
 /** WCAG 1.4.10 and 1.4.12 at their own width, whatever `--widths` asked for. */
-async function measureReflow(browser: Browser, target: FloorTarget): Promise<PageReport> {
-  const page = await open(browser, target, REFLOW_WIDTH);
+async function measureReflow(browser: Browser, target: FloorTarget, settings: Settings): Promise<PageReport> {
+  const page = await open(browser, target, REFLOW_WIDTH, settings.storageState);
   const where = { page: target.label, width: REFLOW_WIDTH };
   try {
     await settle(page);
@@ -265,6 +268,7 @@ export async function runFloor(options: FloorOptions): Promise<FloorResult> {
       options.tokens === undefined || options.tokens === null
         ? null
         : new Set(options.tokens.map((colour) => colour.toLowerCase())),
+    storageState: options.storageState ?? null,
   };
   if (options.targets.length === 0) throw new Error("no page to measure");
   if (options.widths.length === 0) throw new Error("no width to measure at");
@@ -279,7 +283,7 @@ export async function runFloor(options: FloorOptions): Promise<FloorResult> {
         options.onPage?.(report);
       }
       if (checks.has("reflow")) {
-        const report = await measureReflow(browser, target);
+        const report = await measureReflow(browser, target, settings);
         pages.push(report);
         options.onPage?.(report);
       }

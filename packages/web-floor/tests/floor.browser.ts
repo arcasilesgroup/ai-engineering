@@ -705,6 +705,62 @@ describe("the command line", () => {
     }
   }, 60_000);
 
+  test("a route behind a cookie is measured with the config's storage state, and not without it", async () => {
+    const server = Bun.serve({
+      port: 0,
+      fetch(request) {
+        const cookie = request.headers.get("cookie") ?? "";
+        if (new URL(request.url).pathname === "/app" && !cookie.includes("session=ok")) {
+          return new Response("unauthorized", { status: 401 });
+        }
+        return new Response(soundPage(), { headers: { "content-type": "text/html" } });
+      },
+    });
+    const one = mkdtempSync(join(tmpdir(), "web-floor-auth-"));
+    try {
+      const base = `http://127.0.0.1:${server.port}`;
+      writeFileSync(
+        join(one, "state.json"),
+        JSON.stringify({ cookies: [{ name: "session", value: "ok", domain: "127.0.0.1", path: "/" }], origins: [] }),
+      );
+      writeFileSync(
+        join(one, "web-floor.config.json"),
+        JSON.stringify({ base: `${base}/`, routes: ["/app"], widths: [390], storageState: "state.json" }),
+      );
+      const authed = await cliAsync(one, "--checks", "links");
+      expect(authed.status, authed.stderr).toBe(0);
+      expect(authed.stdout).toContain("ok   /app @390px");
+
+      writeFileSync(
+        join(one, "web-floor.config.json"),
+        JSON.stringify({ base: `${base}/`, routes: ["/app"], widths: [390] }),
+      );
+      const anonymous = await cliAsync(one, "--checks", "links");
+      expect(anonymous.status).toBe(2);
+      expect(anonymous.stderr).toContain("401");
+    } finally {
+      rmSync(one, { recursive: true, force: true });
+      await server.stop(true);
+    }
+  }, 60_000);
+
+  test("a config whose storageState is not a path is refused, naming the file", () => {
+    const one = mkdtempSync(join(tmpdir(), "web-floor-config-"));
+    try {
+      writeFileSync(join(one, "page.html"), soundPage());
+      writeFileSync(
+        join(one, "web-floor.config.json"),
+        JSON.stringify({ base: "http://127.0.0.1:4399/", routes: ["/"], storageState: 42 }),
+      );
+      const run = cliIn(one, "--checks", "links");
+      expect(run.status).toBe(2);
+      expect(run.stderr).toContain("web-floor.config.json");
+      expect(run.stderr).toContain("storageState");
+    } finally {
+      rmSync(one, { recursive: true, force: true });
+    }
+  }, 60_000);
+
   test("--help lists every pass and explains the exit codes", () => {
     const run = cli("--help");
     expect(run.status).toBe(0);
