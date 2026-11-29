@@ -327,6 +327,86 @@ describe("task markers are checked against the plan, not believed", () => {
     expect(result.status).toBe(0);
   });
 
+  test("the same file written two ways is still one file", () => {
+    const fixture = createFixture("parallel-same-file-two-ways");
+    const plan = marked(
+      fixture,
+      { tasks: ["[p] add the lexer"], files: ["./src/lexer.ts"] },
+      { tasks: ["[P] add the parser"], files: ["src/parser.ts", "src/lexer/../lexer.ts"] },
+    );
+    seed(fixture, text(plan));
+
+    const result = writeCheckpoint(fixture, text(plan));
+
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("CP1 and CP2 both declare a [P] task and share src/lexer.ts");
+  });
+
+  test("a file that is absolute or leaves the repository is refused", () => {
+    const fixture = createFixture("parallel-file-outside");
+    const absolute = marked(fixture, { tasks: ["add the lexer"], files: ["/etc/lexer.ts"] });
+    const escaping = marked(fixture, { tasks: ["add the lexer"], files: ["../lexer.ts"] });
+
+    const outside = writeCheckpoint(fixture, text(absolute));
+    const above = writeCheckpoint(fixture, text(escaping));
+
+    expect(outside.status).toBe(2);
+    expect(outside.stderr).toContain('checkpoints[0].files: "/etc/lexer.ts" must be a path inside the repository');
+    expect(above.status).toBe(2);
+    expect(above.stderr).toContain('checkpoints[0].files: "../lexer.ts" must be a path inside the repository');
+  });
+
+  test("two [P] checkpoints that name no file are refused for lack of evidence", () => {
+    const fixture = createFixture("parallel-no-files");
+    const plan = marked(
+      fixture,
+      { tasks: ["[P] add the lexer"], files: [] },
+      { tasks: ["[P] add the parser"], files: [] },
+    );
+    seed(fixture, text(plan));
+
+    const result = writeCheckpoint(fixture, text(plan));
+
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("CP1 declares a [P] task and no files, so the plan cannot show what it runs beside");
+    expect(result.stderr).toContain("CP2 declares a [P] task and no files");
+  });
+
+  test("both tags are read in any case", () => {
+    const fixture = createFixture("marker-case");
+    const plan = marked(
+      fixture,
+      { tasks: ["[p] add the lexer"], files: ["src/lexer.ts"] },
+      { tasks: ["[Depends-On: 1] wire the lexer"], files: ["src/app.ts"] },
+    );
+    seed(fixture, text(plan));
+
+    const result = writeCheckpoint(fixture, text(plan));
+
+    expect(result.stderr).not.toContain("plan task markers");
+    expect(result.status).toBe(0);
+  });
+
+  test("a tag the plan does not read is refused instead of treated as text", () => {
+    const fixture = createFixture("unread-tag");
+    const unread = [
+      "- [P] add the lexer",
+      "add the lexer [P]",
+      "[P ] add the lexer",
+      "[depends on: 1] add the lexer",
+    ];
+
+    for (const task of unread) {
+      const result = writeCheckpoint(fixture, text(marked(fixture, { tasks: [task], files: ["src/lexer.ts"] })));
+      expect(result.status).toBe(2);
+      expect(result.stderr).toContain("which is not a tag the plan reads: open the task with [P] or [depends-on: 2]");
+    }
+
+    const empty = writeCheckpoint(fixture, text(marked(fixture, { tasks: ["[depends-on:] add the lexer"], files: ["src/lexer.ts"] })));
+    expect(empty.status).toBe(2);
+    expect(empty.stderr).toContain("CP1 task 1 carries [depends-on:], which names no checkpoint");
+  });
+
   test("a task marked [P] that also waits on a checkpoint is refused", () => {
     const fixture = createFixture("parallel-with-dependency");
     const plan = marked(

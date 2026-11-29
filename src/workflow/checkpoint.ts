@@ -293,12 +293,15 @@ function hasOnly(value: Record<string, unknown>, allowed: string[], field: strin
   if (unknown !== undefined) fail(field, `${unknown} is not supported`);
 }
 
-function declaredPath(path: string, field: string, context: CheckpointContext): void {
+/** A declared path as the repository-relative posix path every consumer compares, or a
+ *  refusal when it is not inside the repository. */
+function declaredPath(path: string, field: string, context: CheckpointContext): string {
   const inside = relative(context.repoPath, resolve(context.repoPath, path));
   if (path === "" || isAbsolute(path) || inside === "" || inside === ".." ||
     inside.startsWith(`..${sep}`) || isAbsolute(inside)) {
     fail(field, `${JSON.stringify(path)} must be a path inside the repository`);
   }
+  return inside.split(sep).join("/");
 }
 
 /** A checkpoint with neither `schema` nor `plan` was written before plans declared their
@@ -334,19 +337,27 @@ export function missingPlanArtifacts(checkpoint: Checkpoint, repoPath: string): 
 }
 
 /** The two tags a task may open with: `[P]` (it can run in parallel: other files, no
- *  dependency) and `[depends-on: 2,3]` (it waits for those checkpoints). */
-const PARALLEL_TAG = /^\s*\[P\]\s*/;
+ *  dependency) and `[depends-on: 2,3]` (it waits for those checkpoints). Both are read the
+ *  same way, in any case and only at the start, so neither spelling gets a pass the other
+ *  does not; anything else shaped like a tag is reported instead of read as ordinary text. */
+const PARALLEL_TAG = /^\s*\[P\]\s*/i;
 const DEPENDS_ON_TAG = /^\s*\[depends-on:\s*([^\]]*)\]\s*/i;
+const TAG_LIKE = /\[\s*(?:p|depends[-\s]?on)\b[^\]]*\]/i;
 
 interface TaskMarkers {
   parallel: boolean;
   /** The ids as written, so a malformed one is quoted back unchanged. */
   dependsOn: string[];
+  /** A tag-like token the two tags did not read, quoted as written. */
+  unread: string | null;
+  /** A `depends-on` that names no checkpoint, quoted as written. */
+  empty: string | null;
 }
 
 function readTaskMarkers(task: string): TaskMarkers {
   let rest = task;
   let parallel = false;
+  let empty: string | null = null;
   const dependsOn: string[] = [];
   for (;;) {
     const parallelTag = PARALLEL_TAG.exec(rest);
@@ -356,10 +367,13 @@ function readTaskMarkers(task: string): TaskMarkers {
       continue;
     }
     const dependsOnTag = DEPENDS_ON_TAG.exec(rest);
-    if (dependsOnTag === null) return { parallel, dependsOn };
-    dependsOn.push(...(dependsOnTag[1] ?? "").split(/[,\s]+/).filter((id) => id !== ""));
+    if (dependsOnTag === null) break;
+    const ids = (dependsOnTag[1] ?? "").split(/[,\s]+/).filter((id) => id !== "");
+    if (ids.length === 0) empty ??= dependsOnTag[0].trim();
+    dependsOn.push(...ids);
     rest = rest.slice(dependsOnTag[0].length);
   }
+  return { parallel, dependsOn, unread: TAG_LIKE.exec(rest)?.[0] ?? null, empty };
 }
 
 /** Tasks whose dependency edges revisit a checkpoint already on the current path. */
@@ -387,9 +401,10 @@ function cyclesInDependencies(edges: Map<number, number[]>, ids: number[]): stri
 }
 
 /** What the tasks' own tags claim, read against the plan they sit in — because a tag is an
- *  assertion and the plan is the reality: a `[P]` checkpoint that shares a file with another
- *  `[P]` one, a `[P]` checkpoint that also waits on something, a dependency on an id the plan
- *  does not have, and a cycle. An empty list means every tag holds. */
+ *  assertion and the plan is the reality: a tag the plan does not read, a `[P]` checkpoint that
+ *  shares a file with another `[P]` one or names no file at all, a `[P]` checkpoint that also
+ *  waits on something, a dependency on an id the plan does not have, and a cycle. An empty list
+ *  means every tag holds. */
 export function taskMarkerProblems(checkpoint: Checkpoint): string[] {
   const items = checkpoint.checkpoints;
   const ids = items.map((item) => item.id);
@@ -403,6 +418,12 @@ export function taskMarkerProblems(checkpoint: Checkpoint): string[] {
     for (const [index, task] of (item.tasks ?? []).entries()) {
       const where = `CP${item.id} task ${index + 1}`;
       const markers = readTaskMarkers(task);
+      if (markers.unread !== null) {
+        problems.push(`${where} carries ${markers.unread}, which is not a tag the plan reads: open the task with [P] or [depends-on: 2]`);
+      }
+      if (markers.empty !== null) {
+        problems.push(`${where} carries ${markers.empty}, which names no checkpoint`);
+      }
       if (markers.parallel) parallel.add(item.id);
       for (const declared of markers.dependsOn) {
         if (markers.parallel) {
@@ -430,10 +451,15 @@ export function taskMarkerProblems(checkpoint: Checkpoint): string[] {
   problems.push(...cyclesInDependencies(edges, ids));
   for (const [index, first] of items.entries()) {
     if (!parallel.has(first.id)) continue;
+    const firstFiles = new Set(first.files ?? []);
+    if (firstFiles.size === 0) {
+      problems.push(`CP${first.id} declares a [P] task and no files, so the plan cannot show what it runs beside`);
+      continue;
+    }
     for (const second of items.slice(index + 1)) {
       if (!parallel.has(second.id)) continue;
       const theirFiles = new Set(second.files ?? []);
-      const shared = [...new Set(first.files ?? [])].filter((path) => theirFiles.has(path));
+      const shared = [...firstFiles].filter((path) => theirFiles.has(path));
       if (shared.length === 0) continue;
       problems.push(`CP${first.id} and CP${second.id} both declare a [P] task and share ${shared.join(", ")}, so they cannot run in parallel`);
     }
@@ -494,6 +520,12 @@ function normalizeCheckpoint(value: unknown, context: CheckpointContext): Checkp
         fail(`${prefix}.${field}`, "is required");
       }
       if (checkpoint[field] !== undefined) textList(checkpoint[field], `${prefix}.${field}`);
+    }
+    // Two checkpoints only prove they are apart by naming apart files, so the names are
+    // held to one form before anything compares them.
+    if (checkpoint.files !== undefined) {
+      checkpoint.files = (checkpoint.files as string[])
+        .map((path) => declaredPath(path, `${prefix}.files`, context));
     }
     if (!legacyShape && checkpoint.ui === undefined) fail(`${prefix}.ui`, "is required");
     if (checkpoint.ui !== undefined && checkpoint.ui !== null) {
