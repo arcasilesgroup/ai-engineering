@@ -1,6 +1,11 @@
 // The git floor: what the 3-line shims call. Independent of every agent surface —
 // this runs even for a person committing from Vim. gitleaks missing is HARD
 // FAIL, never silent degradation.
+//
+// These reads keep the environment git gave this process. The floor runs as a hook inside
+// git's own run, where GIT_DIR and GIT_INDEX_FILE name the repository and index git is
+// operating on; the isolated runner drops them, which in a worktree or a custom index
+// would judge the wrong tree. Everything else in the codebase reads through isolatedGit.
 
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -10,10 +15,6 @@ import { repoRoot } from "../env.ts";
 import { namedBase, namedBaseTrackingRef } from "../git/context.ts";
 import { isolatedGit, runGit } from "../git/run.ts";
 
-/** These reads keep the environment git gave this process. The floor runs as a hook inside
- *  git's own run, where GIT_DIR and GIT_INDEX_FILE name the repository and index git is
- *  operating on; the isolated runner drops them, which in a worktree or a custom index
- *  would judge the wrong tree. Everything else in the codebase reads through isolatedGit. */
 type FloorResult = { ok: boolean; lines: string[] };
 
 /** The install line both gitleaks hints print: pre-commit and pre-push must never drift
