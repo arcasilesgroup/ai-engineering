@@ -233,6 +233,28 @@ describe("every guard that can deny takes its own dated exception", () => {
   });
 });
 
+  test("a guard crash denies even when its own key carries a live exception", () => {
+    writeOverride("injection", "planned exception", isoDay(7));
+    // A read the guard cannot complete, one level below the payload the chain parses.
+    const unreadable: Record<string, unknown> = {};
+    Object.defineProperty(unreadable, "text", {
+      enumerable: true,
+      get() {
+        throw new Error("simulated crash");
+      },
+    });
+    const outcome = runChain(
+      { tool_name: "WebFetch", tool_input: {}, tool_response: unreadable, session_id: `crash-${randomUUID()}`, cwd: repo },
+      "PostToolUse",
+      { inProcess: true },
+    );
+    expect(outcome.action).toBe("deny");
+    if (outcome.action === "deny") {
+      expect(outcome.by).toBe("injection");
+      expect(outcome.reason).toContain("could not decide (internal error)");
+    }
+  });
+
 describe("a self-protect exception never reaches what decides whether a guard runs", () => {
   const write = (path: string): ChainOutcome =>
     runChain(tool("Write", { file_path: path, content: "x" }, `core-${randomUUID()}`), "PreToolUse", { inProcess: true });

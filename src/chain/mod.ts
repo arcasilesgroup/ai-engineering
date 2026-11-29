@@ -30,7 +30,7 @@ import { isolatedGit } from "../git/run.ts";
 export type GuardName = "self-protect" | "no-verify" | "no-stash" | "policy" | "injection" | "loop" | "wrap" | "spoken-secret" | "checkpoint" | "lease";
 
 type GuardRow = { name: GuardName; matcher: RegExp };
-type GuardOutcome = { deny: true; reason: string; rewriteTo?: string } | { deny: false; review: true; reason: string; rule: { id: string; name: string; risk: number } } | undefined;
+type GuardOutcome = { deny: true; reason: string; rewriteTo?: string; crashed?: boolean } | { deny: false; review: true; reason: string; rule: { id: string; name: string; risk: number } } | undefined;
 
 export type ChainContext = {
   repoRoot: string | null;
@@ -112,6 +112,8 @@ type Verdict = {
   deny: boolean;
   by?: string;
   message?: string;
+  /** The guard did not decide: it crashed. A crash denies, and no entry excuses a crash. */
+  crashed?: boolean;
   /** The guard that spoke, absent in an entry written before reviews were cached: the
    *  replay names the chain rather than printing `undefined` as a guard. */
   review?: { by?: string; reason: string; rule: { id: string; name: string; risk: number } };
@@ -246,7 +248,7 @@ export function runChain(rawPayload: Record<string, unknown>, event: string, opt
         // The record says what the guard decided before a person wrote the exception. When
         // that guard is excused now, the call is judged live instead: every guard the live
         // path runs still decides it, so a later denial is never replayed as an allow.
-        if (excusingOverride(verdict.by as GuardName, payload, ctx) === null) {
+        if (excusingOverride(verdict.by as GuardName, payload, ctx, verdict.crashed === true) === null) {
           const by = verdict.by ?? "chain";
           return denyOutcome(by, denialReason(by, verdict.message ?? "denied", ctx.overrides), [], event, options, started, root, tool);
         }
@@ -266,7 +268,7 @@ export function runChain(rawPayload: Record<string, unknown>, event: string, opt
     ran.push(row.name);
     const outcome = dispatchGuard(row.name, payload, ctx);
     if (outcome !== undefined && outcome.deny === true && outcome.rewriteTo === undefined) {
-      const entry = excusingOverride(row.name, payload, ctx);
+      const entry = excusingOverride(row.name, payload, ctx, outcome.crashed === true);
       if (entry !== null) {
         excused.push({ key: entry.name, reason: entry.reason, until: entry.until ?? "" });
         continue;
@@ -278,7 +280,7 @@ export function runChain(rawPayload: Record<string, unknown>, event: string, opt
       // of the same physical call from rewrite to deny (audit run-1). Uncached, the
       // redelivery simply re-runs the guards and rewrites again. The cache keeps the
       // guard's own words: the entry clause is composed on every path that speaks.
-      if (dedup && outcome.rewriteTo === undefined) rememberVerdict(cacheFile, fp, { deny: true, by: row.name, message: outcome.reason });
+      if (dedup && outcome.rewriteTo === undefined) rememberVerdict(cacheFile, fp, { deny: true, by: row.name, message: outcome.reason, crashed: outcome.crashed === true });
       if (outcome.rewriteTo) {
         return rewriteOutcome(outcome.rewriteTo, ran, event, options, started, root, excused);
       }
@@ -342,15 +344,17 @@ export function judgeWrappedCommand(command: string, cwd: string): string | null
   const ctx: ChainContext = { repoRoot: root, overrides: readOverrides(root) };
   for (const name of ["self-protect", "no-verify", "no-stash", "policy", "injection", "checkpoint"] as const) {
     const outcome = dispatchGuard(name, payload, ctx);
-    if (outcome?.deny === true && excusingOverride(name, payload, ctx) === null) return outcome.reason;
+    if (outcome?.deny === true && excusingOverride(name, payload, ctx, outcome.crashed === true) === null) return outcome.reason;
   }
   return null;
 }
 
-/** The written exception that excuses this guard's denial, or null. A self-protect
- *  exception is narrower than its guard: the call is judged again with only the files no
- *  exception reaches, so a write to overrides.toml or to the guard code still denies. */
-function excusingOverride(name: GuardName, payload: Payload, ctx: ChainContext): Override | null {
+/** The written exception that excuses this guard's denial, or null. A crash is no
+ *  judgement to override: `BLOCKED: the guard could not decide` stands whatever the file
+ *  says. A self-protect exception is narrower than its guard: the call is judged again with
+ *  only the files no exception reaches, so a write to overrides.toml still denies. */
+function excusingOverride(name: GuardName, payload: Payload, ctx: ChainContext, crashed = false): Override | null {
+  if (crashed) return null;
   const entry = overrideActive(ctx.overrides, name);
   if (entry === null || name !== "self-protect") return entry;
   try {
@@ -421,6 +425,7 @@ function dispatchGuard(name: GuardName, payload: Payload, ctx: ChainContext): Gu
     // must do, never what the model could exploit.
     return {
       deny: true,
+      crashed: true,
       reason: `BLOCKED: the ${name} guard could not decide (internal error), so nothing here can say whether the action is safe. Fix the guard.`,
     };
   }
