@@ -93,6 +93,25 @@ test("copilot: permissionDecision on stdout, exit 0", () => {
   expect(body.permissionDecisionReason).toInclude("[ai-eng] no-verify");
 });
 
+// The token a person or a hook types is often the name the host is installed under, not
+// the id this release knows (copilot, vscode). An alias left unresolved reaches
+// surfaceDialect() as an unknown id, which answers in the CLAUDE dialect: exit 2, nothing
+// on stdout — a Copilot host reads that as silent permission, so the guard fails open.
+test("copilot aliases answer in the copilot shape, not the claude fallback", () => {
+  const expected = chain("copilot-cli", { ...DENYING, session_id: "alias-reference" });
+  expect(expected.status).toBe(0);
+  // The loop guard appends how often this call was already denied; the shape is the rest.
+  const shape = (raw: string) => {
+    const body = JSON.parse(raw) as { permissionDecision?: string; permissionDecisionReason?: string };
+    return { ...body, permissionDecisionReason: body.permissionDecisionReason?.replace(/ · this exact call has been denied \d+ times before$/u, "") };
+  };
+  for (const alias of ["copilot", "copilot-vscode", "vscode"]) {
+    const r = chain(alias, { ...DENYING, session_id: `alias-${alias}` });
+    expect(r.status).toBe(0);
+    expect(shape(r.stdout)).toEqual(shape(expected.stdout));
+  }
+});
+
 test("cursor calls the shell tool Shell: the alias still reaches the guards", () => {
   const r = chain("cursor", { tool_name: "Shell", tool_input: { command: "git commit -n -m x" }, session_id: "surfaces" });
   expect(r.status).toBe(0);
