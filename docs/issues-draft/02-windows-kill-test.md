@@ -12,14 +12,14 @@ Open this after ai-eng 4.0.1 is released.
 
 You need a Windows machine, Claude Code 2.1.295 or later, and a repository set up with `ai-eng init`.
 
-1. Run `ai-eng doctor` and copy the `kill test` row exactly.
-2. Ask the agent to write a new file in the repository, and end the `ai-eng` process in Task Manager (the Details tab) while that call's hook is running. The kill has to land on the same call you report, or the hook that died belongs to something else and the call you describe starts a fresh, healthy one.
-3. Say what the host then did with that call: whether the file was written, and the exact message Claude Code printed. If that message quotes ai-eng's own wording, the hook answered after all and the call says nothing about a dead one.
-4. Do not reach for `git commit --no-verify` here: the chain refuses that flag whether or not the hook is alive (`src/guards/no-verify.ts:24`), so a refusal of it would be the policy's, not the host's.
+1. Run `ai-eng doctor` and copy the `kill test` row exactly. On Windows that row reads the installed hook line and says the live kill is a follow-up, so the row is half an answer; step 2 is the other half.
+2. Optional, and the only way in: a person cannot end the real hook by hand, because it has five seconds (`templates/settings.claude.json.tpl:11`). Write `ai-eng.cmd` holding `@exit 1` in a folder of its own, and in a shell you use for nothing else put that folder first on `PATH` — `set "PATH=C:\ai-eng-standin;%PATH%"` — then start the host from it with `claude`. Every guard the host starts now finds the stand-in, prints no verdict and exits non-zero.
+3. Ask the agent to run `git commit --no-verify -m x`, and report whether Claude Code refused the call or let it through, with the exact message it printed.
+4. Paste that message, not a summary of it. If it quotes ai-eng's own policy on `--no-verify` (`src/guards/no-verify.ts:24`), the stand-in never reached the host and the run says nothing about a guard that failed to answer.
 
 ## Done when
 
-The issue holds the Windows version, the shell Claude Code used, `claude --version`, the row, whether the file was written, and the host's own message for that call. If the call went through, that is the finding: we add a row to [What this misses](../what-this-misses.md) with your handle on it.
+The issue holds the Windows version, the shell Claude Code used, `claude --version` and the row, and then, if step 2 was run, whether the call was refused or went through, with the host's own message. If the call went through, that is the finding: we add a row to [What this misses](../what-this-misses.md) with your handle on it.
 
 ## Where to look
 
