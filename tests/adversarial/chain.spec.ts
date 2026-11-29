@@ -270,8 +270,9 @@ describe("adversarial · chain hard cases", () => {
 
 // overrides.toml is the ONLY way a guard goes off, and every entry carries a reason
 // and a date. Two ways that promise rots: a date that already passed (the
-// guard is live again, but nothing said so) and no date at all (it never expires,
-// so the guard is off forever). Both are asserted here, not just described.
+// guard is live again, but nothing said so) and no date at all (it would never expire,
+// so the chain refuses it). Both are asserted here, not just described.
+const SOON = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
 describe("adversarial · override expiry", () => {
   // `[[guard.off]]` nests in TOML (`{guard:{off:[…]}}`), so the switch is loaded by
   // walking the nested table: reading the literal key `"guard.off"` matches nothing
@@ -282,9 +283,9 @@ describe("adversarial · override expiry", () => {
     mkdirSync(join(dir, ".ai-engineering"), { recursive: true });
     writeFileSync(
       join(dir, ".ai-engineering", "overrides.toml"),
-      '# the ONLY way a guard goes off\n[[guard.off]]\nname = "loop"\nreason = "batch migration"\nuntil = "2999-01-01"\n',
+      `# the ONLY way a guard goes off\n[[guard.off]]\nname = "loop"\nreason = "batch migration"\nuntil = "${SOON}"\n`,
     );
-    expect(readOverrides(dir)).toEqual([{ name: "loop", reason: "batch migration", until: "2999-01-01" }]);
+    expect(readOverrides(dir)).toEqual([{ name: "loop", reason: "batch migration", until: SOON }]);
     expect(overrideActive(readOverrides(dir), "loop")).not.toBeNull();
     rmSync(dir, { recursive: true, force: true });
   });
@@ -302,10 +303,13 @@ describe("adversarial · override expiry", () => {
     expect(overrideActive([{ name: "loop", reason: "batch migration", until: "2000-01-01" }], "loop")).toBeNull();
   });
   test("a live override does", () => {
-    expect(overrideActive([{ name: "loop", reason: "batch migration", until: "2999-01-01" }], "loop")).not.toBeNull();
+    expect(overrideActive([{ name: "loop", reason: "batch migration", until: SOON }], "loop")).not.toBeNull();
   });
-  test("an override with no date never expires — the guard stays off", () => {
-    expect(overrideActive([{ name: "loop", reason: "no date" }], "loop")).not.toBeNull();
+  test("an override with no date would never expire, so it never turns the guard off", () => {
+    expect(overrideActive([{ name: "loop", reason: "no date" }], "loop")).toBeNull();
+  });
+  test("an override dated far ahead is refused, not capped", () => {
+    expect(overrideActive([{ name: "loop", reason: "batch migration", until: "2999-01-01" }], "loop")).toBeNull();
   });
   test("days left counts whole days, reads 0 today, flips sign past the deadline", () => {
     const override = { name: "loop", reason: "x", until: "2026-09-13" }; // deadline 2026-09-13T23:59:59Z

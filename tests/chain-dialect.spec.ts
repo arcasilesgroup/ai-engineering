@@ -8,8 +8,8 @@ import { describe, expect, test, afterAll, spyOn } from "bun:test";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runChain } from "../src/chain/mod.ts";
-import { deny, allowRewrite, allow, review, readOverrides, overrideDaysLeft, overrideActive } from "../src/chain/dialect.ts";
+import { runChain, TABLE } from "../src/chain/mod.ts";
+import { deny, allowRewrite, allow, review, readOverrides, overrideDaysLeft, overrideActive, overrideProblem, OVERRIDE_KEYS } from "../src/chain/dialect.ts";
 
 class ExitSignal extends Error {
   constructor(readonly code: number) {
@@ -287,11 +287,35 @@ describe("the override switch (the only mechanism that turns a guard off)", () =
   });
 
   test("an expired entry stops matching, so the guard is live again until the human deletes it", () => {
-    const expired = { name: "no-verify", reason: "hotfix", until: "2000-01-01" };
-    const live = { name: "no-verify", reason: "release window", until: "2099-12-31" };
-    expect(overrideActive([expired], "no-verify")).toBeNull();
-    expect(overrideActive([expired, live], "no-verify")).toBe(live);
-    expect(overrideActive([live], "loop")).toBeNull();
-    expect(overrideActive([{ name: "loop", reason: "no date" }], "loop")).toEqual({ name: "loop", reason: "no date" });
+    const now = Date.parse("2026-01-10T12:00:00Z");
+    const expired = { name: "no-verify", reason: "hotfix", until: "2026-01-01" };
+    const live = { name: "no-verify", reason: "release window", until: "2026-01-20" };
+    expect(overrideActive([expired], "no-verify", now)).toBeNull();
+    expect(overrideActive([expired, live], "no-verify", now)).toBe(live);
+    expect(overrideActive([live], "loop", now)).toBeNull();
+  });
+
+  test("an exception is explicit, explained and dated within 30 days, or it is refused", () => {
+    const now = Date.parse("2026-01-10T12:00:00Z");
+    const valid = { name: "loop", reason: "batch migration", until: "2026-02-09" };
+    expect(overrideProblem(valid, now)).toBeNull();
+    expect(overrideActive([valid], "loop", now)).toBe(valid);
+    const refused: Array<[string, { name: string; reason: string; until?: string }, string]> = [
+      ["no date", { name: "loop", reason: "no date" }, "no until date"],
+      ["no reason", { name: "loop", reason: "  ", until: "2026-01-20" }, "no reason"],
+      ["31 days out", { name: "loop", reason: "long", until: "2026-02-10" }, "more than 30 days out"],
+      ["a wildcard", { name: "*", reason: "everything", until: "2026-01-20" }, "wildcard"],
+      ["a glob", { name: "no-*", reason: "some", until: "2026-01-20" }, "wildcard"],
+      ["no such guard", { name: "floor", reason: "freeze", until: "2026-01-20" }, "no guard key"],
+    ];
+    for (const [label, entry, problem] of refused) {
+      expect(overrideProblem(entry, now), label).toContain(problem);
+      expect(overrideActive([entry], entry.name, now), label).toBeNull();
+    }
+  });
+
+  test("every guard that can deny has its own exception key, and wrap — which only rewrites — has none", () => {
+    const denying = [...new Set(Object.values(TABLE).flat().map((row) => row.name))].filter((name) => name !== "wrap").sort();
+    expect([...OVERRIDE_KEYS].sort()).toEqual(denying);
   });
 });

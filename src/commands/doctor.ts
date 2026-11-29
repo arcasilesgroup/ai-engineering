@@ -22,7 +22,7 @@ import { machineStateUnavailable, readMachineState } from "../surfaces/machine-s
 import { refuseText } from "./init-shared.ts";
 import { VERSION, compareVersions } from "../version.ts";
 import { runChain } from "../chain/mod.ts";
-import { readOverrides, overrideDaysLeft } from "../chain/dialect.ts";
+import { readOverrides, overrideDaysLeft, overrideProblem } from "../chain/dialect.ts";
 import * as ui from "../ui.ts";
 
 export type CheckResult = { readonly name: string; readonly status: "ok" | "warn" | "fail"; readonly detail: string };
@@ -263,7 +263,7 @@ function checkChainTest(gap: string | null): CheckResult {
   const outcome = runChain(
     { tool_name: "Bash", tool_input: { command: "git commit -n -m x" }, tool_use_id: `doctor-${t0}`, session_id: `doctor-${t0}` },
     "PreToolUse",
-    { inProcess: true },
+    { inProcess: true, ignoreOverrides: true },
   );
   const ms = Date.now() - t0;
   let status: CheckResult["status"];
@@ -354,22 +354,24 @@ function checkFriction(summary: ReceiptSummary): CheckResult {
 function checkOverrides(root: string | null): CheckResult {
   // 8. overrides: active → permanent WARN until they expire; expired → the
   //    guard is live again but the entry is still dead config, so it is named with
-  //    the fix. The row shows the days left and the action, not just the fact.
+  //    the fix; any other entry the chain refuses (no reason, no date, too far out, no
+  //    such guard, a wildcard) is named with why. The row shows the action, not just the fact.
   const overrides = readOverrides(root);
   const now = Date.now();
   const described = overrides.map((entry) => {
     const days = overrideDaysLeft(entry, now);
+    const problem = overrideProblem(entry, now);
     let label: string;
-    if (days === null) label = "no expiry — add an until";
+    if (problem !== null) label = `refused: ${problem}`;
     else if (days === 0) label = "expires today";
     else label = `expires in ${days}d`;
-    return { entry, days, label };
+    return { entry, isExpired: days !== null && days < 0, label };
   });
   const rows = described
-    .filter((d) => d.days === null || d.days >= 0)
+    .filter((d) => !d.isExpired)
     .map((d) => `${d.entry.name} — ${d.entry.reason.slice(0, 40)} (${d.label})`);
   const stale = described
-    .filter((d) => d.days !== null && d.days < 0)
+    .filter((d) => d.isExpired)
     .map((d) => `${d.entry.name} — expired ${String(d.entry.until).slice(0, 10)} → remove it from .ai-engineering/overrides.toml`);
   const detail = described.length === 0 ? "none active" : [...rows, ...stale].join(" · ");
   return { name: "overrides", status: described.length === 0 ? "ok" : "warn", detail };

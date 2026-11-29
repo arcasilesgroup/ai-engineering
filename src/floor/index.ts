@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { repoRoot } from "../env.ts";
 import { namedBase, namedBaseTrackingRef } from "../git/context.ts";
 import { isolatedGit, runGit } from "../git/run.ts";
+import type { OverrideUse } from "../receipts.ts";
 
 type FloorResult = { ok: boolean; lines: string[] };
 
@@ -223,9 +224,23 @@ export const floorSubjects = {
   requestedChanges: (slug: string) => boundedSubject("chore: request changes ", slug),
 } satisfies Record<string, (detail: string) => string>;
 
-/** commit-msg: convention + Receipt-Id trailer. No Override-Reason: the floor has no
- *  guard an override can excuse, so any stamped reason would be false history (T19). */
-export function commitMsg(msgFile: string, receiptId: string | (() => string)): FloorResult {
+/** One `Governance-Override:` trailer: the guard key, its end date and the reason, on one
+ *  line whatever the reason holds. */
+export function governanceOverrideTrailer(use: OverrideUse): string {
+  const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
+  return `Governance-Override: ${oneLine(use.key)} (until ${oneLine(use.until).slice(0, 10)}) — ${oneLine(use.reason)}`;
+}
+
+/** A `Governance-Override:` line the floor did not write: the message author's, or one left
+ *  by a commit made under an exception that has since ended. Neither may reach history. */
+const MODEL_OVERRIDE_LINE = /^Governance-Override:.*(?:\r?\n)?/gm;
+
+/** commit-msg: convention + Receipt-Id trailer, plus one `Governance-Override:` trailer per
+ *  exception that excused a denial since the last commit. Never one for an entry that merely
+ *  sits in overrides.toml: an exception nothing used would be false history (T19). A line
+ *  already in the message about an exception is no evidence of one either: the floor is the
+ *  only writer of that trailer, so it removes the rest and stamps what the file grants. */
+export function commitMsg(msgFile: string, receiptId: string | (() => string), overrides: OverrideUse[] = []): FloorResult {
   const lines: string[] = [];
   let content: string;
   try {
@@ -236,13 +251,16 @@ export function commitMsg(msgFile: string, receiptId: string | (() => string)): 
   const first = (content.split("\n")[0] ?? "").replace(/[ \t\r]+$/, "");
   const problem = subjectProblem(first);
   if (problem !== null) return { ok: false, lines: [`the message ${problem.cause}`, problem.fix] };
-  // The Receipt-Id trailer is idempotent: an amend (or the hook firing twice) finds it
-  // already there and leaves the message untouched.
-  let next = content;
-  if (!next.includes("Receipt-Id:")) {
-    const id = typeof receiptId === "function" ? receiptId() : receiptId;
-    next = `${next.trimEnd()}\n\nReceipt-Id: ${id}\n`;
-  }
+  const derived = overrides.map(governanceOverrideTrailer);
+  // The floor is the only writer of this trailer: a line the message carries that the file
+  // does not grant is removed, and one it does grant stays where it is, so an amend is
+  // idempotent and history names only exceptions a person wrote.
+  const kept = content.replace(MODEL_OVERRIDE_LINE, (line) => (derived.includes(line.replace(/\r?\n$/, "")) ? line : "")).trimEnd();
+  // Appended to a trailer block already there, or opening one after a blank line.
+  const missing = derived.filter((trailer) => !kept.includes(trailer));
+  const hasReceipt = kept.includes("Receipt-Id:");
+  const added = hasReceipt ? missing : [...missing, `Receipt-Id: ${typeof receiptId === "function" ? receiptId() : receiptId}`];
+  const next = added.length === 0 ? `${kept}\n` : `${kept}${hasReceipt ? "\n" : "\n\n"}${added.join("\n")}\n`;
   if (next !== content) writeFileSync(msgFile, next);
   return { ok: true, lines };
 }

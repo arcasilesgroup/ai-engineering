@@ -45,7 +45,7 @@ upstream.
 
 ## Hardening notes
 
-- Overrides require `reason` + `until`; expired exceptions re-arm the guard.
+- Overrides require an allow-listed guard key, a `reason` and an `until` at most 30 days out; an expired or refused entry excuses nothing, and the guard is live again.
 - gitleaks missing under a governed repo is a HARD FAIL, never silent degradation.
 - `update` reinstalls packaged assets locally. The optional registry notice is
   separate from installation.

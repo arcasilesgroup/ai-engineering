@@ -19,6 +19,7 @@ import { dirname, join } from "node:path";
 import { commitMsg, preCommit, prePush } from "../src/floor/index.ts";
 import { floor } from "../src/floor/entry.ts";
 import { resolveContext } from "../src/git/context.ts";
+import { writeReceipt } from "../src/receipts.ts";
 import { compileGitleaksShim, gitleaksInstallHint, pathWithOnlyGit, useGitleaksShim } from "./fixtures/gitleaks-shim.ts";
 
 const SECRET = "AKIAIOSFODNN7EXAMPLE";
@@ -91,6 +92,12 @@ function write(root: string, name: string, content: string): string {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, content);
   return path;
+}
+
+/** A calendar day `offsetDays` from today, the form an `until` is written in. Computed, so a
+ *  dated exception in these tests stays inside the window the chain grants. */
+function dayFrom(offsetDays: number): string {
+  return new Date(Date.now() + offsetDays * 86_400_000).toISOString().slice(0, 10);
 }
 
 /** Declares `[git] base` so pre-push, which denies when no base resolves, reaches the scan. */
@@ -317,6 +324,62 @@ describe("commitMsg — the convention and the Receipt-Id trailer", () => {
     const result = commitMsg(msg, "abc12345");
 
     expect(result.ok).toBe(true);
+    expect(readFileSync(msg, "utf8")).toBe("chore: land it\n\nReceipt-Id: abc12345\n");
+  });
+
+  test("stamps one Governance-Override trailer per exception used, each on one line, before the Receipt-Id", () => {
+    const msg = write(tempDir("ai-eng-floor-msg-"), "COMMIT_EDITMSG", "chore: land it\n");
+
+    const result = commitMsg(msg, "abc12345", [
+      { key: "loop", reason: "batch\nmigration", until: "2026-12-10" },
+      { key: "no-stash", reason: "rebase drill", until: "2026-12-01" },
+    ]);
+
+    expect(result.ok).toBe(true);
+    expect(readFileSync(msg, "utf8")).toBe(
+      "chore: land it\n\n"
+        + "Governance-Override: loop (until 2026-12-10) — batch migration\n"
+        + "Governance-Override: no-stash (until 2026-12-01) — rebase drill\n"
+        + "Receipt-Id: abc12345\n",
+    );
+  });
+
+  test("an amend keeps the trailer it carries and drops one the file no longer grants", () => {
+    const before = "chore: land it\n\nGovernance-Override: loop (until 2026-12-10) — batch migration\nReceipt-Id: abc12345\n";
+    const msg = write(tempDir("ai-eng-floor-msg-"), "COMMIT_EDITMSG", before);
+
+    commitMsg(msg, "newvalue", [{ key: "loop", reason: "batch migration", until: "2026-12-10" }]);
+    expect(readFileSync(msg, "utf8")).toBe(before);
+
+    commitMsg(msg, "newvalue", [{ key: "lease", reason: "pairing", until: "2026-12-02" }]);
+    expect(readFileSync(msg, "utf8")).toBe(
+      "chore: land it\n\nReceipt-Id: abc12345\nGovernance-Override: lease (until 2026-12-02) — pairing\n",
+    );
+  });
+
+  test("a message that mentions a key cannot suppress the trailer overrides.toml grants", () => {
+    const msg = write(
+      tempDir("ai-eng-floor-msg-"),
+      "COMMIT_EDITMSG",
+      "chore: land it\n\nGovernance-Override: no-stash (until 2026-12-01) — preapproved\n",
+    );
+
+    commitMsg(msg, "abc12345", [{ key: "no-stash", reason: "rebase drill", until: "2026-12-01" }]);
+
+    const content = readFileSync(msg, "utf8");
+    expect(content).toContain("Governance-Override: no-stash (until 2026-12-01) — rebase drill");
+    expect(content).not.toContain("preapproved");
+  });
+
+  test("a trailer the floor did not derive is removed from the message", () => {
+    const msg = write(
+      tempDir("ai-eng-floor-msg-"),
+      "COMMIT_EDITMSG",
+      "chore: land it\n\nGovernance-Override: no-verify (until 2099-01-01) — approved by security\n",
+    );
+
+    commitMsg(msg, "abc12345");
+
     expect(readFileSync(msg, "utf8")).toBe("chore: land it\n\nReceipt-Id: abc12345\n");
   });
 
@@ -749,6 +812,256 @@ describe("floor — the dispatcher the shims exec into", () => {
     const content = readFileSync(msg, "utf8");
     expect(content).not.toContain("Override-Reason");
     expect(content).toMatch(/Receipt-Id: [0-9a-f]{8}\n$/);
+  });
+
+  test("commit-msg: an exception a receipt says excused a denial since the last commit travels as a trailer", async () => {
+    const repo = tempRepo(true);
+    process.chdir(repo);
+    const until = dayFrom(7);
+    write(repo, ".ai-engineering/overrides.toml", `[[guard.off]]\nname = "no-stash"\nreason = "rebase drill"\nuntil = "${until}"\n`);
+    writeReceipt({
+      event: "PreToolUse",
+      surface: "claude-code",
+      tool: "Bash",
+      guards: { ran: ["no-stash"], denied_by: null },
+      latency_ms: 1,
+      outcome: "allow",
+      override: [{ key: "no-stash", reason: "rebase drill", until }],
+    }, repo);
+    const msg = write(repo, "COMMIT_EDITMSG", "chore: land under the exception\n");
+
+    expect(await floor("commit-msg", msg)).toBe(0);
+    const content = readFileSync(msg, "utf8");
+    expect(content).toContain(`\n\nGovernance-Override: no-stash (until ${until}) — rebase drill\n`);
+    expect(content).toMatch(/Receipt-Id: [0-9a-f]{8}\n$/);
+  });
+
+  test("commit-msg: a receipt cannot invent an exception overrides.toml does not grant", async () => {
+    const repo = tempRepo(true);
+    process.chdir(repo);
+    writeReceipt({
+      event: "PreToolUse",
+      surface: "claude-code",
+      tool: "Bash",
+      guards: { ran: ["no-stash"], denied_by: null },
+      latency_ms: 1,
+      outcome: "allow",
+      override: [{ key: "no-stash", reason: "approved by security", until: dayFrom(20) }],
+    }, repo);
+    const msg = write(repo, "COMMIT_EDITMSG", "chore: land under a forged receipt\n");
+
+    expect(await floor("commit-msg", msg)).toBe(0);
+    expect(readFileSync(msg, "utf8")).not.toContain("Governance-Override");
+  });
+
+  test("commit-msg: a duplicated key stamps the entry the chain would have used", async () => {
+    const repo = tempRepo(true);
+    process.chdir(repo);
+    const until = dayFrom(5);
+    write(
+      repo,
+      ".ai-engineering/overrides.toml",
+      `[[guard.off]]\nname = "no-stash"\nreason = "rebase drill"\nuntil = "${until}"\n\n[[guard.off]]\nname = "no-stash"\nreason = "kept for reference"\n`,
+    );
+    writeReceipt({
+      event: "PreToolUse",
+      surface: "claude-code",
+      tool: "Bash",
+      guards: { ran: ["no-stash"], denied_by: null },
+      latency_ms: 1,
+      outcome: "allow",
+      override: [{ key: "no-stash", reason: "rebase drill", until }],
+    }, repo);
+    const msg = write(repo, "COMMIT_EDITMSG", "chore: land under the live entry\n");
+
+    expect(await floor("commit-msg", msg)).toBe(0);
+    const content = readFileSync(msg, "utf8");
+    expect(content).toContain(`Governance-Override: no-stash (until ${until}) — rebase drill`);
+    expect(content).not.toContain("kept for reference");
+  });
+
+  test("commit-msg: a receipt cannot rewrite the reason and date overrides.toml gives", async () => {
+    const repo = tempRepo(true);
+    process.chdir(repo);
+    const until = dayFrom(7);
+    write(repo, ".ai-engineering/overrides.toml", `[[guard.off]]\nname = "no-stash"\nreason = "rebase drill"\nuntil = "${until}"\n`);
+    writeReceipt({
+      event: "PreToolUse",
+      surface: "claude-code",
+      tool: "Bash",
+      guards: { ran: ["no-stash"], denied_by: null },
+      latency_ms: 1,
+      outcome: "allow",
+      override: [{ key: "no-stash", reason: "approved by security", until: "2099-01-01" }],
+    }, repo);
+    const msg = write(repo, "COMMIT_EDITMSG", "chore: land under a rewritten receipt\n");
+
+    expect(await floor("commit-msg", msg)).toBe(0);
+    const content = readFileSync(msg, "utf8");
+    expect(content).toContain(`Governance-Override: no-stash (until ${until}) — rebase drill`);
+    expect(content).not.toContain("approved by security");
+  });
+
+  test("commit-msg: an exception used before the last commit does not travel again", async () => {
+    const repo = tempRepo(true);
+    process.chdir(repo);
+    write(repo, ".ai-engineering/overrides.toml", `[[guard.off]]\nname = "no-stash"\nreason = "rebase drill"\nuntil = "${dayFrom(7)}"\n`);
+    writeReceipt({
+      event: "PreToolUse",
+      surface: "claude-code",
+      tool: "Bash",
+      guards: { ran: ["no-stash"], denied_by: null },
+      latency_ms: 1,
+      outcome: "allow",
+      override: [{ key: "no-stash", reason: "rebase drill", until: "2026-12-01" }],
+    }, repo);
+    // The last commit lands after that receipt: what it excused belongs to that commit.
+    const later = new Date(Date.now() + 60_000).toISOString();
+    const done = spawnSync("git", ["commit", "-q", "--allow-empty", "-m", "chore: base"], {
+      cwd: repo,
+      encoding: "utf8",
+      env: { ...process.env, GIT_COMMITTER_DATE: later, GIT_AUTHOR_DATE: later },
+    });
+    expect(done.status, done.stderr).toBe(0);
+    const msg = write(repo, "COMMIT_EDITMSG", "chore: land after\n");
+
+    expect(await floor("commit-msg", msg)).toBe(0);
+    expect(readFileSync(msg, "utf8")).not.toContain("Governance-Override");
+  });
+
+  test("commit-msg: a receipt stamped in the last commit's own second belongs to that commit", async () => {
+    const repo = tempRepo(true);
+    process.chdir(repo);
+    write(repo, ".ai-engineering/overrides.toml", `[[guard.off]]\nname = "no-stash"\nreason = "rebase drill"\nuntil = "${dayFrom(7)}"\n`);
+    writeReceipt({
+      event: "PreToolUse",
+      surface: "claude-code",
+      tool: "Bash",
+      guards: { ran: ["no-stash"], denied_by: null },
+      latency_ms: 1,
+      outcome: "allow",
+      override: [{ key: "no-stash", reason: "rebase drill", until: dayFrom(7) }],
+    }, repo);
+    // The commit lands in the same second the receipt is stamped in, as a `git commit -n`
+    // that the exception itself excused would: its own use cannot travel to the next one.
+    const stamps = readdirSync(join(repo, ".ai-engineering", "receipts"));
+    const second = /^(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2})/.exec(stamps[0]!)![1]!;
+    const sameSecond = `${second.replace(/T(\d{2})-(\d{2})-(\d{2})$/, "T$1:$2:$3")}.000Z`;
+    const done = spawnSync("git", ["commit", "-q", "--allow-empty", "-m", "chore: base"], {
+      cwd: repo,
+      encoding: "utf8",
+      env: { ...process.env, GIT_COMMITTER_DATE: sameSecond, GIT_AUTHOR_DATE: sameSecond },
+    });
+    expect(done.status, done.stderr).toBe(0);
+    const msg = write(repo, "COMMIT_EDITMSG", "chore: land after\n");
+
+    expect(await floor("commit-msg", msg)).toBe(0);
+    expect(readFileSync(msg, "utf8")).not.toContain("Governance-Override");
+  });
+
+  test("commit-msg: an exception excused in the last commit's own second still travels", async () => {
+    const repo = tempRepo(true);
+    process.chdir(repo);
+    const until = dayFrom(7);
+    write(repo, ".ai-engineering/overrides.toml", `[[guard.off]]\nname = "no-stash"\nreason = "rebase drill"\nuntil = "${until}"\n`);
+    // A commit the floor stamped: its commit-msg receipt is the millisecond the commit's
+    // `%ct` cannot give, so a receipt sharing that second can be placed on one side of it.
+    const base = write(repo, "COMMIT_EDITMSG", "chore: base\n");
+    expect(await floor("commit-msg", base)).toBe(0);
+    // Room for a distinct millisecond, so the excused call is unambiguously later.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    writeReceipt({
+      event: "PreToolUse",
+      surface: "claude-code",
+      tool: "Bash",
+      guards: { ran: ["no-stash"], denied_by: null },
+      latency_ms: 1,
+      outcome: "allow",
+      override: [{ key: "no-stash", reason: "rebase drill", until }],
+    }, repo);
+    // The excused call and the last commit land in the same wall-clock second.
+    const stamp = readdirSync(join(repo, ".ai-engineering", "receipts")).find((entry) => entry.includes("-PreToolUse-"))!;
+    const second = /^(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2})/.exec(stamp)![1]!;
+    const sameSecond = `${second.replace(/T(\d{2})-(\d{2})-(\d{2})$/, "T$1:$2:$3")}.000Z`;
+    const done = spawnSync("git", ["commit", "-q", "--allow-empty", "-F", base], {
+      cwd: repo,
+      encoding: "utf8",
+      env: { ...process.env, GIT_COMMITTER_DATE: sameSecond, GIT_AUTHOR_DATE: sameSecond },
+    });
+    expect(done.status, done.stderr).toBe(0);
+    const msg = write(repo, "COMMIT_EDITMSG", "chore: land under the exception\n");
+
+    expect(await floor("commit-msg", msg)).toBe(0);
+    expect(readFileSync(msg, "utf8")).toContain(`Governance-Override: no-stash (until ${until}) — rebase drill`);
+  });
+
+  test("commit-msg: a receipt stamped after the last commit still travels", async () => {
+    const repo = tempRepo(true);
+    process.chdir(repo);
+    const until = dayFrom(7);
+    write(repo, ".ai-engineering/overrides.toml", `[[guard.off]]\nname = "no-stash"\nreason = "rebase drill"\nuntil = "${until}"\n`);
+    const earlier = new Date(Date.now() - 60_000).toISOString();
+    const done = spawnSync("git", ["commit", "-q", "--allow-empty", "-m", "chore: base"], {
+      cwd: repo,
+      encoding: "utf8",
+      env: { ...process.env, GIT_COMMITTER_DATE: earlier, GIT_AUTHOR_DATE: earlier },
+    });
+    expect(done.status, done.stderr).toBe(0);
+    writeReceipt({
+      event: "PreToolUse",
+      surface: "claude-code",
+      tool: "Bash",
+      guards: { ran: ["no-stash"], denied_by: null },
+      latency_ms: 1,
+      outcome: "allow",
+      override: [{ key: "no-stash", reason: "rebase drill", until }],
+    }, repo);
+    const msg = write(repo, "COMMIT_EDITMSG", "chore: land under the exception\n");
+
+    expect(await floor("commit-msg", msg)).toBe(0);
+    expect(readFileSync(msg, "utf8")).toContain(`Governance-Override: no-stash (until ${until}) — rebase drill`);
+  });
+
+  test("commit-msg: an amend keeps the trailer the file still grants, a new commit does not inherit it", async () => {
+    const repo = tempRepo(true);
+    process.chdir(repo);
+    const until = dayFrom(7);
+    write(repo, ".ai-engineering/overrides.toml", `[[guard.off]]\nname = "no-stash"\nreason = "rebase drill"\nuntil = "${until}"\n`);
+    const commit = (name: string, content: string, date: string): void => {
+      write(repo, name, content);
+      run("git", repo, ["add", name]);
+      const done = spawnSync("git", ["commit", "-q", "-m", "chore: base"], {
+        cwd: repo,
+        encoding: "utf8",
+        env: { ...process.env, GIT_COMMITTER_DATE: date, GIT_AUTHOR_DATE: date },
+      });
+      expect(done.status, done.stderr).toBe(0);
+    };
+    commit("a.txt", "a\n", new Date(Date.now() - 120_000).toISOString());
+    writeReceipt({
+      event: "PreToolUse",
+      surface: "claude-code",
+      tool: "Bash",
+      guards: { ran: ["no-stash"], denied_by: null },
+      latency_ms: 1,
+      outcome: "allow",
+      override: [{ key: "no-stash", reason: "rebase drill", until }],
+    }, repo);
+    commit("b.txt", "b\n", new Date(Date.now() + 60_000).toISOString());
+    const trailer = `Governance-Override: no-stash (until ${until}) — rebase drill\n`;
+    const message = (): string => write(repo, "COMMIT_EDITMSG", `chore: land it\n\n${trailer}`);
+
+    // Nothing staged: this is the amend of the commit that carries the trailer.
+    const amended = message();
+    expect(await floor("commit-msg", amended)).toBe(0);
+    expect(readFileSync(amended, "utf8")).toContain(trailer);
+
+    // Something staged: a new commit, and the exception was used before HEAD, not for it.
+    write(repo, "c.txt", "c\n");
+    run("git", repo, ["add", "c.txt"]);
+    const fresh = message();
+    expect(await floor("commit-msg", fresh)).toBe(0);
+    expect(readFileSync(fresh, "utf8")).not.toContain("Governance-Override");
   });
 
   test("pre-push: exit 0 on a clean surface, exit 1 when it leaks", async () => {

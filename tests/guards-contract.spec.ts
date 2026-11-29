@@ -749,7 +749,7 @@ describe("loop guard", () => {
     const home = fresh();
     // An earlier file in the same process may have adopted a host session: adopt this one.
     adoptSession("../../escape");
-    runLoopGuard(pre("make build"), false);
+    runLoopGuard(pre("make build"));
     const files = readdirSync(join(home, "cache", "loop"));
     expect(files).toEqual([`${createHash("sha256").update("../../escape").digest("hex").slice(0, 32)}.json`]);
   });
@@ -757,83 +757,83 @@ describe("loop guard", () => {
   test("reads and progress reports never count as a loop", () => {
     fresh();
     const read = { _event: "PreToolUse", tool_name: "Read", tool_input: { file_path: "a.ts" } } as unknown as Payload;
-    for (let call = 0; call < 4; call++) expect(runLoopGuard(read, false)).toBeUndefined();
+    for (let call = 0; call < 4; call++) expect(runLoopGuard(read)).toBeUndefined();
   });
 
   test("only an object response flagging is_error or isError is a failure", () => {
     fresh();
-    for (let call = 0; call < 5; call++) runLoopGuard(post("bun run x", { isError: true }), false);
-    expect(runLoopGuard(pre("bun run y"), false)).toEqual({ deny: true, reason: failedFive("Bash:bun") });
+    for (let call = 0; call < 5; call++) runLoopGuard(post("bun run x", { isError: true }));
+    expect(runLoopGuard(pre("bun run y"))).toEqual({ deny: true, reason: failedFive("Bash:bun") });
 
     fresh();
     for (let call = 0; call < 5; call++) {
-      expect(runLoopGuard(post("bun run x", "is_error"), false)).toBeUndefined();
-      expect(runLoopGuard(post("bun run x", null), false)).toBeUndefined();
+      expect(runLoopGuard(post("bun run x", "is_error"))).toBeUndefined();
+      expect(runLoopGuard(post("bun run x", null))).toBeUndefined();
     }
-    expect(runLoopGuard(pre("bun run y"), false)).toBeUndefined();
+    expect(runLoopGuard(pre("bun run y"))).toBeUndefined();
   });
 
   test("the failure memory keeps the 20 most recent signatures", () => {
     fresh();
-    for (let call = 0; call < 5; call++) runLoopGuard(post("make x", { is_error: true }), false);
-    for (let other = 0; other < 20; other++) runLoopGuard(post(`tool${other} x`, { is_error: true }), false);
-    expect(runLoopGuard(pre("make y"), false)).toBeUndefined();
+    for (let call = 0; call < 5; call++) runLoopGuard(post("make x", { is_error: true }));
+    for (let other = 0; other < 20; other++) runLoopGuard(post(`tool${other} x`, { is_error: true }));
+    expect(runLoopGuard(pre("make y"))).toBeUndefined();
   });
 
   test("the repeat window holds the last 6 calls", () => {
     fresh();
-    runLoopGuard(pre("git log"), false);
-    for (let other = 0; other < 6; other++) runLoopGuard(pre(`echo ${other}`), false);
-    expect(runLoopGuard(pre("git log"), false)).toBeUndefined();
-    expect(runLoopGuard(pre("git log"), false)).toBeUndefined();
-    expect(runLoopGuard(pre("git log"), false)).toEqual({ deny: true, reason: made(3) });
+    runLoopGuard(pre("git log"));
+    for (let other = 0; other < 6; other++) runLoopGuard(pre(`echo ${other}`));
+    expect(runLoopGuard(pre("git log"))).toBeUndefined();
+    expect(runLoopGuard(pre("git log"))).toBeUndefined();
+    expect(runLoopGuard(pre("git log"))).toEqual({ deny: true, reason: made(3) });
   });
 
   test("a redelivery within 3 s, inclusive, replays the first delivery's answer", () => {
     fresh();
     const at = 1_700_000_000_000;
-    runLoopGuard(pre("git diff", { timestamp: at }), false);
-    runLoopGuard(pre("git diff", { timestamp: at + 10_000 }), false);
-    const third = runLoopGuard(pre("git diff", { timestamp: at + 20_000 }), false);
+    runLoopGuard(pre("git diff", { timestamp: at }));
+    runLoopGuard(pre("git diff", { timestamp: at + 10_000 }));
+    const third = runLoopGuard(pre("git diff", { timestamp: at + 20_000 }));
     expect(third).toEqual({ deny: true, reason: made(3) });
-    expect(runLoopGuard(pre("git diff", { timestamp: at + 23_000 }), false)).toEqual({ deny: true, reason: made(3) });
+    expect(runLoopGuard(pre("git diff", { timestamp: at + 23_000 }))).toEqual({ deny: true, reason: made(3) });
 
     fresh();
-    runLoopGuard(pre("git show", { timestamp: at }), false);
-    expect(runLoopGuard(pre("git show", { timestamp: at + 3_000 }), false)).toBeUndefined();
-    runLoopGuard(pre("git show", { timestamp: at + 10_000 }), false);
-    expect(runLoopGuard(pre("git show", { timestamp: at + 20_000 }), false)).toEqual({ deny: true, reason: made(3) });
+    runLoopGuard(pre("git show", { timestamp: at }));
+    expect(runLoopGuard(pre("git show", { timestamp: at + 3_000 }))).toBeUndefined();
+    runLoopGuard(pre("git show", { timestamp: at + 10_000 }));
+    expect(runLoopGuard(pre("git show", { timestamp: at + 20_000 }))).toEqual({ deny: true, reason: made(3) });
   });
 
   test("a stamp that is neither a number nor a string is no stamp: every delivery counts", () => {
     fresh();
     const stamp = { timestamp: ["2024-01-01"] };
-    runLoopGuard(pre("git tag", stamp), false);
-    runLoopGuard(pre("git tag", stamp), false);
-    expect(runLoopGuard(pre("git tag", stamp), false)).toEqual({ deny: true, reason: made(3) });
+    runLoopGuard(pre("git tag", stamp));
+    runLoopGuard(pre("git tag", stamp));
+    expect(runLoopGuard(pre("git tag", stamp))).toEqual({ deny: true, reason: made(3) });
   });
 
   test("the redelivery memory keeps the 20 most recent calls", () => {
     fresh();
     const at = 1_700_000_000_000;
-    runLoopGuard(pre("git a", { timestamp: at }), false);
-    runLoopGuard(pre("git a", { timestamp: at + 10_000 }), false);
-    expect(runLoopGuard(pre("git a", { timestamp: at + 20_000 }), false)).toEqual({ deny: true, reason: made(3) });
-    for (let other = 0; other < 20; other++) runLoopGuard(pre(`git b${other}`, { timestamp: at + 20_001 + other }), false);
+    runLoopGuard(pre("git a", { timestamp: at }));
+    runLoopGuard(pre("git a", { timestamp: at + 10_000 }));
+    expect(runLoopGuard(pre("git a", { timestamp: at + 20_000 }))).toEqual({ deny: true, reason: made(3) });
+    for (let other = 0; other < 20; other++) runLoopGuard(pre(`git b${other}`, { timestamp: at + 20_001 + other }));
     // Dropped from the redelivery memory and out of the repeat window: counted afresh, once.
-    expect(runLoopGuard(pre("git a", { timestamp: at + 20_100 }), false)).toBeUndefined();
+    expect(runLoopGuard(pre("git a", { timestamp: at + 20_100 }))).toBeUndefined();
   });
 
   test("the denial memory keeps the last 6 calls, so an evicted call starts over", () => {
     fresh();
     const deniedTwice = () => {
-      for (let call = 0; call < 3; call++) runLoopGuard(pre("git x"), false);
+      for (let call = 0; call < 3; call++) runLoopGuard(pre("git x"));
     };
     deniedTwice();
     for (let other = 0; other < 6; other++) {
-      for (let call = 0; call < 3; call++) runLoopGuard(pre(`git y${other}`), false);
+      for (let call = 0; call < 3; call++) runLoopGuard(pre(`git y${other}`));
     }
-    for (let call = 0; call < 3; call++) runLoopGuard(pre("git x"), false);
-    expect(runLoopGuard(pre("git x"), false)).toEqual({ deny: true, reason: made(4) });
+    for (let call = 0; call < 3; call++) runLoopGuard(pre("git x"));
+    expect(runLoopGuard(pre("git x"))).toEqual({ deny: true, reason: made(4) });
   });
 });
