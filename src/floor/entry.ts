@@ -23,6 +23,19 @@ function overridesInForce(root: string, sinceMs: number | null): OverrideUse[] {
   return inForce;
 }
 
+/** The time the commit-msg window opens: the last commit's, or — when the commit brings no
+ *  new tree, which is what an amend brings — the one before it, so an amended commit keeps
+ *  the trailer it was given. A root commit has no parent and falls back to itself. */
+function trailerWindowMs(root: string): number | null {
+  const isAmend = isolatedGit(root, ["diff-index", "--quiet", "HEAD", "--"]).status === 0;
+  for (const ref of isAmend ? ["HEAD~1", "HEAD"] : ["HEAD"]) {
+    const log = isolatedGit(root, ["log", "-1", "--format=%ct", ref]);
+    const stamp = log.status === 0 ? log.stdout.trim() : "";
+    if (/^\d+$/.test(stamp)) return Number(stamp) * 1000;
+  }
+  return null;
+}
+
 function writeHookOutput(result: { ok: boolean; lines: string[] }): void {
   if (result.ok || result.lines.length === 0) return;
   const output = result.lines.join("\n").replace(/\r\n?/g, "\n").replace(/\n+$/, "");
@@ -68,9 +81,7 @@ export async function floor(hook: string, msgFile?: string): Promise<number> {
     // The exceptions this commit was made under: the ones a receipt says excused a denial
     // since the last commit, read back from overrides.toml so the trailer names what the
     // person wrote. An entry that merely sits in the file stamps nothing (T19).
-    const lastCommit = isolatedGit(root, ["log", "-1", "--format=%ct"]);
-    const sinceMs = lastCommit.status === 0 && /^\d+$/.test(lastCommit.stdout.trim()) ? Number(lastCommit.stdout.trim()) * 1000 : null;
-    const overrides = overridesInForce(root, sinceMs);
+    const overrides = overridesInForce(root, trailerWindowMs(root));
     const started = Date.now();
     // Write the receipt only once the message passes validation, so the trailer names
     // a real on-disk receipt and rejected commit messages never log a false allow.

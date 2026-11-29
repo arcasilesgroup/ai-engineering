@@ -986,6 +986,48 @@ describe("floor — the dispatcher the shims exec into", () => {
     expect(readFileSync(msg, "utf8")).toContain(`Governance-Override: no-stash (until ${until}) — rebase drill`);
   });
 
+  test("commit-msg: an amend keeps the trailer the file still grants, a new commit does not inherit it", async () => {
+    const repo = tempRepo(true);
+    process.chdir(repo);
+    const until = dayFrom(7);
+    write(repo, ".ai-engineering/overrides.toml", `[[guard.off]]\nname = "no-stash"\nreason = "rebase drill"\nuntil = "${until}"\n`);
+    const commit = (name: string, content: string, date: string): void => {
+      write(repo, name, content);
+      run("git", repo, ["add", name]);
+      const done = spawnSync("git", ["commit", "-q", "-m", "chore: base"], {
+        cwd: repo,
+        encoding: "utf8",
+        env: { ...process.env, GIT_COMMITTER_DATE: date, GIT_AUTHOR_DATE: date },
+      });
+      expect(done.status, done.stderr).toBe(0);
+    };
+    commit("a.txt", "a\n", new Date(Date.now() - 120_000).toISOString());
+    writeReceipt({
+      event: "PreToolUse",
+      surface: "claude-code",
+      tool: "Bash",
+      guards: { ran: ["no-stash"], denied_by: null },
+      latency_ms: 1,
+      outcome: "allow",
+      override: [{ key: "no-stash", reason: "rebase drill", until }],
+    }, repo);
+    commit("b.txt", "b\n", new Date(Date.now() + 60_000).toISOString());
+    const trailer = `Governance-Override: no-stash (until ${until}) — rebase drill\n`;
+    const message = (): string => write(repo, "COMMIT_EDITMSG", `chore: land it\n\n${trailer}`);
+
+    // Nothing staged: this is the amend of the commit that carries the trailer.
+    const amended = message();
+    expect(await floor("commit-msg", amended)).toBe(0);
+    expect(readFileSync(amended, "utf8")).toContain(trailer);
+
+    // Something staged: a new commit, and the exception was used before HEAD, not for it.
+    write(repo, "c.txt", "c\n");
+    run("git", repo, ["add", "c.txt"]);
+    const fresh = message();
+    expect(await floor("commit-msg", fresh)).toBe(0);
+    expect(readFileSync(fresh, "utf8")).not.toContain("Governance-Override");
+  });
+
   test("pre-push: exit 0 on a clean surface, exit 1 when it leaks", async () => {
     const { repo } = publishedRepo();
     installHistoryShim();
