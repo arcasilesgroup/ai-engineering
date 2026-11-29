@@ -1,4 +1,4 @@
-// tests/wrap.test.ts — §15: the filter itself. The adversarial suite proves the
+// tests/wrap.test.ts — the wrap filter itself. The adversarial suite proves the
 // guard rewrites; this proves the rewrite is worth making: failures survive,
 // noise dies, counts are true, and the receipt id rides the trace line.
 

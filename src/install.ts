@@ -385,7 +385,7 @@ export function buildLock(
 }
 
 export function lockText(lock: Lock): string {
-  const lines = ["# ai-eng.lock — sha256 of the global canon this repo expects (§08).", `version = "${lock.version}"`, ""];
+  const lines = ["# ai-eng.lock — sha256 of the global canon this repo expects.", `version = "${lock.version}"`, ""];
   if (lock.spec_sha256) lines.push(`spec_sha256 = "${lock.spec_sha256}"`, "");
   if (lock.base_sha) lines.push(`base_sha = "${lock.base_sha}"`, "");
   lines.push("[assets]");

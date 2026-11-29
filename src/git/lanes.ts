@@ -9,7 +9,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { loadConfig } from "../env.ts";
 import { namedBaseTrackingRef } from "./context.ts";
-import { runGit } from "./run.ts";
+import { isolatedGit, personalGit } from "./run.ts";
 import { listWorktrees, worktreeStatus } from "./worktree.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -79,13 +79,8 @@ export function workSettings(root: string): { maxActive: number; orphanDays: num
   return { maxActive: positive(work["max_active"], 3), orphanDays: positive(work["orphan_days"], 3) };
 }
 
-function git(root: string, args: string[]): string | null {
-  const done = runGit(args, { cwd: root, isolated: true });
-  return done.status === 0 ? done.stdout : null;
-}
-
 function commonDir(root: string): string | null {
-  const out = git(root, ["rev-parse", "--git-common-dir"])?.trim();
+  const out = isolatedGit(root, ["rev-parse", "--git-common-dir"]).stdout.trim();
   if (!out) return null;
   return isAbsolute(out) ? out : resolve(root, out);
 }
@@ -144,7 +139,7 @@ export function forgePulls(root: string, refresh: boolean, now: number = Date.no
     if (cached === null) return { pulls: [], note: "no forge answer cached yet — ai-eng work asks it" };
     return { pulls: cached.pulls, note: isFresh ? null : `forge answer from ${Math.round((now - cached.ts) / 60000)} min ago` };
   }
-  const remote = git(root, ["remote", "get-url", "origin"])?.trim() ?? "";
+  const remote = isolatedGit(root, ["remote", "get-url", "origin"]).stdout.trim();
   const forge = forgeOf(remote);
   const cli = forge === "azure" ? "az" : "gh";
   let asked: ReturnType<typeof Bun.spawnSync> | null = null;
@@ -172,7 +167,7 @@ export function forgePulls(root: string, refresh: boolean, now: number = Date.no
 /** The tips `ai-eng worktree merge` recorded, by branch. */
 function mergedTips(root: string): Map<string, string> {
   const merged = new Map<string, string>();
-  for (const line of (git(root, ["config", "--get-regexp", MERGED_KEY]) ?? "").split("\n")) {
+  for (const line of isolatedGit(root, ["config", "--get-regexp", MERGED_KEY]).stdout.split("\n")) {
     const match = /^branch\.(.+)\.aiengmerged ([0-9a-f]{40,64})$/.exec(line);
     if (match !== null) merged.set(match[1]!, match[2]!);
   }
@@ -182,7 +177,7 @@ function mergedTips(root: string): Map<string, string> {
 /** The base's own line of commits since `sinceUnix`: what a branch created on the base
  *  points at, and what a merge into the base does not add to. */
 function firstParentLine(root: string, baseCommit: string, sinceUnix: number): Set<string> {
-  const out = git(root, ["rev-list", "--first-parent", `--since=${sinceUnix}`, baseCommit]) ?? "";
+  const out = isolatedGit(root, ["rev-list", "--first-parent", `--since=${sinceUnix}`, baseCommit]).stdout;
   return new Set(out.split("\n").filter(Boolean));
 }
 
@@ -201,7 +196,7 @@ export function landingProof(
   withSquash: boolean,
 ): string | null {
   if (merged.get(branch.name) === branch.tip) return "merged by ai-eng worktree merge";
-  const mergeBase = git(root, ["merge-base", branch.tip, base.commit])?.trim();
+  const mergeBase = isolatedGit(root, ["merge-base", branch.tip, base.commit]).stdout.trim();
   if (!mergeBase) return null;
   if (mergeBase === branch.tip) {
     // A day of slack: commit dates are the committer's clock, and a merge can be older than its parent.
@@ -209,27 +204,30 @@ export function landingProof(
     return line.has(branch.tip) ? null : `merged into ${base.name}`;
   }
   if (!withSquash) return null;
-  const tree = git(root, ["rev-parse", `${branch.tip}^{tree}`])?.trim();
-  if (!tree || tree === git(root, ["rev-parse", `${mergeBase}^{tree}`])?.trim()) return null; // no change of its own
+  const tree = isolatedGit(root, ["rev-parse", `${branch.tip}^{tree}`]).stdout.trim();
+  if (!tree || tree === isolatedGit(root, ["rev-parse", `${mergeBase}^{tree}`]).stdout.trim()) return null; // no change of its own
   const identity = { GIT_AUTHOR_NAME: "ai-eng", GIT_AUTHOR_EMAIL: "ai-eng@localhost", GIT_COMMITTER_NAME: "ai-eng", GIT_COMMITTER_EMAIL: "ai-eng@localhost" };
-  const squash = runGit(["commit-tree", tree, "-p", mergeBase, "-m", "ai-eng landing proof"], { cwd: root, isolated: true, env: identity });
+  const squash = isolatedGit(root, ["commit-tree", tree, "-p", mergeBase, "-m", "ai-eng landing proof"], { env: identity });
   if (squash.status !== 0) return null;
   // `git cherry` marks with "-" a commit whose change the base already has.
-  const cherry = git(root, ["cherry", base.commit, squash.stdout.trim()])?.trim() ?? "";
+  const cherry = isolatedGit(root, ["cherry", base.commit, squash.stdout.trim()]).stdout.trim();
   return cherry.startsWith("-") ? `squash-merged into ${base.name}` : null;
 }
 
 /** Brings the remote branches up to date so a deleted one reads as gone. Best effort with a
- *  ten-second ceiling: offline, unreachable or no remote leaves the board as it was. */
+ *  ten-second ceiling: offline, unreachable or no remote leaves the board as it was. The
+ *  network run keeps the person's own Git config, whether it arrives in the global file (a
+ *  credential helper, a `url.<base>.insteadOf` rewrite) or through the environment a CI job
+ *  injects it in: that is how a private remote is reachable at all. It never prompts. */
 function fetchPrune(root: string): void {
-  if ((git(root, ["remote"]) ?? "").trim() === "") return;
-  Bun.spawnSync(["git", "fetch", "--prune", "--quiet"], { cwd: root, stdout: "ignore", stderr: "ignore", timeout: 10_000, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+  if (isolatedGit(root, ["remote"]).stdout.trim() === "") return;
+  personalGit(root, ["fetch", "--prune", "--quiet"], { timeout: 10_000 });
 }
 
 function parkedBranches(root: string): Map<string, { reason: string; until: string | null }> {
   const parked = new Map<string, { reason: string; until: string | null }>();
   // A plain word as the pattern: every key holding it, filtered to branch keys below.
-  const out = git(root, ["config", "--get-regexp", PARK_KEY]) ?? "";
+  const out = isolatedGit(root, ["config", "--get-regexp", PARK_KEY]).stdout;
   for (const line of out.split("\n")) {
     const match = /^branch\.(.+)\.aiengparked (.*)$/.exec(line);
     if (match === null) continue;
@@ -253,18 +251,18 @@ export function lanes(root: string, opts: { refresh: boolean; now?: number }): B
     }
   })();
   const base = tracking?.base ?? null;
-  const baseCommit = tracking?.commit ?? (base === null ? null : git(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${base}`])?.trim() ?? null);
+  const baseCommit = tracking?.commit ?? (base === null ? null : isolatedGit(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${base}`]).stdout.trim() || null);
   const forge = forgePulls(root, opts.refresh, now);
   const pullFor = (branch: string, tip: string): PullRequest | null =>
     forge.pulls.find((pull) => pull.headRefName === branch && pull.headRefOid === tip) ?? forge.pulls.find((pull) => pull.headRefName === branch && pull.state === "OPEN") ?? null;
   const parked = parkedBranches(root);
   const merged = mergedTips(root);
-  const current = git(root, ["symbolic-ref", "--quiet", "--short", "HEAD"])?.trim() ?? null;
+  const current = isolatedGit(root, ["symbolic-ref", "--quiet", "--short", "HEAD"]).stdout.trim() || null;
   const listed = listWorktrees(root);
   const worktrees = "worktrees" in listed ? listed.worktrees : [];
 
   const result: Lane[] = [];
-  const refs = git(root, ["for-each-ref", "refs/heads", "--format=%(refname:short)%00%(objectname)%00%(committerdate:unix)%00%(upstream:track)"]) ?? "";
+  const refs = isolatedGit(root, ["for-each-ref", "refs/heads", "--format=%(refname:short)%00%(objectname)%00%(committerdate:unix)%00%(upstream:track)"]).stdout;
   for (const line of refs.split("\n")) {
     const [branch, tip, unix, track] = line.split("\0");
     if (!branch || !tip || branch === base) continue;
@@ -272,7 +270,7 @@ export function lanes(root: string, opts: { refresh: boolean; now?: number }): B
     // A session start has 200 ms: it skips the per-folder status, which only tells an
     // active lane with uncommitted work from an orphan — the board a person asks for reads it.
     const status = opts.refresh && worktree !== null && !worktree.prunable ? worktreeStatus(worktree.path) : null;
-    const inBase = baseCommit !== null && runGit(["merge-base", "--is-ancestor", tip, baseCommit], { cwd: root, isolated: true }).status === 0;
+    const inBase = baseCommit !== null && isolatedGit(root, ["merge-base", "--is-ancestor", tip, baseCommit]).status === 0;
     const pr = pullFor(branch, tip);
     // The forge already answered for a merged PR: no need to prove it twice.
     const isForgeMerged = pr?.state === "MERGED" && pr.headRefOid === tip;
@@ -299,7 +297,7 @@ export function lanes(root: string, opts: { refresh: boolean; now?: number }): B
       ),
     );
   }
-  const stashes = git(root, ["stash", "list", "--format=%gd%x00%gs%x00%ct"]) ?? "";
+  const stashes = isolatedGit(root, ["stash", "list", "--format=%gd%x00%gs%x00%ct"]).stdout;
   for (const line of stashes.split("\n")) {
     const [ref, subject, unix] = line.split("\0");
     if (!ref) continue;
@@ -315,9 +313,9 @@ export function lanes(root: string, opts: { refresh: boolean; now?: number }): B
 /** Keeps a branch's tip at refs/archive/<branch>, or refs/archive/<branch>-<date> when that
  *  name is taken. Created, never overwritten. Returns the ref, or null when git refused. */
 export function archiveTip(root: string, branch: string, tip: string, now: number = Date.now()): string | null {
-  const isTaken = git(root, ["rev-parse", "--verify", "--quiet", `refs/archive/${branch}`]) !== null;
+  const isTaken = isolatedGit(root, ["rev-parse", "--verify", "--quiet", `refs/archive/${branch}`]).status === 0;
   const archive = isTaken ? `refs/archive/${branch}-${new Date(now).toISOString().slice(0, 10)}` : `refs/archive/${branch}`;
-  return runGit(["update-ref", archive, tip, "0".repeat(tip.length)], { cwd: root, isolated: true }).status === 0 ? archive : null;
+  return isolatedGit(root, ["update-ref", archive, tip, "0".repeat(tip.length)]).status === 0 ? archive : null;
 }
 
 export type Closing = { isClosed: boolean; text: string };
@@ -343,12 +341,12 @@ export function closeLane(root: string, lane: Lane, current: string | null, isHe
   const archive = archiveTip(root, lane.name, lane.tip);
   if (archive === null) return kept(`its tip could not be archived under refs/archive/${lane.name}`);
   if (lane.path !== null) {
-    const removed = runGit(["worktree", "remove", lane.path], { cwd: root, isolated: true });
+    const removed = isolatedGit(root, ["worktree", "remove", lane.path]);
     if (removed.status !== 0) return kept(`git worktree remove refused: ${removed.stderr.trim()} (tip kept at ${archive})`);
   }
-  const deleted = runGit(["update-ref", "-d", `refs/heads/${lane.name}`, lane.tip], { cwd: root, isolated: true });
+  const deleted = isolatedGit(root, ["update-ref", "-d", `refs/heads/${lane.name}`, lane.tip]);
   if (deleted.status !== 0) return kept(`it moved since the board read it (tip kept at ${archive})`);
-  runGit(["config", "--remove-section", `branch.${lane.name}`], { cwd: root, isolated: true });
+  isolatedGit(root, ["config", "--remove-section", `branch.${lane.name}`]);
   const folder = lane.path === null ? "" : `, and its folder ${lane.path}`;
   return { isClosed: true, text: `${lane.name} removed — ${lane.detail}${folder}; kept at ${archive}` };
 }

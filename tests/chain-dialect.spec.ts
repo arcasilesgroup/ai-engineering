@@ -2,7 +2,7 @@
 // A denial whose text never arrives reads as permission, so these tests assert the
 // exact envelope and the exact exit status each host's validator accepts — not that
 // "the function was called". The overrides switch is here too: it is the ONLY way a
-// guard turns off (§09.1), and a parsing bug in it leaves the switch silently dead.
+// guard turns off, and a parsing bug in it leaves the switch silently dead.
 
 import { describe, expect, test, afterAll, spyOn } from "bun:test";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";

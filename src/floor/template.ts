@@ -16,6 +16,8 @@ function gitEnv(): NodeJS.ProcessEnv {
   return { ...process.env, GIT_CONFIG_GLOBAL: join(home(), "gitconfig") };
 }
 
+/** The one exception to the isolated runner: this module restores the machine's own Git
+ *  config, so the global file IS the subject — the runner would deny it. */
 function gitConfig(args: string[]): { code: number; out: string } {
   const done = spawnSync("git", ["config", "--global", ...args], { encoding: "utf8", env: gitEnv() });
   return { code: done.status ?? 1, out: `${done.stdout ?? ""}${done.stderr ?? ""}`.trim() };

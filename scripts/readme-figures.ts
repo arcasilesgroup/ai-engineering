@@ -13,6 +13,7 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { capitalised, hostsByStanding, numberWord, spokenHostsInCode, spokenList, verifiedOn } from "./surface-docs.ts";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -283,12 +284,15 @@ function singleParseFigure(): string {
 }
 
 // ---------------------------------------------------------------------------
-// Figure 4: surfaces, from the capability matrix
+// Figure 4: surfaces, from src/surfaces/surfaces.json
 // ---------------------------------------------------------------------------
 
-const ENFORCED_VERIFIED = ["claude-code", "cursor", "copilot-cli", "copilot-vscode", "opencode", "pi", "oh-my-pi"] as const;
-const ENFORCED_UNVERIFIED = ["codex"] as const;
-const ADVISORY = ["zed", "agy"] as const;
+const HOSTS = hostsByStanding();
+const ENFORCED_VERIFIED = HOSTS["enforced, verified"];
+const ENFORCED_UNVERIFIED = HOSTS["enforced, unverified"];
+const ADVISORY = HOSTS.advisory;
+const HOST_TOTAL = ENFORCED_VERIFIED.length + ENFORCED_UNVERIFIED.length + ADVISORY.length;
+const VERIFIED_ON = verifiedOn();
 
 function chip(x: number, y: number, w: number, text: string): string {
   return `<g class="dg-chip"><rect x="${x}" y="${y}" width="${w}" height="30" rx="7"/><text x="${x + 12}" y="${y + 20}">${escapeXml(text)}</text></g>`;
@@ -306,10 +310,10 @@ function surfacesFigure(): string {
   const secondColumnChips = ENFORCED_UNVERIFIED.map((host, index) => chip(450, 124 + index * 42, 204, host)).join("");
   const thirdColumnChips = ADVISORY.map((host, index) => chip(698, 124 + index * 42, 222, host)).join("");
   return [
-    column(24, 396, "ok", "enforced, verified: 7", ["a denial blocks the call, tested on this machine"], firstColumnChips, ["copilot-cli and copilot-vscode fail open on a timeout", "or when ai-eng is not on PATH; the matrix has the rest"]),
-    column(434, 236, "gate", "enforced, unverified: 1", ["wired to deny; the CLI was", "not installed on the test Mac"], secondColumnChips, ["codex fails open", "on a hook error"]),
-    column(682, 254, "plain", "advisory: 2", ["the host gives it no", "synchronous deny"], thirdColumnChips, ["zed has no hook API.", "agy has a hook template", "that nothing installs."]),
-    node({ x: 24, y: 380, w: 912, title: "docs/surface-capability-matrix.md", lines: ["Measured 2026-11-23 on macOS arm64, from live probes. Every count above comes from this table."], kind: "gate" }),
+    column(24, 396, "ok", `enforced, verified: ${ENFORCED_VERIFIED.length}`, ["a denial blocks the call, tested on this machine"], firstColumnChips, ["copilot-cli and copilot-vscode fail open on a timeout", "or when ai-eng is not on PATH; the matrix has the rest"]),
+    column(434, 236, "gate", `enforced, unverified: ${ENFORCED_UNVERIFIED.length}`, ["wired to deny; the CLI was", "not installed on the test Mac"], secondColumnChips, ["codex fails open", "on a hook error"]),
+    column(682, 254, "plain", `advisory: ${ADVISORY.length}`, ["the host gives it no", "synchronous deny"], thirdColumnChips, ["zed has no hook API.", "agy's hook file is hand-enabled", "and judges nothing yet."]),
+    node({ x: 24, y: 380, w: 912, title: "src/surfaces/surfaces.json", lines: [`can.deny and each host's verified date (${VERIFIED_ON}, macOS arm64) place every host above.`], kind: "gate" }),
     legend(24, 476, null, "the source of the counts"),
   ].join("");
 }
@@ -384,13 +388,13 @@ export const FIGURES: readonly Figure[] = [
     n: 4,
     slug: "surfaces",
     height: 508,
-    alt: "Figure 4. Ten agent hosts by what ai-eng can do on each, measured on 2026-11-23. Enforced and verified, seven: claude-code, cursor, copilot-cli, copilot-vscode, opencode, pi and oh-my-pi. Enforced but unverified, one: codex. Advisory, two: zed and agy. Copilot fails open on a timeout or when ai-eng is missing from PATH; codex fails open on a hook error.",
-    caption: "Figure 4. Which hosts are enforced, which advise, which are unverified. Counts come from the capability matrix, measured 2026-11-23. The dashed box names the source.",
+    alt: `Figure 4. ${capitalised(numberWord(HOST_TOTAL))} agent hosts by what ai-eng can do on each, verified on ${VERIFIED_ON}. Enforced and verified, ${numberWord(ENFORCED_VERIFIED.length)}: ${spokenList(ENFORCED_VERIFIED)}. Enforced but unverified, ${numberWord(ENFORCED_UNVERIFIED.length)}: ${spokenList(ENFORCED_UNVERIFIED)}. Advisory, ${numberWord(ADVISORY.length)}: ${spokenList(ADVISORY)}. Copilot fails open on a timeout or when ai-eng is missing from PATH; codex fails open on a hook error.`,
+    caption: `Figure 4. Which hosts are enforced, which advise, which are unverified. Counts come from src/surfaces/surfaces.json, verified ${VERIFIED_ON}. The dashed box names the source.`,
     textVersion: [
-      "Enforced and verified, 7: `claude-code`, `cursor`, `copilot-cli`, `copilot-vscode`, `opencode`, `pi` and `oh-my-pi`. A denial blocks the call, tested on the measuring machine. The two Copilot hosts fail open on a timeout or when `ai-eng` is not on `PATH`.",
-      "Enforced but unverified, 1: `codex`. It is wired to deny, but the CLI was not installed on the measuring machine. It fails open on a hook error.",
-      "Advisory, 2: `zed` and `agy`. `zed` has no hook API; the `agy` hook file is a template that nothing installs. They offer skills and advice, never a refusal.",
-      "The source of every count is `docs/surface-capability-matrix.md`, measured 2026-11-23 on macOS arm64.",
+      `Enforced and verified, ${ENFORCED_VERIFIED.length}: ${spokenHostsInCode(ENFORCED_VERIFIED)}. A denial blocks the call, seen by a live probe on the measuring machine. The two Copilot hosts fail open on a timeout or when \`ai-eng\` is not on \`PATH\`.`,
+      `Enforced but unverified, ${ENFORCED_UNVERIFIED.length}: ${spokenHostsInCode(ENFORCED_UNVERIFIED)}. It is wired to deny, but the CLI was not installed on the measuring machine. It fails open on a hook error.`,
+      `Advisory, ${ADVISORY.length}: ${spokenHostsInCode(ADVISORY)}. \`zed\` has no hook API. \`agy\` gets its hook file only from a hand-edited \`[surfaces] enabled = ["agy"]\` plus \`ai-eng update\`, and nothing of ours judges its calls yet. They offer skills and advice, never a refusal.`,
+      `The source of every count is \`src/surfaces/surfaces.json\`: \`can.deny\` and each host's \`verified\` date, ${VERIFIED_ON} on macOS arm64. \`docs/surface-capability-matrix.md\` holds the probes behind them.`,
     ],
     svg: surfacesFigure,
   },

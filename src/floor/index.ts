@@ -1,6 +1,11 @@
 // The git floor: what the 3-line shims call. Independent of every agent surface —
 // this runs even for a person committing from Vim. gitleaks missing is HARD
 // FAIL, never silent degradation.
+//
+// These reads keep the environment git gave this process. The floor runs as a hook inside
+// git's own run, where GIT_DIR and GIT_INDEX_FILE name the repository and index git is
+// operating on; the isolated runner drops them, which in a worktree or a custom index
+// would judge the wrong tree. Everything else in the codebase reads through isolatedGit.
 
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -8,7 +13,7 @@ import { basename, dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { repoRoot } from "../env.ts";
 import { namedBase, namedBaseTrackingRef } from "../git/context.ts";
-import { runGit } from "../git/run.ts";
+import { isolatedGit, runGit } from "../git/run.ts";
 
 type FloorResult = { ok: boolean; lines: string[] };
 
@@ -54,7 +59,7 @@ function decisionsBlock(cwd: string): FloorResult {
   if (files.length <= 10 && !dependencyTouched) return { ok: true, lines: [] };
   const decisionsPath = join(cwd, "DECISIONS.md");
   if (!existsSync(decisionsPath)) {
-    return { ok: false, lines: [`this commit touches ${files.length} files${dependencyTouched ? " (or a dependency)" : ""} and requires a DECISIONS.md block (§9.2) — none exists.`] };
+    return { ok: false, lines: [`this commit touches ${files.length} files${dependencyTouched ? " (or a dependency)" : ""} and requires a DECISIONS.md block — none exists.`] };
   }
   const content = readFileSync(decisionsPath, "utf8");
   const blocks = content.split(/^## /m).length - 1;
@@ -103,7 +108,7 @@ function stageSecrets(cwd: string): FloorResult {
     return {
       ok: false,
       lines: [
-        "gitleaks is not installed — HARD FAIL, never silent degradation (§12.1).",
+        "gitleaks is not installed — HARD FAIL, never silent degradation.",
         `Install it: ${gitleaksInstallHint()}`,
       ],
     };
@@ -130,11 +135,11 @@ function stageSecrets(cwd: string): FloorResult {
       // A materialised .gitleaksignore is an exemption the reviewed baseline never
       // carried: when the commit edits the dials, they never reach the scan at all.
       if (isEditingAllowlist && ALLOWLIST_FILES.has(basename(file))) continue;
-      const blob = spawnSync("git", ["-C", cwd, "show", `:${file}`], { encoding: "buffer" });
-      if (blob.status !== 0) continue;
+      const blob = runGit(["show", `:${file}`], { cwd, binary: true });
+      if (blob.status !== 0 || blob.stdoutBytes === undefined) continue;
       const copy = join(scratch, file);
       mkdirSync(dirname(copy), { recursive: true });
-      writeFileSync(copy, blob.stdout);
+      writeFileSync(copy, blob.stdoutBytes);
       present.push(copy);
     }
     if (present.length === 0) return { ok: true, lines: [] };
@@ -163,7 +168,7 @@ function stageSecrets(cwd: string): FloorResult {
  *  askers: commit-msg judges the subject a person or an agent writes, and pre-push re-judges
  *  the subjects that arrive by a route the commit-msg hook never runs for — the pipeline
  *  writes its own fix commits, and it rewrites subjects after the commit exists. Both read
- *  the rule from here so the two doors can never disagree (R6). */
+ *  the rule from here so the two doors can never disagree (LEARNINGS R6). */
 const CONVENTIONAL_SUBJECT = /^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9._/-]+\))?!?: \S/;
 
 /** The longest subject a commit may carry, from AGENTS.md: "Commit messages: subject ≤ 50
@@ -278,7 +283,7 @@ function outgoingRevisions(cwd: string, tuples: PushTuple[]): { tips: string[]; 
  *  is sized for a range of a quarter million commits: the default would turn a long-lived
  *  branch's first push into a spawn failure the person cannot read as a subject problem. */
 function outgoingSubjects(cwd: string, revisions: string[]): Array<[string, string]> | { refused: string } {
-  const done = runGit(["log", "--format=%H%x1f%s", ...revisions], { cwd, isolated: true, maxBuffer: 64 * 1024 * 1024 });
+  const done = isolatedGit(cwd, ["log", "--format=%H%x1f%s", ...revisions], { maxBuffer: 64 * 1024 * 1024 });
   if (done.status !== 0) return { refused: `pre-push: cannot read the commits this push sends: ${done.stderr.trim().slice(0, 200)}` };
   return done.stdout
     .split("\n")
@@ -300,7 +305,7 @@ export function prePush(cwd = repoRoot() ?? process.cwd()): FloorResult {
   try {
     // namedBase, not resolveContext: a base that is the current branch must still be guarded.
     const base = namedBase(cwd);
-    // A guard that cannot name the base cannot rule out a push to it, so it denies (R8).
+    // A guard that cannot name the base cannot rule out a push to it, so it denies (LEARNINGS R8).
     if (base === null) {
       return { ok: false, lines: ['pre-push: no base branch could be resolved — set [git] base = "<branch>" in .ai-engineering/config.toml, then push again.'] };
     }
@@ -321,7 +326,7 @@ export function prePush(cwd = repoRoot() ?? process.cwd()): FloorResult {
   }
   const gitleaks = whichGitleaks();
   if (!gitleaks) {
-    return { ok: false, lines: [`gitleaks is not installed — HARD FAIL (§12.1). ${gitleaksInstallHint()}`] };
+    return { ok: false, lines: [`gitleaks is not installed — HARD FAIL. ${gitleaksInstallHint()}`] };
   }
   const tuples = pushTuples(raw);
   if ("malformed" in tuples) {
@@ -334,7 +339,7 @@ export function prePush(cwd = repoRoot() ?? process.cwd()): FloorResult {
   // The commit-msg hook only sees the routes that run hooks. The pipeline writes its fix
   // commits itself and rewrites their subjects afterwards, so a bad subject can enter with
   // no hook in sight (PR #823: three did). The routes that commit in this clone leave through
-  // one door, so the same rule is asked again over the commits this push introduces (R6);
+  // one door, so the same rule is asked again over the commits this push introduces (LEARNINGS R6);
   // `git push --no-verify`, `git -c core.hooksPath=/dev/null push` and a commit written on the
   // forge bypass that door.
   const revisions = [...outgoing.tips, "--not", ...outgoing.known];

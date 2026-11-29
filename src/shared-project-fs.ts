@@ -1,6 +1,6 @@
 // Root-bound file operations, shared by the canon sweep, carrier cleanup, uninstall and
 // receipt retention: a file is read, rewritten or removed only through its checked parent,
-// and only while it is still the exact file that was read (R38). Kept free of the embedded
+// and only while it is still the exact file that was read (LEARNINGS R38). Kept free of the embedded
 // assets so the chain bundle can import it.
 
 import { createHash } from "node:crypto";

@@ -13,11 +13,11 @@ One predicate, asked by two hooks, over the shape of a subject and its length:
 
 | What | Where |
 |---|---|
-| the eleven accepted types and the `type(scope): description` shape | [`src/floor/index.ts:167`](../src/floor/index.ts#L167) |
-| the 50-character limit on the subject, from `AGENTS.md` | [`src/floor/index.ts:172`](../src/floor/index.ts#L172) |
-| the verdict both hooks share: the cause, and the fix it prints | [`src/floor/index.ts:187`](../src/floor/index.ts#L181) |
-| asked when a commit message is written | [`src/floor/index.ts:205`](../src/floor/index.ts#L199) |
-| asked again over the commits a push introduces | [`src/floor/index.ts:348`](../src/floor/index.ts#L341) |
+| the eleven accepted types and the `type(scope): description` shape | [`src/floor/index.ts:172`](../src/floor/index.ts#L172) |
+| the 50-character limit on the subject, from `AGENTS.md` | [`src/floor/index.ts:177`](../src/floor/index.ts#L177) |
+| the verdict both hooks share: the cause, and the fix it prints | [`src/floor/index.ts:192`](../src/floor/index.ts#L192) |
+| asked when a commit message is written | [`src/floor/index.ts:210`](../src/floor/index.ts#L210) |
+| asked again over the commits a push introduces | [`src/floor/index.ts:302`](../src/floor/index.ts#L302) |
 
 The push asks about the commits that push introduces: the new tips, minus what the remote
 already has, minus the base the branch inherits, merge commits excepted. Judging the

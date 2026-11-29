@@ -1,11 +1,11 @@
-// src/git/context.ts — where am I and what does my work merge into (brainstorm 6.7).
+// src/git/context.ts — where am I and what does my work merge into.
 // The base order is: explicit argument, then `[git] base` in config.toml, then the
 // default branch of the current branch's upstream remote (or origin) read from local
-// refs, else ask. A base equal to the current branch also asks. The forge step (6.7
-// step 4) lives in ai-pr, never here: this module does not touch the network.
+// refs, else ask. A base equal to the current branch also asks. Resolving the base
+// through the forge lives in ai-pr, never here: this module does not touch the network.
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
-import { type GitResult, runGit } from "./run.ts";
+import { isolatedGit } from "./run.ts";
 
 export type BaseSource = "explicit" | "config" | "remote-head" | "ask";
 
@@ -28,11 +28,6 @@ const HEADS = "refs/heads/";
 const REMOTES = "refs/remotes/";
 const FALLBACK_REMOTE = "origin";
 
-/** Every read is isolated from global and system config: only the repo decides (R8). */
-function git(cwd: string, args: string[]): GitResult {
-  return runGit(args, { cwd, isolated: true });
-}
-
 function realpathOr(path: string): string {
   try {
     return realpathSync.native(path);
@@ -42,7 +37,7 @@ function realpathOr(path: string): string {
 }
 
 function locate(cwd: string): { root: string; isLinkedWorktree: boolean } {
-  const done = git(cwd, ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir"]);
+  const done = isolatedGit(cwd, ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir"]);
   const lines = done.stdout.split("\n").filter((line) => line !== "");
   const [toplevel, gitDir, commonDir] = lines;
   if (done.status !== 0 || lines.length !== 3 || toplevel === undefined || gitDir === undefined || commonDir === undefined) {
@@ -54,7 +49,7 @@ function locate(cwd: string): { root: string; isLinkedWorktree: boolean } {
 
 /** The checked-out branch, or null for a detached HEAD; anything else fails closed. */
 function currentBranch(root: string): string | null {
-  const done = git(root, ["symbolic-ref", "--quiet", "HEAD"]);
+  const done = isolatedGit(root, ["symbolic-ref", "--quiet", "HEAD"]);
   const ref = done.stdout.trim();
   if (done.status === 0 && ref.startsWith(HEADS)) return ref.slice(HEADS.length);
   // --quiet makes a detached HEAD the one silent failure; every other answer is unexpected.
@@ -65,13 +60,13 @@ function currentBranch(root: string): string | null {
 
 /** A base name must be a plain branch name, so it can never smuggle an option or a revision expression into a later command. */
 function requireBranchName(root: string, name: string, origin: string, fix: string): string {
-  const done = git(root, ["check-ref-format", "--branch", name]);
+  const done = isolatedGit(root, ["check-ref-format", "--branch", name]);
   if (done.status === 0 && done.stdout.trim() === name) return name;
   throw new Error(`${origin} is not a valid branch name: ${JSON.stringify(name)}; ${fix}`);
 }
 
 /** The parsed config.toml, or undefined when there is none. loadConfig reads a file it
- *  cannot parse as {}, which would silently drop a declared base: this read throws (R8). */
+ *  cannot parse as {}, which would silently drop a declared base: this read throws (LEARNINGS R8). */
 function readConfig(path: string): unknown {
   if (!existsSync(path)) return undefined;
   try {
@@ -81,7 +76,7 @@ function readConfig(path: string): unknown {
   }
 }
 
-/** `[git] base`, or undefined when config.toml or the key is absent; a file that exists but cannot be read throws (R8). */
+/** `[git] base`, or undefined when config.toml or the key is absent; a file that exists but cannot be read throws (LEARNINGS R8). */
 function configuredBase(root: string): string | undefined {
   const path = join(root, ".ai-engineering", "config.toml");
   const config = readConfig(path);
@@ -105,7 +100,7 @@ function localBranchName(root: string, value: string, path: string): string {
   if (value.startsWith(HEADS)) return value.slice(HEADS.length);
   const isRemoteRef = value.startsWith(REMOTES);
   const name = isRemoteRef ? value.slice(REMOTES.length) : value;
-  const listed = git(root, ["remote"]);
+  const listed = isolatedGit(root, ["remote"]);
   if (listed.status !== 0) {
     throw new Error(`cannot list the remotes of ${root} to read [git] base in ${path}: ${listed.stderr.trim()}; check them with \`git -C ${root} remote -v\``);
   }
@@ -122,7 +117,7 @@ function localBranchName(root: string, value: string, path: string): string {
 function baseRemote(root: string, branch: string | null): string {
   if (branch === null) return FALLBACK_REMOTE;
   // for-each-ref matches by prefix, so the exact ref is picked from its own output.
-  const done = git(root, ["for-each-ref", "--format=%(refname)%00%(upstream:remotename)", `${HEADS}${branch}`]);
+  const done = isolatedGit(root, ["for-each-ref", "--format=%(refname)%00%(upstream:remotename)", `${HEADS}${branch}`]);
   if (done.status !== 0) {
     throw new Error(`cannot read the upstream of ${branch} in ${root}: ${done.stderr.trim()}; check it with \`git -C ${root} for-each-ref refs/heads/${branch}\``);
   }
@@ -137,10 +132,10 @@ function baseRemote(root: string, branch: string | null): string {
 /** The branch refs/remotes/<remote>/HEAD points at, read from local refs; null when absent or dangling. */
 function remoteDefault(root: string, remote: string): string | null {
   const prefix = `refs/remotes/${remote}/`;
-  const done = git(root, ["symbolic-ref", "--quiet", `${prefix}HEAD`]);
+  const done = isolatedGit(root, ["symbolic-ref", "--quiet", `${prefix}HEAD`]);
   const target = done.stdout.trim();
   if (done.status !== 0 || !target.startsWith(prefix) || target === `${prefix}HEAD`) return null;
-  const resolves = git(root, ["rev-parse", "--verify", "--quiet", `${target}^{commit}`]);
+  const resolves = isolatedGit(root, ["rev-parse", "--verify", "--quiet", `${target}^{commit}`]);
   return resolves.status === 0 ? target.slice(prefix.length) : null;
 }
 
@@ -172,7 +167,7 @@ export function resolveContext(cwd: string, opts: { explicitBase?: string } = {}
 /** The base the repository names — config or the remote default — even when it is the
  *  branch cwd has checked out; null when nothing names one. Worktree creation, branch
  *  removal and the pre-push guard need this: the checkout sitting on its base still has
- *  that base, and a checked-out branch alone never stands in for one (R4, R36). */
+ *  that base, and a checked-out branch alone never stands in for one (LEARNINGS R4, R36). */
 export function namedBase(cwd: string): string | null {
   const { root } = locate(cwd);
   return detectBase(root, currentBranch(root), undefined)?.base ?? null;
@@ -190,6 +185,6 @@ export function namedBaseTrackingRef(cwd: string): { base: string; ref: string; 
   const detected = detectBase(root, branch, undefined);
   if (detected === null) return null;
   const ref = `${REMOTES}${detected.baseRemote ?? baseRemote(root, branch)}/${detected.base}`;
-  const resolved = git(root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+  const resolved = isolatedGit(root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
   return { base: detected.base, ref, commit: resolved.status === 0 ? resolved.stdout.trim() : null };
 }

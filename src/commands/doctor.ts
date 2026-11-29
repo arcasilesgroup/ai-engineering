@@ -6,6 +6,7 @@ import { existsSync, lstatSync, readFileSync, readdirSync, statSync, unlinkSync,
 import { basename, dirname, join } from "node:path";
 import { safeProjectPath } from "../shared-project-fs.ts";
 import { spawnSync } from "node:child_process";
+import { isolatedGit, personalGit } from "../git/run.ts";
 import { repoRoot, loadConfig, home, governanceGap, enabledSurfaces, receiptsDir } from "../env.ts";
 import {
   gcReceipts,
@@ -16,7 +17,7 @@ import {
   type ReceiptSummary,
 } from "../receipts.ts";
 import { parseLock } from "../install.ts";
-import { SURFACES, machineCarrier, repoCarrier, carrierDefinition, carrierFiles, carrierPath, hookLauncher, isOnPath, surfaceEnforcement } from "../surfaces/adapters.ts";
+import { SURFACES, machineCarrier, repoCarrier, carrierDefinition, carrierFiles, carrierPath, hookLauncher, isOnPath, surfaceEnforcement, surfaceStanding, type Surface } from "../surfaces/adapters.ts";
 import { machineStateUnavailable, readMachineState } from "../surfaces/machine-state.ts";
 import { refuseText } from "./init-shared.ts";
 import { VERSION, compareVersions } from "../version.ts";
@@ -124,8 +125,11 @@ function checkGitFloor(root: string | null): CheckResult | null {
   // 5. git floor: marker-managed shims in .git/hooks/ + gitleaks present.
   if (!root) return null;
   // `--git-path hooks` is where git reads them: the shared git dir in a linked worktree,
-  // where `.git` is a file and `.git/hooks` does not exist.
-  const located = spawnSync("git", ["rev-parse", "--path-format=absolute", "--git-path", "hooks"], { cwd: root, encoding: "utf8" });
+  // where `.git` is a file and `.git/hooks` does not exist. The declared exception to R8:
+  // the question is where git on THIS machine looks for hooks, and a global or system
+  // core.hooksPath decides that. Isolated, it would call the floor installed for a
+  // repository whose commits a foreign hooksPath still bypasses.
+  const located = personalGit(root, ["rev-parse", "--path-format=absolute", "--git-path", "hooks"]);
   const hooksDir = located.status === 0 && located.stdout.trim() ? located.stdout.trim() : join(root, ".git", "hooks");
   const floorHooks = ["pre-commit", "commit-msg", "pre-push"];
   const wired = floorHooks.every((name) => {
@@ -227,7 +231,7 @@ function checkChainTest(gap: string | null): CheckResult {
   return { name: "chain test", status, detail };
 }
 
-/** The deviation rule (R1): the last 7 days of denies over 3x the preceding 7. Both
+/** The deviation rule (LEARNINGS R1): the last 7 days of denies over 3x the preceding 7. Both
  *  windows are 7 days, so comparing sums is comparing daily means; 3x is fixed in
  *  code — a knob needs a band to calibrate against and there is one.
  *  The series comes from the RAW receipts (their 30-day TTL always covers the
@@ -434,6 +438,14 @@ function checkResearchCache(root: string | null): CheckResult {
   return { name: "research cache", status: stale.length > 0 ? "warn" : "ok", detail: lines.join(" · ") };
 }
 
+/** A missing carrier fails the row only when it is the only file a verified host reads:
+ *  then the denial the README promises for that host is gone. An unverified or advisory
+ *  host promises no denial, and a verified host with a second carrier warns whatever the
+ *  state of that second carrier: the rule is the count of carriers, not redundancy. */
+function isCarrierRequired(surface: Surface): boolean {
+  return surfaceStanding(surface) === "enforced, verified" && surface.carriers.length === 1;
+}
+
 function checkSurfaces(root: string | null, surfaces: string[]): CheckResult[] {
   // 11. surfaces: two questions that must never share one line.
   //     (a) the MACHINE carrier — is it where that host actually reads, and is it the
@@ -453,7 +465,7 @@ function checkSurfaces(root: string | null, surfaces: string[]): CheckResult[] {
     if (machine && files) {
       const absolute = carrierPath(machine);
       if (!existsSync(absolute)) {
-        status = surface.tier === "core" ? "fail" : "warn";
+        status = isCarrierRequired(surface) ? "fail" : "warn";
         parts.push(`machine carrier ~/${machine.path} missing → ai-eng update`);
       } else if (machine.kind === "module") {
         // A missing chain bundle beside a current entry is drift, not a crash: the
@@ -484,8 +496,8 @@ function checkSurfaces(root: string | null, surfaces: string[]): CheckResult[] {
     if (repo) {
       const present = root !== null && existsSync(join(root, repo.path));
       if (!present) {
-        if (status !== "fail" && surface.tier !== "best-effort") status = "fail";
-        else if (status === "ok" && surface.tier === "best-effort") status = "warn";
+        if (isCarrierRequired(surface)) status = "fail";
+        else if (status === "ok") status = "warn";
       }
       parts.push(present ? `repo carrier ${repo.path} present` : `repo carrier ${repo.path} missing → ai-eng update`);
     }
@@ -604,12 +616,12 @@ function citedByGovernor(root: string, folder: string, name: string): boolean {
 /** Deleting from the tree is only safe when git already holds the file: the history IS
  *  the archive, and a file nobody committed has no history to fall back on. */
 function trackedByGit(root: string, path: string): boolean {
-  return spawnSync("git", ["-C", root, "ls-files", "--error-unmatch", "--", path], { stdio: "ignore" }).status === 0;
+  return isolatedGit(root, ["ls-files", "--error-unmatch", "--", path]).status === 0;
 }
 
 /** Age in days from the last commit that touched the path — an mtime is a checkout, not a date. */
 function committedAgeDays(root: string, path: string): number | null {
-  const out = spawnSync("git", ["-C", root, "log", "-1", "--format=%ct", "--", path], { encoding: "utf8" });
+  const out = isolatedGit(root, ["log", "-1", "--format=%ct", "--", path]);
   const seconds = Number(out.stdout.trim());
   return out.status === 0 && Number.isFinite(seconds) && seconds > 0 ? (Date.now() / 1000 - seconds) / 86_400 : null;
 }

@@ -30,6 +30,7 @@ const HOME_BEFORE = process.env.AI_ENG_HOME;
 const PATH_BEFORE = process.env.PATH ?? "";
 const CWD_BEFORE = process.cwd();
 const GIT_CONFIG_GLOBAL_BEFORE = process.env.GIT_CONFIG_GLOBAL;
+const GIT_INDEX_FILE_BEFORE = process.env["GIT_INDEX_FILE"];
 
 let shimDir = "";
 
@@ -47,6 +48,8 @@ afterEach(() => {
   process.env.PATH = PATH_BEFORE;
   if (GIT_CONFIG_GLOBAL_BEFORE === undefined) delete process.env.GIT_CONFIG_GLOBAL;
   else process.env.GIT_CONFIG_GLOBAL = GIT_CONFIG_GLOBAL_BEFORE;
+  if (GIT_INDEX_FILE_BEFORE === undefined) delete process.env["GIT_INDEX_FILE"];
+  else process.env["GIT_INDEX_FILE"] = GIT_INDEX_FILE_BEFORE;
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
@@ -207,7 +210,7 @@ describe("floor gates — whichGitleaks missing is a HARD FAIL", () => {
     expect(commit.lines[1]).toBe(`Install it: ${gitleaksInstallHint()}`);
     const push = prePush(repo);
     expect(push.ok).toBe(false);
-    expect(push.lines[0]).toBe(`gitleaks is not installed — HARD FAIL (§12.1). ${gitleaksInstallHint()}`);
+    expect(push.lines[0]).toBe(`gitleaks is not installed — HARD FAIL. ${gitleaksInstallHint()}`);
   });
 
   test("gitleaksInstallHint returns the non-admin install guidance for win32, darwin, and linux", () => {
@@ -240,7 +243,7 @@ describe("floor gates — the DECISIONS.md threshold and the dependency regex", 
     const result = preCommit(repo);
     expect(result.ok).toBe(false);
     expect(result.lines[0]).toBe(
-      "this commit touches 11 files and requires a DECISIONS.md block (§9.2) — none exists.",
+      "this commit touches 11 files and requires a DECISIONS.md block — none exists.",
     );
   });
 
@@ -258,7 +261,7 @@ describe("floor gates — the DECISIONS.md threshold and the dependency regex", 
     const result = preCommit(repo);
     expect(result.ok).toBe(false);
     expect(result.lines[0]).toBe(
-      "this commit touches 1 files (or a dependency) and requires a DECISIONS.md block (§9.2) — none exists.",
+      "this commit touches 1 files (or a dependency) and requires a DECISIONS.md block — none exists.",
     );
   });
 
@@ -360,6 +363,26 @@ describe("floor gates — the staged-secret scan contract", () => {
     const before = stagedScratchCount();
     expect(preCommit(repo)).toEqual({ ok: true, lines: [] });
     expect(stagedScratchCount()).toBe(before);
+  });
+
+  test("a pathspec commit's temporary index is the index the staged scan reads", () => {
+    const repo = tempRepo(true);
+    useGitleaksShim(shimDir, { mode: "grep" }, PATH_BEFORE);
+    // `git commit -m x config.env` stages that file in an index of its own, which the hook
+    // inherits as GIT_INDEX_FILE: the repo's real index never holds it.
+    process.env["GIT_INDEX_FILE"] = join(tempDir("ai-eng-index-"), "index");
+    write(repo, "config.env", `AWS_ACCESS_KEY_ID=${SECRET}\n`);
+    run("git", repo, ["add", "config.env"]);
+    const realIndexEnv = { ...process.env };
+    delete realIndexEnv["GIT_INDEX_FILE"];
+    // Premises: the index git is operating on lists the file; the repo's own index does not.
+    expect(run("git", repo, ["diff", "--cached", "--name-only"]).stdout.trim()).toBe("config.env");
+    expect(spawnSync("git", ["diff", "--cached", "--name-only"], { cwd: repo, encoding: "utf8", env: realIndexEnv }).stdout?.trim()).toBe("");
+
+    const result = preCommit(repo);
+    expect(result.ok).toBe(false);
+    expect(result.lines[0]).toBe("gitleaks: secret in the staged files → BLOCKED.");
+    expect(result.lines[1]).toContain("File:");
   });
 
   test("a pre-push scan must arrive as `git --redact -v`, truncated to 2000 chars on failure", () => {

@@ -1,7 +1,7 @@
 // tests/floor-hooks.spec.ts — the git floor, driven through its public surface.
 //
 // The floor is what the 3-line shims exec into, and it runs for a person committing
-// from Vim as much as for an agent (§13.2). What a hook decides is only observable
+// from Vim as much as for an agent. What a hook decides is only observable
 // three ways: the `{ ok, lines }` it returns, the files it writes (a receipt, the
 // amended commit message), and the exit code `floor()` hands back to git. Every test
 // below asserts one of those three — never an internal, never "did not throw".
@@ -76,7 +76,7 @@ function run(bin: string, cwd: string, args: string[]): { status: number; stdout
 }
 
 /** A throwaway repo. `governed` writes the declaration `.ai-engineering/config.toml`
- *  — the only thing that makes the floor judge a commit at all (§A). */
+ *  — the only thing that makes the floor judge a commit at all. */
 function tempRepo(governed: boolean): string {
   const parent = tempDir(governed ? "ai-eng-floor-repo-" : "ai-eng-floor-foreign-");
   const dir = join(parent, "repo");
@@ -221,7 +221,7 @@ describe("preCommit — diff --check, then the staged-secret scan, then DECISION
     expect(result.lines[1]).toContain("<staged>");
   });
 
-  test("HARD FAILS when gitleaks is not on PATH — never silent degradation (§12.1)", () => {
+  test("HARD FAILS when gitleaks is not on PATH — never silent degradation", () => {
     const repo = tempRepo(true);
     stage(repo, { "clean.txt": "clean\n" });
     pathWithoutGitleaks();
@@ -229,7 +229,7 @@ describe("preCommit — diff --check, then the staged-secret scan, then DECISION
     const result = preCommit(repo);
 
     expect(result.ok).toBe(false);
-    expect(result.lines).toContain("gitleaks is not installed — HARD FAIL, never silent degradation (§12.1).");
+    expect(result.lines).toContain("gitleaks is not installed — HARD FAIL, never silent degradation.");
     expect(result.lines).toContain(`Install it: ${gitleaksInstallHint()}`);
   });
 
@@ -244,7 +244,7 @@ describe("preCommit — diff --check, then the staged-secret scan, then DECISION
 
     expect(result.ok).toBe(false);
     expect(result.lines[0]).toContain("this commit touches 11 files");
-    expect(result.lines[0]).toContain("requires a DECISIONS.md block (§9.2) — none exists.");
+    expect(result.lines[0]).toContain("requires a DECISIONS.md block — none exists.");
   });
 
   test("requires a DECISIONS.md block when a dependency is staged, even alone", () => {
@@ -597,10 +597,10 @@ describe("prePush — exactly the commits the push sends, and dated overrides", 
     const result = prePush(repo);
 
     expect(result.ok).toBe(false);
-    expect(result.lines).toEqual([`gitleaks is not installed — HARD FAIL (§12.1). ${gitleaksInstallHint()}`]);
+    expect(result.lines).toEqual([`gitleaks is not installed — HARD FAIL. ${gitleaksInstallHint()}`]);
   });
 
-  test("an expired dated override leaves the gate live again (§09.1)", () => {
+  test("an expired dated override leaves the gate live again", () => {
     const { repo } = publishedRepo();
     installHistoryShim();
     write(repo, ".ai-engineering/overrides.toml", '[[guard.off]]\nname = "floor"\nreason = "pushed under duress"\nuntil = "2020-01-01"\n');
@@ -730,7 +730,7 @@ describe("floor — the dispatcher the shims exec into", () => {
     expect(content).toMatch(/Receipt-Id: [0-9a-f]{8}\n$/);
   });
 
-  test("commit-msg: an expired dated override no longer travels (§09.1)", async () => {
+  test("commit-msg: an expired dated override no longer travels", async () => {
     const repo = tempRepo(true);
     write(repo, ".ai-engineering/overrides.toml", '[[guard.off]]\nname = "floor"\nreason = "sealed build window"\nuntil = "2020-01-01"\n');
     process.chdir(repo);

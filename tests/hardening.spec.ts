@@ -38,7 +38,7 @@ afterAll(() => {
 
 const bash = (command: string) => ({ tool_name: "Bash", tool_input: { command } });
 
-/** The floor hard-fails without gitleaks (§12.1) and CI's check job has none, so a test that
+/** The floor hard-fails without gitleaks and CI's check job has none, so a test that
  *  commits through it runs on the shared stand-in instead of whatever this machine has. */
 async function withGitleaksShim<T>(run: () => Promise<T>): Promise<T> {
   const pathBefore = process.env.PATH ?? "";
@@ -916,7 +916,7 @@ describe("spoken-secret and floor close raw tokens, my- placeholders, and orphan
     git("add", ...Array.from({ length: 11 }, (_, idx) => `f${idx + 1}.txt`));
 
     // Denied: an 11-file commit with no DECISIONS.md, then with one that carries no ## block.
-    expect(preCommit(dir)).toEqual({ ok: false, lines: ["this commit touches 11 files and requires a DECISIONS.md block (§9.2) — none exists."] });
+    expect(preCommit(dir)).toEqual({ ok: false, lines: ["this commit touches 11 files and requires a DECISIONS.md block — none exists."] });
     writeFileSync(join(dir, "DECISIONS.md"), "# Decisions\n\nnothing recorded yet\n");
     expect(preCommit(dir)).toEqual({ ok: false, lines: ["DECISIONS.md exists but carries no ## D-NNN block — add one (≤6 lines) or shrink the commit."] });
 
