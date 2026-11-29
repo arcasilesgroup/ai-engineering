@@ -1,4 +1,4 @@
-// tests/cli-ux.test.ts — unit gates for cli-ux-14: the verb suggestion seam and
+// tests/cli-ux.spec.ts — unit gates for cli-ux-14: the verb suggestion seam and
 // the terminal identity. The frame layer's scripted-input replay is exercised
 // through the sandbox proofs (scripts/proof-cli-ux.sh), not here.
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";

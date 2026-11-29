@@ -49,6 +49,7 @@ src/                             The governor: the CLI, the chain of guards, the
     no-stash.ts                  Work never leaves its branch for the stash, which belongs to no branch and shows on no board
     no-verify.ts                 Anything that skips .git/hooks, and every comment that silences a linter or type checker
     policy.ts                    Command-scope policy: the classification core of bash-guard, ported and verified against the original
+    result.ts                    The verdict union every guard answers with, declared once so a new member lands in all of them
     self-protect.ts              Writes against the things that govern the agent, and nothing else
     shell.ts                     Just enough POSIX shell grammar to read a command the way the shell will
     spoken-secret.ts             The spoken-secret classifier: a submitted prompt that seems to carry a credential
@@ -95,7 +96,6 @@ scripts/                         Maintenance and release tooling, none of it on 
   proof-installed-ci.sh          The pipeline the governor installs into a repo, exercised on this commit's code: machine side, workflow, gate, pins
   quickstart-video.ts            Analyze the real VHS quickstart recording, then render the brand cards, captions and highlights
   readme-assets.ts               Render the README's five figures, dark and light, from the repository, with no image model
-  readme-diagrams.ts             Render the older skill-chain and guard-flow SVGs the README no longer embeds
   readme-figures.ts              The README's five figures as data and drawing: nodes, one-anchor edges, captions, text versions
   release-flags.ts               The version decides the release flags: a prerelease never claims Latest
   release-policy.ts              Release gate: a signed annotated tag on the dispatched SHA by an allowlisted key, NOTICE.md rights
@@ -214,7 +214,7 @@ tests/
   skills.spec.ts               Skill contracts, including the local recap handoff
   ceremony-contract.spec.ts    Every skill, agent, script and template ai-orchestrator cites exists and ships embedded
   arch.spec.ts                 The layer rules in .ai-engineering/arch.rules.json, enforced
-  generated-payload.test.ts    Assert generated assets match their source files
+  generated-payload.spec.ts   Assert generated assets match their source files
   triage-*.spec.ts             Synthetic GitHub, Azure, routing and report contract tests for skills/ai-triage
   test-hygiene.spec.ts         No suite writes under tests/; sandboxed suites restore env and cwd
   package-consumer.spec.ts     The packed tarball installs and reports its version, Bun-only PATH included

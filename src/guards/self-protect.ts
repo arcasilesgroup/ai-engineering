@@ -19,6 +19,7 @@ import { embeddedPatchPaths } from "../payload.ts";
 import { home, machineBase } from "../env.ts";
 import surfacesJson from "../surfaces/surfaces.json";
 import { applySegmentAssignments, applySegmentMutations, COMMAND_PREFIXES, commandOf, createVariableScope, findRedirect, GLOB_CHARS, isWindowsPathWord, jsonToolOperands, normalizeRedirects, readCommands, readsOperandsOnly, resolveSubstitutions, substituteVariables, variablesForSegment, withWords, writesLongOutput, type ShellCommand } from "./shell.ts";
+import type { GuardResult } from "./result.ts";
 
 /** A command whose first word is one of these writes wherever its arguments point.
  *  `sed` joins them only with -i. The list may over-deny: that is a person told to
@@ -32,8 +33,6 @@ const WRITERS: Record<string, true> = {
 /** A path-shaped token with at least one `/` and no leading `/` — the form the
  *  absolute-path rewrite cannot see, and therefore the form that evaded it. */
 const RELATIVE_PATH = /(^|[\s"'=<>|;&(])((?:\.\.?\/)?[\w.@+-]+(?:\/[\w.@+-]+)+)/g;
-
-type GuardResult = { deny: true; reason: string } | { deny: false } | undefined;
 
 export type ProtectedPaths = {
   literals: string[]; // substring-matched against commands and resolved paths
