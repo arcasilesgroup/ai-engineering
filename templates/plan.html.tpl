@@ -410,7 +410,7 @@ footer{font-size:12px;letter-spacing:.02em}
   "[P] add the discount rule to src/pricing.ts",
   "[depends-on: 1] show the discount on the order page"
 ]</code></pre>
-    <p>The checkpoint hook reads both tags — at the start of the task and in either case — and refuses a plan whose tags cannot be true: a tag it cannot read, two <code>[P]</code> checkpoints naming the same file (the same path written two ways counts as one file) or naming no file at all, a <code>[P]</code> checkpoint that also waits, and a <code>depends-on</code> that names a checkpoint the plan does not have or closes a cycle. A tag is a claim; the plan's own <code>files</code> and <code>checkpoints</code> decide.</p>
+    <p>The checkpoint hook reads both tags — at the start of the task and in either case — and refuses a plan whose tags cannot be true: a tag it cannot read, a <code>depends-on</code> that names no checkpoint, a <code>[P]</code> checkpoint naming a file outside the repository or no file at all, two <code>[P]</code> checkpoints naming the same file (the same path written two ways counts as one file), a <code>[P]</code> checkpoint that also waits, and a <code>depends-on</code> that names a checkpoint the plan does not have or closes a cycle. A tag is a claim; the plan's own <code>files</code> and <code>checkpoints</code> decide.</p>
   </div>
 </section>
 

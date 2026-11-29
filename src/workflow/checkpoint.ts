@@ -1,5 +1,5 @@
 import { existsSync, lstatSync, readFileSync, realpathSync, type Stats } from "node:fs";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { resolveContext } from "../git/context.ts";
 import { canonicalize } from "../git/worktree.ts";
 import { isolatedGit } from "../git/run.ts";
@@ -293,15 +293,12 @@ function hasOnly(value: Record<string, unknown>, allowed: string[], field: strin
   if (unknown !== undefined) fail(field, `${unknown} is not supported`);
 }
 
-/** A declared path as the repository-relative posix path every consumer compares, or a
- *  refusal when it is not inside the repository. */
-function declaredPath(path: string, field: string, context: CheckpointContext): string {
+function declaredPath(path: string, field: string, context: CheckpointContext): void {
   const inside = relative(context.repoPath, resolve(context.repoPath, path));
   if (path === "" || isAbsolute(path) || inside === "" || inside === ".." ||
     inside.startsWith(`..${sep}`) || isAbsolute(inside)) {
     fail(field, `${JSON.stringify(path)} must be a path inside the repository`);
   }
-  return inside.split(sep).join("/");
 }
 
 /** A checkpoint with neither `schema` nor `plan` was written before plans declared their
@@ -376,6 +373,16 @@ function readTaskMarkers(task: string): TaskMarkers {
   return { parallel, dependsOn, unread: TAG_LIKE.exec(rest)?.[0] ?? null, empty };
 }
 
+/** A declared file as the repository-relative posix form the overlap check compares, or null
+ *  when it does not name one. */
+function comparableFile(path: string): string | null {
+  const normalized = posix.normalize(path);
+  if (isAbsolute(path) || normalized === "." || normalized === ".." || normalized.startsWith("../")) {
+    return null;
+  }
+  return normalized.endsWith("/") ? normalized.slice(0, -1) : normalized;
+}
+
 /** Tasks whose dependency edges revisit a checkpoint already on the current path. */
 function cyclesInDependencies(edges: Map<number, number[]>, ids: number[]): string[] {
   const problems: string[] = [];
@@ -402,9 +409,9 @@ function cyclesInDependencies(edges: Map<number, number[]>, ids: number[]): stri
 
 /** What the tasks' own tags claim, read against the plan they sit in — because a tag is an
  *  assertion and the plan is the reality: a tag the plan does not read, a `[P]` checkpoint that
- *  shares a file with another `[P]` one or names no file at all, a `[P]` checkpoint that also
- *  waits on something, a dependency on an id the plan does not have, and a cycle. An empty list
- *  means every tag holds. */
+ *  shares a file with another `[P]` one or names no file inside the repository, a `[P]` checkpoint
+ *  that also waits on something, a dependency on an id the plan does not have, and a cycle. An
+ *  empty list means every tag holds. */
 export function taskMarkerProblems(checkpoint: Checkpoint): string[] {
   const items = checkpoint.checkpoints;
   const ids = items.map((item) => item.id);
@@ -449,16 +456,32 @@ export function taskMarkerProblems(checkpoint: Checkpoint): string[] {
     problems.push(`CP${id} declares a [P] task and ${declared.join(", ")}, but a checkpoint that runs in parallel waits on nothing`);
   }
   problems.push(...cyclesInDependencies(edges, ids));
-  for (const [index, first] of items.entries()) {
-    if (!parallel.has(first.id)) continue;
-    const firstFiles = new Set(first.files ?? []);
-    if (firstFiles.size === 0) {
-      problems.push(`CP${first.id} declares a [P] task and no files, so the plan cannot show what it runs beside`);
+  const evidence = new Map<number, Set<string>>();
+  for (const item of items) {
+    if (!parallel.has(item.id)) continue;
+    const files = new Set<string>();
+    const rejected: string[] = [];
+    for (const path of item.files ?? []) {
+      const comparable = comparableFile(path);
+      if (comparable === null) rejected.push(path);
+      else files.add(comparable);
+    }
+    if (rejected.length > 0) {
+      problems.push(`CP${item.id} declares a [P] task and a file outside the repository: ${rejected.join(", ")}`);
       continue;
     }
+    if (files.size === 0) {
+      problems.push(`CP${item.id} declares a [P] task and no files, so the plan cannot show what it runs beside`);
+      continue;
+    }
+    evidence.set(item.id, files);
+  }
+  for (const [index, first] of items.entries()) {
+    const firstFiles = evidence.get(first.id);
+    if (firstFiles === undefined) continue;
     for (const second of items.slice(index + 1)) {
-      if (!parallel.has(second.id)) continue;
-      const theirFiles = new Set(second.files ?? []);
+      const theirFiles = evidence.get(second.id);
+      if (theirFiles === undefined) continue;
       const shared = [...firstFiles].filter((path) => theirFiles.has(path));
       if (shared.length === 0) continue;
       problems.push(`CP${first.id} and CP${second.id} both declare a [P] task and share ${shared.join(", ")}, so they cannot run in parallel`);
@@ -520,12 +543,6 @@ function normalizeCheckpoint(value: unknown, context: CheckpointContext): Checkp
         fail(`${prefix}.${field}`, "is required");
       }
       if (checkpoint[field] !== undefined) textList(checkpoint[field], `${prefix}.${field}`);
-    }
-    // Two checkpoints only prove they are apart by naming apart files, so the names are
-    // held to one form before anything compares them.
-    if (checkpoint.files !== undefined) {
-      checkpoint.files = (checkpoint.files as string[])
-        .map((path) => declaredPath(path, `${prefix}.files`, context));
     }
     if (!legacyShape && checkpoint.ui === undefined) fail(`${prefix}.ui`, "is required");
     if (checkpoint.ui !== undefined && checkpoint.ui !== null) {

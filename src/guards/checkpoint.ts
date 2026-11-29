@@ -389,7 +389,7 @@ function planArtifactError(
 function planTaskMarkerError(next: Checkpoint): CheckpointGuardResult | undefined {
   const problems = taskMarkerProblems(next);
   if (problems.length === 0) return undefined;
-  return deny(`Checkpoint ${next.slug}`, "plan task markers", `are impossible in this plan: ${problems.join("; ")}`, "drop the impossible tag, or change the plan to match it: both tags open the task, [P] tasks touch different files and wait on nothing, and depends-on names checkpoints that exist without forming a cycle");
+  return deny(`Checkpoint ${next.slug}`, "plan task markers", `are impossible in this plan: ${problems.join("; ")}`, "drop the impossible tag, or change the plan to match it: both tags open the task, [P] tasks touch different files and wait on nothing, and depends-on names checkpoints that exist without forming a cycle; when app review already froze the tasks, ai-eng worktree request-changes <slug> <PENDING_REVIEW_SHA> first, then fix the tag");
 }
 
 function checkPlanWrite(payload: Payload, repoRoot: string): CheckpointGuardResult {

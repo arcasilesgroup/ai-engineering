@@ -342,18 +342,38 @@ describe("task markers are checked against the plan, not believed", () => {
     expect(result.stderr).toContain("CP1 and CP2 both declare a [P] task and share src/lexer.ts");
   });
 
-  test("a file that is absolute or leaves the repository is refused", () => {
+  test("a files entry outside the repository is accepted until a [P] task rests on it", () => {
     const fixture = createFixture("parallel-file-outside");
-    const absolute = marked(fixture, { tasks: ["add the lexer"], files: ["/etc/lexer.ts"] });
-    const escaping = marked(fixture, { tasks: ["add the lexer"], files: ["../lexer.ts"] });
+    const untagged = marked(fixture, { tasks: ["add the lexer"], files: ["/Users/someone/src/lexer.ts", "./src/lexer.ts"] });
+    seed(fixture, text(untagged));
 
-    const outside = writeCheckpoint(fixture, text(absolute));
-    const above = writeCheckpoint(fixture, text(escaping));
+    const accepted = writeCheckpoint(fixture, text(untagged));
 
-    expect(outside.status).toBe(2);
-    expect(outside.stderr).toContain('checkpoints[0].files: "/etc/lexer.ts" must be a path inside the repository');
-    expect(above.status).toBe(2);
-    expect(above.stderr).toContain('checkpoints[0].files: "../lexer.ts" must be a path inside the repository');
+    expect(accepted.stderr).not.toContain("plan task markers");
+    expect(accepted.status).toBe(0);
+
+    const tagged = marked(fixture, { tasks: ["[P] add the lexer"], files: ["/Users/someone/src/lexer.ts"] });
+    const refused = writeCheckpoint(fixture, text(tagged));
+
+    expect(refused.status).toBe(2);
+    expect(refused.stderr).toContain("CP1 declares a [P] task and a file outside the repository: /Users/someone/src/lexer.ts");
+    expect(refused.stderr).not.toContain("checkpoint schema");
+  });
+
+  test("a marker denial names the way out once app review has frozen the tasks", () => {
+    const fixture = createFixture("frozen-marker");
+    const frozen = checkpointJson(fixture, "awaiting-app-review", "pending", {
+      schema: 2,
+      plan: PLAN,
+      checkpoints: (marked(fixture, { tasks: ["- [P] add the lexer"], files: ["src/lexer.ts"] }).checkpoints as Json[]),
+    });
+    seed(fixture, text(frozen));
+
+    const result = writeCheckpoint(fixture, text(frozen));
+
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("is not a tag the plan reads");
+    expect(result.stderr).toContain("ai-eng worktree request-changes");
   });
 
   test("two [P] checkpoints that name no file are refused for lack of evidence", () => {
