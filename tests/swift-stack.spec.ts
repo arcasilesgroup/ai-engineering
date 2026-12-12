@@ -10,6 +10,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { ciEntries, detectCommands } from "../src/commands/init-shared.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "src", "cli.ts");
@@ -34,14 +35,20 @@ afterAll(() => {
   rmSync(sandbox, { recursive: true, force: true });
 });
 
-/** A fixture repository carrying exactly these files, and a real init inside it. The
- *  machine home is the sandbox's, so the canon never lands on the person's machine. */
-function initWith(files: Record<string, string>, flags: string[] = []): string {
+/** A fixture repository carrying exactly these files. */
+function fixtureWith(files: Record<string, string>): string {
   const repo = mkdtempSync(join(sandbox, "repo-"));
   for (const [path, content] of Object.entries(files)) {
     mkdirSync(dirname(join(repo, path)), { recursive: true });
     writeFileSync(join(repo, path), content);
   }
+  return repo;
+}
+
+/** A fixture repository carrying exactly these files, and a real init inside it. The
+ *  machine home is the sandbox's, so the canon never lands on the person's machine. */
+function initWith(files: Record<string, string>, flags: string[] = []): string {
+  const repo = fixtureWith(files);
   const run = spawnSync(process.execPath, [CLI, "init", "--yes", "--surface", "claude-code", ...flags], {
     cwd: repo,
     encoding: "utf8",
@@ -317,5 +324,52 @@ describe("a repository that is not Swift keeps the stack and the gate it already
     expect(existsSync(join(repo, GATE))).toBe(false);
     const withoutPin = (text: string): string => text.replace(/^( *AI_ENG_VERSION: )v\S+$/m, "$1<value>");
     expect(withoutPin(read(repo, PIPELINE))).toBe(withoutPin(readFileSync(AZURE_FIXTURE, "utf8")));
+  });
+});
+
+// The same contract, read in this process through the functions `init` calls: a CLI run in
+// a subprocess proves the wiring, but its lines never reach this run's coverage report.
+describe("the stack pack, read in process through detectCommands and ciEntries", () => {
+  const gateIn = (repo: string): string => ciEntries("github-actions", repo)[0]?.ours ?? "";
+
+  test("each Swift marker yields its own build and test lines in the commands and the job", () => {
+    for (const [marker, files, build, testLine] of SWIFT_MARKERS) {
+      const repo = fixtureWith(files);
+      const commands = detectCommands(repo);
+      expect(commands, marker).toContain(`typecheck: ${build} · lint: swift format lint --strict --recursive . · swiftlint --strict · test: ${testLine}`);
+      const swiftJob = jobsOf(gateIn(repo)).swift;
+      expect(swiftJob?.["runs-on"], marker).toBe("macos-26");
+      expect(runsOf(swiftJob as GateJob), marker).toContain(build);
+      expect(runsOf(swiftJob as GateJob), marker).toContain(testLine);
+    }
+  });
+
+  test("XcodeGen generates first and builds its application target", () => {
+    const manifest = ["name: Spacebar", "targets:", "  SpacebarPreview:", "    type: app-extension", "  SpacebarApp:", "    type: application", ""].join("\n");
+    expect(detectCommands(fixtureWith({ "project.yml": manifest }))).toContain(
+      "generate: xcodegen generate · typecheck: xcodebuild -project Spacebar.xcodeproj -scheme SpacebarApp build",
+    );
+  });
+
+  test("a committed .xcodeproj builds its one shared scheme, quoted when its name has a space", () => {
+    const repo = fixtureWith({
+      "My App.xcodeproj/project.pbxproj": "// !$*UTF8*$!\n",
+      "My App.xcodeproj/xcshareddata/xcschemes/My App Release.xcscheme": "<Scheme/>\n",
+    });
+    expect(detectCommands(repo)).toContain("xcodebuild -project 'My App.xcodeproj' -scheme 'My App Release' build");
+    expect(runsOf(jobsOf(gateIn(repo)).swift as GateJob)).toContain("xcodebuild -project 'My App.xcodeproj' -scheme 'My App Release' test");
+  });
+
+  test("a project.yml that is not XcodeGen, or does not parse, selects nothing", () => {
+    for (const projectYml of ["name: Spacebar\ntargets:\n  Spacebar:\n    sources: [Spacebar]\n", "title: NER demo\n", "name: [unclosed\n"]) {
+      const repo = fixtureWith({ "project.yml": projectYml });
+      expect(detectCommands(repo), projectYml).toBe("typecheck: (detect your language here) · test: (your runner)");
+      expect(Object.keys(jobsOf(gateIn(repo))), projectYml).toEqual(["check", "security"]);
+    }
+  });
+
+  // A compiled binary's default root is a virtual path with nothing on disk behind it.
+  test("a root that cannot be listed selects nothing instead of throwing", () => {
+    expect(detectCommands(join(sandbox, "missing"))).toBe("typecheck: (detect your language here) · test: (your runner)");
   });
 });
