@@ -284,14 +284,25 @@ describe("a repository that is not Swift keeps the stack and the gate it already
     expect(Object.keys(jobsOf(gateOf(repo)))).toEqual(["check", "security"]);
   });
 
-  test("a spaCy project.yml is not XcodeGen: the Python repo keeps its line and gets no swift job", () => {
-    const spacyProject = ["title: NER demo", "vars:", "  lang: en", "commands:", "  - name: train", "    script:", "      - python -m spacy train", ""].join("\n");
-    const repo = initWith({ "pyproject.toml": '[project]\nname = "x"\n', "project.yml": spacyProject });
-    const agents = read(repo, "AGENTS.md");
-    expect(agents).toContain("typecheck: mypy · lint: ruff · test: pytest");
-    expect(agents).not.toContain("swift");
-    expect(Object.keys(jobsOf(gateOf(repo)))).toEqual(["check", "security"]);
-  });
+  // No other stack manifest here, so only XcodeGen's own shape (a name and targets that
+  // declare a platform or a type) decides whether project.yml selects Swift.
+  const NOT_XCODEGEN: ReadonlyArray<readonly [string, string]> = [
+    [
+      "a spaCy project.yml",
+      ["title: NER demo", "vars:", "  lang: en", "commands:", "  - name: train", "    script:", "      - python -m spacy train", ""].join("\n"),
+    ],
+    ["a project.yml with a name and no platform or type target", ["name: Spacebar", "targets:", "  Spacebar:", "    sources: [Spacebar]", ""].join("\n")],
+  ];
+
+  for (const [label, projectYml] of NOT_XCODEGEN) {
+    test(`${label} is not XcodeGen: the tree keeps the placeholder and gets no swift job`, () => {
+      const repo = initWith({ "requirements.txt": "spacy\n", "project.yml": projectYml });
+      const agents = read(repo, "AGENTS.md");
+      expect(agents).toContain("typecheck: (detect your language here) · test: (your runner)");
+      expect(agents).not.toContain("swift");
+      expect(Object.keys(jobsOf(gateOf(repo)))).toEqual(["check", "security"]);
+    });
+  }
 
   test("a tree with no stack at all still says where to fill the commands in", () => {
     const agents = read(initWith({ "README.md": "# notes\n" }), "AGENTS.md");
