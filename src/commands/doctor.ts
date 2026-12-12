@@ -396,8 +396,8 @@ function hasSourceTree(root: string): boolean {
 }
 
 /** The manifests that say a folder holds code even with no src/ (a Go module, a Python
- *  package laid out flat, a Swift package laid out as Sources/). */
-const CODE_MANIFESTS = ["package.json", "pyproject.toml", "setup.cfg", "go.mod", "Cargo.toml", "Package.swift", "project.yml"];
+ *  package laid out flat). */
+const CODE_MANIFESTS = ["package.json", "pyproject.toml", "setup.cfg", "go.mod", "Cargo.toml"];
 
 function readIfPresent(path: string): string {
   try {

@@ -97,6 +97,22 @@ jobs:
           mkdir -p "$HOME/.local/bin"
           install -m 0755 swiftlint "$HOME/.local/bin/swiftlint"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+# ai-eng:xcodegen-start
+
+      # The project is generated from project.yml, so XcodeGen comes from its own release
+      # archive at a pinned version, checked against a sha256 like SwiftLint above.
+      - name: XcodeGen (pinned by version + sha256)
+        run: |
+          set -euo pipefail
+          ver=2.49.1
+          curl -sSfL -o xcodegen.zip "https://github.com/yonaskolb/XcodeGen/releases/download/${ver}/xcodegen.zip"
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip" | shasum -a 256 -c -
+          unzip -q xcodegen.zip -d "$HOME/.local"
+          echo "$HOME/.local/xcodegen/bin" >> "$GITHUB_PATH"
+
+      - name: Generate — xcodegen generate
+        run: xcodegen generate
+# ai-eng:xcodegen-end
 
       # Lint runs before the build on purpose: `.build` is generated code, and linting a
       # toolchain's own output would fail on formatting the project never wrote.
@@ -106,20 +122,15 @@ jobs:
           swift format lint --strict --recursive .
           swiftlint --strict
 
-      # The commands AGENTS.md names, run as written. Nothing to build is never a green
-      # job: a tree with an Xcode project and no SwiftPM manifest says so and fails, because
-      # this job builds the package and a scheme name is the project's to add.
+      # The commands AGENTS.md names, run as written: SwiftPM for a package, xcodebuild with
+      # the project and scheme the tree declares for an Xcode project.
       - name: Build — warnings are errors
         run: |
-          set -euo pipefail
-          if [ ! -f Package.swift ]; then
-            echo "no Package.swift — this job builds a Swift package; an Xcode-only project adds its own xcodebuild step here" >&2
-            exit 1
-          fi
-          swift build -Xswiftc -warnings-as-errors
+          {{swift_build}}
 
-      - name: Test — swift test
-        run: swift test
+      - name: Test
+        run: |
+          {{swift_test}}
 # ai-eng:swift-end
 
   security:

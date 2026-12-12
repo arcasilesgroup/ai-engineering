@@ -56,11 +56,38 @@ const gateOf = (repo: string): string => read(repo, GATE);
 const jobsOf = (gate: string): Record<string, GateJob> => (Bun.YAML.parse(gate) as Gate).jobs;
 const runsOf = (job: GateJob): string => (job.steps ?? []).map((step) => step.run ?? "").join("\n");
 
-/** The files that each say "this tree builds with Swift", one fixture per marker. */
-const SWIFT_MARKERS: ReadonlyArray<readonly [string, Record<string, string>]> = [
-  ["a SwiftPM manifest", { "Package.swift": '// swift-tools-version: 6.2\nimport PackageDescription\n' }],
-  ["an Xcode project", { "Spacebar.xcodeproj/project.pbxproj": "// !$*UTF8*$!\n" }],
-  ["an XcodeGen manifest", { "project.yml": "name: Spacebar\n" }],
+/** An XcodeGen manifest as XcodeGen reads it: a project name and targets with a platform. */
+const XCODEGEN_MANIFEST = [
+  "name: Spacebar",
+  "targets:",
+  "  Spacebar:",
+  "    type: application",
+  "    platform: macOS",
+  "    sources: [Spacebar]",
+  "",
+].join("\n");
+
+/** The files that each say "this tree builds with Swift", one fixture per marker, and the
+ *  build and test lines each must receive (docs/stacks.md, "Which Swift build"). */
+const SWIFT_MARKERS: ReadonlyArray<readonly [string, Record<string, string>, string, string]> = [
+  [
+    "a SwiftPM manifest",
+    { "Package.swift": '// swift-tools-version: 6.2\nimport PackageDescription\n' },
+    "swift build -Xswiftc -warnings-as-errors",
+    "swift test",
+  ],
+  [
+    "an Xcode project",
+    { "Spacebar.xcodeproj/project.pbxproj": "// !$*UTF8*$!\n" },
+    "xcodebuild -project Spacebar.xcodeproj -scheme Spacebar SWIFT_TREAT_WARNINGS_AS_ERRORS=YES build",
+    "xcodebuild -project Spacebar.xcodeproj -scheme Spacebar SWIFT_TREAT_WARNINGS_AS_ERRORS=YES test",
+  ],
+  [
+    "an XcodeGen manifest",
+    { "project.yml": XCODEGEN_MANIFEST },
+    "xcodebuild -project Spacebar.xcodeproj -scheme Spacebar SWIFT_TREAT_WARNINGS_AS_ERRORS=YES build",
+    "xcodebuild -project Spacebar.xcodeproj -scheme Spacebar SWIFT_TREAT_WARNINGS_AS_ERRORS=YES test",
+  ],
 ];
 
 describe("a Swift repository receives the Swift commands in its contract", () => {
@@ -68,7 +95,8 @@ describe("a Swift repository receives the Swift commands in its contract", () =>
     const repo = initWith({ "Package.swift": '// swift-tools-version: 6.2\nimport PackageDescription\n' });
     const agents = read(repo, "AGENTS.md");
     expect(agents).toContain("swift build -Xswiftc -warnings-as-errors");
-    expect(agents).toContain("swift format lint --strict");
+    // swift-format with no path reads standard input, so the contract names the tree.
+    expect(agents).toContain("swift format lint --strict --recursive .");
     expect(agents).toContain("swiftlint --strict");
     expect(agents).toContain("swift test");
     expect(agents).not.toContain("(detect your language here)");
@@ -82,12 +110,25 @@ describe("a Swift repository receives the Swift commands in its contract", () =>
     expect(agents).toContain("SWIFT_TREAT_WARNINGS_AS_ERRORS = YES");
   });
 
-  test("each Swift marker selects the pack: manifest, Xcode project or XcodeGen", () => {
-    for (const [marker, files] of SWIFT_MARKERS) {
+  test("each Swift marker selects the pack with the build that marker needs", () => {
+    for (const [marker, files, build, testLine] of SWIFT_MARKERS) {
       const agents = read(initWith(files), "AGENTS.md");
-      expect(agents, marker).toContain("swift build -Xswiftc -warnings-as-errors");
+      expect(agents, marker).toContain(build);
+      expect(agents, marker).toContain(testLine);
+      expect(agents, marker).toContain("swift format lint --strict --recursive . · swiftlint --strict");
       expect(agents, marker).not.toContain("(detect your language here)");
     }
+  });
+
+  test("an XcodeGen tree generates its project before anything builds", () => {
+    const agents = read(initWith({ "project.yml": XCODEGEN_MANIFEST }), "AGENTS.md");
+    expect(agents).toContain("generate: xcodegen generate · typecheck: xcodebuild");
+    expect(agents).not.toContain("swift build");
+  });
+
+  test("an Xcode name with a space reaches xcodebuild as one argument", () => {
+    const agents = read(initWith({ "My App.xcodeproj/project.pbxproj": "// !$*UTF8*$!\n" }), "AGENTS.md");
+    expect(agents).toContain("xcodebuild -project 'My App.xcodeproj' -scheme 'My App' SWIFT_TREAT_WARNINGS_AS_ERRORS=YES build");
   });
 
   test("a Swift manifest outranks a package.json, which in an Xcode repo is tooling", () => {
@@ -149,10 +190,32 @@ describe("a Swift repository receives the macOS job, and the Linux gate stays", 
     expect(gate).not.toContain("# ai-eng:");
   });
 
-  test("an Xcode-only tree fails loudly instead of passing a job that builds nothing", () => {
-    const runs = runsOf(jobsOf(gateOf(initWith({ "Spacebar.xcodeproj/project.pbxproj": "// !$*UTF8*$!\n" }))).swift as GateJob);
-    expect(runs).toContain("no Package.swift");
-    expect(runs).toContain("exit 1");
+  test("each Swift marker's job runs the build and test lines its contract names", () => {
+    for (const [marker, files, build, testLine] of SWIFT_MARKERS) {
+      const repo = initWith(files);
+      const agents = read(repo, "AGENTS.md");
+      const gate = gateOf(repo);
+      const runs = runsOf(jobsOf(gate).swift as GateJob);
+      expect(agents, marker).toContain(build);
+      expect(runs, marker).toContain(build);
+      expect(runs, marker).toContain(testLine);
+      expect(runs, marker).not.toContain("exit 1");
+      expect(gate, marker).not.toContain("{{swift_");
+    }
+  });
+
+  test("XcodeGen is installed pinned and verified, then generates, only for an XcodeGen tree", () => {
+    const xcodeGenRuns = runsOf(jobsOf(gateOf(initWith({ "project.yml": XCODEGEN_MANIFEST }))).swift as GateJob);
+    expect(xcodeGenRuns).toMatch(/^ver=\d+\.\d+\.\d+$/m);
+    expect(xcodeGenRuns).toMatch(/^echo "[0-9a-f]{64} {2}xcodegen\.zip" \| shasum -a 256 -c -$/m);
+    expect(xcodeGenRuns.indexOf("xcodegen.zip\" | shasum")).toBeLessThan(xcodeGenRuns.indexOf("unzip -q xcodegen.zip"));
+    expect(xcodeGenRuns.indexOf("xcodegen generate")).toBeLessThan(xcodeGenRuns.indexOf("xcodebuild"));
+
+    for (const files of [{ "Package.swift": "// swift-tools-version: 6.2\n" }, { "Spacebar.xcodeproj/project.pbxproj": "// !$*UTF8*$!\n" }]) {
+      const gate = gateOf(initWith(files));
+      expect(gate).not.toContain("xcodegen");
+      expect(gate).not.toContain("# ai-eng:");
+    }
   });
 });
 
@@ -177,6 +240,15 @@ describe("a repository that is not Swift keeps the stack and the gate it already
       expect(gate).not.toContain("SwiftLint");
     });
   }
+
+  test("a spaCy project.yml is not XcodeGen: the Python repo keeps its line and gets no swift job", () => {
+    const spacyProject = ["title: NER demo", "vars:", "  lang: en", "commands:", "  - name: train", "    script:", "      - python -m spacy train", ""].join("\n");
+    const repo = initWith({ "pyproject.toml": '[project]\nname = "x"\n', "project.yml": spacyProject });
+    const agents = read(repo, "AGENTS.md");
+    expect(agents).toContain("typecheck: mypy · lint: ruff · test: pytest");
+    expect(agents).not.toContain("swift");
+    expect(Object.keys(jobsOf(gateOf(repo)))).toEqual(["check", "security"]);
+  });
 
   test("a tree with no stack at all still says where to fill the commands in", () => {
     const agents = read(initWith({ "README.md": "# notes\n" }), "AGENTS.md");

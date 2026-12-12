@@ -174,38 +174,79 @@ export function declaredScripts(root: string = repoTemplateRoot()): string[] {
   return Object.keys(objectAt(manifestOf(root)["scripts"]));
 }
 
-/** The files a Swift project builds from: a SwiftPM manifest, the XcodeGen manifest, or the
- *  `.xcodeproj` that XcodeGen generates. Any one of them means the product is compiled by
- *  Xcode's toolchain, which no Linux runner carries. */
-const SWIFT_MANIFESTS = ["Package.swift", "project.yml"];
-const SWIFT_PROJECT_EXTENSION = ".xcodeproj";
+/** How a Swift tree builds and tests, read from the file that defines it. `isXcodeGen`
+ *  means the `.xcodeproj` is generated, so `xcodegen generate` runs first. */
+type SwiftBuild = { isXcodeGen: boolean; build: string; test: string };
 
-/** Whether this tree builds with Swift. Asked before package.json on purpose: an Xcode
- *  project often carries one for its scripts or its site, and the Swift manifest is the
- *  file that says what the product is. */
-export function hasSwiftStack(root: string = repoTemplateRoot()): boolean {
-  if (SWIFT_MANIFESTS.some((name) => existsSync(join(root, name)))) return true;
-  try {
-    return readdirSync(root).some((name) => name.endsWith(SWIFT_PROJECT_EXTENSION));
-  } catch {
-    return false;
-  }
+const SWIFT_LINT = "swift format lint --strict --recursive . · swiftlint --strict";
+
+/** A word the shell reads as one argument: an Xcode name may carry a space. */
+function shellWord(word: string): string {
+  return /^[\w.-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`;
 }
 
-/** What a Swift project's gate runs, and the setting it has to declare to match: a warning
- *  that only warns never fails a build. The flag makes the command self-sufficient on its
- *  own, and the two settings keep it that way once the project has stated them. */
-const SWIFT_COMMANDS = [
-  "typecheck: swift build -Xswiftc -warnings-as-errors · lint: swift format lint --strict · swiftlint --strict · test: swift test",
-  "",
-  "A warning is an error here: `.treatAllWarnings(as: .error)` in each target's `swiftSettings` (SE-0480) for a Swift package, `SWIFT_TREAT_WARNINGS_AS_ERRORS = YES` for an Xcode target. The build command carries the flag too, so a manifest that has not declared it yet still fails on a warning.",
-].join("\n");
+/** Xcode's own build, with the setting that turns a warning into an error passed on the
+ *  command line, so a target that has not declared it yet still fails on a warning. */
+function xcodeBuild(name: string, isXcodeGen: boolean): SwiftBuild {
+  const base = `xcodebuild -project ${shellWord(`${name}.xcodeproj`)} -scheme ${shellWord(name)} SWIFT_TREAT_WARNINGS_AS_ERRORS=YES`;
+  return { isXcodeGen, build: `${base} build`, test: `${base} test` };
+}
+
+/** The project name of an XcodeGen manifest, or undefined when `project.yml` is someone
+ *  else's file (a spaCy project uses the same name): XcodeGen's own shape is a `name` and
+ *  a `targets` map whose entries declare a `platform` or a `type`. */
+function xcodeGenName(root: string): string | undefined {
+  let manifest: unknown;
+  try {
+    manifest = Bun.YAML.parse(readFileSync(join(root, "project.yml"), "utf8"));
+  } catch {
+    return undefined;
+  }
+  const { name, targets } = objectAt(manifest);
+  if (typeof name !== "string" || name.length === 0) return undefined;
+  const isTarget = (target: unknown): boolean => {
+    const { platform, type } = objectAt(target);
+    return typeof platform === "string" || typeof type === "string";
+  };
+  return Object.values(objectAt(targets)).some(isTarget) ? name : undefined;
+}
+
+/** How this tree builds with Swift, or undefined when it does not. A SwiftPM manifest wins,
+ *  then an XcodeGen manifest, then a committed `.xcodeproj`. */
+function swiftBuildOf(root: string = repoTemplateRoot()): SwiftBuild | undefined {
+  if (existsSync(join(root, "Package.swift"))) {
+    return { isXcodeGen: false, build: "swift build -Xswiftc -warnings-as-errors", test: "swift test" };
+  }
+  const xcodeGenProject = xcodeGenName(root);
+  if (xcodeGenProject !== undefined) return xcodeBuild(xcodeGenProject, true);
+  let entries: string[];
+  try {
+    entries = readdirSync(root).sort();
+  } catch {
+    return undefined;
+  }
+  const xcodeProject = entries.find((name) => name.endsWith(".xcodeproj"));
+  return xcodeProject === undefined ? undefined : xcodeBuild(xcodeProject.slice(0, -".xcodeproj".length), false);
+}
+
+/** What a Swift project's gate runs, and where a warning becomes an error: a warning that
+ *  only warns never fails a build. */
+function swiftCommands(swift: SwiftBuild): string {
+  const generate = swift.isXcodeGen ? "generate: xcodegen generate · " : "";
+  return [
+    `${generate}typecheck: ${swift.build} · lint: ${SWIFT_LINT} · test: ${swift.test}`,
+    "",
+    "A warning is an error here: `.treatAllWarnings(as: .error)` in each target's `swiftSettings` (SE-0480) for a Swift package, `SWIFT_TREAT_WARNINGS_AS_ERRORS = YES` for an Xcode target. The build command carries the setting too, so a project that has not declared it yet still fails on a warning.",
+  ].join("\n");
+}
 
 /** Commands for the tree being governed. The default is this framework's own
  *  checkout, which is what the unit seam asserts. `init` passes the target cwd:
- *  a Python project must not inherit this repo's bun/oxlint line. */
+ *  a Python project must not inherit this repo's bun/oxlint line. Swift is asked first on
+ *  purpose: an Xcode project often carries a package.json for its scripts or its site. */
 export function detectCommands(root: string = repoTemplateRoot()): string {
-  if (hasSwiftStack(root)) return SWIFT_COMMANDS;
+  const swift = swiftBuildOf(root);
+  if (swift !== undefined) return swiftCommands(swift);
   if (existsSync(join(root, "package.json"))) return "typecheck: tsc --noEmit · lint: oxlint · test: bun test";
   if (existsSync(join(root, "Cargo.toml"))) return "typecheck: cargo check · lint: clippy · test: cargo test";
   if (existsSync(join(root, "go.mod"))) return "typecheck: go vet · lint: golangci-lint · test: go test";
@@ -261,18 +302,22 @@ function generatedSection(text: string, name: string, isWanted: boolean): string
   return text.replace(new RegExp(`^# ai-eng:${name}-start\\n[\\s\\S]*?\\n# ai-eng:${name}-end\\n`, "m"), "");
 }
 
-/** A section the project's own facts select: the macOS Swift job only a Swift tree builds,
- *  the a11y job only a project that opted in with a floor config. Every other project's
- *  gate stays byte-for-byte what it always was. */
+/** A section the project's own facts select: the macOS Swift job only a Swift tree builds
+ *  (with XcodeGen only where `project.yml` generates the project), the a11y job only a
+ *  project that opted in with a floor config. Every other project's gate stays
+ *  byte-for-byte what it always was. */
 function ciGate(templateName: string, root: string): string {
+  const swift = swiftBuildOf(root);
   const optionalSections = [
-    { name: "swift", isWanted: hasSwiftStack(root) },
+    { name: "swift", isWanted: swift !== undefined },
+    { name: "xcodegen", isWanted: swift?.isXcodeGen === true },
     { name: "a11y", isWanted: hasWebFloorConfig(root) },
   ];
-  return optionalSections.reduce(
-    (gate, section) => generatedSection(gate, section.name, section.isWanted),
+  const gate = optionalSections.reduce(
+    (text, section) => generatedSection(text, section.name, section.isWanted),
     embeddedTemplate(templateName),
   );
+  return swift === undefined ? gate : render(gate, { swift_build: swift.build, swift_test: swift.test });
 }
 
 /** The merge gate for one CI provider. It belongs to the project, not to one editor:
