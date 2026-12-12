@@ -9,30 +9,33 @@ where a coding agent reads it before its first edit.
 
 | Stack | The file that says so | The line `AGENTS.md` receives |
 |---|---|---|
-| Swift | `Package.swift`, an XcodeGen `project.yml`, `*.xcodeproj` | the build, `swift format lint --strict --recursive .`, `swiftlint --strict`, the tests (see below) |
 | JavaScript | `package.json` | `tsc --noEmit`, `oxlint`, `bun test` |
 | Rust | `Cargo.toml` | `cargo check`, `clippy`, `cargo test` |
 | Go | `go.mod` | `go vet`, `golangci-lint`, `go test` |
 | Python | `pyproject.toml` | `mypy`, `ruff`, `pytest` |
+| Swift | `Package.swift`, an XcodeGen `project.yml`, `*.xcodeproj` | the build, `swift format lint --strict --recursive .`, `swiftlint --strict`, the tests (see below) |
 
-The first match wins, and Swift is asked first on purpose: an Xcode repository often carries
-a `package.json` for its scripts or its documentation site, and the Swift manifest is the
-file that says what the product is. A `project.yml` counts only when it is XcodeGen's: a
-`name` and a `targets` map whose entries declare a `platform` or a `type`. Other tools use
-the same file name (a spaCy project does), so a Python repository with a spaCy
-`project.yml` keeps `mypy · ruff · pytest`. Nothing else about the order changed, so no
-repository that was not Swift receives a different line than it did before.
+The first match wins, and Swift is asked last: a tree carrying any of the other manifests
+keeps the line it always had, even beside a Swift file. A Capacitor plugin, for example,
+ships a root `Package.swift` next to its `package.json`, and stays a JavaScript project with
+no `swift` job. A `project.yml` counts only when it is XcodeGen's: a `name` and a `targets`
+map whose entries declare a `platform` or a `type`. Other tools use the same file name (a
+spaCy project does), so no repository that was not Swift receives a different line than it
+did before.
 
 Which Swift build depends on the file that defines it, in this order:
 
 | The tree has | Build | Test |
 |---|---|---|
-| `Package.swift` | `swift build -Xswiftc -warnings-as-errors` | `swift test` |
-| an XcodeGen `project.yml` named `App` | `xcodegen generate`, then `xcodebuild -project App.xcodeproj -scheme App SWIFT_TREAT_WARNINGS_AS_ERRORS=YES build` | the same `xcodebuild` line ending in `test` |
-| `App.xcodeproj` | `xcodebuild -project App.xcodeproj -scheme App SWIFT_TREAT_WARNINGS_AS_ERRORS=YES build` | the same `xcodebuild` line ending in `test` |
+| `Package.swift` | `swift build` | `swift test` |
+| an XcodeGen `project.yml` named `App` | `xcodegen generate`, then `xcodebuild -project App.xcodeproj -scheme <scheme> build` | the same `xcodebuild` line ending in `test` |
+| `App.xcodeproj` | `xcodebuild -project App.xcodeproj -scheme <scheme> build` | the same `xcodebuild` line ending in `test` |
 
-The scheme is the project's name: the XcodeGen `name`, or the `.xcodeproj` file name. A
-project whose app scheme carries another name overrides the line (see below).
+The scheme is read from the tree: for XcodeGen, the target whose `type` is `application`,
+or the project `name` when there is none; for a committed `.xcodeproj`, its one shared
+scheme under `xcshareddata/xcschemes`, or the project's file name when it shares none or
+several. A project whose scheme carries another name has no supported way to change the
+generated line yet; that is a follow-up.
 
 A tree with none of those files gets `typecheck: (detect your language here) · test: (your
 runner)`, a placeholder that says a person has to fill it in.
@@ -43,11 +46,12 @@ A Swift tree needs more than a line of text, because its build runs on a toolcha
 runner carries. Three pieces arrive together, and only for a Swift tree:
 
 - **The commands above**, plus the reason they hold. A warning that only warns never fails a
-  build, so the generated contract says where it becomes an error: `.treatAllWarnings(as:
-  .error)` in each target's `swiftSettings` (SE-0480) for a package, and
-  `SWIFT_TREAT_WARNINGS_AS_ERRORS = YES` for an Xcode target. The build command carries
-  the setting as well (`-Xswiftc -warnings-as-errors` or `SWIFT_TREAT_WARNINGS_AS_ERRORS=YES`),
-  so a project that has not declared it yet still fails on a warning.
+  build, so the generated contract says where the project declares it an error, target by
+  target: `swiftSettings: [.treatAllWarnings(as: .error)]` (SE-0480) in `Package.swift`
+  for a package, and `SWIFT_TREAT_WARNINGS_AS_ERRORS = YES` in each target's build
+  settings for an Xcode or XcodeGen project. The build command passes no switch of its
+  own: on the command line it would reach remote package dependencies too, which are built
+  with `-suppress-warnings`, and the compiler rejects that pair.
 - **A `swift` job in the generated gate**, on `macos-26`. The image is named rather than
   `macos-latest`, because a moving image would change the compiler under a build that
   stayed green. The job installs SwiftLint 0.65.1 from its own release archive and compares
@@ -76,6 +80,5 @@ a JavaScript project's declared scripts, `security` still runs gitleaks, semgrep
   local toolchain is missing.
 - Layer rules for Swift are not wired yet: `.ai-engineering/arch.rules.json` still expects
   the dependency tool of the languages listed above.
-- When a generated line does not fit a repository, the override lives in
-  `.ai-engineering/overrides.toml` with a reason and an expiry date — never a hand-edited
-  gate.
+- It does not cover a repository that mixes Swift with another stack, nor a Swift package
+  that builds only for iOS and needs an iOS destination. Both are follow-ups.

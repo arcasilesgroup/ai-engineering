@@ -124,7 +124,7 @@ jobs:
 
       # The commands AGENTS.md names, run as written: SwiftPM for a package, xcodebuild with
       # the project and scheme the tree declares for an Xcode project.
-      - name: Build — warnings are errors
+      - name: Build
         run: |
           {{swift_build}}
 

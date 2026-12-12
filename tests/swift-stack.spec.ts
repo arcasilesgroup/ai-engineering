@@ -73,20 +73,20 @@ const SWIFT_MARKERS: ReadonlyArray<readonly [string, Record<string, string>, str
   [
     "a SwiftPM manifest",
     { "Package.swift": '// swift-tools-version: 6.2\nimport PackageDescription\n' },
-    "swift build -Xswiftc -warnings-as-errors",
+    "swift build",
     "swift test",
   ],
   [
     "an Xcode project",
     { "Spacebar.xcodeproj/project.pbxproj": "// !$*UTF8*$!\n" },
-    "xcodebuild -project Spacebar.xcodeproj -scheme Spacebar SWIFT_TREAT_WARNINGS_AS_ERRORS=YES build",
-    "xcodebuild -project Spacebar.xcodeproj -scheme Spacebar SWIFT_TREAT_WARNINGS_AS_ERRORS=YES test",
+    "xcodebuild -project Spacebar.xcodeproj -scheme Spacebar build",
+    "xcodebuild -project Spacebar.xcodeproj -scheme Spacebar test",
   ],
   [
     "an XcodeGen manifest",
     { "project.yml": XCODEGEN_MANIFEST },
-    "xcodebuild -project Spacebar.xcodeproj -scheme Spacebar SWIFT_TREAT_WARNINGS_AS_ERRORS=YES build",
-    "xcodebuild -project Spacebar.xcodeproj -scheme Spacebar SWIFT_TREAT_WARNINGS_AS_ERRORS=YES test",
+    "xcodebuild -project Spacebar.xcodeproj -scheme Spacebar build",
+    "xcodebuild -project Spacebar.xcodeproj -scheme Spacebar test",
   ],
 ];
 
@@ -94,7 +94,7 @@ describe("a Swift repository receives the Swift commands in its contract", () =>
   test("AGENTS.md names the build, both linters and the test runner", () => {
     const repo = initWith({ "Package.swift": '// swift-tools-version: 6.2\nimport PackageDescription\n' });
     const agents = read(repo, "AGENTS.md");
-    expect(agents).toContain("swift build -Xswiftc -warnings-as-errors");
+    expect(agents).toContain("typecheck: swift build · lint:");
     // swift-format with no path reads standard input, so the contract names the tree.
     expect(agents).toContain("swift format lint --strict --recursive .");
     expect(agents).toContain("swiftlint --strict");
@@ -108,6 +108,20 @@ describe("a Swift repository receives the Swift commands in its contract", () =>
     const agents = read(repo, "AGENTS.md");
     expect(agents).toContain(".treatAllWarnings(as: .error)");
     expect(agents).toContain("SWIFT_TREAT_WARNINGS_AS_ERRORS = YES");
+  });
+
+  // A command-line switch reaches remote dependencies, which are built with
+  // -suppress-warnings; swiftc rejects "conflicting options '-warnings-as-errors' and
+  // '-suppress-warnings'". The setting belongs to each target, never to the command.
+  test("no generated build or test line carries a warnings-as-errors switch", () => {
+    for (const [marker, files] of SWIFT_MARKERS) {
+      const repo = initWith(files);
+      const runs = runsOf(jobsOf(gateOf(repo)).swift as GateJob);
+      for (const text of [read(repo, "AGENTS.md"), runs]) {
+        expect(text, marker).not.toContain("-warnings-as-errors");
+        expect(text, marker).not.toContain("SWIFT_TREAT_WARNINGS_AS_ERRORS=YES");
+      }
+    }
   });
 
   test("each Swift marker selects the pack with the build that marker needs", () => {
@@ -128,13 +142,35 @@ describe("a Swift repository receives the Swift commands in its contract", () =>
 
   test("an Xcode name with a space reaches xcodebuild as one argument", () => {
     const agents = read(initWith({ "My App.xcodeproj/project.pbxproj": "// !$*UTF8*$!\n" }), "AGENTS.md");
-    expect(agents).toContain("xcodebuild -project 'My App.xcodeproj' -scheme 'My App' SWIFT_TREAT_WARNINGS_AS_ERRORS=YES build");
+    expect(agents).toContain("xcodebuild -project 'My App.xcodeproj' -scheme 'My App' build");
   });
 
-  test("a Swift manifest outranks a package.json, which in an Xcode repo is tooling", () => {
-    const agents = read(initWith({ "Package.swift": "// swift-tools-version: 6.2\n", "package.json": '{"scripts":{}}' }), "AGENTS.md");
-    expect(agents).toContain("swift build -Xswiftc -warnings-as-errors");
-    expect(agents).not.toContain("oxlint");
+  test("an XcodeGen scheme is the application target, not the project name", () => {
+    const manifest = [
+      "name: Spacebar",
+      "targets:",
+      "  SpacebarPreview:",
+      "    type: app-extension",
+      "    platform: macOS",
+      "  SpacebarApp:",
+      "    type: application",
+      "    platform: macOS",
+      "",
+    ].join("\n");
+    const agents = read(initWith({ "project.yml": manifest }), "AGENTS.md");
+    expect(agents).toContain("xcodebuild -project Spacebar.xcodeproj -scheme SpacebarApp build");
+    expect(agents).toContain("xcodebuild -project Spacebar.xcodeproj -scheme SpacebarApp test");
+  });
+
+  test("a committed .xcodeproj builds its one shared scheme", () => {
+    const agents = read(
+      initWith({
+        "Spacebar.xcodeproj/project.pbxproj": "// !$*UTF8*$!\n",
+        "Spacebar.xcodeproj/xcshareddata/xcschemes/SpacebarApp.xcscheme": "<Scheme/>\n",
+      }),
+      "AGENTS.md",
+    );
+    expect(agents).toContain("xcodebuild -project Spacebar.xcodeproj -scheme SpacebarApp build");
   });
 });
 
@@ -152,7 +188,7 @@ describe("a Swift repository receives the macOS job, and the Linux gate stays", 
     const runs = runsOf(jobs.swift as GateJob);
     expect(runs).toContain("swift format lint --strict");
     expect(runs).toContain("swiftlint --strict");
-    expect(runs).toContain("swift build -Xswiftc -warnings-as-errors");
+    expect(runs).toContain("swift build");
     expect(runs).toContain("swift test");
     // `.build` is generated code: linting after the build would fail on a toolchain's own output.
     expect(runs.indexOf("swift format lint")).toBeLessThan(runs.indexOf("swift build"));
@@ -240,6 +276,13 @@ describe("a repository that is not Swift keeps the stack and the gate it already
       expect(gate).not.toContain("SwiftLint");
     });
   }
+
+  test("a Capacitor plugin (package.json beside Package.swift) stays JavaScript with no swift job", () => {
+    const repo = initWith({ "package.json": '{"name":"plugin"}', "Package.swift": "// swift-tools-version: 5.9\n" });
+    expect(read(repo, "AGENTS.md")).toContain("typecheck: tsc --noEmit · lint: oxlint · test: bun test");
+    expect(read(repo, "AGENTS.md")).not.toContain("swift");
+    expect(Object.keys(jobsOf(gateOf(repo)))).toEqual(["check", "security"]);
+  });
 
   test("a spaCy project.yml is not XcodeGen: the Python repo keeps its line and gets no swift job", () => {
     const spacyProject = ["title: NER demo", "vars:", "  lang: en", "commands:", "  - name: train", "    script:", "      - python -m spacy train", ""].join("\n");
