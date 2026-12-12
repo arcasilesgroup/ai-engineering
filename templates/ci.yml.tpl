@@ -122,15 +122,16 @@ jobs:
           swift format lint --strict --recursive .
           swiftlint --strict
 
-      # The commands AGENTS.md names, run as written: SwiftPM for a package, xcodebuild with
-      # the project and scheme the tree declares for an Xcode project.
+      # The commands AGENTS.md names, run as written: SwiftPM for a package as below, and
+      # for an Xcode project init writes xcodebuild with the project and scheme the tree
+      # declares in their place. This file itself stays a workflow actionlint can check.
       - name: Build
         run: |
-          {{swift_build}}
+          swift build
 
       - name: Test
         run: |
-          {{swift_test}}
+          swift test
 # ai-eng:swift-end
 
   security:

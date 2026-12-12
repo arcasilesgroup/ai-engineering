@@ -323,6 +323,12 @@ function generatedSection(text: string, name: string, isWanted: boolean): string
   return text.replace(new RegExp(`^# ai-eng:${name}-start\\n[\\s\\S]*?\\n# ai-eng:${name}-end\\n`, "m"), "");
 }
 
+const STEP_INDENT = "          ";
+
+/** The template's Build and Test lines are SwiftPM's, written as plain shell so actionlint
+ *  checks the template itself; an Xcode tree's own lines take their place. */
+const SWIFTPM_STEP_LINE = { build: `${STEP_INDENT}swift build\n`, test: `${STEP_INDENT}swift test\n` };
+
 /** A section the project's own facts select: the macOS Swift job only a Swift tree builds
  *  (with XcodeGen only where `project.yml` generates the project), the a11y job only a
  *  project that opted in with a floor config. Every other project's gate stays
@@ -338,7 +344,10 @@ function ciGate(templateName: string, root: string): string {
     (text, section) => generatedSection(text, section.name, section.isWanted),
     embeddedTemplate(templateName),
   );
-  return swift === undefined ? gate : render(gate, { swift_build: swift.build, swift_test: swift.test });
+  if (swift === undefined) return gate;
+  return gate
+    .replace(SWIFTPM_STEP_LINE.build, () => `${STEP_INDENT}${swift.build}\n`)
+    .replace(SWIFTPM_STEP_LINE.test, () => `${STEP_INDENT}${swift.test}\n`);
 }
 
 /** The merge gate for one CI provider. It belongs to the project, not to one editor:
