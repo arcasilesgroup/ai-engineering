@@ -10,10 +10,13 @@
 set -u
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 # What P2 compares against is what init installs, and init installs the template embedded
-# in the binary — so this is the shipped file or nothing. A project that renders no page
-# receives the gate without the conditional a11y job; nothing else in it moves.
+# in the binary — so this is the shipped file or nothing. A project with neither a Swift
+# tree nor a floor config receives the gate without those two optional jobs; nothing else
+# in it moves.
 TEMPLATE="$REPO/templates/ci.yml.tpl"
-without_a11y() { sed '/^# ai-eng:a11y-start$/,/^# ai-eng:a11y-end$/d' "$1"; }
+without_optional_jobs() {
+  sed '/^# ai-eng:a11y-start$/,/^# ai-eng:a11y-end$/d; /^# ai-eng:swift-start$/,/^# ai-eng:swift-end$/d' "$1"
+}
 AI_ENG_BIN="${AI_ENG_BIN:-bun run $REPO/src/cli.ts}"
 # This script changes directory, so a relative binary path silently points at nothing
 # (and `bun dist/ai-eng` asks Bun to interpret a compiled binary as a script).
@@ -41,7 +44,7 @@ P2DIR="$(mktemp -d)"; cd "$P2DIR" || exit 1; git init -q .
 $AI_ENG_BIN init --yes --surface claude-code >/dev/null 2>&1 || die "P2: init exited non-zero"
 INSTALLED="$P2DIR/.github/workflows/ai-eng-check.yml"
 [ -f "$INSTALLED" ] || die "P2: the workflow was not installed"
-without_a11y "$TEMPLATE" > "$P2DIR/expected.yml"
+without_optional_jobs "$TEMPLATE" > "$P2DIR/expected.yml"
 cmp -s "$INSTALLED" "$P2DIR/expected.yml" || die "P2: the installed workflow differs from $TEMPLATE"
 say "P2 evidence: workflow installed, byte-identical to the non-frontend render of $TEMPLATE"
 
@@ -49,7 +52,7 @@ say "P2 evidence: workflow installed, byte-identical to the non-frontend render 
 AZURE_TEMPLATE="$REPO/templates/azure-pipelines.yml.tpl"
 P3DIR="$(mktemp -d)"; cd "$P3DIR" || exit 1; git init -q .
 $AI_ENG_BIN init --yes --surface claude-code --ci azure-pipelines >/dev/null 2>&1 || die "P3: init --ci azure-pipelines exited non-zero"
-without_a11y "$AZURE_TEMPLATE" > "$P3DIR/expected.yml"
+without_optional_jobs "$AZURE_TEMPLATE" > "$P3DIR/expected.yml"
 cmp -s "$P3DIR/.azure-pipelines/ai-eng-check.yml" "$P3DIR/expected.yml" || die "P3: the installed pipeline differs from $AZURE_TEMPLATE"
 [ ! -e "$P3DIR/.github/workflows/ai-eng-check.yml" ] || die "P3: an Azure project also received the GitHub workflow"
 say "P3 evidence: Azure pipeline installed, byte-identical to the non-frontend render of $AZURE_TEMPLATE, no GitHub workflow"

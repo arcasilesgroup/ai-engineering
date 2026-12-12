@@ -73,6 +73,54 @@ jobs:
             echo "→ $check"
             bun run --if-present "$check"
           done
+# ai-eng:swift-start
+#
+# A Swift tree is built by Xcode's toolchain, which only a macOS runner carries; the
+# `check` job above installs the governor and runs a JavaScript project's scripts. The
+# image is named rather than `macos-latest`, because a moving image would change the
+# compiler under a build that stayed green.
+  swift:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # SwiftLint from its own release archive: the runner image's copy drifts, and a lint
+      # rule that changes with the image changes the gate. `swift format` ships inside the
+      # toolchain, so it needs no install.
+      - name: SwiftLint (pinned by version + sha256)
+        run: |
+          set -euo pipefail
+          ver=0.65.1
+          curl -sSfL -o swiftlint.zip "https://github.com/realm/SwiftLint/releases/download/${ver}/portable_swiftlint.zip"
+          echo "c1e429b0599cf1b516f369a2d9ec04eaf0e436f3c12b637df8851fa52ff694d0  swiftlint.zip" | shasum -a 256 -c -
+          unzip -q swiftlint.zip swiftlint
+          mkdir -p "$HOME/.local/bin"
+          install -m 0755 swiftlint "$HOME/.local/bin/swiftlint"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      # Lint runs before the build on purpose: `.build` is generated code, and linting a
+      # toolchain's own output would fail on formatting the project never wrote.
+      - name: Lint — swift format and SwiftLint, --strict so a finding fails
+        run: |
+          set -euo pipefail
+          swift format lint --strict --recursive .
+          swiftlint --strict
+
+      # The commands AGENTS.md names, run as written. Nothing to build is never a green
+      # job: a tree with an Xcode project and no SwiftPM manifest says so and fails, because
+      # this job builds the package and a scheme name is the project's to add.
+      - name: Build — warnings are errors
+        run: |
+          set -euo pipefail
+          if [ ! -f Package.swift ]; then
+            echo "no Package.swift — this job builds a Swift package; an Xcode-only project adds its own xcodebuild step here" >&2
+            exit 1
+          fi
+          swift build -Xswiftc -warnings-as-errors
+
+      - name: Test — swift test
+        run: swift test
+# ai-eng:swift-end
 
   security:
     runs-on: ubuntu-latest

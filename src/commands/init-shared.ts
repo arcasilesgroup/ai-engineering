@@ -174,10 +174,38 @@ export function declaredScripts(root: string = repoTemplateRoot()): string[] {
   return Object.keys(objectAt(manifestOf(root)["scripts"]));
 }
 
+/** The files a Swift project builds from: a SwiftPM manifest, the XcodeGen manifest, or the
+ *  `.xcodeproj` that XcodeGen generates. Any one of them means the product is compiled by
+ *  Xcode's toolchain, which no Linux runner carries. */
+const SWIFT_MANIFESTS = ["Package.swift", "project.yml"];
+const SWIFT_PROJECT_EXTENSION = ".xcodeproj";
+
+/** Whether this tree builds with Swift. Asked before package.json on purpose: an Xcode
+ *  project often carries one for its scripts or its site, and the Swift manifest is the
+ *  file that says what the product is. */
+export function hasSwiftStack(root: string = repoTemplateRoot()): boolean {
+  if (SWIFT_MANIFESTS.some((name) => existsSync(join(root, name)))) return true;
+  try {
+    return readdirSync(root).some((name) => name.endsWith(SWIFT_PROJECT_EXTENSION));
+  } catch {
+    return false;
+  }
+}
+
+/** What a Swift project's gate runs, and the setting it has to declare to match: a warning
+ *  that only warns never fails a build. The flag makes the command self-sufficient on its
+ *  own, and the two settings keep it that way once the project has stated them. */
+const SWIFT_COMMANDS = [
+  "typecheck: swift build -Xswiftc -warnings-as-errors · lint: swift format lint --strict · swiftlint --strict · test: swift test",
+  "",
+  "A warning is an error here: `.treatAllWarnings(as: .error)` in each target's `swiftSettings` (SE-0480) for a Swift package, `SWIFT_TREAT_WARNINGS_AS_ERRORS = YES` for an Xcode target. The build command carries the flag too, so a manifest that has not declared it yet still fails on a warning.",
+].join("\n");
+
 /** Commands for the tree being governed. The default is this framework's own
  *  checkout, which is what the unit seam asserts. `init` passes the target cwd:
  *  a Python project must not inherit this repo's bun/oxlint line. */
 export function detectCommands(root: string = repoTemplateRoot()): string {
+  if (hasSwiftStack(root)) return SWIFT_COMMANDS;
   if (existsSync(join(root, "package.json"))) return "typecheck: tsc --noEmit · lint: oxlint · test: bun test";
   if (existsSync(join(root, "Cargo.toml"))) return "typecheck: cargo check · lint: clippy · test: cargo test";
   if (existsSync(join(root, "go.mod"))) return "typecheck: go vet · lint: golangci-lint · test: go test";
@@ -225,12 +253,26 @@ export const AZURE_PORTAL_STEPS: Row[] = [
   { mark: "sub", text: "Repos → Branches → default branch → Branch policies → Build validation → this pipeline, Required" },
 ];
 
-/** The a11y/web-floor job is generated only for a project that opted in with a floor
- *  config: every other project's gate stays byte-for-byte what it always was. */
+/** A generated section belongs to a project only while the fact that selects it holds: the
+ *  marker lines are never shipped, and the body between them goes with them when the
+ *  project did not opt in. One rule, so a new optional job cannot arrive with its own. */
+function generatedSection(text: string, name: string, isWanted: boolean): string {
+  if (isWanted) return text.replace(new RegExp(`^# ai-eng:${name}-(?:start|end)\\n`, "gm"), "");
+  return text.replace(new RegExp(`^# ai-eng:${name}-start\\n[\\s\\S]*?\\n# ai-eng:${name}-end\\n`, "m"), "");
+}
+
+/** A section the project's own facts select: the macOS Swift job only a Swift tree builds,
+ *  the a11y job only a project that opted in with a floor config. Every other project's
+ *  gate stays byte-for-byte what it always was. */
 function ciGate(templateName: string, root: string): string {
-  const template = embeddedTemplate(templateName);
-  if (hasWebFloorConfig(root)) return template.replace(/^# ai-eng:a11y-(?:start|end)\n/gm, "");
-  return template.replace(/^# ai-eng:a11y-start\n[\s\S]*?\n# ai-eng:a11y-end\n/m, "");
+  const optionalSections = [
+    { name: "swift", isWanted: hasSwiftStack(root) },
+    { name: "a11y", isWanted: hasWebFloorConfig(root) },
+  ];
+  return optionalSections.reduce(
+    (gate, section) => generatedSection(gate, section.name, section.isWanted),
+    embeddedTemplate(templateName),
+  );
 }
 
 /** The merge gate for one CI provider. It belongs to the project, not to one editor:

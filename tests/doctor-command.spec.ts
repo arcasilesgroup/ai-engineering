@@ -894,6 +894,15 @@ describe("doctor · arch", () => {
     expect(detail(run, "arch")).toBe("no layer rules — run /ai-refresh-project to propose them");
   });
 
+  test("a Swift package laid out as Sources/ is code too", async () => {
+    const { root } = sandbox();
+    writeFileSync(join(root, "Package.swift"), '// swift-tools-version: 6.2\nimport PackageDescription\n');
+    mkdirSync(join(root, "Sources", "Core"), { recursive: true });
+    const run = await doctor();
+    expect(row(run, "arch")).toContain("▲");
+    expect(detail(run, "arch")).toBe("no layer rules — run /ai-refresh-project to propose them");
+  });
+
   test("each language's standard tool holds the rules, and an empty legacy file holds none", async () => {
     const { root } = sandbox();
     mkdirSync(join(root, "src"));
