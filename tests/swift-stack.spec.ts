@@ -208,9 +208,12 @@ describe("a Swift repository receives the macOS job, and the Linux gate stays", 
   // in Package.swift) can pass the lint step. `mandatory_comma` is no answer either: swift
   // format removes the comma from a one-element list it folds, so SwiftLint leaves the rule
   // to swift format.
-  test("SwiftLint leaves trailing commas to swift format", () => {
+  // SwiftLint lints `.build` unless told otherwise (observed with 0.65.1: a built package's
+  // generated test runner fails `swiftlint --strict`), and AGENTS.md lists the build first,
+  // so an agent following it locally lints after building.
+  test("SwiftLint leaves trailing commas to swift format and skips SwiftPM's build output", () => {
     const config = Bun.YAML.parse(read(initWith({ "Package.swift": "// swift-tools-version: 6.2\n" }), ".swiftlint.yml"));
-    expect(config).toEqual({ disabled_rules: ["trailing_comma"] });
+    expect(config).toEqual({ disabled_rules: ["trailing_comma"], excluded: [".build"] });
   });
 
   test("a project's own .swiftlint.yml is kept as it was", () => {

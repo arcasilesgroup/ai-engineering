@@ -437,11 +437,16 @@ export function contractEntries(date: string, root: string = repoTemplateRoot())
  *  multi-line list: swift format demands a trailing comma, SwiftLint forbids it, so no such
  *  list could pass. SwiftLint gives way, because swift format is the one that rewrites code.
  *  Disabled rather than `mandatory_comma`: swift format drops the comma from a one-element
- *  list it can fold onto one line, and SwiftLint would then demand it back. */
+ *  list it can fold onto one line, and SwiftLint would then demand it back. `.build` is
+ *  excluded because SwiftLint lints it by default: on a machine that has built once (the
+ *  AGENTS.md order is build, then lint), the toolchain's own generated code fails the lint. */
 const SWIFTLINT_CONFIG = [
   "# swift format owns trailing commas: its default adds one after the last element of a",
   "# multi-line list, and SwiftLint's default rule forbids it, so no such list could pass both.",
   "disabled_rules:",
   "  - trailing_comma",
+  "# SwiftPM's build output is the toolchain's code, not the project's.",
+  "excluded:",
+  "  - .build",
   "",
 ].join("\n");

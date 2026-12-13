@@ -68,8 +68,9 @@ runner carries. Three pieces arrive together, and only for a Swift tree:
   other: swift format wants a trailing comma after the last element of a multi-line list,
   and SwiftLint's `trailing_comma` rule forbids it, so no such list (`swift package init`
   writes some) could pass both. `init` writes a `.swiftlint.yml` that disables
-  `trailing_comma` and leaves the comma to swift format. A project that already has a
-  `.swiftlint.yml` keeps its own.
+  `trailing_comma` and leaves the comma to swift format. It also excludes `.build`, because
+  SwiftLint lints it by default and an agent running the AGENTS.md commands in order has
+  built before it lints. A project that already has a `.swiftlint.yml` keeps its own.
 
 The `check` and `security` jobs are unchanged: `check` still installs the governor and runs
 a JavaScript project's declared scripts, `security` still runs gitleaks, semgrep and trivy on
