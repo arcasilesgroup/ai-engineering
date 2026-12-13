@@ -174,6 +174,96 @@ export function declaredScripts(root: string = repoTemplateRoot()): string[] {
   return Object.keys(objectAt(manifestOf(root)["scripts"]));
 }
 
+/** How a Swift tree builds and tests, read from the file that defines it. `isXcodeGen`
+ *  means the `.xcodeproj` is generated, so `xcodegen generate` runs first. */
+type SwiftBuild = { isXcodeGen: boolean; build: string; test: string };
+
+const SWIFT_LINT = "swift format lint --strict --recursive . · swiftlint --strict";
+
+/** A word the shell reads as one argument: an Xcode name may carry a space. */
+function shellWord(word: string): string {
+  return /^[\w.-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`;
+}
+
+/** Xcode's own build of one scheme. No warnings-as-errors switch on the command line: it
+ *  would reach remote package dependencies too, which are built with `-suppress-warnings`,
+ *  and the compiler rejects the pair. Each target declares the setting instead. */
+function xcodeBuild(projectFile: string, scheme: string, isXcodeGen: boolean): SwiftBuild {
+  const base = `xcodebuild -project ${shellWord(projectFile)} -scheme ${shellWord(scheme)}`;
+  return { isXcodeGen, build: `${base} build`, test: `${base} test` };
+}
+
+/** The XcodeGen project file and the scheme to build, or undefined when `project.yml` is
+ *  someone else's file (a spaCy project uses the same name): XcodeGen's own shape is a
+ *  `name` and a `targets` map whose entries declare a `platform` or a `type`. The scheme is
+ *  the application target, and the project name only when there is none. */
+function xcodeGenBuild(root: string): SwiftBuild | undefined {
+  let manifest: unknown;
+  try {
+    manifest = Bun.YAML.parse(readFileSync(join(root, "project.yml"), "utf8"));
+  } catch {
+    return undefined;
+  }
+  const { name, targets } = objectAt(manifest);
+  if (typeof name !== "string" || name.length === 0) return undefined;
+  const declared = Object.entries(objectAt(targets)).map(([key, target]) => {
+    const { platform, type } = objectAt(target);
+    return { key, platform, type };
+  });
+  if (!declared.some(({ platform, type }) => typeof platform === "string" || typeof type === "string")) return undefined;
+  const app = declared.find(({ type }) => type === "application");
+  return xcodeBuild(`${name}.xcodeproj`, app?.key ?? name, true);
+}
+
+/** A committed `.xcodeproj`, built through its one shared scheme, or the scheme Xcode names
+ *  after the project when it shares none or several. */
+function xcodeProjectBuild(root: string, projectFile: string): SwiftBuild {
+  let shared: string[];
+  try {
+    shared = readdirSync(join(root, projectFile, "xcshareddata", "xcschemes")).filter((file) => file.endsWith(".xcscheme"));
+  } catch {
+    shared = [];
+  }
+  const [onlyShared, ...otherShared] = shared;
+  const isSingleShared = onlyShared !== undefined && otherShared.length === 0;
+  const scheme = isSingleShared ? onlyShared.slice(0, -".xcscheme".length) : projectFile.slice(0, -".xcodeproj".length);
+  return xcodeBuild(projectFile, scheme, false);
+}
+
+/** The manifests of the stacks detected before Swift existed: any one of them keeps the
+ *  tree on its own stack (a Capacitor plugin ships a `Package.swift` beside `package.json`). */
+const OTHER_STACK_MANIFESTS = ["package.json", "Cargo.toml", "go.mod", "pyproject.toml"];
+
+/** How this tree builds with Swift, or undefined when it does not. A SwiftPM manifest wins,
+ *  then an XcodeGen manifest, then a committed `.xcodeproj`. */
+function swiftBuildOf(root: string = repoTemplateRoot()): SwiftBuild | undefined {
+  if (OTHER_STACK_MANIFESTS.some((name) => existsSync(join(root, name)))) return undefined;
+  if (existsSync(join(root, "Package.swift"))) return { isXcodeGen: false, build: "swift build", test: "swift test" };
+  const xcodeGen = xcodeGenBuild(root);
+  if (xcodeGen !== undefined) return xcodeGen;
+  let entries: string[];
+  try {
+    entries = readdirSync(root).sort();
+  } catch {
+    return undefined;
+  }
+  const xcodeProject = entries.find((name) => name.endsWith(".xcodeproj"));
+  return xcodeProject === undefined ? undefined : xcodeProjectBuild(root, xcodeProject);
+}
+
+/** What a Swift project's gate runs, and where a warning becomes an error: a warning that
+ *  only warns never fails a build. */
+function swiftCommands(swift: SwiftBuild): string {
+  const generate = swift.isXcodeGen ? "generate: xcodegen generate · " : "";
+  return [
+    `${generate}typecheck: ${swift.build} · lint: ${SWIFT_LINT} · test: ${swift.test}`,
+    "",
+    "A warning is an error here, declared in each of the project's own targets: `swiftSettings: [.treatAllWarnings(as: .error)]` (SE-0480) in `Package.swift` for a Swift package, `SWIFT_TREAT_WARNINGS_AS_ERRORS = YES` in each target's build settings for an Xcode or XcodeGen project. The build command passes no switch of its own: on the command line it would reach remote package dependencies too, and those are built with warnings suppressed.",
+    "",
+    "Trailing commas belong to swift format: it adds one after the last element of a multi-line list and removes it from a one-element list. The `.swiftlint.yml` that init writes turns off SwiftLint's `trailing_comma` rule, which would contradict it either way, and excludes `.build`, the toolchain's own output.",
+  ].join("\n");
+}
+
 /** Commands for the tree being governed. The default is this framework's own
  *  checkout, which is what the unit seam asserts. `init` passes the target cwd:
  *  a Python project must not inherit this repo's bun/oxlint line. */
@@ -182,6 +272,8 @@ export function detectCommands(root: string = repoTemplateRoot()): string {
   if (existsSync(join(root, "Cargo.toml"))) return "typecheck: cargo check · lint: clippy · test: cargo test";
   if (existsSync(join(root, "go.mod"))) return "typecheck: go vet · lint: golangci-lint · test: go test";
   if (existsSync(join(root, "pyproject.toml"))) return "typecheck: mypy · lint: ruff · test: pytest";
+  const swift = swiftBuildOf(root);
+  if (swift !== undefined) return swiftCommands(swift);
   return "typecheck: (detect your language here) · test: (your runner)";
 }
 
@@ -225,12 +317,39 @@ export const AZURE_PORTAL_STEPS: Row[] = [
   { mark: "sub", text: "Repos → Branches → default branch → Branch policies → Build validation → this pipeline, Required" },
 ];
 
-/** The a11y/web-floor job is generated only for a project that opted in with a floor
- *  config: every other project's gate stays byte-for-byte what it always was. */
+/** A generated section belongs to a project only while the fact that selects it holds: the
+ *  marker lines are never shipped, and the body between them goes with them when the
+ *  project did not opt in. One rule, so a new optional job cannot arrive with its own. */
+function generatedSection(text: string, name: string, isWanted: boolean): string {
+  if (isWanted) return text.replace(new RegExp(`^# ai-eng:${name}-(?:start|end)\\n`, "gm"), "");
+  return text.replace(new RegExp(`^# ai-eng:${name}-start\\n[\\s\\S]*?\\n# ai-eng:${name}-end\\n`, "m"), "");
+}
+
+const STEP_INDENT = "          ";
+
+/** The template's Build and Test lines are SwiftPM's, written as plain shell so actionlint
+ *  checks the template itself; an Xcode tree's own lines take their place. */
+const SWIFTPM_STEP_LINE = { build: `${STEP_INDENT}swift build\n`, test: `${STEP_INDENT}swift test\n` };
+
+/** A section the project's own facts select: the macOS Swift job only a Swift tree builds
+ *  (with XcodeGen only where `project.yml` generates the project), the a11y job only a
+ *  project that opted in with a floor config. Every other project's gate stays
+ *  byte-for-byte what it always was. */
 function ciGate(templateName: string, root: string): string {
-  const template = embeddedTemplate(templateName);
-  if (hasWebFloorConfig(root)) return template.replace(/^# ai-eng:a11y-(?:start|end)\n/gm, "");
-  return template.replace(/^# ai-eng:a11y-start\n[\s\S]*?\n# ai-eng:a11y-end\n/m, "");
+  const swift = swiftBuildOf(root);
+  const optionalSections = [
+    { name: "swift", isWanted: swift !== undefined },
+    { name: "xcodegen", isWanted: swift?.isXcodeGen === true },
+    { name: "a11y", isWanted: hasWebFloorConfig(root) },
+  ];
+  const gate = optionalSections.reduce(
+    (text, section) => generatedSection(text, section.name, section.isWanted),
+    embeddedTemplate(templateName),
+  );
+  if (swift === undefined) return gate;
+  return gate
+    .replace(SWIFTPM_STEP_LINE.build, () => `${STEP_INDENT}${swift.build}\n`)
+    .replace(SWIFTPM_STEP_LINE.test, () => `${STEP_INDENT}${swift.test}\n`);
 }
 
 /** The merge gate for one CI provider. It belongs to the project, not to one editor:
@@ -307,9 +426,30 @@ export function advisoryRefusal(id: string): string {
  *  with them: a project that already owns one keeps it (`install()` reports it as
  *  "yours, untouched"), and uninstall's project sweep never takes it back. */
 export function contractEntries(date: string, root: string = repoTemplateRoot()): PlanEntry[] {
+  const swiftLintEntries = swiftBuildOf(root) === undefined ? [] : [{ path: ".swiftlint.yml", ours: SWIFTLINT_CONFIG }];
   return [
     { path: "AGENTS.md", ours: render(embeddedTemplate("AGENTS.md.tpl"), { version: VERSION, commands: detectCommands(root) }) },
     { path: "DECISIONS.md", ours: render(embeddedTemplate("DECISIONS.md.tpl"), { date, version: VERSION }) },
     { path: ".gitignore", ours: embeddedTemplate("gitignore.tpl") },
+    ...swiftLintEntries,
   ];
 }
+
+/** The Swift gate runs both linters, and at their defaults they contradict each other on a
+ *  multi-line list: swift format demands a trailing comma, SwiftLint forbids it, so no such
+ *  list could pass. SwiftLint gives way, because swift format is the one that rewrites code.
+ *  Disabled rather than `mandatory_comma`: swift format drops the comma from a one-element
+ *  list even when that element spans lines (the `products:` list `swift package init`
+ *  writes), and SwiftLint would then demand it back. `.build` is
+ *  excluded because SwiftLint lints it by default: on a machine that has built once (the
+ *  AGENTS.md order is build, then lint), the toolchain's own generated code fails the lint. */
+const SWIFTLINT_CONFIG = [
+  "# swift format owns trailing commas: its default adds one after the last element of a",
+  "# multi-line list, and SwiftLint's default rule forbids it, so no such list could pass both.",
+  "disabled_rules:",
+  "  - trailing_comma",
+  "# SwiftPM's build output is the toolchain's code, not the project's.",
+  "excluded:",
+  "  - .build",
+  "",
+].join("\n");

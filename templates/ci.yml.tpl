@@ -73,6 +73,66 @@ jobs:
             echo "→ $check"
             bun run --if-present "$check"
           done
+# ai-eng:swift-start
+#
+# A Swift tree is built by Xcode's toolchain, which only a macOS runner carries; the
+# `check` job above installs the governor and runs a JavaScript project's scripts. The
+# image is named rather than `macos-latest`, because a moving image would change the
+# compiler under a build that stayed green.
+  swift:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # SwiftLint from its own release archive: the runner image's copy drifts, and a lint
+      # rule that changes with the image changes the gate. `swift format` ships inside the
+      # toolchain, so it needs no install.
+      - name: SwiftLint (pinned by version + sha256)
+        run: |
+          set -euo pipefail
+          ver=0.65.1
+          curl -sSfL -o swiftlint.zip "https://github.com/realm/SwiftLint/releases/download/${ver}/portable_swiftlint.zip"
+          echo "c1e429b0599cf1b516f369a2d9ec04eaf0e436f3c12b637df8851fa52ff694d0  swiftlint.zip" | shasum -a 256 -c -
+          unzip -q swiftlint.zip swiftlint
+          mkdir -p "$HOME/.local/bin"
+          install -m 0755 swiftlint "$HOME/.local/bin/swiftlint"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+# ai-eng:xcodegen-start
+
+      # The project is generated from project.yml, so XcodeGen comes from its own release
+      # archive at a pinned version, checked against a sha256 like SwiftLint above.
+      - name: XcodeGen (pinned by version + sha256)
+        run: |
+          set -euo pipefail
+          ver=2.49.1
+          curl -sSfL -o xcodegen.zip "https://github.com/yonaskolb/XcodeGen/releases/download/${ver}/xcodegen.zip"
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip" | shasum -a 256 -c -
+          unzip -q xcodegen.zip -d "$HOME/.local"
+          echo "$HOME/.local/xcodegen/bin" >> "$GITHUB_PATH"
+
+      - name: Generate — xcodegen generate
+        run: xcodegen generate
+# ai-eng:xcodegen-end
+
+      # Lint runs before the build on purpose: `.build` is generated code, and linting a
+      # toolchain's own output would fail on formatting the project never wrote.
+      - name: Lint — swift format and SwiftLint, --strict so a finding fails
+        run: |
+          set -euo pipefail
+          swift format lint --strict --recursive .
+          swiftlint --strict
+
+      # The commands AGENTS.md names, run as written: SwiftPM for a package as below, and
+      # for an Xcode project init writes xcodebuild with the project and scheme the tree
+      # declares in their place. This file itself stays a workflow actionlint can check.
+      - name: Build
+        run: |
+          swift build
+
+      - name: Test
+        run: |
+          swift test
+# ai-eng:swift-end
 
   security:
     runs-on: ubuntu-latest

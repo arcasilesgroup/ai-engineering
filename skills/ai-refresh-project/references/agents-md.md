@@ -18,7 +18,7 @@ Say the decision out loud: "single root AGENTS.md" or "root + N nested, one per 
 
 1. **Security**: hook-skip and linter-silence prohibitions, secrets and personal-data rules.
 2. **Code style**: only the rules the linter cannot check.
-3. **Build and test commands**: the exact commands, read from the tree (package.json scripts, Cargo.toml, go.mod, pyproject.toml), never from memory.
+3. **Build and test commands**: the exact commands, read from the tree (package.json scripts, Package.swift, Cargo.toml, go.mod, pyproject.toml), never from memory.
 4. **Project config**: a short fill-in (domain, roles, paths, commands, URLs, sign-in, do-not-touch paths; n/a when absent).
 5. **Architecture rules**: lines the critic treats as blockers, and where the layer rules live.
 6. **Shared helpers**: CodeGraph for call chains, and the project's own helpers.

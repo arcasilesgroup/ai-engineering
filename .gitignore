@@ -31,3 +31,5 @@ reports/
 # Local review scratchpads and delta builds: CI artifacts, never source.
 .audit-scratch/
 .delta/
+# A local skill registry the agent tooling writes: machine-specific paths, never source.
+.atl/
