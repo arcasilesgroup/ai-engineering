@@ -424,9 +424,24 @@ export function advisoryRefusal(id: string): string {
  *  with them: a project that already owns one keeps it (`install()` reports it as
  *  "yours, untouched"), and uninstall's project sweep never takes it back. */
 export function contractEntries(date: string, root: string = repoTemplateRoot()): PlanEntry[] {
+  const swiftLintEntries = swiftBuildOf(root) === undefined ? [] : [{ path: ".swiftlint.yml", ours: SWIFTLINT_CONFIG }];
   return [
     { path: "AGENTS.md", ours: render(embeddedTemplate("AGENTS.md.tpl"), { version: VERSION, commands: detectCommands(root) }) },
     { path: "DECISIONS.md", ours: render(embeddedTemplate("DECISIONS.md.tpl"), { date, version: VERSION }) },
     { path: ".gitignore", ours: embeddedTemplate("gitignore.tpl") },
+    ...swiftLintEntries,
   ];
 }
+
+/** The Swift gate runs both linters, and at their defaults they contradict each other on a
+ *  multi-line list: swift format demands a trailing comma, SwiftLint forbids it, so no such
+ *  list could pass. SwiftLint gives way, because swift format is the one that rewrites code.
+ *  Disabled rather than `mandatory_comma`: swift format drops the comma from a one-element
+ *  list it can fold onto one line, and SwiftLint would then demand it back. */
+const SWIFTLINT_CONFIG = [
+  "# swift format owns trailing commas: its default adds one after the last element of a",
+  "# multi-line list, and SwiftLint's default rule forbids it, so no such list could pass both.",
+  "disabled_rules:",
+  "  - trailing_comma",
+  "",
+].join("\n");

@@ -201,6 +201,24 @@ describe("a Swift repository receives the macOS job, and the Linux gate stays", 
     expect(runs.indexOf("swift format lint")).toBeLessThan(runs.indexOf("swift build"));
   });
 
+  // The gate runs both linters, and their defaults disagree on one rule: swift-format's
+  // published default (`multiElementCollectionTrailingCommas: true`) demands a trailing
+  // comma after the last element of a multi-line list, and SwiftLint's `trailing_comma`
+  // rejects it. Left at defaults, no multi-line list (and `swift package init` writes some
+  // in Package.swift) can pass the lint step. `mandatory_comma` is no answer either: swift
+  // format removes the comma from a one-element list it folds, so SwiftLint leaves the rule
+  // to swift format.
+  test("SwiftLint leaves trailing commas to swift format", () => {
+    const config = Bun.YAML.parse(read(initWith({ "Package.swift": "// swift-tools-version: 6.2\n" }), ".swiftlint.yml"));
+    expect(config).toEqual({ disabled_rules: ["trailing_comma"] });
+  });
+
+  test("a project's own .swiftlint.yml is kept as it was", () => {
+    const own = "opt_in_rules:\n  - empty_count\n";
+    const repo = initWith({ "Package.swift": "// swift-tools-version: 6.2\n", ".swiftlint.yml": own });
+    expect(read(repo, ".swiftlint.yml")).toBe(own);
+  });
+
   test("SwiftLint is a pinned version whose bytes are verified before use", () => {
     const runs = runsOf(jobsOf(gateOf(initWith({ "Package.swift": "// swift-tools-version: 6.2\n" }))).swift as GateJob);
     const version = runs.match(/^ver=(\d+\.\d+\.\d+)$/m)?.[1];
@@ -281,6 +299,7 @@ describe("a repository that is not Swift keeps the stack and the gate it already
       expect(Object.keys(jobsOf(gate))).toEqual(["check", "security"]);
       expect(gate).not.toContain("macos-26");
       expect(gate).not.toContain("SwiftLint");
+      expect(existsSync(join(repo, ".swiftlint.yml"))).toBe(false);
     });
   }
 
