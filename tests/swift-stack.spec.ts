@@ -117,6 +117,16 @@ describe("a Swift repository receives the Swift commands in its contract", () =>
     expect(agents).toContain("SWIFT_TREAT_WARNINGS_AS_ERRORS = YES");
   });
 
+  // The two linters disagree on trailing commas at their defaults, so the contract has to
+  // tell an agent which one decides and where that is configured, or it fixes one linter's
+  // complaint and breaks the other.
+  test("AGENTS.md says swift format owns trailing commas and points at .swiftlint.yml", () => {
+    const repo = initWith({ "Package.swift": '// swift-tools-version: 6.2\nimport PackageDescription\n' });
+    const agents = read(repo, "AGENTS.md");
+    expect(agents).toContain("`.swiftlint.yml`");
+    expect(agents).toContain("`trailing_comma`");
+  });
+
   // A command-line switch reaches remote dependencies, which are built with
   // -suppress-warnings; swiftc rejects "conflicting options '-warnings-as-errors' and
   // '-suppress-warnings'". The setting belongs to each target, never to the command.
@@ -205,9 +215,11 @@ describe("a Swift repository receives the macOS job, and the Linux gate stays", 
   // published default (`multiElementCollectionTrailingCommas: true`) demands a trailing
   // comma after the last element of a multi-line list, and SwiftLint's `trailing_comma`
   // rejects it. Left at defaults, no multi-line list (and `swift package init` writes some
-  // in Package.swift) can pass the lint step. `mandatory_comma` is no answer either: swift
-  // format removes the comma from a one-element list it folds, so SwiftLint leaves the rule
-  // to swift format.
+  // in Package.swift) can pass the lint step. `mandatory_comma` is no answer either
+  // (observed with SwiftLint 0.65.1 and swift-format 6.3 on a formatted `swift package init`
+  // tree): SwiftLint demands a comma after the one `.library(...)` in `products:`, and
+  // swift format answers "remove trailing comma from the last element in single line
+  // collection literal". So SwiftLint leaves the rule to swift format.
   // SwiftLint lints `.build` unless told otherwise (observed with 0.65.1: a built package's
   // generated test runner fails `swiftlint --strict`), and AGENTS.md lists the build first,
   // so an agent following it locally lints after building.

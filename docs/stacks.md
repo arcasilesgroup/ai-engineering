@@ -68,7 +68,10 @@ runner carries. Three pieces arrive together, and only for a Swift tree:
   other: swift format wants a trailing comma after the last element of a multi-line list,
   and SwiftLint's `trailing_comma` rule forbids it, so no such list (`swift package init`
   writes some) could pass both. `init` writes a `.swiftlint.yml` that disables
-  `trailing_comma` and leaves the comma to swift format. It also excludes `.build`, because
+  `trailing_comma` and leaves the comma to swift format. Making SwiftLint require the comma
+  (`mandatory_comma: true`) does not work either: swift format removes the comma from a
+  one-element list, such as the `products:` list `swift package init` writes, and
+  SwiftLint would then demand it back. It also excludes `.build`, because
   SwiftLint lints it by default and an agent running the AGENTS.md commands in order has
   built before it lints. A project that already has a `.swiftlint.yml` keeps its own.
 

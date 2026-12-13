@@ -259,6 +259,8 @@ function swiftCommands(swift: SwiftBuild): string {
     `${generate}typecheck: ${swift.build} · lint: ${SWIFT_LINT} · test: ${swift.test}`,
     "",
     "A warning is an error here, declared in each of the project's own targets: `swiftSettings: [.treatAllWarnings(as: .error)]` (SE-0480) in `Package.swift` for a Swift package, `SWIFT_TREAT_WARNINGS_AS_ERRORS = YES` in each target's build settings for an Xcode or XcodeGen project. The build command passes no switch of its own: on the command line it would reach remote package dependencies too, and those are built with warnings suppressed.",
+    "",
+    "Trailing commas belong to swift format: it adds one after the last element of a multi-line list and removes it from a one-element list. The `.swiftlint.yml` that init writes turns off SwiftLint's `trailing_comma` rule, which would contradict it either way, and excludes `.build`, the toolchain's own output.",
   ].join("\n");
 }
 
@@ -437,7 +439,8 @@ export function contractEntries(date: string, root: string = repoTemplateRoot())
  *  multi-line list: swift format demands a trailing comma, SwiftLint forbids it, so no such
  *  list could pass. SwiftLint gives way, because swift format is the one that rewrites code.
  *  Disabled rather than `mandatory_comma`: swift format drops the comma from a one-element
- *  list it can fold onto one line, and SwiftLint would then demand it back. `.build` is
+ *  list even when that element spans lines (the `products:` list `swift package init`
+ *  writes), and SwiftLint would then demand it back. `.build` is
  *  excluded because SwiftLint lints it by default: on a machine that has built once (the
  *  AGENTS.md order is build, then lint), the toolchain's own generated code fails the lint. */
 const SWIFTLINT_CONFIG = [
