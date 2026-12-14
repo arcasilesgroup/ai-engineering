@@ -227,7 +227,8 @@ describe("preCommit — diff --check, then the staged-secret scan, then DECISION
     expect(result.lines[0]).toBe("gitleaks: secret in the staged files → BLOCKED.");
     expect(result.lines[1]).toContain("RuleID:");
     expect(result.lines[1]).toContain("aws-access-token");
-    expect(result.lines[1]).toContain("<staged>");
+    expect(result.lines[1]).toContain("config.env");
+    expect(result.lines[1]).not.toContain("ai-eng-staged-");
   });
 
   test("HARD FAILS when gitleaks is not on PATH — never silent degradation", () => {

@@ -105,6 +105,7 @@ scripts/                         Maintenance and release tooling, none of it on 
   release-sbom.ts                Runtime-only CycloneDX SBOM for a packed tarball, named by its sha256
   surface-docs.ts                `bun scripts/surface-docs.ts`: writes docs/configuration.md's standing table and the README's host lines from src/surfaces/surfaces.json
   sync-ci-template-pins.ts       `bun run version-packages` step: rewrite AI_ENG_VERSION in both CI templates from package.json
+  test-shard.ts                  One time-balanced shard of the test suite, for the four Windows pull-request runners
   tokens.ts                      `bun run tokens`: skill-frontmatter and AGENTS-template byte counts
   toolchain.sh                   The CI toolchain, installed only by download with bytes checked against the publisher
 ```
@@ -134,7 +135,8 @@ package.json                   Version, scripts, the two runtime dependencies, p
 tsconfig.json                  Type checked paths: src, tests, scripts and packages
 .gitattributes                 Keeps LF line endings on every checkout, Windows included
 .gitignore                     What git must never ship: build output, installs, local state
-.gitleaksrc.toml               The secret scan's rules: what gitleaks lets through
+.gitleaksrc.toml               The secret scan's config: gitleaks' default rules, loaded on purpose, no path exempted
+.gitleaksignore                Fixture secrets the scan may skip, one fingerprint each, never a path or a rule
 .no-mistakes.yaml              Settings for the no-mistakes gate this repo runs on its own changes
 .snyk                          Snyk's two named code exclusions: the offline eval scorer and src/chain/mod.ts
 bunfig.toml                    Bun's runtime settings for this repo's scripts and tests
@@ -185,7 +187,7 @@ spec/
   overrides.toml               The only guard-off switch: one guard key per entry, a reason, an end date at most 30 days out
   ai-eng.lock                  Every file the install wrote, by sha256, and the version that wrote it
   arch.rules.json              The layer rules tests/arch.spec.ts enforces
-  allowlist-baseline.txt       The remote-command study the allowlist was measured against
+  allowlist-baseline.txt       Doctor's recorded secrets allow-list: .gitleaksignore fingerprints and .gitleaksrc.toml paths
   research/                    Numbered research records, kept as written (001-… .html)
   workflow/
     checkpoints/               /ai-orchestrator plans (<slug>.json) + viewer.html
@@ -245,6 +247,7 @@ tests/
   shell-guard-contract.spec.ts       The shared shell reader: segments, quoting, redirects and substitutions
   guards-contract.spec.ts      Exact verdicts of the smaller guards and the override switch
   floor-contract.spec.ts       Uninstall's git-template restore and pre-push through the hook entry
+  gitleaks-fixtures.spec.ts    Fixture secrets are skipped by fingerprint; a key outside that list still fails
   findings-check.spec.ts       Both-sided signal checks, counter invariants, round selection and Git-fact contracts
   receipts-retention.spec.ts   Daily, batched receipt retention triggered by the chain
   adversarial/                 Attack payloads the chain must refuse, per surface

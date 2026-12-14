@@ -13,12 +13,12 @@ One predicate, asked by two hooks, over the shape of a subject and its length:
 
 | What | Where |
 |---|---|
-| the eleven accepted types and the `type(scope): description` shape | [`src/floor/index.ts:173`](../src/floor/index.ts#L173) |
-| the 50-character limit on the subject, from `AGENTS.md` | [`src/floor/index.ts:178`](../src/floor/index.ts#L178) |
-| the verdict both hooks share: the cause, and the fix it prints | [`src/floor/index.ts:193`](../src/floor/index.ts#L193) |
-| the subjects `ai-eng` writes for the commits it makes itself, cut to the same limit | [`src/floor/index.ts:221`](../src/floor/index.ts#L221) |
-| asked when a commit message is written | [`src/floor/index.ts:244`](../src/floor/index.ts#L244) |
-| asked again over the commits a push introduces | [`src/floor/index.ts:339`](../src/floor/index.ts#L339) |
+| the eleven accepted types and the `type(scope): description` shape | [`src/floor/index.ts:177`](../src/floor/index.ts#L177) |
+| the 50-character limit on the subject, from `AGENTS.md` | [`src/floor/index.ts:182`](../src/floor/index.ts#L182) |
+| the verdict both hooks share: the cause, and the fix it prints | [`src/floor/index.ts:197`](../src/floor/index.ts#L197) |
+| the subjects `ai-eng` writes for the commits it makes itself, cut to the same limit | [`src/floor/index.ts:225`](../src/floor/index.ts#L225) |
+| asked when a commit message is written | [`src/floor/index.ts:248`](../src/floor/index.ts#L248) |
+| asked again over the commits a push introduces | [`src/floor/index.ts:343`](../src/floor/index.ts#L343) |
 
 The push asks about the commits that push introduces: the new tips, minus what the remote
 already has, minus the base the branch inherits, merge commits excepted. Judging the
