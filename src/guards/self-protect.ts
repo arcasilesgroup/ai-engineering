@@ -16,7 +16,7 @@ import { basename, dirname, isAbsolute, join, parse, resolve, sep } from "node:p
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import type { Payload } from "../payload.ts";
 import { embeddedPatchPaths } from "../payload.ts";
-import { home, machineBase } from "../env.ts";
+import { governedAncestors, home, machineBase, repoRoot as effectiveRepoRoot } from "../env.ts";
 import surfacesJson from "../surfaces/surfaces.json";
 import { applySegmentAssignments, applySegmentMutations, COMMAND_PREFIXES, commandOf, createVariableScope, findRedirect, GLOB_CHARS, isWindowsPathWord, jsonToolOperands, normalizeRedirects, readCommands, readsOperandsOnly, resolveSubstitutions, substituteVariables, variablesForSegment, withWords, writesLongOutput, type ShellCommand } from "./shell.ts";
 import type { GuardResult } from "./result.ts";
@@ -216,6 +216,11 @@ const MAX_GLOB_MATCHES = 2000;
 const MAX_SHELL_DEPTH = 4;
 
 type ShellContext = { paths: ProtectedPaths; bases: string[]; isPowerShell: boolean };
+
+/** The folder `cd` or `pushd` moves to, or undefined when it names none. */
+function cdTarget(args: string[]): string | undefined {
+  return args.find((arg) => !/^-[LPe@]*$/.test(arg) && arg !== "--");
+}
 
 function gitSubcommand(args: string[]): { name: string; index: number } {
   for (let index = 0; index < args.length; index++) {
@@ -448,7 +453,7 @@ function judgeShell(command: string, context: ShellContext, depth = 0): string |
   for (const { name, args } of parsed) {
     const targets = name === "git"
       ? gitWorkingDirIndexes(args).map((index) => args[index]!)
-      : name === "cd" || name === "pushd" ? [args.find((arg) => !/^-[LPe@]*$/.test(arg) && arg !== "--")] : [];
+      : name === "cd" || name === "pushd" ? [cdTarget(args)] : [];
     for (const target of targets) {
       if (target === undefined || target === "-") continue;
       if (/[$`]/.test(target)) hasUnknownBase = true;
@@ -914,6 +919,17 @@ function leaseFile(repoRoot: string): string {
   return join(dotGit, "ai-eng", "lease.json");
 }
 
+/** Whether this governed folder's lock pins an approved contract in `.ai-engineering/spec.html`. */
+function isSpecPinned(aiEng: string): boolean {
+  try {
+    const lock = Bun.TOML.parse(readFileSync(join(aiEng, "ai-eng.lock"), "utf8")) as Record<string, unknown>;
+    const pinned = lock["spec_sha256"];
+    return typeof pinned === "string" && pinned.length >= 64;
+  } catch {
+    return false;
+  }
+}
+
 /** Adjacent quoted pieces joined by + or . or whitespace become one string, so a split path is still a path. */
 function collapseStringConcat(text: string): string {
   // Normalize Perl q(...) / qq(...) / q{...} / q[...] literals so `.` joining collapses them too.
@@ -986,20 +1002,21 @@ export function protectedPaths(repoRoot: string | null, isUnderOverride = false)
   literals.push(join(aiEng, "cache", "checkpoint-stop"));
   literals.push(join(aiEng, "receipts"));
   literals.push(leaseFile(repoRoot));
+  for (const ancestor of governedAncestors(repoRoot)) {
+    const ancestorAiEng = join(ancestor, ".ai-engineering");
+    literals.push(join(ancestorAiEng, "cache", "checkpoint-stop"));
+    literals.push(join(ancestorAiEng, "receipts"));
+    literals.push(leaseFile(ancestor));
+    if (isSpecPinned(ancestorAiEng)) literals.push(join(ancestorAiEng, "spec.html"));
+    literals.push(...surfacesSettings(ancestor));
+  }
   // spec.html is protected ONLY once approved: its sha256 sits in the lock.
   // The fence is that file, not the word. Matching the substring "spec.html" also denied
   // `templates/spec.html.tpl` — the payload `init` generates every project's contract
   // from — and any future `docs/spec.html.md`, while the rule's own criterion is the
   // pinned file. Pushing the path through the literal list keeps the same protection on
   // the same file, through the same matching the other governed paths already use.
-  let specPinned = false;
-  try {
-    const lock = Bun.TOML.parse(readFileSync(join(aiEng, "ai-eng.lock"), "utf8")) as Record<string, unknown>;
-    const pinned = lock["spec_sha256"];
-    specPinned = typeof pinned === "string" && pinned.length >= 64;
-  } catch {
-    specPinned = false;
-  }
+  const specPinned = isSpecPinned(aiEng);
   if (specPinned) literals.push(join(aiEng, "spec.html"));
   // Surface wiring we ourselves wrote.
   literals.push(...surfacesSettings(repoRoot));
@@ -1008,7 +1025,6 @@ export function protectedPaths(repoRoot: string | null, isUnderOverride = false)
   // Drop empties: the test is substring, and "" is a substring of every command.
   return { literals: literals.filter((p) => p.length > 0), specPinned, terminal, governanceFile };
 }
-
 
 /** The governed path one parsed command writes, or null: a redirect by where it points, a
  *  writer (`tee`, `rm`, a shell handed a script) by the paths it names, a heredoc by what
@@ -1065,12 +1081,13 @@ function carrierFilePattern(path: string): string {
  *  global canon, and spec.html once approved. Bare names match as whole path
  *  SEGMENTS (never substrings): "src/AGENTS.md.notes/x.md" is not a contract file.
  *  Absolute literals stay substring. */
-/** Governance files by name, wherever they sit. The governed root is the outermost
- *  governed ancestor, so a config written above the repo (or a hook in a nested one)
- *  would otherwise move the root out from under the session. The host carriers are here
- *  too — every one the registry declares, from the one table — because a carrier rewritten,
- *  or a settings file with `disableAllHooks`, ungoverns the next session even when this one
- *  never wrote a governed file. */
+/** Governance files by name, wherever they sit. The governed root is the nearest
+ *  governed repository, so a config written above an ungoverned repo — or a declaration
+ *  slipped into a nested repository, which would then govern itself — would otherwise move
+ *  the root out from under the session. The host carriers are here too — every one the
+ *  registry declares, from the one table — because a carrier rewritten, or a settings
+ *  file with `disableAllHooks`, ungoverns the next session even when this one never wrote
+ *  a governed file. */
 const governanceFilePattern = (chainFiles: string): RegExp => new RegExp([
   String.raw`(?:^|/)\.ai-engineering/(?:${chainFiles})$`,
   String.raw`(?:^|/)\.gitleaks(?:rc\.toml|ignore)$`,
@@ -1150,7 +1167,10 @@ export function runSelfProtect(payload: Payload, repoRoot: string | null, isUnde
   const paths = protectedPaths(repoRoot, isUnderOverride);
   const args = payload.tool_input;
   const cwd = typeof payload["cwd"] === "string" && payload["cwd"].length > 0 ? payload["cwd"] : null;
-  const bases = [...new Set([repoRoot ?? process.cwd(), ...(cwd === null ? [] : [cwd])])];
+  const activeRoot = cwd === null ? null : effectiveRepoRoot(cwd);
+  const bases = [...new Set(activeRoot !== null && repoRoot !== null && activeRoot !== repoRoot
+    ? [activeRoot, cwd ?? activeRoot]
+    : [repoRoot ?? process.cwd(), ...(cwd === null ? [] : [cwd])])];
   // A patch names many files; every one of them is judged, not just the first.
   const targets = [args["file_path"] ?? args["path"], ...(Array.isArray(args["file_paths"]) ? args["file_paths"] : [])];
   for (const target of targets) {

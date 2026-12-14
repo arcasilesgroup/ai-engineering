@@ -109,6 +109,14 @@ export function review(guard: string, message: string, dialect: Dialect = "claud
 
 export type Override = { name: string; reason: string; until?: string };
 
+export type RootOverrides = { root: string; entries: Override[] };
+
+/** Every governed root's `[[guard.off]]` entries, innermost first, read once per call. */
+export function readRootOverrides(roots: string[]): RootOverrides[] {
+  return roots.map((root) => ({ root, entries: readOverrides(root) }));
+}
+
+
 /** The exception key of every guard that can deny: the guard's own name. `wrap` rewrites
  *  and never denies, and the git floor is no guard an override reaches. A key outside this
  *  list, a wildcard included, excuses nothing. */

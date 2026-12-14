@@ -31,6 +31,8 @@ import {
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { initMain } from "../src/commands/init.ts";
+import { runChain } from "../src/chain/mod.ts";
+import { repoRoot } from "../src/env.ts";
 import {
   contractEntries,
   detectCommands,
@@ -557,6 +559,44 @@ describe("init · initMain, phase 1 and phase 2", () => {
     expect(out).toMatch(/nothing to sync|nothing written/); // the declared surfaces are already current or patches kept
   });
 
+  test("in a declared subfolder of a governed repo, --yes creates no .git and keeps the declaration", async () => {
+    const { cwd, machine } = sandboxed();
+    mkdirSync(join(cwd, ".git"), { recursive: true });
+    mkdirSync(join(cwd, ".ai-engineering"), { recursive: true });
+    writeFileSync(join(cwd, ".ai-engineering", "config.toml"), `[surfaces]\nenabled = ["cursor"]\n`);
+    const app = join(cwd, "packages", "app");
+    mkdirSync(join(app, ".ai-engineering"), { recursive: true });
+    const declarationBytes = `[surfaces]\nenabled = ["claude-code"]\n`;
+    writeFileSync(join(app, ".ai-engineering", "config.toml"), declarationBytes);
+    process.chdir(app);
+
+    expect(await initMain({ yes: true })).toBe(0);
+
+    expect(existsSync(join(app, ".git"))).toBe(false);
+    expect(repoRoot(app)).toBe(cwd);
+    expect(existsSync(join(machine, "skills"))).toBe(true);
+    expect(readFileSync(join(app, ".ai-engineering", "config.toml"), "utf8")).toBe(declarationBytes);
+  });
+
+  test("--yes in an undeclared subfolder creates a root that still answers to the host's stricter policy", async () => {
+    const { cwd } = sandboxed();
+    mkdirSync(join(cwd, ".git"), { recursive: true });
+    mkdirSync(join(cwd, ".ai-engineering"), { recursive: true });
+    writeFileSync(join(cwd, ".ai-engineering", "config.toml"), `[surfaces]\nenabled = ["claude-code"]\n[guards]\npolicy_mode = "4444"\n\n[[guards.local_rules]]\nid = "no-deploy"\nname = "no deploy"\nenabled = true\nscope = "all_text"\nmatch = "contains"\npattern = "forbidden-deploy"\naction = "block"\nrisk = 0.9\n`);
+    const fresh = join(cwd, "packages", "fresh");
+    mkdirSync(fresh, { recursive: true });
+    process.chdir(fresh);
+
+    expect(await initMain({ yes: true })).toBe(0);
+    expect(existsSync(join(fresh, ".ai-engineering", "config.toml"))).toBe(true);
+    expect(existsSync(join(fresh, ".git"))).toBe(true);
+
+    const judged = (command: string) =>
+      runChain({ tool_name: "Bash", tool_input: { command }, cwd: fresh, session_id: "init-subfolder-test" }, "PreToolUse", { surface: "claude-code", inProcess: true }).action;
+    expect(judged("rm -rf /opt/foo")).toBe("deny");
+    expect(judged("echo forbidden-deploy")).toBe("deny");
+  });
+
   test("--yes --surface on a governed repo makes those hosts the declared set, with no question", async () => {
     const { cwd } = sandboxed();
     expect(await initMain({ yes: true })).toBe(0);
@@ -1054,20 +1094,22 @@ describe("init · non-interactive default skill installation", () => {
     expect(declaredSurfaces(cwd)).toEqual(["cursor"]);
   });
 
-  test("--surface in a nested governed repo refuses instead of changing the repo around it", async () => {
+  test("--surface in a declared folder that is no repository refuses instead of changing the repo around it", async () => {
     const { cwd: outer } = sandboxed();
     expect(await initMain({ yes: true, surface: ["cursor"] })).toBe(0); // the outer repo governs cursor
     const outerConfig = readFileSync(join(outer, ".ai-engineering", "config.toml"), "utf8");
     const outerHooks = readFileSync(join(outer, ".cursor", "hooks.json"), "utf8");
     const outerLock = readFileSync(join(outer, ".ai-engineering", "ai-eng.lock"), "utf8");
 
+    // A declaration written into a subfolder by hand: init itself would make the folder a
+    // repository first. With no .git it owns no git toplevel, so the outer repo governs it.
     const inner = join(outer, "packages", "app");
-    mkdirSync(inner, { recursive: true });
+    mkdirSync(join(inner, ".ai-engineering"), { recursive: true });
+    writeFileSync(join(inner, ".ai-engineering", "config.toml"), '[surfaces]\nenabled = ["claude-code"]\n');
     process.chdir(inner);
-    expect(await initMain({ yes: true })).toBe(0); // the nested repo governs claude-code
-    expect(declaredSurfaces(inner)).toEqual(["claude-code"]);
+    expect(repoRoot(inner)).toBe(outer);
 
-    // A set that differs from the nested declaration: it would rewrite the repo that governs.
+    // A set that differs from the subfolder's declaration: it would rewrite the repo that governs.
     const { result, out } = await capture(() => initMain({ yes: true, surface: ["opencode"] }));
     expect(result).toBe(2);
     expect(out).toContain(realpathSync(outer));
@@ -1077,6 +1119,33 @@ describe("init · non-interactive default skill installation", () => {
     expect(readFileSync(join(outer, ".cursor", "hooks.json"), "utf8")).toBe(outerHooks);
     expect(readFileSync(join(outer, ".ai-engineering", "ai-eng.lock"), "utf8")).toBe(outerLock);
     expect(declaredSurfaces(inner)).toEqual(["claude-code"]);
+  });
+
+  test("--surface in a nested governed repo changes that repo's declaration, never the outer one", async () => {
+    const { cwd: outer } = sandboxed();
+    expect(await initMain({ yes: true, surface: ["cursor"] })).toBe(0); // the outer repo governs cursor
+    const outerConfig = readFileSync(join(outer, ".ai-engineering", "config.toml"), "utf8");
+    const outerHooks = readFileSync(join(outer, ".cursor", "hooks.json"), "utf8");
+    const outerLock = readFileSync(join(outer, ".ai-engineering", "ai-eng.lock"), "utf8");
+
+    const inner = join(outer, "packages", "app");
+    mkdirSync(inner, { recursive: true });
+    process.chdir(inner);
+    expect(await initMain({ yes: true })).toBe(0); // init makes it a repository that governs claude-code
+    expect(declaredSurfaces(inner)).toEqual(["claude-code"]);
+    expect(repoRoot(inner)).toBe(inner);
+
+    // The nested repository declares itself, so it is its own root: the settings change
+    // lands in its declaration, and the outer repo keeps every byte it had.
+    const { result, out } = await capture(() => initMain({ yes: true, surface: ["opencode"] }));
+    expect(result).toBe(0);
+    // The settings step named the nested repo, not the host: it is the repo it rewrote.
+    expect(out).toContain(`config · ${basename(inner)} ·`);
+
+    expect(declaredSurfaces(inner)).toEqual(["opencode"]);
+    expect(readFileSync(join(outer, ".ai-engineering", "config.toml"), "utf8")).toBe(outerConfig);
+    expect(readFileSync(join(outer, ".cursor", "hooks.json"), "utf8")).toBe(outerHooks);
+    expect(readFileSync(join(outer, ".ai-engineering", "ai-eng.lock"), "utf8")).toBe(outerLock);
   });
 
   test("--surface on a config.toml that declares no surfaces never routes into config's refusal", async () => {

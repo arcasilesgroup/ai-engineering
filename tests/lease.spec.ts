@@ -3,13 +3,14 @@
 // [work] lease_minutes without a write, ends with SessionEnd, or is released by hand.
 
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { sessionEnd, sessionStart } from "../src/chain/mod.ts";
+import { runChain, sessionEnd, sessionStart } from "../src/chain/mod.ts";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { gitDirOf, leaseMinutes, readLease, releaseLease, runLease } from "../src/guards/lease.ts";
 import { normalise, type Payload } from "../src/payload.ts";
+import { restoreSandboxEnv, snapshotSandboxEnv } from "./fixtures/sandbox-env.ts";
 
 const MINUTE = 60 * 1000;
 const NOW = Date.UTC(2026, 10, 19, 12);
@@ -40,6 +41,15 @@ function repo(config = '[surfaces]\nenabled = ["claude-code"]\n'): string {
   writeFileSync(join(dir, "README.md"), "base\n");
   git(dir, ["add", "."]);
   git(dir, ["commit", "-q", "-m", "test: base"]);
+  return dir;
+}
+
+/** A governed repository nested inside another governed repository. */
+function nestedRepo(host: string): string {
+  const dir = join(host, "packages", "app");
+  mkdirSync(join(dir, ".ai-engineering"), { recursive: true });
+  git(dir, ["init", "-q", "--template=", "-b", "main"]);
+  writeFileSync(join(dir, ".ai-engineering", "config.toml"), '[surfaces]\nenabled = ["claude-code"]\n');
   return dir;
 }
 
@@ -288,6 +298,30 @@ describe("sessionStart and sessionEnd in process", () => {
     expect(readLease(dir)?.session).toBe("session-a");
     sessionEnd(JSON.stringify({ session_id: "session-a", cwd: dir }));
     expect(readLease(dir)).toBeNull();
+  });
+
+  test("SessionEnd releases an ancestor checkout's lease a nested-root write took", () => {
+    const host = repo();
+    const nested = nestedRepo(host);
+    const machine = join(host, "..", "machine");
+    mkdirSync(machine, { recursive: true });
+    const sandbox = snapshotSandboxEnv();
+    process.env.AI_ENG_HOME = machine;
+    try {
+      const outcome = runChain({
+        tool_name: "Edit",
+        tool_input: { file_path: join(host, "README.md"), old_string: "base", new_string: "next" },
+        cwd: nested,
+        session_id: "session-a",
+      }, "PreToolUse", { surface: "claude-code", inProcess: true });
+      expect(outcome.action).toBe("allow");
+      expect(readLease(host)?.session).toBe("session-a");
+      expect(readLease(nested)).toBeNull();
+      sessionEnd(JSON.stringify({ session_id: "session-a", cwd: nested }));
+      expect(readLease(host)).toBeNull();
+    } finally {
+      restoreSandboxEnv(sandbox);
+    }
   });
 
   test("SessionStart answers with additionalContext in a governed repo, and nothing elsewhere", () => {

@@ -41,9 +41,10 @@ jobs:
         run: bun test --parallel=1
       - name: Build the real binary
         run: bun run build
-      # The demo lives outside the checkout: a folder inside this governed repository is
-      # governed by it (the outermost governed ancestor wins), so doctor would judge
-      # ai-engineering itself instead of the bare folder.
+      # The demo lives outside the checkout because §18 H2 is `init` on a folder NOTHING
+      # governs: before `init`, a folder inside this repository already inherits its policy,
+      # and `init`, which runs `git init` first, would make it a repository nested inside the
+      # CI checkout. Neither is the bare folder the acceptance is about.
       - name: init --yes on a bare folder (§18 H2 acceptance)
         shell: bash
         run: |

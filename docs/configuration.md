@@ -16,7 +16,9 @@ Each digit adds read (4), write (2) and execute (1). The default, `4667`, allows
 reads, external and network reads and writes, and everything in the workspace.
 
 A change an agent proposes to these files is applied by a person, outside the agent session:
-`self-protect` denies the agent's own write.
+`self-protect` denies the agent's own write. A governed repository nested inside another resolves
+its own `config.toml` and may tighten what any governed ancestor enforces, never relax it
+([D-020](../DECISIONS.md#d-020-a-governed-repository-nested-in-another-resolves-its-own-root)).
 
 ## Surfaces
 
@@ -95,6 +97,9 @@ it already carried, and reading HEAD catches what was used since it. The cost is
 over-reports — a new commit can repeat the previous commit's line once — which is the safe
 direction: it never hides a use. A receipt that names no commit counts for none, and a
 `git commit -n` skips the hook, so the use it excused is left for the next commit that runs
-one. Either way the exception still applied and its receipt still records it. `ai-eng doctor`
+one. Either way the exception still applied and its receipt still records it. In a nested governed
+repository, each governed root's `overrides.toml` excuses only that root's own denials — never an
+ancestor's — and `commit-msg` reads active overrides from both the nested root and its governed
+ancestors so the trailer still lands on the commit. `ai-eng doctor`
 lists every entry with its days left, and names an expired or refused one with what to
 change. When `until` passes, the guard is on again.

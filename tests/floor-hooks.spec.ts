@@ -905,6 +905,55 @@ describe("floor — the dispatcher the shims exec into", () => {
     expect(content).not.toContain("approved by security");
   });
 
+  test("commit-msg: an ancestor's override reaches the trailer of a commit in a nested repo", async () => {
+    const host = tempRepo(true);
+    process.chdir(host);
+    const nested = join(host, "nested");
+    cpSync(repoTemplates.get(true)!, nested, { recursive: true });
+    const until = dayFrom(7);
+    write(host, ".ai-engineering/overrides.toml", `[[guard.off]]\nname = "no-stash"\nreason = "host approved"\nuntil = "${until}"\n`);
+    writeReceipt({
+      event: "PreToolUse",
+      surface: "claude-code",
+      tool: "Bash",
+      guards: { ran: ["no-stash"], denied_by: null },
+      latency_ms: 1,
+      outcome: "allow",
+      override: [{ key: "no-stash", reason: "host approved", until }],
+    }, nested);
+    process.chdir(nested);
+    const msg = write(nested, "COMMIT_EDITMSG", "chore: land under the host exception\n");
+
+    expect(await floor("commit-msg", msg)).toBe(0);
+    expect(readFileSync(msg, "utf8")).toContain(`\n\nGovernance-Override: no-stash (until ${until}) — host approved\n`);
+  });
+
+  test("commit-msg: the nested root's own override wins over an ancestor's entry for the same guard", async () => {
+    const host = tempRepo(true);
+    process.chdir(host);
+    const nested = join(host, "nested");
+    cpSync(repoTemplates.get(true)!, nested, { recursive: true });
+    const until = dayFrom(7);
+    write(host, ".ai-engineering/overrides.toml", `[[guard.off]]\nname = "no-stash"\nreason = "host approved"\nuntil = "${until}"\n`);
+    write(nested, ".ai-engineering/overrides.toml", `[[guard.off]]\nname = "no-stash"\nreason = "nested approved"\nuntil = "${until}"\n`);
+    writeReceipt({
+      event: "PreToolUse",
+      surface: "claude-code",
+      tool: "Bash",
+      guards: { ran: ["no-stash"], denied_by: null },
+      latency_ms: 1,
+      outcome: "allow",
+      override: [{ key: "no-stash", reason: "nested approved", until }],
+    }, nested);
+    process.chdir(nested);
+    const msg = write(nested, "COMMIT_EDITMSG", "chore: land under the nested exception\n");
+
+    expect(await floor("commit-msg", msg)).toBe(0);
+    const content = readFileSync(msg, "utf8");
+    expect(content).toContain(`Governance-Override: no-stash (until ${until}) — nested approved`);
+    expect(content).not.toContain("host approved");
+  });
+
   // The trailer window is a commit's identity, not a clock: a receipt records the sha HEAD stood
   // at, and a commit collects the uses recorded at HEAD and at HEAD's parent. HEAD is the commit
   // a person just landed, so nothing used since it is lost; HEAD's parent is what an amend
