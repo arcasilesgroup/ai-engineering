@@ -2,6 +2,7 @@
 
 import { createHash } from "node:crypto";
 import {
+  existsSync,
   lstatSync,
   mkdirSync,
   readFileSync,
@@ -95,10 +96,16 @@ function realRootOf(root: string): string {
   }
 }
 
-function checkpointTarget(repoRoot: string, filePath: unknown): { path: string; slug: string } | null {
+function payloadCwd(payload: Payload, repoRoot: string): string {
+  const hostCwd = payload["cwd"];
+  return typeof hostCwd === "string" && hostCwd.length > 0 ? resolve(repoRoot, hostCwd) : resolve(repoRoot);
+}
+
+function checkpointTarget(repoRoot: string, filePath: unknown, baseDir: string | null = null): { path: string; slug: string } | null {
   if (typeof filePath !== "string" || filePath.length === 0) return null;
   const root = resolve(repoRoot);
-  const absolutePath = isAbsolute(filePath) ? resolve(filePath) : resolve(root, filePath);
+  const base = baseDir === null ? root : resolve(baseDir);
+  const absolutePath = isAbsolute(filePath) ? resolve(filePath) : resolve(base, filePath);
   // The repository's own path, as named or as resolved (a root reached through /var vs /private/var).
   for (const base of new Set([root, realRootOf(root)])) {
     const match = CHECKPOINT_PATH.exec(relative(base, absolutePath).split(sep).join("/"));
@@ -182,10 +189,11 @@ function checkpointWithSameInode(folder: string, path: string): string | null {
 
 /** The slug of the checkpoint file an Edit/Write lands on when its path text does not name
  *  that file: the guard reads paths, so another name for the same file would skip it. */
-function aliasedCheckpoint(repoRoot: string, filePath: unknown): string | null {
+function aliasedCheckpoint(repoRoot: string, filePath: unknown, baseDir: string | null = null): string | null {
   if (typeof filePath !== "string" || filePath.length === 0) return null;
   const repo = realRepo(repoRoot);
-  const absolutePath = isAbsolute(filePath) ? resolve(filePath) : resolve(repoRoot, filePath);
+  const base = baseDir === null ? resolve(repoRoot) : resolve(baseDir);
+  const absolutePath = isAbsolute(filePath) ? resolve(filePath) : resolve(base, filePath);
   const sameFile = checkpointWithSameInode(join(repo.root, CHECKPOINTS_DIR), absolutePath);
   if (sameFile !== null) return sameFile;
   return CHECKPOINT_PATH.exec(landsAt(repo, absolutePath))?.[1] ?? null;
@@ -380,9 +388,10 @@ function planTaskMarkerError(next: Checkpoint, repoPath: string): CheckpointGuar
 
 function checkPlanWrite(payload: Payload, repoRoot: string): CheckpointGuardResult {
   const filePath = writtenPath(payload.tool_input);
-  const target = checkpointTarget(repoRoot, filePath);
+  const cwd = payloadCwd(payload, repoRoot);
+  const target = checkpointTarget(repoRoot, filePath, cwd);
   if (target === null) {
-    const alias = aliasedCheckpoint(repoRoot, filePath);
+    const alias = aliasedCheckpoint(repoRoot, filePath, cwd);
     if (alias === null) return undefined;
     return deny(`Checkpoint ${alias}`, "write gate", `does not allow writing ${CHECKPOINTS_DIR}/${alias}.json through another path (${String(filePath)})`, `edit ${CHECKPOINTS_DIR}/${alias}.json by that path so checkpoint gates are validated`);
   }
@@ -461,6 +470,17 @@ function checkPlanWrite(payload: Payload, repoRoot: string): CheckpointGuardResu
     }
   }
   return { deny: false };
+}
+
+/** The governed roots that hold the checkpoint a Task/Agent marker names, or null when
+ *  the prompt carries no marker. */
+export function checkpointMarkerOwners(payload: Payload, roots: string[]): string[] | null {
+  const prompt = payload.tool_input.prompt;
+  if (typeof prompt !== "string") return null;
+  const match = MARKER.exec(prompt);
+  if (!match) return null;
+  const slug = match[1] ?? "";
+  return roots.filter((root) => existsSync(join(root, ".ai-engineering", "workflow", "checkpoints", `${slug}.json`)));
 }
 
 function checkMarker(payload: Payload, repoRoot: string): CheckpointGuardResult {
@@ -784,8 +804,7 @@ function commandsWriteIntoCheckpoints(commands: readonly ShellCommand[], cwd: st
 function checkBash(payload: Payload, repoRoot: string): CheckpointGuardResult {
   const command = payload.tool_input.command;
   if (typeof command !== "string") return undefined;
-  const hostCwd = payload["cwd"];
-  const cwd = typeof hostCwd === "string" && hostCwd.length > 0 ? resolve(repoRoot, hostCwd) : resolve(repoRoot);
+  const cwd = payloadCwd(payload, repoRoot);
   // A shell apply_patch is a write by another name: its headers are the files it touches.
   if (command.includes("*** Begin Patch")) {
     let patched: string[];
@@ -918,6 +937,11 @@ function checkStop(payload: Payload, repoRoot: string): CheckpointGuardResult {
   if (payload.stop_reason === "user_interrupt" || payload.stop_reason === "ask_user_question") {
     return { deny: false };
   }
+  const hasRepo = existsSync(join(repoRoot, ".git"));
+  if ((hasRepo && !existsSync(join(repoRoot, ".ai-engineering", "workflow", "checkpoints")))
+    || (!hasRepo && existsSync(join(repoRoot, ".ai-engineering", "config.toml")))) {
+    return { deny: false };
+  }
 
   // One resolution serves every plan: the base is the repository's, not the plan's.
   let repository: ReturnType<typeof resolveContext>;
@@ -1010,7 +1034,8 @@ export function runCheckpointGuard(payload: Payload, repoRoot: string | null): C
       // A patch is a diff, not the file's next contents: the gates cannot be checked on it.
       const patched = payload.tool_input.file_paths;
       if (Array.isArray(patched)) {
-        const gated = patched.find((path) => checkpointTarget(repoRoot, path) !== null || aliasedCheckpoint(repoRoot, path) !== null);
+        const cwd = payloadCwd(payload, repoRoot);
+        const gated = patched.find((path) => checkpointTarget(repoRoot, path, cwd) !== null || aliasedCheckpoint(repoRoot, path, cwd) !== null);
         if (gated !== undefined) {
           return deny("Checkpoint", "write gate", `does not accept a patch to ${String(gated)}`, `edit ${CHECKPOINTS_DIR}/<slug>.json with the edit or create tool so checkpoint gates are validated`);
         }

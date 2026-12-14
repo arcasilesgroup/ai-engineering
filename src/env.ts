@@ -216,8 +216,8 @@ export function ciProvider(root?: string | null): CiProvider | { unknown: string
   return isCiProvider(declared) ? declared : { unknown: String(declared) };
 }
 
-export function guardLimits(): { window: number; repeats: number; failures: number } {
-  const g = loadConfig().guards ?? {};
+export function guardLimits(root?: string | null): { window: number; repeats: number; failures: number } {
+  const g = loadConfig(root).guards ?? {};
   return {
     window: intOr(g["loop_window"], 6),
     repeats: intOr(g["loop_repeats"], 3),

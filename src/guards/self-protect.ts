@@ -16,7 +16,7 @@ import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } fr
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import type { Payload } from "../payload.ts";
 import { embeddedPatchPaths } from "../payload.ts";
-import { governedAncestors, home, machineBase } from "../env.ts";
+import { governedAncestors, home, machineBase, repoRoot as effectiveRepoRoot } from "../env.ts";
 import surfacesJson from "../surfaces/surfaces.json";
 import { applySegmentAssignments, applySegmentMutations, COMMAND_PREFIXES, commandOf, createVariableScope, findRedirect, GLOB_CHARS, isWindowsPathWord, jsonToolOperands, normalizeRedirects, readCommands, readsOperandsOnly, resolveSubstitutions, substituteVariables, variablesForSegment, withWords, writesLongOutput, type ShellCommand } from "./shell.ts";
 import type { GuardResult } from "./result.ts";
@@ -568,7 +568,7 @@ function judgeShell(command: string, context: ShellContext, depth = 0): string |
     const scope = segment.scope;
     let here = dirByScope.get(scope);
     if (here === undefined) {
-      here = dirByScope.get(segment.parentScope) ?? context.cwd;
+      here = dirByScope.has(segment.parentScope) ? dirByScope.get(segment.parentScope) ?? null : context.cwd;
       dirByScope.set(scope, here);
     }
     const target = cdTarget(args);
@@ -1369,7 +1369,10 @@ export function runSelfProtect(payload: Payload, repoRoot: string | null, isUnde
   const paths = protectedPaths(repoRoot, isUnderOverride);
   const args = payload.tool_input;
   const cwd = typeof payload["cwd"] === "string" && payload["cwd"].length > 0 ? payload["cwd"] : null;
-  const bases = [...new Set([repoRoot ?? process.cwd(), ...(cwd === null ? [] : [cwd])])];
+  const activeRoot = cwd === null ? null : effectiveRepoRoot(cwd);
+  const bases = [...new Set(activeRoot !== null && repoRoot !== null && activeRoot !== repoRoot
+    ? [activeRoot, cwd ?? activeRoot]
+    : [repoRoot ?? process.cwd(), ...(cwd === null ? [] : [cwd])])];
   const startsIn = cwd ?? repoRoot ?? process.cwd();
   const createdRepository = (target: string): string | null => createdNestedRepository(repoRoot, resolve(startsIn, expandTilde(target)));
   // A patch names many files; every one of them is judged, not just the first.

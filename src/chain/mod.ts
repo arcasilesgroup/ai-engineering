@@ -20,8 +20,8 @@ import { runSelfProtect } from "../guards/self-protect.ts";
 import { policyModeFor, runPolicy } from "../guards/policy.ts";
 import { runInjection } from "../guards/injection.ts";
 import { runSpokenSecret } from "../guards/spoken-secret.ts";
-import { runLoopGuard } from "../guards/loop.ts";
-import { runCheckpointGuard } from "../guards/checkpoint.ts";
+import { runLoopGuardForRoots } from "../guards/loop.ts";
+import { checkpointMarkerOwners, runCheckpointGuard } from "../guards/checkpoint.ts";
 import { isTestCommand, rewrite } from "../guards/wrap.ts";
 import { writeReceipt, upsertDenyLedger, retainReceipts, type Receipt, type OverrideUse } from "../receipts.ts";
 import { refreshInBackground, sessionStartContext } from "../notice.ts";
@@ -414,9 +414,15 @@ function dispatchGuard(name: GuardName, payload: Payload, ctx: ChainContext): Gu
     }
     // self-protect, no-verify, injection and loop answer in one shape.
     // injection can also return { review: true, ... } — handled below.
+    if (name === "loop") {
+      // The loop state is shared while each governed root sets its own limits: the state
+      // records the call once, and a denial belongs only to the roots whose thresholds were crossed.
+      const denials = runLoopGuardForRoots(payload, ctx.roots);
+      return denials.length > 0 ? { deny: true, denials } : undefined;
+    }
     if (!ROOT_SCOPED.has(name)) {
-      // A root-independent guard judges the call once (loop state is recorded once) and
-      // every governed root owns the refusal: each must hold its own exception to excuse it.
+      // A root-independent guard judges the call once and every governed root owns the
+      // refusal: each must hold its own exception to excuse it.
       const result = judgeGuard(name, payload, ctx.repoRoot);
       if (result?.deny === true) return { deny: true, denials: ctx.roots.map((root) => ({ reason: result.reason, root })) };
       if (result !== undefined && result.deny === false && "review" in result && result.review) {
@@ -424,9 +430,16 @@ function dispatchGuard(name: GuardName, payload: Payload, ctx: ChainContext): Gu
       }
       return undefined;
     }
+    let roots = ctx.roots;
+    if (name === "checkpoint" && (payload.tool_name === "Task" || payload.tool_name === "Agent")) {
+      // A Task/Agent marker is judged only by the roots that hold the checkpoint it names:
+      // an ancestor that never had that slug cannot answer for the nested root's plan.
+      const owners = checkpointMarkerOwners(payload, ctx.roots);
+      if (owners !== null) roots = owners.length > 0 ? owners : ctx.roots.slice(0, 1);
+    }
     const denials: GuardDenial[] = [];
     let reviewOutcome: GuardResult;
-    for (const root of ctx.roots) {
+    for (const root of roots) {
       const result = judgeGuard(name, payload, root);
       if (result?.deny === true) {
         denials.push({ reason: result.reason, root });
@@ -474,7 +487,7 @@ function judgeGuard(name: GuardName, payload: Payload, root: string | null): Gua
     case "checkpoint":
       return runCheckpointGuard(payload, root);
     default:
-      return runLoopGuard(payload);
+      return undefined;
   }
 }
 
