@@ -414,3 +414,26 @@ FILEMAP.md asked to be updated whenever files are added, moved or removed, and t
 
 - **Complete the list by hand:** it drifts again on the next file, which is the failure this decision answers. Rejected.
 - **Keep only folders:** loses the per-file detail that made the map worth reading. Rejected.
+
+## D-019: A rule switches on by a fact read from the tree, not by a file to write
+
+Status: Accepted · Date: 2026-12-14
+
+### Context
+
+The `a11y` job needed a `web-floor.config.*` before `ai-eng init` would write it, and no repository ever wrote one, so no repository was measured. A switch nobody flips is not an opt-in; it is an absence nobody reports.
+
+### Decision
+
+`hasWebUi`, decided by `webFloorStanding`, writes the job only where that job can open a page: an `index.html` at the root, a built page git tracks in an output folder, the project's own `a11y`/`web:floor`/`web-floor` script, a server framework in the manifest together with the `start` script the job serves it through, a site generator with a `build` script the job runs into a folder it searches, a base URL in `web-floor.config.json` the runner can reach, or a floor config module (`.js`, `.mjs`, `.ts`) the job loads. The built page is read through `git ls-files`, so output a local build left behind and git ignores decides nothing; every other fact is a file in the working tree. `public` is an output folder only for a site with no `package.json`, because an app keeps its static assets there. A floor config stays as an optional override of what the run measures: a base the job can open, or a config module, makes it the switch. The job measures one source, in one order: the base a `web-floor.config.json` declares, else the app the `start` script serves, else — only with no `start` script — the pages the build left where the job looks, else the root `index.html` of a tree no framework or bundler owns. A start script runs once, and one that does not answer fails the job with the fix to make rather than falling back to a static page, so a green run always measured the app doctor named. A framework name alone selects nothing: a server framework without `start`, a generator without `build` and a start script with nothing to serve all render no page the job could measure. Two kinds of tree are not detected at all, because a red job on every push teaches a project to ignore the gate: a stack whose presets leave no page the job can open, and a site only its generator's own config names (`hugo.toml`, `_config.yml`, a `config.toml` beside `content/`), where the job can run no generator and a script it asks for would remove the very detection. A detected project no path reaches fails the job with the gap named, and doctor warns about what it cannot confirm before CI does.
+
+### Consequences
+
+- A web project receives the job on its next `ai-eng update`, and a project that renders nothing keeps its gate byte for byte.
+- `ai-eng doctor` and `ai-eng init` read one function that answers both questions — the evidence a tree gives, whether its job has a page to open, and which source it measures — so the two cannot disagree about a tree. A page is a floor script, a `start` script alongside a framework or a page, a `web-floor.config.json` base the runner can reach, a tracked built page, a site generator whose own `build` script writes into a folder the job searches, or the root `index.html` of a tree no framework or bundler owns. Doctor warns that it cannot confirm a page a module config might set, and names a server framework with no `start` script for the job to serve.
+- A stack detection misses is measured by nobody; the fix belongs in the detector, not in a repository's config.
+
+### Alternatives considered
+
+- **Keep the config as the opt-in and write one from `ai-eng init`:** a generated file that only repeats what the tree already says, and one that can drift from it. Rejected.
+- **Detect at CI time from the runner instead of in the template:** the gate would carry a rule that the binary cannot explain or doctor check. Rejected.

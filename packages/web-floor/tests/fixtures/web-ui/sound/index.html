@@ -1,0 +1,34 @@
+<!doctype html>
+<!-- The sound page: every colour comes from tokens.json, and the button carries its name. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Booking a laundry slot</title>
+<style>
+  :root { --ink: #1a1a1a; --ground: #ffffff; --muted: #6b7280; }
+  body { margin: 0; padding: 24px; font: 16px/1.5 system-ui, sans-serif; color: var(--ink); background: var(--ground); }
+  main { max-width: 640px; }
+  h1 { font-size: 28px; line-height: 1.2; margin: 0 0 12px; }
+  p { margin: 0 0 16px; }
+  .notice { color: var(--muted); }
+  .slot {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 48px; height: 48px; padding: 0;
+    border: 1px solid var(--ink); background: var(--ground); color: var(--ink); font: inherit;
+  }
+</style>
+</head>
+<body>
+<main id="top">
+  <h1>Booking a laundry slot</h1>
+  <p class="notice">A booked machine stays yours for ten minutes before the next person may take it.</p>
+  <p>The room opens with your key fob, so bring nothing but the basket.</p>
+  <button class="slot" aria-label="Book the 09:00 slot">
+    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20">
+      <path d="M10 3v14M3 10h14" stroke="currentColor" stroke-width="2" fill="none"></path>
+    </svg>
+  </button>
+</main>
+</body>
+</html>

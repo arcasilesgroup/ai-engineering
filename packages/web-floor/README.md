@@ -68,7 +68,9 @@ credentials this engine writes — so keep it out of git and never commit it.
   `channel: "chrome"` and downloads no browser, so it works on an air-gapped machine and on a
   CI image that already ships one.
 - `playwright-core` and `axe-core` as peer dependencies. In this repository both are root dev
-  dependencies; the package is not published.
+  dependencies. This package is private and never published here: the engine the generated
+  `a11y` job runs is `@arcasiles/web-quality@1.0.0`, published to npm from its own repository,
+  whose binaries are `web-quality` and `web-floor`.
 
 ## Tests
 
@@ -81,9 +83,17 @@ touch target, two undersized targets with no room between them, an inline anchor
 over a small chip, low contrast (including SVG text painted with `fill`), overlapping text, a
 layout shift, an image with no alt, a broken fragment, a link to a file that is not there, an
 HTTP 404, and a colour the token file does not define — through the package's own interface
-in a real browser, plus the two WCAG 2.5.8 exemptions a clean page relies on. Each defect page is the sound page with exactly one edit, so a passing run
-proves the defect fires and that nothing else fired with it. Not part of `bun test`: that
-suite has to pass on a machine with no Chrome.
+in a real browser, plus the two WCAG 2.5.8 exemptions a clean page relies on. Each defect page
+is the sound page with exactly one edit, so a passing run proves the defect fires and that
+nothing else fired with it.
+
+Two of those pages are committed rather than built in memory: `tests/fixtures/web-ui` holds a
+sound tree and the same tree with a raw hex and an unlabeled button, each an `index.html` beside
+a DTCG `tokens.json` and no config, measured through the command line the way the generated
+`a11y` job measures it there (`--dir <copy of the tree> --tokens tokens.json`). The raw hex fails only
+because the tree carries that tokens file: in a project with none, the job runs every other
+check and the colour check does not run. `tests/fixtures/web-ui/README.md` says how to run both
+halves by hand. Not part of `bun test`: that suite has to pass on a machine with no Chrome.
 
 ## Licence
 

@@ -21,6 +21,7 @@ import { carrierDefinition, carrierFiles, carrierPath, machineCarrier, SURFACES,
 import { installCanon } from "../src/surfaces/canon-install.ts";
 import * as uiModule from "../src/ui.ts";
 import { VERSION } from "../src/version.ts";
+import { gateOf, runFloorStep, SERVED_APP } from "./fixtures/a11y-floor-step.ts";
 import { writeFakeCommand } from "./fixtures/fake-command.ts";
 import { restoreSandboxEnv, snapshotSandboxEnv } from "./fixtures/sandbox-env.ts";
 
@@ -918,63 +919,219 @@ describe("doctor · arch", () => {
 });
 
 describe("doctor · the web floor", () => {
-  test("the opt-in is the config, and it is only green once a script can run it", async () => {
+  test("a page switches the floor on by detection, and the row names the evidence", async () => {
     const { root } = sandbox();
     let run = await doctor();
-    expect(row(run, "web floor")).toContain("✓");
-    expect(detail(run, "web floor")).toBe("no frontend yet — the floor arrives with a page");
+    expect(row(run, "web floor")).toContain("\u2713");
+    expect(detail(run, "web floor")).toBe("no page to measure — the floor arrives with a web UI");
+
+    writeFileSync(join(root, "package.json"), JSON.stringify({ dependencies: { next: "16.4.2" }, scripts: { start: "next start" } }));
+    run = await doctor();
+    expect(row(run, "web floor")).toContain("\u2713");
+    expect(detail(run, "web floor")).toBe("a page by detection (next in package.json) — the a11y CI job runs the published engine, measuring the app its `start` script serves");
 
     writeFileSync(join(root, "package.json"), JSON.stringify({ dependencies: { react: "19.0.0" } }));
     run = await doctor();
-    expect(row(run, "web floor")).toContain("▲");
-    expect(detail(run, "web floor")).toBe(
-      "a frontend project declares no web-floor.config.* — add one to opt into the floor and its CI job",
-    );
+    expect(detail(run, "web floor")).toBe("no page to measure — the floor arrives with a web UI");
 
-    writeFileSync(join(root, "web-floor.config.json"), JSON.stringify({ base: "http://127.0.0.1:4399/", routes: ["/"] }));
+    writeFileSync(join(root, "package.json"), JSON.stringify({ scripts: { start: "node server.js" } }));
     run = await doctor();
-    expect(row(run, "web floor")).toContain("▲");
-    expect(detail(run, "web floor")).toBe(
-      "web-floor.config.* exists but no a11y, web:floor or web-floor script runs it — add the script that measures the built pages",
-    );
+    expect(detail(run, "web floor")).toBe("no page to measure — the floor arrives with a web UI");
 
-    writeFileSync(join(root, "package.json"), JSON.stringify({ dependencies: { react: "19.0.0" }, scripts: { "web:floor": "web-floor" } }));
+    writeFileSync(join(root, "index.html"), "<!doctype html>\n");
     run = await doctor();
-    expect(row(run, "web floor")).toContain("✓");
-    expect(detail(run, "web floor")).toBe("opted in with web-floor.config.* and web:floor");
+    expect(detail(run, "web floor")).toBe("a page by detection (index.html) — the a11y CI job runs the published engine, measuring the app its `start` script serves");
+    rmSync(join(root, "index.html"));
+
+    writeFileSync(join(root, "package.json"), JSON.stringify({ scripts: { "web:floor": "web-floor --dir docs" } }));
+    run = await doctor();
+    expect(detail(run, "web floor")).toBe("a page by detection (web:floor in package.json) — the a11y CI job runs web:floor");
+
+    rmSync(join(root, "package.json"));
+    writeFileSync(join(root, "web-floor.config.json"), JSON.stringify({ base: "https://staging.example.com/" }));
+    run = await doctor();
+    expect(detail(run, "web floor")).toBe(
+      "a page by detection (a reachable base in web-floor.config.json) — the a11y CI job runs the published engine, measuring the routes `web-floor.config.json` declares",
+    );
   });
 
-  test("a config the engine cannot load is not an opt-in", async () => {
+  test("doctor is green exactly when the generated job has a page to measure", async () => {
+    const floorScratch: string[] = [];
+    try {
+      const { root: servedApp } = sandbox();
+      writeFileSync(join(servedApp, "package.json"), JSON.stringify({ dependencies: { next: "16.4.2" }, scripts: { start: "bun server.ts" } }));
+      for (const [path, content] of Object.entries(SERVED_APP)) writeFileSync(join(servedApp, path), content);
+      const served = runFloorStep("github-actions", servedApp, floorScratch);
+      expect(served.status, served.stderr).toBe(0);
+      expect(row(await doctor(), "web floor")).toContain("✓");
+
+      const { root: library } = sandbox();
+      writeFileSync(join(library, "package.json"), JSON.stringify({ dependencies: { next: "16.4.2" }, scripts: { build: "echo built" } }));
+      const jobs = (Bun.YAML.parse(gateOf("github-actions", library)) as { jobs: Record<string, unknown> }).jobs;
+      expect(Object.keys(jobs)).not.toContain("a11y");
+      const run = await doctor();
+      expect(row(run, "web floor")).toContain("▲");
+      expect(detail(run, "web floor")).toContain("cannot confirm the job has a page to measure");
+    } finally {
+      for (const dir of floorScratch) rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a framework template, a site's own config and a stack the job cannot measure are no page", async () => {
     const { root } = sandbox();
-    writeFileSync(join(root, "package.json"), JSON.stringify({ dependencies: { react: "19.0.0" } }));
+    mkdirSync(join(root, "src"));
+    writeFileSync(join(root, "src", "index.html"), "<!doctype html>\n");
+    expect(detail(await doctor(), "web floor")).toBe("no page to measure — the floor arrives with a web UI");
+
+    rmSync(join(root, "src"), { recursive: true });
+    writeFileSync(join(root, "hugo.toml"), "baseURL = '/'" + "\n");
+    mkdirSync(join(root, "content"));
+    expect(detail(await doctor(), "web floor")).toBe("no page to measure — the floor arrives with a web UI");
+
+    rmSync(join(root, "hugo.toml"));
+    writeFileSync(join(root, "package.json"), JSON.stringify({ dependencies: { nuxt: "4.0.0" }, scripts: { build: "nuxt build" } }));
+    expect(detail(await doctor(), "web floor")).toBe("no page to measure — the floor arrives with a web UI");
+  });
+
+  test("a page the job cannot reach is a warning that names the gap the job will report", async () => {
+    const { root } = sandbox();
+    writeFileSync(join(root, "package.json"), JSON.stringify({ dependencies: { next: "16.4.2" }, scripts: { build: "next build" } }));
+    const run = await doctor();
+    expect(row(run, "web floor")).toContain("▲");
+    expect(detail(run, "web floor")).toBe(
+      "a page by detection (next in package.json), but doctor cannot confirm the job has a page to measure: no a11y, web:floor or web-floor script, no built page git tracks in an output folder the job measures, no index.html entry page, no reachable base URL in web-floor.config.json, and no start script it can serve — a start script counts only alongside a framework or a page. Declare the script that measures the pages, or the start script that serves them",
+    );
+
+    writeFileSync(join(root, "web-floor.config.json"), JSON.stringify({ storageState: ".auth/state.json" }));
+    expect(detail(await doctor(), "web floor")).toContain("cannot confirm the job has a page to measure");
+
+    writeFileSync(join(root, "web-floor.config.json"), JSON.stringify({ base: "http://127.0.0.1:4399/" }));
+    expect(detail(await doctor(), "web floor")).toContain("cannot confirm the job has a page to measure");
+
+    writeFileSync(join(root, "web-floor.config.json"), JSON.stringify({ base: "https://staging.example.com/" }));
+    expect(detail(await doctor(), "web floor")).toBe(
+      "a page by detection (next in package.json) — the a11y CI job runs the published engine, measuring the routes `web-floor.config.json` declares",
+    );
+  });
+
+  test("a site generator whose own build writes the pages is a page doctor can confirm", async () => {
+    const { root } = sandbox();
+    writeFileSync(join(root, "package.json"), JSON.stringify({ devDependencies: { astro: "5.0.0" }, scripts: { build: "astro build" } }));
+    const run = await doctor();
+    expect(row(run, "web floor")).toContain("\u2713");
+    expect(detail(run, "web floor")).toBe("a page by detection (astro in package.json) — the a11y CI job runs the published engine, measuring the pages its build writes where the job looks");
+
+    writeFileSync(join(root, "package.json"), JSON.stringify({ devDependencies: { astro: "5.0.0" }, scripts: { preview: "astro preview" } }));
+    expect(detail(await doctor(), "web floor")).toBe(
+      "a page by detection (astro in package.json), but doctor cannot confirm the job has a page to measure: no a11y, web:floor or web-floor script, no built page git tracks in an output folder the job measures, no index.html entry page, no reachable base URL in web-floor.config.json, and no start script it can serve — a start script counts only alongside a framework or a page. Declare the script that measures the pages, or the start script that serves them",
+    );
+  });
+
+  test("a base set in a module config is a warning, because doctor never runs project code", async () => {
+    const { root } = sandbox();
+    writeFileSync(join(root, "package.json"), JSON.stringify({ dependencies: { next: "16.4.2" }, scripts: { build: "next build" } }));
+    for (const name of ["web-floor.config.ts", "web-floor.config.js", "web-floor.config.mjs"]) {
+      writeFileSync(join(root, name), 'export default { base: "https://staging.example.com/" };\n');
+      const run = await doctor();
+      expect(row(run, "web floor")).toContain("▲");
+      expect(detail(run, "web floor")).toBe(
+        "a page by detection (next in package.json), but doctor cannot confirm the job has a page to measure: a module config it does not run may set a base, and there is no a11y, web:floor or web-floor script, no built page git tracks in an output folder the job measures, no index.html entry page, and no start script it can serve — a start script counts only alongside a framework or a page",
+      );
+      rmSync(join(root, name));
+    }
+
+    rmSync(join(root, "package.json"));
+    writeFileSync(join(root, "web-floor.config.ts"), 'export default { base: "https://staging.example.com/" };\n');
+    const alone = await doctor();
+    expect(row(alone, "web floor")).toContain("▲");
+    expect(detail(alone, "web floor")).toBe(
+      "a page by detection (web-floor.config.ts), but doctor cannot confirm the job has a page to measure: a module config it does not run may set a base, and there is no a11y, web:floor or web-floor script, no built page git tracks in an output folder the job measures, no index.html entry page, and no start script it can serve — a start script counts only alongside a framework or a page",
+    );
+  });
+
+  test("an app's public folder is its static assets, not a built site", async () => {
+    const { root } = sandbox();
+    gitInit(root);
+    mkdirSync(join(root, "public"));
+    writeFileSync(join(root, "public", "404.html"), "<!doctype html>\n");
+    writeFileSync(join(root, "package.json"), JSON.stringify({ scripts: { build: "esbuild app/javascript/application.js --bundle" } }));
+    spawnSync("git", ["-C", root, "add", "-A"], { encoding: "utf8" });
+    expect(detail(await doctor(), "web floor")).toBe("no page to measure — the floor arrives with a web UI");
+
+    writeFileSync(join(root, "package.json"), JSON.stringify({ scripts: { test: "node test.js" } }));
+    expect(detail(await doctor(), "web floor")).toBe("no page to measure — the floor arrives with a web UI");
+
+    rmSync(join(root, "package.json"));
+    expect(detail(await doctor(), "web floor")).toBe("a page by detection (public/404.html) — the a11y CI job runs the published engine, measuring the built pages git tracks");
+  });
+
+  test("an index.html at the root is the page, and the project's own script runs the floor", async () => {
+    const { root } = sandbox();
+    writeFileSync(join(root, "index.html"), "<!doctype html>\n");
+    let run = await doctor();
+    expect(detail(run, "web floor")).toBe("a page by detection (index.html) — the a11y CI job runs the published engine, measuring the root `index.html`");
+
+    writeFileSync(join(root, "package.json"), JSON.stringify({ scripts: { "web:floor": "web-floor --dir ." } }));
+    run = await doctor();
+    expect(detail(run, "web floor")).toBe("a page by detection (index.html) — the a11y CI job runs web:floor");
+  });
+
+  test("a floor config overrides the engine and takes nothing away", async () => {
+    const { root } = sandbox();
+    writeFileSync(join(root, "web-floor.config.json"), JSON.stringify({ base: "http://127.0.0.1:4399/", routes: ["/"] }));
+    let run = await doctor();
+    expect(row(run, "web floor")).toContain("\u25b2");
+    expect(detail(run, "web floor")).toContain("declares a floor, but nothing here gives the job a page to open");
+
+    writeFileSync(join(root, "package.json"), JSON.stringify({ scripts: { start: "node server.js" } }));
+    run = await doctor();
+    expect(row(run, "web floor")).toContain("\u25b2");
+    expect(detail(run, "web floor")).not.toContain("start");
+    rmSync(join(root, "package.json"));
+
+    writeFileSync(join(root, "package.json"), JSON.stringify({ dependencies: { next: "16.4.2" }, scripts: { "web:floor": "web-floor" } }));
+    run = await doctor();
+    expect(row(run, "web floor")).toContain("\u2713");
+    expect(detail(run, "web floor")).toBe(
+      "a page by detection (next in package.json) — the a11y CI job runs web:floor, with web-floor.config.* as the override",
+    );
+  });
+
+  test("a config the engine cannot load is not an override either", async () => {
+    const { root } = sandbox();
+    writeFileSync(join(root, "package.json"), JSON.stringify({ dependencies: { next: "16.4.2" }, scripts: { start: "next start" } }));
     writeFileSync(join(root, "web-floor.config.json.example"), "{}");
     const run = await doctor();
-    expect(row(run, "web floor")).toContain("▲");
-    expect(detail(run, "web floor")).toContain("declares no web-floor.config.*");
+    expect(row(run, "web floor")).toContain("\u2713");
+    expect(detail(run, "web floor")).not.toContain("override");
   });
 
-  test("a generic config only names a site when the site's own folder sits beside it", async () => {
+  test("a site's own config selects nothing, and only a built site git tracks is measured", async () => {
     const { root } = sandbox();
-    writeFileSync(join(root, "config.toml"), "baseURL = '/'" + "\n");
-    expect(detail(await doctor(), "web floor")).toBe("no frontend yet — the floor arrives with a page");
+    gitInit(root);
+    for (const [config, content] of [
+      ["hugo.toml", "baseURL = '/'" + "\n"],
+      ["_config.yml", "title: site" + "\n"],
+      ["config.toml", "baseURL = '/'" + "\n"],
+    ] as const) {
+      mkdirSync(join(root, "content"), { recursive: true });
+      writeFileSync(join(root, config), content);
+      expect(detail(await doctor(), "web floor"), config).toBe("no page to measure — the floor arrives with a web UI");
+      rmSync(join(root, config));
+    }
+    rmSync(join(root, "content"), { recursive: true });
 
-    mkdirSync(join(root, "content"));
-    const run = await doctor();
-    expect(row(run, "web floor")).toContain("▲");
-    expect(detail(run, "web floor")).toContain("web-floor.config.*");
+    mkdirSync(join(root, "_site", "about"), { recursive: true });
+    writeFileSync(join(root, "_site", "about", "index.html"), "<!doctype html>\n");
+    expect(detail(await doctor(), "web floor")).toBe("no page to measure — the floor arrives with a web UI");
+
+    spawnSync("git", ["-C", root, "add", "_site"], { encoding: "utf8" });
+    expect(detail(await doctor(), "web floor")).toBe("a page by detection (_site/about/index.html) — the a11y CI job runs the published engine, measuring the built pages git tracks");
   });
 
-  test("a config only a static site uses is the hint on its own", async () => {
+  test("a storage state tracked by git warns whatever selects the job", async () => {
     const { root } = sandbox();
-    writeFileSync(join(root, "hugo.toml"), "baseURL = '/'" + "\n");
-    const run = await doctor();
-    expect(row(run, "web floor")).toContain("▲");
-    expect(detail(run, "web floor")).toContain("web-floor.config.*");
-  });
-
-  test("a storage state tracked by git warns, and an untracked one does not", async () => {
-    const { root } = sandbox();
-    writeFileSync(join(root, "package.json"), JSON.stringify({ scripts: { "web:floor": "web-floor" } }));
+    writeFileSync(join(root, "package.json"), JSON.stringify({ dependencies: { next: "16.4.2" }, scripts: { "web:floor": "web-floor" } }));
     writeFileSync(
       join(root, "web-floor.config.json"),
       JSON.stringify({ base: "http://127.0.0.1:4399/", routes: ["/"], storageState: ".auth/state.json" }),
@@ -985,11 +1142,17 @@ describe("doctor · the web floor", () => {
     gitInit(root);
 
     let run = await doctor();
-    expect(row(run, "web floor")).toContain("✓");
-    expect(detail(run, "web floor")).toBe("opted in with web-floor.config.* and web:floor");
+    expect(row(run, "web floor")).toContain("\u2713");
+    expect(detail(run, "web floor")).toContain("web-floor.config.* as the override");
 
     spawnSync("git", ["-C", root, "add", "-f", ".auth/state.json"], { encoding: "utf8" });
     commit(root, "track the session cookies by mistake");
+    run = await doctor();
+    expect(row(run, "web floor")).toContain("\u25b2");
+    expect(detail(run, "web floor")).toContain("tracked by git");
+    expect(detail(run, "web floor")).toContain(".auth/state.json");
+
+    writeFileSync(join(root, "package.json"), JSON.stringify({ scripts: { "web:floor": "web-floor" } }));
     run = await doctor();
     expect(row(run, "web floor")).toContain("▲");
     expect(detail(run, "web floor")).toContain("tracked by git");
@@ -999,7 +1162,7 @@ describe("doctor · the web floor", () => {
   test("a repository that renders nothing is held to nothing", async () => {
     const { root } = sandbox();
     writeFileSync(join(root, "package.json"), JSON.stringify({ dependencies: { express: "4.21.2" }, scripts: { test: "node test.js" } }));
-    expect(detail(await doctor(), "web floor")).toBe("no frontend yet — the floor arrives with a page");
+    expect(detail(await doctor(), "web floor")).toBe("no page to measure — the floor arrives with a web UI");
   });
 });
 

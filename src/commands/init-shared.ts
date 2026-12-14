@@ -10,6 +10,7 @@ import { embeddedTemplate } from "../embed.ts";
 import { SURFACES, surfaceCanGovern, repoCarrier, carrierFiles, type Surface } from "../surfaces/adapters.ts";
 import { CI_PROVIDERS, type CiProvider } from "../env.ts";
 import { FLOOR_HOOKS } from "../floor/hooks.ts";
+import { isolatedGit } from "../git/run.ts";
 
 export function repoTemplateRoot(): string {
   // src/commands → repo root is three up.
@@ -105,65 +106,197 @@ function manifestOf(root: string): Record<string, unknown> {
   }
 }
 
-/** The packages that put a page in a browser: UI frameworks and static-site generators. */
-const FRONTEND_PACKAGES = new Set([
-  "@11ty/eleventy",
-  "@angular/core",
-  "@builder.io/qwik",
-  "@docusaurus/core",
-  "@remix-run/react",
-  "@sveltejs/kit",
-  "astro",
-  "gatsby",
-  "lit",
-  "next",
-  "nuxt",
-  "preact",
-  "react",
-  "react-dom",
-  "solid-js",
-  "svelte",
-  "vitepress",
-  "vue",
-]);
+/** Site frameworks whose build writes static pages into one of the output folders the a11y job
+ *  measures. */
+const STATIC_SITE_GENERATORS = new Set(["@11ty/eleventy", "@angular/core", "@docusaurus/core", "astro"]);
 
-/** A static site's own config, by names only a site uses: Hugo's modern ones and Jekyll's. */
-const STATIC_SITE_FILES = new Set(["hugo.toml", "hugo.yaml", "hugo.json", "_config.yml"]);
+/** Site frameworks the a11y job measures through the app's own `start` script: the ones whose
+ *  presets ship one that serves the app on the `PORT` it is given. */
+const SERVER_FRAMEWORKS = new Set(["@remix-run/react", "gatsby", "next"]);
 
-/** A config name a service also uses: it only names a site when the site's folders sit beside it. */
-const GENERIC_SITE_CONFIGS = new Set(["config.toml", "config.yaml", "config.json"]);
-const SITE_DIRECTORIES = new Set(["content", "_posts", "layouts", "_includes"]);
+/** An `index.html` at the root of the tree is the site itself. A folder a framework reads its
+ *  document template from (`src`, `static`, `app`) is not: copying it measures a page whose
+ *  assets and bundle never load. */
+const ENTRY_PAGES = ["index.html"];
 
-/** A project that publishes pages: a rendering stack in its manifest, or a static site's own
- *  config. A hint for doctor only; the CI gate is selected by `hasWebFloorConfig` alone. */
-export function looksLikeFrontend(root: string = repoTemplateRoot()): boolean {
+/** The folders a build leaves its pages in, in the order the a11y job looks through them. */
+const BUILD_OUTPUT_FOLDERS = ["dist", "build", "out", "public", "_site"];
+
+/** The output folders for this tree. `public` holds the static assets of an app, which its own
+ *  build or start script puts there (Next's verification pages, Rails' error pages), so it is
+ *  build output only for a site with no manifest at all, the way Hugo builds into it. */
+function buildOutputFoldersOf(root: string): string[] {
+  return existsSync(join(root, "package.json")) ? BUILD_OUTPUT_FOLDERS.filter((folder) => folder !== "public") : BUILD_OUTPUT_FOLDERS;
+}
+
+/** The packages this tree's manifest declares, in both dependency fields. */
+function declaredDependencies(root: string): string[] {
   const manifest = manifestOf(root);
-  const declared = ["dependencies", "devDependencies"].flatMap((field) => Object.keys(objectAt(manifest[field])));
-  if (declared.some((name) => FRONTEND_PACKAGES.has(name))) return true;
+  return ["dependencies", "devDependencies"].flatMap((field) => Object.keys(objectAt(manifest[field])));
+}
+
+/** The site frameworks among the packages this tree declares. A UI library (react, vue, svelte,
+ *  lit…) or a bundler (vite) is no evidence on its own — CLIs, component libraries and
+ *  library-mode builds carry them too — so those trees are detected by the entry page or the
+ *  built page they really have. */
+function siteFrameworksOf(declared: readonly string[]): string[] {
+  return declared.filter((name) => STATIC_SITE_GENERATORS.has(name) || SERVER_FRAMEWORKS.has(name));
+}
+
+/** Bundlers that compile a root `index.html` into build output: that entry is their source, not
+ *  the page the job measures. */
+const BUNDLERS = new Set(["vite"]);
+
+/** The entry page this tree keeps, or null. */
+export function entryPage(root: string = repoTemplateRoot()): string | null {
+  return ENTRY_PAGES.find((path) => existsSync(join(root, path))) ?? null;
+}
+
+/** The first `.html` git tracks in one of the output folders, or null. Output a local build
+ *  left behind and git ignores decides nothing, so one commit gets the same gate everywhere. */
+export function builtPage(root: string = repoTemplateRoot()): string | null {
+  const folders = buildOutputFoldersOf(root);
+  const listed = isolatedGit(root, ["ls-files", "-z", "--", ...folders]);
+  if (listed.status !== 0) return null;
+  const pages = listed.stdout.split("\0").filter((path) => path.endsWith(".html"));
+  for (const folder of folders) {
+    const page = pages.find((path) => path.startsWith(`${folder}/`));
+    if (page !== undefined) return page;
+  }
+  return null;
+}
+
+/** The scripts a project declares to measure its own pages, in the gate's order. */
+const WEB_FLOOR_SCRIPTS = ["a11y", "web:floor", "web-floor"];
+
+/** The hosts that name the runner itself: a server there exists only once the job starts it. */
+const LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]", "0.0.0.0"];
+
+/** The floor config the engine loads first, and the modules it imports after it. Doctor can
+ *  read the JSON and cannot read a module without running it. */
+const JSON_FLOOR_CONFIG = "web-floor.config.json";
+const FLOOR_CONFIG_NAMES = [JSON_FLOOR_CONFIG, "web-floor.config.js", "web-floor.config.mjs", "web-floor.config.ts"];
+
+/** The floor config module the engine loads, when the tree has no JSON config it reads first. */
+function moduleFloorConfig(root: string): string | null {
+  if (existsSync(join(root, JSON_FLOOR_CONFIG))) return null;
+  return FLOOR_CONFIG_NAMES.slice(1).find((name) => existsSync(join(root, name))) ?? null;
+}
+
+/** A project's JSON floor config, or null. A module config is only known by running it, which
+ *  doctor never does. */
+function jsonFloorConfig(root: string): Record<string, unknown> | null {
   try {
-    const entries = readdirSync(root, { withFileTypes: true });
-    if (entries.some((entry) => STATIC_SITE_FILES.has(entry.name))) return true;
-    const hasSiteFolder = entries.some((entry) => entry.isDirectory() && SITE_DIRECTORIES.has(entry.name));
-    return hasSiteFolder && entries.some((entry) => GENERIC_SITE_CONFIGS.has(entry.name));
+    const parsed = JSON.parse(readFileSync(join(root, JSON_FLOOR_CONFIG), "utf8")) as unknown;
+    return typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The storage state the JSON floor config names, or null. */
+export function declaredStorageState(root: string): string | null {
+  const value = jsonFloorConfig(root)?.["storageState"];
+  return typeof value === "string" && value !== "" ? value : null;
+}
+
+/** Whether the JSON floor config hands the engine routes on a server the runner can reach
+ *  without starting one. */
+function jsonDeclaresReachableBase(root: string): boolean {
+  const base = jsonFloorConfig(root)?.["base"];
+  if (typeof base !== "string") return false;
+  try {
+    return !LOCAL_HOSTS.includes(new URL(base).hostname);
   } catch {
     return false;
   }
 }
 
-/** The names the engine loads (packages/web-floor/src/config.ts), and nothing else: an
- *  example file or an extension it cannot import is not an opt-in. */
-const FLOOR_CONFIG_NAMES = new Set([
-  "web-floor.config.json",
-  "web-floor.config.js",
-  "web-floor.config.mjs",
-  "web-floor.config.ts",
-]);
+/** What the generated job finds in this tree, read once: the evidence that a person can check,
+ *  the script the job runs, the config doctor cannot read, whether the job has a page to open,
+ *  and what it measures. `hasWebUi` writes the job from it and doctor reports from it, so the
+ *  two cannot disagree about a tree. */
+type WebFloorStanding = {
+  /** The fact that proves this tree has a page, or null when it proves none. */
+  readonly evidence: string | null;
+  /** The script the project declares for the job, or null when it runs the published engine. */
+  readonly floorScript: string | null;
+  /** A floor config the job loads by running it, which doctor never reads, or null. */
+  readonly moduleConfig: string | null;
+  /** Whether the job a detected tree gets has a page it can open. */
+  readonly canOpen: boolean;
+  /** What the job measures, as doctor names it, or null when doctor cannot say. */
+  readonly source: string | null;
+  /** A `web-floor.config.json` base the runner can reach: the job measures what it names. */
+  readonly configBase: boolean;
+};
 
-/** The explicit opt-in: the file that declares the base URL, the routes and the widths the
- *  floor measures. */
+/** A site generator whose own `build` script writes the pages into a folder the job searches. */
+function generatorBuildsPages(framework: string | undefined, scripts: readonly string[]): boolean {
+  return framework !== undefined && STATIC_SITE_GENERATORS.has(framework) && scripts.includes("build");
+}
+
+/** The source the job measures, in the order the generated step decides it: a config base the
+ *  runner can reach, the app the `start` script serves, the pages the build leaves where the job
+ *  looks, then the root `index.html` of a plain static site. */
+export function webFloorStanding(root: string = repoTemplateRoot()): WebFloorStanding {
+  const declared = declaredDependencies(root);
+  const framework = siteFrameworksOf(declared)[0];
+  const scripts = declaredScripts(root);
+  const floorScript = scripts.find((name) => WEB_FLOOR_SCRIPTS.includes(name)) ?? null;
+  const moduleConfig = moduleFloorConfig(root);
+  const configBase = jsonDeclaresReachableBase(root);
+  const page = entryPage(root);
+  const built = builtPage(root);
+  const hasFramework = framework !== undefined;
+  const hasStart = scripts.includes("start");
+  const hasBuild = scripts.includes("build");
+  const hasUi = hasFramework || page !== null || built !== null;
+  const serves = hasStart && hasUi;
+  const entryIsSite = page !== null && !hasFramework && !declared.some((name) => BUNDLERS.has(name));
+  const buildWritesPages = generatorBuildsPages(framework, scripts) || (page !== null && hasBuild && !hasFramework);
+  const evidence =
+    hasFramework
+      ? `${framework} in package.json`
+      : built !== null
+        ? built
+        : page !== null
+          ? page
+          : floorScript !== null
+            ? `${floorScript} in package.json`
+            : configBase
+              ? "a reachable base in web-floor.config.json"
+              : moduleConfig;
+  const canOpen =
+    floorScript !== null || configBase || serves || (!hasStart && (built !== null || buildWritesPages || entryIsSite));
+  const source =
+    !canOpen || floorScript !== null
+      ? null
+      : configBase
+        ? "the routes `web-floor.config.json` declares"
+        : serves
+          ? "the app its `start` script serves"
+          : buildWritesPages
+            ? "the pages its build writes where the job looks"
+            : built !== null
+              ? "the built pages git tracks"
+              : "the root `index.html`";
+  return { evidence, floorScript, moduleConfig, canOpen, source, configBase };
+}
+
+/** Whether the generated job is worth writing: it has a page it can open, or a floor config
+ *  module the engine might read one from. */
+export function hasWebUi(root: string = repoTemplateRoot()): boolean {
+  const { canOpen, moduleConfig } = webFloorStanding(root);
+  return canOpen || moduleConfig !== null;
+}
+
+/** The optional override: a floor config declares the base URL, the routes and the widths the
+ *  floor measures, and the engine reads it on its own. It selects nothing any more — a project
+ *  without one is still measured — so no repository has to write a file to be governed. */
 export function hasWebFloorConfig(root: string = repoTemplateRoot()): boolean {
   try {
-    return readdirSync(root).some((name) => FLOOR_CONFIG_NAMES.has(name));
+    return readdirSync(root).some((name) => FLOOR_CONFIG_NAMES.includes(name));
   } catch {
     return false;
   }
@@ -332,15 +465,15 @@ const STEP_INDENT = "          ";
 const SWIFTPM_STEP_LINE = { build: `${STEP_INDENT}swift build\n`, test: `${STEP_INDENT}swift test\n` };
 
 /** A section the project's own facts select: the macOS Swift job only a Swift tree builds
- *  (with XcodeGen only where `project.yml` generates the project), the a11y job only a
- *  project that opted in with a floor config. Every other project's gate stays
- *  byte-for-byte what it always was. */
+ *  (with XcodeGen only where `project.yml` generates the project), the a11y job every tree
+ *  that renders a page (`hasWebUi`). Detection decides, so a web project gets the
+ *  job with no file to write; every other project's gate stays byte-for-byte what it was. */
 function ciGate(templateName: string, root: string): string {
   const swift = swiftBuildOf(root);
   const optionalSections = [
     { name: "swift", isWanted: swift !== undefined },
     { name: "xcodegen", isWanted: swift?.isXcodeGen === true },
-    { name: "a11y", isWanted: hasWebFloorConfig(root) },
+    { name: "a11y", isWanted: hasWebUi(root) },
   ];
   const gate = optionalSections.reduce(
     (text, section) => generatedSection(text, section.name, section.isWanted),
