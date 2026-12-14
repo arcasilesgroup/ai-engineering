@@ -108,15 +108,11 @@ function parsePositiveInteger(text: string | undefined, label: string): number {
   return Number.parseInt(text, 10);
 }
 
-function toCliPath(file: string): string {
-  return process.platform === "win32" ? file.replaceAll("/", "\\") : file;
-}
-
 function main(args: string[]): number {
   try {
     const shardNumber = parsePositiveInteger(args[0], "shard");
     const shardCount = args[1] === undefined ? SHARD_COUNT : parsePositiveInteger(args[1], "shard count");
-    for (const file of shardTestFiles(shardNumber, shardCount)) console.log(toCliPath(file));
+    for (const file of shardTestFiles(shardNumber, shardCount)) console.log(`./${file}`);
     return 0;
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));

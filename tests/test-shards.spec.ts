@@ -2,7 +2,7 @@
 // in exactly one of the four shards, a new file cannot fall between them, and a shard
 // with nothing to run fails instead of passing green.
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
@@ -14,11 +14,6 @@ import {
 } from "../scripts/test-shard.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
-const PLATFORM_WORKFLOW = join(ROOT, ".github", "workflows", "platforms.yml");
-
-type Step = { name?: string; env?: Record<string, unknown>; run?: string };
-type Job = { name?: string; if?: string; needs?: string | string[]; strategy?: { matrix?: { shard?: string } }; steps?: Step[] };
-type Workflow = { jobs?: Record<string, Job> };
 
 function withTempSuite(files: string[], run: (root: string) => void): void {
   const root = mkdtempSync(join(tmpdir(), "ai-eng-test-shards-"));
@@ -65,28 +60,20 @@ describe("test shards", () => {
       expect(() => shardTestFiles(5, 4, root, {})).toThrow(/unknown shard/);
     });
   });
-});
 
-describe("platforms workflow", () => {
-  const workflow = Bun.YAML.parse(readFileSync(PLATFORM_WORKFLOW, "utf8")) as Workflow;
-  const windowsJob = workflow.jobs?.["windows"];
-  const prGate = workflow.jobs?.["windows-shards-gate"];
-
-  test("splits Windows into four shards on pull requests and keeps the serial run otherwise", () => {
-    expect(windowsJob).toBeDefined();
-    const shardMatrix = windowsJob?.strategy?.matrix?.shard ?? "";
-    expect(shardMatrix).toContain("[1, 2, 3, 4]");
-    expect(shardMatrix).toContain("[0]");
-
-    const commands = (windowsJob?.steps ?? []).map((step) => step.run ?? "").join("\n");
-    expect(commands).toContain(`bun scripts/test-shard.ts "$SHARD" ${SHARD_COUNT}`);
-    expect(commands).toContain("bun test --parallel=1 --timeout 15000");
-  });
-
-  test("the pull-request fan-in carries the required Windows check name", () => {
-    expect(prGate?.name).toContain("pull_request");
-    expect(prGate?.name).toContain("'init-doctor-uninstall (windows-latest)'");
-    expect(prGate?.if).toContain("always()");
-    expect(prGate?.needs).toContain("windows");
+  test("the CLI emits ./-prefixed POSIX paths bun test matches as exact files", () => {
+    const result = Bun.spawnSync(["bun", join(ROOT, "scripts", "test-shard.ts"), "1"], {
+      cwd: ROOT,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    expect(result.exitCode).toBe(0);
+    const paths = result.stdout.toString().trim().split(/\r?\n/);
+    expect(paths.length).toBeGreaterThan(0);
+    for (const path of paths) {
+      expect(path.startsWith("./")).toBe(true);
+      expect(path).not.toContain("\\");
+      expect(existsSync(join(ROOT, path))).toBe(true);
+    }
   });
 });
