@@ -113,6 +113,26 @@ export function isGoverned(root: string | null = repoRoot()): boolean {
   return "surfaces" in declaration(root);
 }
 
+/** The governed repositories strictly above `root`, nearest first: each is a repository
+ *  (a `.git`) that declares itself. */
+export function governedAncestors(root: string): string[] {
+  const ancestors: string[] = [];
+  let dir = resolve(root, "..");
+  for (;;) {
+    if (existsSync(join(dir, ".git")) && isGoverned(dir)) ancestors.push(dir);
+    const parent = resolve(dir, "..");
+    if (parent === dir) return ancestors;
+    dir = parent;
+  }
+}
+
+/** Every governed root around a call, innermost first: the chosen root plus each governed
+ *  repository above it. The chain holds all of them: a nested root may tighten what an
+ *  ancestor enforces, never relax it. */
+export function governedRoots(root: string): string[] {
+  return [root, ...governedAncestors(root)];
+}
+
 /** The base every machine-side path hangs off — the canon mirrors, the carriers, the git
  *  template: AI_ENG_HOME when a test set it, otherwise the real physical home. A test
  *  install must never rewrite the REAL ~/.claude, ~/.omp, ~/.pi or ~/.config. */
@@ -267,4 +287,20 @@ export function loadLocalRules(root?: string | null): LocalRuleConfig[] {
   } catch {
     return [];
   }
+}
+
+/** The local rules of every governed root around a call, inner first, duplicates dropped:
+ *  a nested root's rules add to its ancestors', never replace them. */
+export function loadChainLocalRules(roots: string[]): LocalRuleConfig[] {
+  const seen = new Set<string>();
+  const out: LocalRuleConfig[] = [];
+  for (const root of roots) {
+    for (const rule of loadLocalRules(root)) {
+      const key = `${rule.id}\u0000${rule.pattern}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(rule);
+    }
+  }
+  return out;
 }

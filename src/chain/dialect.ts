@@ -109,6 +109,27 @@ export function review(guard: string, message: string, dialect: Dialect = "claud
 
 export type Override = { name: string; reason: string; until?: string };
 
+export type RootOverrides = { root: string; entries: Override[] };
+
+/** Every governed root's `[[guard.off]]` entries, innermost first, read once per call. */
+export function readRootOverrides(roots: string[]): RootOverrides[] {
+  return roots.map((root) => ({ root, entries: readOverrides(root) }));
+}
+
+/** The exception that excuses `guard` for the whole chain, or null: a guard is excused
+ *  only when EVERY governed root around the call holds an active exception for it. A
+ *  nested root may tighten what its ancestors enforce, never relax it. */
+export function chainOverrideActive(roots: RootOverrides[], guard: string, now: number = Date.now()): Override | null {
+  if (roots.length === 0) return null;
+  let chosen: Override | null = null;
+  for (const { entries } of roots) {
+    const entry = overrideActive(entries, guard, now);
+    if (entry === null) return null;
+    chosen ??= entry;
+  }
+  return chosen;
+}
+
 /** The exception key of every guard that can deny: the guard's own name. `wrap` rewrites
  *  and never denies, and the git floor is no guard an override reaches. A key outside this
  *  list, a wildcard included, excuses nothing. */

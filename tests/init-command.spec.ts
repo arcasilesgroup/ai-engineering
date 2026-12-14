@@ -31,6 +31,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { initMain } from "../src/commands/init.ts";
+import { runChain } from "../src/chain/mod.ts";
 import { repoRoot } from "../src/env.ts";
 import {
   contractEntries,
@@ -575,6 +576,25 @@ describe("init · initMain, phase 1 and phase 2", () => {
     expect(repoRoot(app)).toBe(cwd);
     expect(existsSync(join(machine, "skills"))).toBe(true);
     expect(readFileSync(join(app, ".ai-engineering", "config.toml"), "utf8")).toBe(declarationBytes);
+  });
+
+  test("--yes in an undeclared subfolder creates a root that still answers to the host's stricter policy", async () => {
+    const { cwd } = sandboxed();
+    mkdirSync(join(cwd, ".git"), { recursive: true });
+    mkdirSync(join(cwd, ".ai-engineering"), { recursive: true });
+    writeFileSync(join(cwd, ".ai-engineering", "config.toml"), `[surfaces]\nenabled = ["claude-code"]\n[guards]\npolicy_mode = "4444"\n\n[[guards.local_rules]]\nid = "no-deploy"\nname = "no deploy"\nenabled = true\nscope = "all_text"\nmatch = "contains"\npattern = "forbidden-deploy"\naction = "block"\nrisk = 0.9\n`);
+    const fresh = join(cwd, "packages", "fresh");
+    mkdirSync(fresh, { recursive: true });
+    process.chdir(fresh);
+
+    expect(await initMain({ yes: true })).toBe(0);
+    expect(existsSync(join(fresh, ".ai-engineering", "config.toml"))).toBe(true);
+    expect(existsSync(join(fresh, ".git"))).toBe(true);
+
+    const judged = (command: string) =>
+      runChain({ tool_name: "Bash", tool_input: { command }, cwd: fresh, session_id: "init-subfolder-test" }, "PreToolUse", { surface: "claude-code", inProcess: true }).action;
+    expect(judged("rm -rf /opt/foo")).toBe("deny");
+    expect(judged("echo forbidden-deploy")).toBe("deny");
   });
 
   test("--yes --surface on a governed repo makes those hosts the declared set, with no question", async () => {

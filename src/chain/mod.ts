@@ -7,11 +7,11 @@
 import { mkdirSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
-import { repoRoot, isGoverned, adoptSession, sessionId, receiptsDir, loadLocalRules, home } from "../env.ts";
+import { repoRoot, isGoverned, governedRoots, adoptSession, sessionId, receiptsDir, loadChainLocalRules, home } from "../env.ts";
 import { normalise, deduplicable, fingerprint, loopExact } from "../payload.ts";
 import { readNoFollowFile, writeNoFollowFile } from "../shared-project-fs.ts";
 import type { Payload } from "../payload.ts";
-import { deny, allow, allowRewrite, review, readOverrides, overrideActive, overrideProblem, type Dialect, type Override } from "./dialect.ts";
+import { deny, allow, allowRewrite, review, readRootOverrides, chainOverrideActive, overrideActive, overrideProblem, type Dialect, type Override, type RootOverrides } from "./dialect.ts";
 import { runNoVerify } from "../guards/no-verify.ts";
 import type { GuardResult } from "../guards/result.ts";
 import { runNoStash } from "../guards/no-stash.ts";
@@ -35,8 +35,13 @@ type GuardOutcome = { deny: true; reason: string; rewriteTo?: string; crashed?: 
 
 export type ChainContext = {
   repoRoot: string | null;
-  /** Every `[[guard.off]]` entry; `overrideActive` decides which one excuses a guard. */
-  overrides: Override[];
+  /** The governed roots around the call, innermost first: the chosen root and each governed
+   *  repository above it. Every root's guards, policy, local rules and overrides hold, so a
+   *  nested root may tighten what its ancestor enforces, never relax it. */
+  roots: string[];
+  /** Every `[[guard.off]]` entry of every root; `chainOverrideActive` decides which one
+   *  excuses a guard. */
+  overrides: RootOverrides[];
 };
 
 /** event -> [(guard, tool matcher)]. Adding an entry point means adding a row here,
@@ -185,6 +190,7 @@ export function runChain(rawPayload: Record<string, unknown>, event: string, opt
   // This is the one fail-open in the system, and it is bounded to one question,
   // asked in one place. Everything below assumes a repo that asked for policy.
   if (root === null || !isGoverned(root)) return { action: "allow", guards: [], receiptId: null };
+  const roots = governedRoots(root);
   if (rawPayload === null || Array.isArray(rawPayload) || typeof rawPayload !== "object") {
     return denyOutcome("chain", UNREADABLE_PAYLOAD, [], event, options, started, root, "unknown");
   }
@@ -217,10 +223,10 @@ export function runChain(rawPayload: Record<string, unknown>, event: string, opt
       "unknown",
     );
   }
-  // Phase 1: attach declarative local rules from config.toml to the payload.
+  // Phase 1: attach declarative local rules from every governed root to the payload.
   // The injection guard reads payload.localRules and evaluates them before
   // falling through to the built-in IOC catalogue.
-  const localRules = loadLocalRules(root);
+  const localRules = loadChainLocalRules(roots);
   if (localRules.length > 0) {
     (payload as Record<string, unknown>)["localRules"] = localRules;
   }
@@ -233,7 +239,11 @@ export function runChain(rawPayload: Record<string, unknown>, event: string, opt
     return denyOutcome("chain", UNREADABLE_PAYLOAD, [], event, options, started, root, "unknown");
   }
 
-  const ctx: ChainContext = { repoRoot: root, overrides: options.ignoreOverrides === true ? [] : readOverrides(root) };
+  const ctx: ChainContext = {
+    repoRoot: root,
+    roots,
+    overrides: options.ignoreOverrides === true ? [] : readRootOverrides(roots),
+  };
 
   // Same call, same answer: no guard decides the same call twice. The file sits
   // beside the loop window, under the machine home and outside the repo: a checkout
@@ -336,13 +346,14 @@ export function judgeWrappedCommand(command: string, cwd: string): string | null
   // The chain only rewrites inside a governed repo, so a wrap anywhere else was not ours:
   // run from outside, it would be a way to reach the governed repo with nothing judging.
   if (root === null || !isGoverned(root)) return "ai-eng wrap only runs inside the governed repository that rewrote the command";
+  const roots = governedRoots(root);
   const payload = normalise({ tool_name: "Bash", tool_input: { command }, cwd });
   payload._event = "PreToolUse";
-  const localRules = loadLocalRules(root);
+  const localRules = loadChainLocalRules(roots);
   if (localRules.length > 0) (payload as Record<string, unknown>)["localRules"] = localRules;
   // The same exceptions as the call that was rewritten: without them, a command an
   // override let through would be refused again by its own wrapper.
-  const ctx: ChainContext = { repoRoot: root, overrides: readOverrides(root) };
+  const ctx: ChainContext = { repoRoot: root, roots, overrides: readRootOverrides(roots) };
   for (const name of ["self-protect", "no-verify", "no-stash", "policy", "injection", "checkpoint"] as const) {
     const outcome = dispatchGuard(name, payload, ctx);
     if (outcome?.deny === true && excusingOverride(name, payload, ctx, outcome.crashed === true) === null) return outcome.reason;
@@ -356,10 +367,10 @@ export function judgeWrappedCommand(command: string, cwd: string): string | null
  *  only the files no exception reaches, so a write to overrides.toml still denies. */
 function excusingOverride(name: GuardName, payload: Payload, ctx: ChainContext, crashed = false): Override | null {
   if (crashed) return null;
-  const entry = overrideActive(ctx.overrides, name);
+  const entry = chainOverrideActive(ctx.overrides, name);
   if (entry === null || name !== "self-protect") return entry;
   try {
-    return runSelfProtect(payload, ctx.repoRoot, true)?.deny === true ? null : entry;
+    return ctx.roots.every((root) => runSelfProtect(payload, root, true)?.deny !== true) ? entry : null;
   } catch {
     return null; // a guard that cannot decide denies, override or not
   }
@@ -368,14 +379,23 @@ function excusingOverride(name: GuardName, payload: Payload, ctx: ChainContext, 
 /** The words a denial reaches a person with: the guard's own, plus why the entry
  *  overrides.toml holds for that guard excuses nothing — so a refused entry is said by the
  *  call that needed it, on the first delivery and on a replay, not only by doctor. */
-function denialReason(guard: string, reason: string, overrides: Override[]): string {
+function denialReason(guard: string, reason: string, overrides: RootOverrides[]): string {
   // The chain's own reader decides which entry counts, so a valid entry with an invalid
   // duplicate before it is never reported as the one that excuses nothing.
-  if (overrideActive(overrides, guard) !== null) return reason;
-  const entry = overrides.find((row) => row.name === guard);
+  if (chainOverrideActive(overrides, guard) !== null) return reason;
+  const innermost = overrides[0];
+  if (innermost !== undefined && overrideActive(innermost.entries, guard) !== null) {
+    const blocking = overrides.find(({ entries }) => overrideActive(entries, guard) === null);
+    return `${reason} (the "${guard}" entry in .ai-engineering/overrides.toml excuses nothing: ${blocking?.root ?? "a governed ancestor"} holds no active exception for it — a nested root may tighten what its ancestor enforces, never relax it)`;
+  }
+  const entry = overrides.flatMap(({ entries }) => entries).find((row) => row.name === guard);
   const refused = entry === undefined ? null : overrideProblem(entry);
   return refused === null ? reason : `${reason} (the "${guard}" entry in .ai-engineering/overrides.toml excuses nothing: ${refused})`;
 }
+
+/** Guards whose verdict depends on the governed root: every root around the call holds
+ *  its own, so they are judged for each of them and the strictest verdict wins. */
+const ROOT_SCOPED: ReadonlySet<GuardName> = new Set(["self-protect", "no-verify", "policy", "injection", "checkpoint", "lease"]);
 
 function dispatchGuard(name: GuardName, payload: Payload, ctx: ChainContext): GuardOutcome {
   try {
@@ -389,36 +409,16 @@ function dispatchGuard(name: GuardName, payload: Payload, ctx: ChainContext): Gu
     }
     // self-protect, no-verify, injection and loop answer in one shape.
     // injection can also return { review: true, ... } — handled below.
-    const result: GuardResult = (() => {
-      switch (name) {
-        case "self-protect":
-          return runSelfProtect(payload, ctx.repoRoot);
-        case "no-verify":
-          return runNoVerify(payload, ctx.repoRoot);
-        case "no-stash":
-          return runNoStash(payload);
-        case "lease":
-          return runLease(payload, ctx.repoRoot);
-        case "policy": {
-          const command = payload.tool_input["command"];
-          if (typeof command !== "string" || command.length === 0) return undefined;
-          const cwd = typeof payload["cwd"] === "string" && payload["cwd"].length > 0 ? payload["cwd"] : process.cwd();
-          return runPolicy(command, cwd, policyModeFor(ctx.repoRoot));
-        }
-        case "injection":
-          return runInjection(payload, ctx.repoRoot);
-        case "spoken-secret":
-          return runSpokenSecret(payload);
-        case "checkpoint":
-          return runCheckpointGuard(payload, ctx.repoRoot);
-        default:
-          return runLoopGuard(payload);
+    let reviewOutcome: GuardResult;
+    for (const root of ROOT_SCOPED.has(name) ? ctx.roots : [ctx.repoRoot]) {
+      const result = judgeGuard(name, payload, root);
+      if (result?.deny === true) return { deny: true, reason: result.reason };
+      if (reviewOutcome === undefined && result !== undefined && result.deny === false && "review" in result && result.review) {
+        reviewOutcome = result;
       }
-    })();
-    if (result?.deny === true) return { deny: true, reason: result.reason };
-    if (result && "review" in result && result.review && "reason" in result && "rule" in result) {
-      const review = result as { reason: string; rule: { id: string; name: string; risk: number } };
-      return { deny: false, review: true, reason: review.reason, rule: review.rule };
+    }
+    if (reviewOutcome !== undefined && !reviewOutcome.deny && "review" in reviewOutcome) {
+      return { deny: false, review: true, reason: reviewOutcome.reason, rule: reviewOutcome.rule };
     }
     return undefined;
   } catch {
@@ -429,6 +429,33 @@ function dispatchGuard(name: GuardName, payload: Payload, ctx: ChainContext): Gu
       crashed: true,
       reason: `BLOCKED: the ${name} guard could not decide (internal error), so nothing here can say whether the action is safe. Fix the guard.`,
     };
+  }
+}
+
+function judgeGuard(name: GuardName, payload: Payload, root: string | null): GuardResult {
+  switch (name) {
+    case "self-protect":
+      return runSelfProtect(payload, root);
+    case "no-verify":
+      return runNoVerify(payload, root);
+    case "no-stash":
+      return runNoStash(payload);
+    case "lease":
+      return runLease(payload, root);
+    case "policy": {
+      const command = payload.tool_input["command"];
+      if (typeof command !== "string" || command.length === 0) return undefined;
+      const cwd = typeof payload["cwd"] === "string" && payload["cwd"].length > 0 ? payload["cwd"] : process.cwd();
+      return runPolicy(command, cwd, policyModeFor(root));
+    }
+    case "injection":
+      return runInjection(payload, root);
+    case "spoken-secret":
+      return runSpokenSecret(payload);
+    case "checkpoint":
+      return runCheckpointGuard(payload, root);
+    default:
+      return runLoopGuard(payload);
   }
 }
 

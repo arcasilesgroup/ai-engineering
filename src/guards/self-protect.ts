@@ -16,7 +16,7 @@ import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } fr
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import type { Payload } from "../payload.ts";
 import { embeddedPatchPaths } from "../payload.ts";
-import { home, isGoverned, machineBase } from "../env.ts";
+import { governedAncestors, home, machineBase } from "../env.ts";
 import surfacesJson from "../surfaces/surfaces.json";
 import { applySegmentAssignments, applySegmentMutations, COMMAND_PREFIXES, commandOf, createVariableScope, findRedirect, GLOB_CHARS, isWindowsPathWord, jsonToolOperands, normalizeRedirects, readCommands, readsOperandsOnly, resolveSubstitutions, substituteVariables, variablesForSegment, withWords, writesLongOutput, type ShellCommand } from "./shell.ts";
 import type { GuardResult } from "./result.ts";
@@ -1079,17 +1079,6 @@ function leaseFile(repoRoot: string): string {
   return join(dotGit, "ai-eng", "lease.json");
 }
 
-/** The governed repositories strictly above `root`: a nested session still cannot write
- *  the guard state its host keeps — its receipts, its one-writer lease, its stop counter. */
-function ancestorGovernedRoots(root: string): string[] {
-  const roots: string[] = [];
-  for (let dir = dirname(resolve(root)); ; dir = dirname(dir)) {
-    if (existsSync(join(dir, ".git")) && isGoverned(dir)) roots.push(dir);
-    const parent = dirname(dir);
-    if (parent === dir) return roots;
-  }
-}
-
 /** Whether this governed folder's lock pins an approved contract in `.ai-engineering/spec.html`. */
 function isSpecPinned(aiEng: string): boolean {
   try {
@@ -1173,7 +1162,7 @@ export function protectedPaths(repoRoot: string | null, isUnderOverride = false)
   literals.push(join(aiEng, "cache", "checkpoint-stop"));
   literals.push(join(aiEng, "receipts"));
   literals.push(leaseFile(repoRoot));
-  for (const ancestor of ancestorGovernedRoots(repoRoot)) {
+  for (const ancestor of governedAncestors(repoRoot)) {
     const ancestorAiEng = join(ancestor, ".ai-engineering");
     literals.push(join(ancestorAiEng, "cache", "checkpoint-stop"));
     literals.push(join(ancestorAiEng, "receipts"));

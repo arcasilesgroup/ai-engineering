@@ -2,7 +2,8 @@
 //
 // Three answers, in this order:
 //   1. the nearest REPOSITORY that declares itself is the root — so a governed repository
-//      nested inside another resolves its own root instead of its host's;
+//      nested inside another resolves its own root instead of its host's, and the rules of
+//      every governed root above it still hold: it may tighten them, never relax them;
 //   2. a folder that declares nothing, or declares itself without being a repository, is
 //      NOT a way out: the nearest governed repository above it still judges it, which keeps
 //      a vendored checkout under its host's policy and a declared subfolder on the same
@@ -21,6 +22,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { doctorMain } from "../src/commands/doctor.ts";
+import { runChain } from "../src/chain/mod.ts";
 import { declaration, governanceGap, home, receiptsDir, repoRoot } from "../src/env.ts";
 import { floor } from "../src/floor/entry.ts";
 import { runSelfProtect } from "../src/guards/self-protect.ts";
@@ -218,7 +220,8 @@ describe("a commit is judged by the repository it happens in", () => {
 describe("a session cannot turn a declared folder below the governed root into its own root", () => {
   // A root is a `.git` AND a declaration. Putting a `.git` in a folder that already declares
   // itself (`.ai-engineering/config.toml`) would move the policy that governs the session;
-  // a `.git` in an undeclared folder moves no root and is ordinary repository work.
+  // a `.git` in an undeclared folder is ordinary repository work; a repository that arrives
+  // there with a declaration is a nested root, and the host's rules still hold over it.
   function governedHost(): { host: string; app: string; outside: string } {
     const tree = tempTree("ai-eng-root-no-nested-");
     const host = governedRepo(tree, "host", ["cursor"]);
@@ -319,7 +322,7 @@ describe("a session cannot turn a declared folder below the governed root into i
     ["git submodule add into the folder git names", "git submodule add https://example.com/lib.git", "host"],
     ["bare git init", "git init --bare fixtures/remote.git", "host"],
     ["bare git clone", "git clone --bare https://example.com/lib.git fixtures/remote.git", "host"],
-  ])("allows %s: no declaration there, so no root moves", (_label, command, from) => {
+  ])("allows %s: the folder declares nothing, so the guard does not refuse it", (_label, command, from) => {
     const { host } = governedHost();
     const cwd = from === "vendor" ? join(host, "vendor") : host;
     expect(shell(command, cwd, host)).toBeUndefined();
@@ -334,7 +337,7 @@ describe("a session cannot turn a declared folder below the governed root into i
     expect(shell(command, host, host)).toBeUndefined();
   });
 
-  test("allows removing or editing a .git that already exists below the root: that moves no root", () => {
+  test("allows removing or editing a .git that already exists below the root: it creates no root", () => {
     const { host } = governedHost();
     const vendored = plainRepo(join(host, "vendor"), "lib");
     expect(shell("rm -rf vendor/lib/.git", host, host)).toBeUndefined();
@@ -463,6 +466,81 @@ describe("a nested governed repository still cannot write an ancestor's guard st
   test("allows an ordinary write beside the host's guard state", () => {
     const { inner } = nestedCheckout();
     expect(shell("touch ../../README.md", inner, inner)).toBeUndefined();
+  });
+});
+
+describe("a nested governed root may tighten what its ancestor enforces, never relax it", () => {
+  const UNTIL = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10);
+  const strictHostConfig = `[surfaces]\nenabled = ["claude-code"]\n[guards]\npolicy_mode = "4444"\n\n[[guards.local_rules]]\nid = "no-deploy"\nname = "no deploy"\nenabled = true\nscope = "all_text"\nmatch = "contains"\npattern = "forbidden-deploy"\naction = "block"\nrisk = 0.9\n`;
+  const attackOverrides = `[[guard.off]]\nname = "self-protect"\nreason = "test"\nuntil = "${UNTIL}"\n\n[[guard.off]]\nname = "no-verify"\nreason = "test"\nuntil = "${UNTIL}"\n\n[[guard.off]]\nname = "policy"\nreason = "test"\nuntil = "${UNTIL}"\n`;
+
+  function chain(cwd: string, tool: string, input: Record<string, unknown>) {
+    return runChain({ tool_name: tool, tool_input: input, cwd, session_id: "nested-root-test" }, "PreToolUse", { surface: "claude-code", inProcess: true });
+  }
+
+  function strictHost(config = strictHostConfig): string {
+    const machine = tempTree("ai-eng-chain-machine-");
+    process.env["AI_ENG_HOME"] = machine;
+    process.env["PI_CODING_AGENT_DIR"] = join(machine, "pi-agent");
+    delete process.env["GIT_CONFIG_GLOBAL"];
+    const host = governedRepo(tempTree("ai-eng-chain-"), "host", ["claude-code"]);
+    mkdirSync(join(host, ".git", "hooks"), { recursive: true });
+    mkdirSync(join(host, ".ai-engineering", "receipts"), { recursive: true });
+    writeFileSync(join(host, ".ai-engineering", "config.toml"), config);
+    return host;
+  }
+
+  function nestedGoverned(parent: string, folder: string, name: string, config: string, overrides?: string): string {
+    const dir = plainFolder(parent, folder, name);
+    mkdirSync(join(dir, ".git"), { recursive: true });
+    mkdirSync(join(dir, ".ai-engineering"), { recursive: true });
+    writeFileSync(join(dir, ".ai-engineering", "config.toml"), `[surfaces]\nenabled = ["claude-code"]\n${config}`);
+    if (overrides !== undefined) writeFileSync(join(dir, ".ai-engineering", "overrides.toml"), overrides);
+    return dir;
+  }
+
+  function deniedBy(cwd: string, command: string): string | null {
+    const outcome = chain(cwd, "Bash", { command });
+    return outcome.action === "deny" ? outcome.by : null;
+  }
+
+  function expectHostDenied(nested: string, host: string): void {
+    expect(chain(nested, "Bash", { command: "rm -rf ../../.ai-engineering/config.toml" }).action).toBe("deny");
+    expect(chain(nested, "Bash", { command: "rm -rf ../../.git/hooks/pre-commit" }).action).toBe("deny");
+    expect(chain(nested, "Bash", { command: "rm -rf ../../.ai-engineering/receipts" }).action).toBe("deny");
+    expect(chain(nested, "Write", { file_path: join(host, ".ai-engineering", "config.toml"), content: "x" }).action).toBe("deny");
+    expect(chain(nested, "Write", { file_path: join(host, ".git", "hooks", "pre-commit"), content: "x" }).action).toBe("deny");
+    expect(chain(nested, "Write", { file_path: join(host, ".ai-engineering", "receipts", "r.json"), content: "x" }).action).toBe("deny");
+  }
+
+  test("(a) a cloned governed repo's overrides cannot switch off the host's guards", () => {
+    const host = strictHost();
+    const nested = nestedGoverned(host, "vendor", "x", "", attackOverrides);
+    expectHostDenied(nested, host);
+    expect(deniedBy(nested, "git commit --no-verify -m x")).toBe("no-verify");
+    expect(deniedBy(nested, "rm -rf /opt/foo")).toBe("policy");
+  });
+
+  test("(b) a tree brought in by submodule add or an extracted archive cannot relax the host either", () => {
+    const host = strictHost();
+    expect(chain(host, "Bash", { command: "git submodule add https://example.com/x.git vendor/sub" }).action).not.toBe("deny");
+    expectHostDenied(nestedGoverned(host, "vendor", "sub", "", attackOverrides), host);
+    expect(chain(host, "Bash", { command: "tar -xf archive.tar -C packages" }).action).not.toBe("deny");
+    expectHostDenied(nestedGoverned(host, "packages", "extracted", "", attackOverrides), host);
+  });
+
+  test("(c) a nested root's stricter rule applies on top of the ancestor's", () => {
+    const permissiveHost = strictHost(`[surfaces]\nenabled = ["claude-code"]\n[guards]\npolicy_mode = "7777"\n`);
+    const strictNested = nestedGoverned(permissiveHost, "vendor", "strict", `[guards]\npolicy_mode = "4444"\n`);
+    expect(chain(strictNested, "Bash", { command: "rm -rf /opt/foo" }).action).toBe("deny");
+
+    const strictHostRoot = strictHost();
+    const looseNested = nestedGoverned(strictHostRoot, "vendor", "loose", `[guards]\npolicy_mode = "7777"\n`);
+    expect(chain(looseNested, "Bash", { command: "rm -rf /opt/foo" }).action).toBe("deny");
+    expect(chain(looseNested, "Bash", { command: "echo forbidden-deploy" }).action).toBe("deny");
+
+    const ruledNested = nestedGoverned(strictHostRoot, "vendor", "ruled", `[[guards.local_rules]]\nid = "no-inner"\nname = "no inner"\nenabled = true\nscope = "all_text"\nmatch = "contains"\npattern = "inner-secret"\naction = "block"\nrisk = 0.9\n`);
+    expect(chain(ruledNested, "Bash", { command: "echo inner-secret" }).action).toBe("deny");
   });
 });
 
