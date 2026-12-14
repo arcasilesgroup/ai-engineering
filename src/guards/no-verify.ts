@@ -23,8 +23,9 @@ const GREP_READ_LETTERS = new Set(["n", "i", "E", "F", "w", "l", "c", "r", "R", 
 
 /** The characters a shell can execute or chain with, plus the ones that end a line. A plain
  *  grep holds none of them; everything else — a Spanish letter, a tab, `!`, a glob — is a
- *  search's own text. A glob is welcome because it only changes which files grep reads. */
-const SHELL_CHARACTERS = /[\u0000-\u0008\u000a-\u001f\u007f\\`#;&$|<>(){}]/;
+ *  search's own text. A glob is welcome because it only changes which files grep reads.
+ *  The control characters are the ASCII ones (`\p{Cc}` without the U+0080–U+009F block) but a tab. */
+const SHELL_CHARACTERS = /(?![\t\u0080-\u009f])[\p{Cc}\\`#;&$|<>(){}]/u;
 
 /** The grep options whose value is a line count: `-A 3`, `-m 2`. */
 const GREP_COUNT_LETTERS = new Set(["A", "B", "C", "m"]);
