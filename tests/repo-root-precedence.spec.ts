@@ -256,10 +256,25 @@ describe("a session cannot turn a declared folder below the governed root into i
     ["mv of a glob matching a .git", "mv tpl/.git* packages/app", "host"],
     ["mkdir under a computed path", 'mkdir -p "$PWD/.git"', "app"],
     ["git init on a computed path", 'git init "$PWD"', "app"],
+    ["bare git init onto a .git", "git init --bare packages/app/.git", "host"],
+    ["bare git clone onto a .git", "git clone --bare https://example.com/lib.git packages/app/.git", "host"],
+    ["mirror git clone onto a .git", "git clone --mirror https://example.com/lib.git packages/app/.git", "host"],
   ])("denies %s", (_label, command, from) => {
     const { host, app } = governedHost();
     const cwd = from === "app" ? app : host;
     expect(shell(command, cwd, host)?.deny).toBe(true);
+  });
+
+  test.each([
+    (outside: string) => `( cd ${outside} ) ; mkdir .git`,
+    (outside: string) => `( cd ${outside} ) ; git init`,
+    (outside: string) => `{ cd ${outside}; } ; mkdir .git`,
+    (outside: string) => `pushd ${outside} >/dev/null; popd >/dev/null; mkdir .git`,
+    () => "cd ; mkdir .git",
+    () => "cd - ; mkdir .git",
+  ])("judges a cd in the declared folder, whatever scope it stands in (%#)", (command) => {
+    const { host, app, outside } = governedHost();
+    expect(shell(command(outside), app, host)?.deny).toBe(true);
   });
 
   test.each([

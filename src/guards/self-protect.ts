@@ -282,11 +282,10 @@ const GIT_VALUE_OPTIONS = new Set([
 
 /** The folders a git command turns into repositories: `init [dir]`, `clone url [dir]`,
  *  `worktree add path`, `submodule add url [path]`. A clone with no folder named lands in
- *  the URL's last segment, as git names it. A bare repository (`--bare`, `--mirror`) puts no
- *  `.git` on disk, so it turns no folder into one. */
+ *  the URL's last segment, as git names it. A bare command (`--bare`, `--mirror`) is judged
+ *  by the folder it names as written: `init --bare x/.git` still creates that `.git`. */
 function createdRepositories(args: string[]): string[] {
   const { name, index } = gitSubcommand(args);
-  if (args.includes("--bare") || args.includes("--mirror")) return [];
   const operands = args.slice(index + 1).filter((arg, at, rest) => !arg.startsWith("-") && !GIT_VALUE_OPTIONS.has(rest[at - 1] ?? ""));
   const clonedInto = (url: string | undefined): string[] => (url === undefined ? [] : [basename(url.replace(/\/+$/, "").replace(/:/g, "/")).replace(/\.git$/, "")]);
   if (name === "init") return [operands[0] ?? "."];
@@ -528,11 +527,32 @@ function judgeShell(command: string, context: ShellContext, depth = 0): string |
   // The folder each command runs in: where the call starts, moved by each `cd` before it.
   // Unlike `bases`, one folder per command, so a repository made after `cd /elsewhere` is
   // judged where it lands and not also below the root.
-  let runsIn = context.cwd;
-  const runDirs = parsed.map(({ name, args }) => {
-    const here = runsIn;
-    const target = name === "cd" || name === "pushd" ? cdTarget(args) : undefined;
-    if (target !== undefined && target !== "-") runsIn = here === null || /[$`]/.test(target) ? null : resolve(here, expandTilde(target));
+  // The folder each command runs in, tracked per shell scope: a `cd` inside a subshell is
+  // gone when the subshell closes, while a top-level `cd` moves the commands after it. A
+  // `pushd` keeps the folder it left on a stack for the matching `popd`. `cd` with no
+  // operand and `cd -` name no folder this reader can know.
+  const dirByScope = new Map<number, string | null>([[0, context.cwd]]);
+  const pushStack = new Map<number, Array<string | null>>();
+  const runDirs = parsed.map(({ segment, name, args }) => {
+    const scope = segment.scope;
+    let here = dirByScope.get(scope);
+    if (here === undefined) {
+      here = dirByScope.get(segment.parentScope) ?? context.cwd;
+      dirByScope.set(scope, here);
+    }
+    const target = cdTarget(args);
+    const movedTo = here !== null && target !== undefined && target !== "-" && !/^[+-]/.test(target) && !/[$`]/.test(target)
+      ? resolve(here, expandTilde(target))
+      : null;
+    if (name === "cd") dirByScope.set(scope, movedTo);
+    if (name === "pushd") {
+      pushStack.set(scope, [...(pushStack.get(scope) ?? []), here]);
+      dirByScope.set(scope, movedTo);
+    }
+    if (name === "popd") {
+      const stack = pushStack.get(scope) ?? [];
+      if (stack.length > 0) dirByScope.set(scope, stack.pop() ?? null);
+    }
     return here;
   });
   /** A path written with a glob or a computed word can still land on `.git`: a literal
@@ -556,9 +576,14 @@ function judgeShell(command: string, context: ShellContext, depth = 0): string |
         }
         continue;
       }
-      const target = isAbsolute(form) ? form : resolve(runDir, form);
-      const created = createdNestedRepository(context.root, target);
-      if (created !== null) return `it ${nestedRepositoryReason(created)}`;
+      // A `cd` the reader cannot attribute to this scope — a brace group runs in the
+      // current shell — still fails closed: the command may stand where the call started.
+      const bases = new Set<string>([runDir]);
+      if (!isAbsolute(form) && context.cwd !== null) bases.add(context.cwd);
+      for (const base of bases) {
+        const created = createdNestedRepository(context.root, isAbsolute(form) ? resolve(form) : resolve(base, form));
+        if (created !== null) return `it ${nestedRepositoryReason(created)}`;
+      }
     }
     return null;
   };
