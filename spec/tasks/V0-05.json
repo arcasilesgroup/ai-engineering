@@ -10,14 +10,15 @@
       "7.3"
     ],
     "files": [
-      "scripts/build.ts:64",
-      "the release workflow"
+      "scripts/build.ts",
+      ".github/workflows/release.yml"
     ],
     "commands": []
   },
   "outputs": {
     "files": [
-      "the compiled binary in the tarball, the carriers pointing at it"
+      "bin/",
+      "package.json"
     ],
     "records": []
   },

@@ -13,9 +13,7 @@
     "commands": []
   },
   "outputs": {
-    "files": [
-      "Terraform, OpenTofu, Bicep, CloudFormation and SAM, Dockerfile, Kubernetes, Helm, Kustomize, conftest"
-    ],
+    "files": [],
     "records": []
   },
   "acceptance": [

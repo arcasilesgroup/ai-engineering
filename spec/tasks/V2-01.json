@@ -10,15 +10,12 @@
       "7.5",
       "9.3"
     ],
-    "files": [
-      "9.3, `build.settings-protected`"
-    ],
+    "files": [],
     "commands": []
   },
   "outputs": {
     "files": [
-      "Directory.Build.props",
-      "the per-stack settings, the lint tables, the PreToolUse guard"
+      "Directory.Build.props"
     ],
     "records": []
   },

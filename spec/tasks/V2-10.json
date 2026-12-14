@@ -9,14 +9,12 @@
     "sections": [
       "5.4"
     ],
-    "files": [
-      "5.4, DV22 revised"
-    ],
+    "files": [],
     "commands": []
   },
   "outputs": {
     "files": [
-      "the native hook launcher with no shell in the hot path, .NET Framework and MSBuild detection, long paths and CRLF, the Windows CI leg"
+      ".github/workflows/platforms.yml"
     ],
     "records": []
   },

@@ -12,7 +12,7 @@ const ID_PATTERN = /^REQ-[A-Z]+-\d{3}$/;
 const SINCE_PATTERN = /^\d+\.\d+\.\d+$/;
 const DECISION_PATTERN = /^(?:DV|DS)\d+$/;
 const CITATION_PATTERN = /\[(REQ-[A-Z]+-\d{3})\]/g;
-const TITLE_PATTERN = /(?:test|it)(?:\.\w+)?\(\s*(['"`])([^'"\n]*)\1/g;
+const TITLE_PATTERN = /\b(?:test|it)(?:\.only)?\(\s*(?:"([^"\n]*)"|'([^'\n]*)'|`([^`]*)`)/g;
 
 export type RequirementLevel = "blocking" | "advisory" | "unverified";
 
@@ -54,14 +54,14 @@ function stringList(value: unknown): readonly string[] | null {
   return value;
 }
 
-function sameKeys(value: Record<string, unknown>, allowed: ReadonlySet<string>): boolean {
+function hasOnlyKnownKeys(value: Record<string, unknown>, allowed: ReadonlySet<string>): boolean {
   return Object.keys(value).every((key) => allowed.has(key));
 }
 
 function sourceIssues(source: unknown, index: number): readonly string[] {
   const where = `requirements[${index}].source`;
   if (!isRecord(source)) return [`${where} must be an object`];
-  if (!sameKeys(source, SOURCE_KEYS)) return [`${where} has a field the record does not define`];
+  if (!hasOnlyKnownKeys(source, SOURCE_KEYS)) return [`${where} has a field the record does not define`];
   const sections = stringList(source.sections);
   if (sections === null || sections.length === 0) return [`${where}.sections must name at least one design section`];
   const issues: string[] = [];
@@ -80,7 +80,7 @@ function sourceIssues(source: unknown, index: number): readonly string[] {
 export function requirementIssues(value: unknown, index: number): readonly string[] {
   const where = `requirements[${index}]`;
   if (!isRecord(value)) return [`${where} must be an object`];
-  if (!sameKeys(value, RECORD_KEYS)) return [`${where} has a field the record does not define`];
+  if (!hasOnlyKnownKeys(value, RECORD_KEYS)) return [`${where} has a field the record does not define`];
   const issues: string[] = [];
   if (typeof value.id !== "string" || !ID_PATTERN.test(value.id)) issues.push(`${where}.id must look like REQ-PIPE-007`);
   if (typeof value.statement !== "string" || value.statement.trim() === "" || value.statement !== value.statement.trim()) {
@@ -122,7 +122,7 @@ export function loadRequirements(root: string): LoadedRequirements {
     const missing = error instanceof Error && "code" in error && error.code === "ENOENT";
     return { requirements: [], issues: [missing ? "spec/requirements.json is missing" : "spec/requirements.json is not JSON"] };
   }
-  if (!isRecord(parsed) || !sameKeys(parsed, new Set(["requirements"]))) {
+  if (!isRecord(parsed) || !hasOnlyKnownKeys(parsed, new Set(["requirements"]))) {
     return { requirements: [], issues: ["spec/requirements.json must be an object with a requirements list"] };
   }
   if (!Array.isArray(parsed.requirements)) {
@@ -161,9 +161,13 @@ function specFiles(directory: string): string[] {
 export function citedRequirementIds(root: string): Set<string> {
   const cited = new Set<string>();
   for (const path of specFiles(join(root, "tests"))) {
-    const source = readFileSync(path, "utf8");
+    const source = readFileSync(path, "utf8")
+      .split("\n")
+      .filter((line) => !line.trimStart().startsWith("//") && !line.trimStart().startsWith("*"))
+      .join("\n");
     for (const title of source.matchAll(TITLE_PATTERN)) {
-      for (const citation of (title[2] ?? "").matchAll(CITATION_PATTERN)) cited.add(citation[1] ?? "");
+      const titleText = title[1] ?? title[2] ?? title[3] ?? "";
+      for (const citation of titleText.matchAll(CITATION_PATTERN)) cited.add(citation[1] ?? "");
     }
   }
   cited.delete("");

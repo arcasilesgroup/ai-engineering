@@ -10,15 +10,11 @@
       "24.1",
       "5"
     ],
-    "files": [
-      "S5 of 24.1"
-    ],
+    "files": [],
     "commands": []
   },
   "outputs": {
-    "files": [
-      "a test that drives the brand MCP over JSON-RPC: initialize, capability negotiation, tools/list, tools/call, the error codes"
-    ],
+    "files": [],
     "records": []
   },
   "acceptance": [

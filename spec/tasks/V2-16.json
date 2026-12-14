@@ -15,9 +15,7 @@
   "outputs": {
     "files": [
       "org.toml",
-      "org.resolved.json",
-      "imports.allowed",
-      "the loader, `deps.approved-source`, `aorc org add/update/show/verify`"
+      "org.resolved.json"
     ],
     "records": []
   },

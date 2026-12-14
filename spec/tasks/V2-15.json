@@ -11,14 +11,12 @@
       "17",
       "24.2"
     ],
-    "files": [
-      "S17 of 24.2"
-    ],
+    "files": [],
     "commands": []
   },
   "outputs": {
     "files": [
-      "the mapping rows"
+      "compliance-map.json"
     ],
     "records": []
   },

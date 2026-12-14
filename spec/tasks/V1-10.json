@@ -14,15 +14,11 @@
       "10",
       "11"
     ],
-    "files": [
-      "S10 and S11 of 24.2"
-    ],
+    "files": [],
     "commands": []
   },
   "outputs": {
-    "files": [
-      "a release test for the version triple and the bump rule, a fixture for the commit grammar"
-    ],
+    "files": [],
     "records": []
   },
   "acceptance": [

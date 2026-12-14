@@ -12,15 +12,12 @@
       "11.3",
       "8"
     ],
-    "files": [
-      "the 8 fingerprints in 11.3"
-    ],
+    "files": [],
     "commands": []
   },
   "outputs": {
     "files": [
-      ".gitleaksignore",
-      "the fixture note"
+      ".gitleaksignore"
     ],
     "records": []
   },

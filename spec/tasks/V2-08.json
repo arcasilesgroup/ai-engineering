@@ -19,7 +19,9 @@
   },
   "outputs": {
     "files": [
-      "the deletions: planning workflow, lane manager, `ai-eng work`, `ai-eng worktree`, 3 skills merged, 6 deleted, 14 templates removed"
+      "skills/",
+      "agents/",
+      "templates/"
     ],
     "records": []
   },

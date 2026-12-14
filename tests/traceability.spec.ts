@@ -1,15 +1,13 @@
 // conformance.traceability names each blocking requirement no test title cites.
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "src", "cli.ts");
-const TITLE_PATTERN = /(?:test|it)(?:\.\w+)?\(\s*(['"`])([^'"\n]*)\1/g;
-const CITATION_PATTERN = /\[(REQ-[A-Z]+-\d{3})\]/g;
 
 type Report = {
   check: string;
@@ -19,34 +17,6 @@ type Report = {
   untested: string[];
   outcome: string;
 };
-
-function specFiles(directory: string): string[] {
-  let entries;
-  try {
-    entries = readdirSync(directory, { withFileTypes: true });
-  } catch {
-    return [];
-  }
-  return entries.flatMap((entry) => {
-    const path = join(directory, entry.name);
-    if (entry.isDirectory()) return specFiles(path);
-    return entry.isFile() && entry.name.endsWith(".spec.ts") ? [path] : [];
-  });
-}
-
-/** Citations in test titles only. Independent of the command, so a scan that sees nothing cannot pass. */
-function citedInSpecs(root: string): Set<string> {
-  const cited = new Set<string>();
-  for (const path of specFiles(join(root, "tests"))) {
-    const source = readFileSync(path, "utf8");
-    for (const title of source.matchAll(TITLE_PATTERN)) {
-      for (const citation of (title[2] ?? "").matchAll(CITATION_PATTERN)) {
-        if (citation[1]) cited.add(citation[1]);
-      }
-    }
-  }
-  return cited;
-}
 
 function eng(cwd: string, args: string[]): { status: number | null; stdout: string; stderr: string } {
   const home = mkdtempSync(join(tmpdir(), "ai-eng-check-home-"));
@@ -74,8 +44,19 @@ function writeFixture(requirements: unknown, spec: string): string {
   return root;
 }
 
+/** Runs the check on a fixture whose expected outcome is written by hand from design 26.3. */
+function runFixture(requirements: unknown, spec: string): Report {
+  const root = writeFixture(requirements, spec);
+  const run = eng(root, ["check", "run", "--json", "conformance.traceability"]);
+  rmSync(root, { recursive: true, force: true });
+  expect(run.stderr).toBe("");
+  const report = JSON.parse(run.stdout) as Report;
+  expect(run.status).toBe(report.outcome === "pass" ? 0 : 1);
+  return report;
+}
+
 const BLOCKING = {
-  id: "REQ-PIPE-001",
+  id: "REQ-FIXTURE-001",
   statement: "AI Engineering asks no model.",
   level: "blocking",
   source: { sections: ["7"], decisions: [], tests: [] },
@@ -86,7 +67,7 @@ const BLOCKING = {
 
 const ADVISORY = {
   ...BLOCKING,
-  id: "REQ-PIPE-002",
+  id: "REQ-FIXTURE-002",
   statement: "Stop runs only the checks whose inputs changed.",
   level: "advisory",
 };
@@ -96,47 +77,82 @@ describe("conformance.traceability", () => {
     const seeded = JSON.parse(readFileSync(join(ROOT, "spec", "requirements.json"), "utf8")) as {
       requirements: { id: string; level: string }[];
     };
-    const cited = citedInSpecs(ROOT);
-    for (const id of ["REQ-CONF-001", "REQ-CONF-002", "REQ-CONF-003", "REQ-CONF-004", "REQ-TASK-001"]) {
-      expect(cited.has(id)).toBe(true);
-    }
-    const expected = seeded.requirements.filter((item) => item.level === "blocking" && !cited.has(item.id)).map((item) => item.id);
-    expect(expected.length).toBeGreaterThan(0);
-    expect(expected).toContain("REQ-DEC-037");
+    const blocking = seeded.requirements.filter((item) => item.level === "blocking").map((item) => item.id);
 
     const run = eng(ROOT, ["check", "run", "--json", "conformance.traceability"]);
-    expect(run.status).toBe(1);
     expect(run.stderr).toBe("");
     const report = JSON.parse(run.stdout) as Report;
-    expect(report).toEqual({
-      check: "conformance.traceability",
-      requirement_count: seeded.requirements.length,
-      blocking_count: seeded.requirements.filter((item) => item.level === "blocking").length,
-      tested_count: seeded.requirements.filter((item) => item.level === "blocking").length - expected.length,
-      untested: expected,
-      outcome: "fail",
-    });
+
+    expect(report.check).toBe("conformance.traceability");
+    expect(report.requirement_count).toBe(seeded.requirements.length);
+    expect(report.blocking_count).toBe(blocking.length);
+    expect(report.tested_count + report.untested.length).toBe(blocking.length);
+    expect(report.untested.every((id) => blocking.includes(id))).toBe(true);
+    for (const cited of ["REQ-CONF-001", "REQ-CONF-002", "REQ-CONF-003", "REQ-CONF-004", "REQ-TASK-001"]) {
+      expect(report.untested).not.toContain(cited);
+    }
+    expect(report.outcome).toBe(report.untested.length === 0 ? "pass" : "fail");
+    expect(run.status).toBe(report.outcome === "pass" ? 0 : 1);
   });
 
   test("a cited blocking requirement passes, and an uncited advisory one does not fail the check", () => {
-    const root = writeFixture([BLOCKING, ADVISORY], 'test("[REQ-PIPE-001] asks no model", () => {});\n');
-    const run = eng(root, ["check", "run", "--json", "conformance.traceability"]);
-    rmSync(root, { recursive: true, force: true });
-    expect(run.status).toBe(0);
-    expect(run.stderr).toBe("");
-    const report = JSON.parse(run.stdout) as Report;
+    const report = runFixture([BLOCKING, ADVISORY], 'test("[REQ-FIXTURE-001] asks no model", () => {});\n');
     expect(report.untested).toEqual([]);
     expect(report.outcome).toBe("pass");
     expect(report.requirement_count).toBe(2);
+    expect(report.blocking_count).toBe(1);
   });
 
   test("an uncited blocking requirement is the only id named", () => {
-    const root = writeFixture([BLOCKING, ADVISORY], "test(\"covers something else\", () => {});\n");
-    const run = eng(root, ["check", "run", "--json", "conformance.traceability"]);
-    rmSync(root, { recursive: true, force: true });
-    expect(run.status).toBe(1);
-    const report = JSON.parse(run.stdout) as Report;
-    expect(report.untested).toEqual(["REQ-PIPE-001"]);
+    const report = runFixture([BLOCKING, ADVISORY], 'test("covers something else", () => {});\n');
+    expect(report.untested).toEqual(["REQ-FIXTURE-001"]);
+    expect(report.outcome).toBe("fail");
+  });
+
+  test("a double-quoted title with an apostrophe still cites its requirement", () => {
+    const spec = ['test("[REQ-FIXTURE-001] the design\'s hash matches", () => {});', ""].join("\n");
+    const report = runFixture([BLOCKING], spec);
+    expect(report.untested).toEqual([]);
+    expect(report.outcome).toBe("pass");
+  });
+
+  test("a backtick title with an apostrophe and a double quote still cites its requirement", () => {
+    const spec = ['it(`[REQ-FIXTURE-001] the payload\'s "shape" holds`, () => {});', ""].join("\n");
+    const report = runFixture([BLOCKING], spec);
+    expect(report.untested).toEqual([]);
+    expect(report.outcome).toBe("pass");
+  });
+
+  test("test.only counts as a citing test", () => {
+    const spec = ['test.only("[REQ-FIXTURE-001] asks no model", () => {});', ""].join("\n");
+    const report = runFixture([BLOCKING], spec);
+    expect(report.untested).toEqual([]);
+    expect(report.outcome).toBe("pass");
+  });
+
+  test("test.todo, test.skip and it.skip leave the requirement untested", () => {
+    const spec = [
+      'test.todo("[REQ-FIXTURE-001] asks no model");',
+      'test.skip("[REQ-FIXTURE-001] asks no model", () => {});',
+      'it.skip("[REQ-FIXTURE-001] asks no model", () => {});',
+      "",
+    ].join("\n");
+    const report = runFixture([BLOCKING], spec);
+    expect(report.untested).toEqual(["REQ-FIXTURE-001"]);
+    expect(report.outcome).toBe("fail");
+  });
+
+  test("a citation inside a split() call is not a test title", () => {
+    const spec = ['const parts = "x".split("[REQ-FIXTURE-001]");', ""].join("\n");
+    const report = runFixture([BLOCKING], spec);
+    expect(report.untested).toEqual(["REQ-FIXTURE-001"]);
+    expect(report.outcome).toBe("fail");
+  });
+
+  test("a commented-out test does not cite its requirement", () => {
+    const spec = ['// test("[REQ-FIXTURE-001] asks no model", () => {});', ""].join("\n");
+    const report = runFixture([BLOCKING], spec);
+    expect(report.untested).toEqual(["REQ-FIXTURE-001"]);
     expect(report.outcome).toBe("fail");
   });
 
@@ -148,7 +164,7 @@ describe("conformance.traceability", () => {
   });
 
   test("a requirement with an empty statement exits 2", () => {
-    const root = writeFixture([{ ...BLOCKING, statement: "" }], "test(\"nothing\", () => {});\n");
+    const root = writeFixture([{ ...BLOCKING, statement: "" }], 'test("nothing", () => {});\n');
     const run = eng(root, ["check", "run", "--json", "conformance.traceability"]);
     rmSync(root, { recursive: true, force: true });
     expect(run.status).toBe(2);

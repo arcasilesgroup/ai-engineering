@@ -9,15 +9,11 @@
     "sections": [
       "1.2"
     ],
-    "files": [
-      "the products of 1.2"
-    ],
+    "files": [],
     "commands": []
   },
   "outputs": {
-    "files": [
-      "`aorc`, `artifacts`, `web-quality`, `ai-eng`, each answering `--version` with its full product name"
-    ],
+    "files": [],
     "records": []
   },
   "acceptance": [

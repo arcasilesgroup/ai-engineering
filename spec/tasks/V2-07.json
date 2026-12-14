@@ -17,9 +17,7 @@
     "commands": []
   },
   "outputs": {
-    "files": [
-      "the markers of every stack, the home-directory regex, the commit and CI scans"
-    ],
+    "files": [],
     "records": []
   },
   "acceptance": [

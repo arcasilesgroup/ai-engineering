@@ -18,9 +18,7 @@
     "commands": []
   },
   "outputs": {
-    "files": [
-      "`rules list`, `rules explain <id>`, the policy layers of 10.11"
-    ],
+    "files": [],
     "records": []
   },
   "acceptance": [

@@ -10,14 +10,12 @@
       "16",
       "16.3"
     ],
-    "files": [
-      "the four tiers of 16.3"
-    ],
+    "files": [],
     "commands": []
   },
   "outputs": {
     "files": [
-      "the lock file, the installer, the per-version directories"
+      "toolchain.lock"
     ],
     "records": []
   },

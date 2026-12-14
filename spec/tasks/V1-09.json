@@ -11,15 +11,12 @@
       "6"
     ],
     "files": [
-      "S6 of 24.1"
+      "skills/*/SKILL.md"
     ],
     "commands": []
   },
   "outputs": {
-    "files": [
-      "SKILL.md",
-      "one check that validates every frontmatter, its name grammar and its description length"
-    ],
+    "files": [],
     "records": []
   },
   "acceptance": [

@@ -10,14 +10,12 @@
       "9.4"
     ],
     "files": [
-      "arch.rules.json"
+      ".ai-engineering/arch.rules.json"
     ],
     "commands": []
   },
   "outputs": {
-    "files": [
-      "the layer declarations and the native checks"
-    ],
+    "files": [],
     "records": []
   },
   "acceptance": [

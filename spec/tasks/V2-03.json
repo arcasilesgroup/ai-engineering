@@ -14,15 +14,12 @@
       "7.2",
       "2"
     ],
-    "files": [
-      "7.2 stage 2, 7.3"
-    ],
+    "files": [],
     "commands": []
   },
   "outputs": {
     "files": [
-      "src/stages/stop.ts",
-      "the affected-check selector"
+      "src/stages/stop.ts"
     ],
     "records": []
   },

@@ -13,9 +13,7 @@
     "commands": []
   },
   "outputs": {
-    "files": [
-      "one pack per stack: TypeScript/JavaScript, React, Svelte, .NET, Rust, YAML, Bash"
-    ],
+    "files": [],
     "records": []
   },
   "acceptance": [

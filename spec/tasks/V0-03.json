@@ -10,13 +10,15 @@
       "7.3"
     ],
     "files": [
-      "the messages recorded in 7.3: `self-protect` reading a settings file, `no-verify` matching a search pattern"
+      "src/guards/self-protect.ts",
+      "src/guards/no-verify.ts"
     ],
     "commands": []
   },
   "outputs": {
     "files": [
-      "the narrowed guards and one regression test each"
+      "src/guards/self-protect.ts",
+      "src/guards/no-verify.ts"
     ],
     "records": []
   },

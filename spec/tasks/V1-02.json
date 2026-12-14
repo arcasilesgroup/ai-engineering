@@ -10,15 +10,11 @@
       "10.8",
       "17.3"
     ],
-    "files": [
-      "the envelope and the seven records of 17.3"
-    ],
+    "files": [],
     "commands": []
   },
   "outputs": {
-    "files": [
-      "JSON Schemas, the generated TypeScript package and Rust crate, the CloudEvents check"
-    ],
+    "files": [],
     "records": []
   },
   "acceptance": [

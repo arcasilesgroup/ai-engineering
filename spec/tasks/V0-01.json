@@ -12,14 +12,12 @@
     ],
     "files": [
       "packages/web-floor",
-      "`e76ecff2`, the release workflow"
+      ".github/workflows/release.yml"
     ],
     "commands": []
   },
   "outputs": {
-    "files": [
-      "the public repository, the published package, a signed changelog"
-    ],
+    "files": [],
     "records": []
   },
   "acceptance": [

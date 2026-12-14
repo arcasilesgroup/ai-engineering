@@ -13,14 +13,13 @@
       "26.2"
     ],
     "files": [
-      "V0-09"
+      "spec/requirements.json",
+      "spec/tasks/"
     ],
     "commands": []
   },
   "outputs": {
-    "files": [
-      "`ai-eng check run conformance.traceability`, its record schema, its CI job"
-    ],
+    "files": [],
     "records": []
   },
   "acceptance": [

@@ -11,14 +11,13 @@
       "13.1"
     ],
     "files": [
-      ".github/workflows/check.yml:228",
-      "the brand brief's rejected example"
+      ".github/workflows/check.yml"
     ],
     "commands": []
   },
   "outputs": {
     "files": [
-      "the one-line workflow fix, the regression test in the brand repository"
+      ".github/workflows/check.yml"
     ],
     "records": []
   },

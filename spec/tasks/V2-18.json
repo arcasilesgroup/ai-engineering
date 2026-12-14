@@ -21,11 +21,7 @@
     "commands": []
   },
   "outputs": {
-    "files": [
-      "conformance.traceability",
-      "conformance.drift",
-      "in CI, the decision invariants, the telemetry spans and metrics, the metrics dashboard"
-    ],
+    "files": [],
     "records": []
   },
   "acceptance": [

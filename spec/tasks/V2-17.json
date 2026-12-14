@@ -10,15 +10,12 @@
       "11.2",
       "11.6"
     ],
-    "files": [
-      "11.2 `release.evidence-pack`"
-    ],
+    "files": [],
     "commands": []
   },
   "outputs": {
     "files": [
-      "RELEASE-EVIDENCE.md",
-      "the bundle, the object-lock upload, the restore job"
+      "RELEASE-EVIDENCE.md"
     ],
     "records": []
   },

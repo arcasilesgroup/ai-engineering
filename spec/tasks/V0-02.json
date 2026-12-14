@@ -11,14 +11,13 @@
       "13.2"
     ],
     "files": [
-      "templates/ci.yml.tpl:106-128",
-      "the published package"
+      "templates/ci.yml.tpl"
     ],
     "commands": []
   },
   "outputs": {
     "files": [
-      "the generated `a11y` job that appears from `project.has-web-ui`"
+      "templates/ci.yml.tpl"
     ],
     "records": []
   },

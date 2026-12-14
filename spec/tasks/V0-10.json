@@ -11,14 +11,20 @@
       "21.6"
     ],
     "files": [
-      "the ten tasks above"
+      "spec/tasks/V0-01.json",
+      "spec/tasks/V0-02.json",
+      "spec/tasks/V0-03.json",
+      "spec/tasks/V0-04.json",
+      "spec/tasks/V0-05.json",
+      "spec/tasks/V0-06.json",
+      "spec/tasks/V0-07.json",
+      "spec/tasks/V0-08.json",
+      "spec/tasks/V0-09.json"
     ],
     "commands": []
   },
   "outputs": {
-    "files": [
-      "no code: one record per done-when line of 21.6, and the release notes"
-    ],
+    "files": [],
     "records": []
   },
   "acceptance": [

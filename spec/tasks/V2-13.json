@@ -10,14 +10,12 @@
       "24.2",
       "15"
     ],
-    "files": [
-      "S15 of 24.2"
-    ],
+    "files": [],
     "commands": []
   },
   "outputs": {
     "files": [
-      "one flag on the SBOM step, a fixture"
+      "scripts/release-sbom.ts"
     ],
     "records": []
   },

@@ -14,9 +14,7 @@
     "commands": []
   },
   "outputs": {
-    "files": [
-      "Spectral, contract tests, authz tests, squawk, the docs generator, lychee"
-    ],
+    "files": [],
     "records": []
   },
   "acceptance": [

@@ -15,11 +15,7 @@
     "commands": []
   },
   "outputs": {
-    "files": [
-      "speed.budget",
-      "pipeline.parity",
-      "the background set, the tree-hash cache, the durations in every record, the CPU gate"
-    ],
+    "files": [],
     "records": []
   },
   "acceptance": [

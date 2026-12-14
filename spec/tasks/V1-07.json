@@ -9,15 +9,11 @@
     "sections": [
       "5.4"
     ],
-    "files": [
-      "5.4, DV22 revised"
-    ],
+    "files": [],
     "commands": []
   },
   "outputs": {
-    "files": [
-      "a winget manifest, an MSI or per-user install, proxy detection"
-    ],
+    "files": [],
     "records": []
   },
   "acceptance": [

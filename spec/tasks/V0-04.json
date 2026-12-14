@@ -11,13 +11,13 @@
       "23.3"
     ],
     "files": [
-      "src/env.ts:26-38"
+      "src/env.ts"
     ],
     "commands": []
   },
   "outputs": {
     "files": [
-      "the root resolver and a fixture"
+      "src/env.ts"
     ],
     "records": []
   },
