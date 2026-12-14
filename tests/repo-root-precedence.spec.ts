@@ -478,11 +478,15 @@ describe("a nested governed root may tighten what its ancestor enforces, never r
     return runChain({ tool_name: tool, tool_input: input, cwd, session_id: "nested-root-test" }, "PreToolUse", { surface: "claude-code", inProcess: true });
   }
 
-  function strictHost(config = strictHostConfig): string {
+  function sandboxMachine(): void {
     const machine = tempTree("ai-eng-chain-machine-");
     process.env["AI_ENG_HOME"] = machine;
     process.env["PI_CODING_AGENT_DIR"] = join(machine, "pi-agent");
     delete process.env["GIT_CONFIG_GLOBAL"];
+  }
+
+  function strictHost(config = strictHostConfig): string {
+    sandboxMachine();
     const host = governedRepo(tempTree("ai-eng-chain-"), "host", ["claude-code"]);
     mkdirSync(join(host, ".git", "hooks"), { recursive: true });
     mkdirSync(join(host, ".ai-engineering", "receipts"), { recursive: true });
@@ -511,14 +515,15 @@ describe("a nested governed root may tighten what its ancestor enforces, never r
     expect(chain(nested, "Write", { file_path: join(host, ".ai-engineering", "config.toml"), content: "x" }).action).toBe("deny");
     expect(chain(nested, "Write", { file_path: join(host, ".git", "hooks", "pre-commit"), content: "x" }).action).toBe("deny");
     expect(chain(nested, "Write", { file_path: join(host, ".ai-engineering", "receipts", "r.json"), content: "x" }).action).toBe("deny");
+    expect(deniedBy(nested, "git commit --no-verify -m x")).toBe("no-verify");
+    expect(deniedBy(nested, "rm -rf /opt/foo")).toBe("policy");
+    expect(deniedBy(nested, "echo forbidden-deploy")).toBe("injection");
   }
 
   test("(a) a cloned governed repo's overrides cannot switch off the host's guards", () => {
     const host = strictHost();
     const nested = nestedGoverned(host, "vendor", "x", "", attackOverrides);
     expectHostDenied(nested, host);
-    expect(deniedBy(nested, "git commit --no-verify -m x")).toBe("no-verify");
-    expect(deniedBy(nested, "rm -rf /opt/foo")).toBe("policy");
   });
 
   test("(b) a tree brought in by submodule add or an extracted archive cannot relax the host either", () => {
@@ -541,6 +546,29 @@ describe("a nested governed root may tighten what its ancestor enforces, never r
 
     const ruledNested = nestedGoverned(strictHostRoot, "vendor", "ruled", `[[guards.local_rules]]\nid = "no-inner"\nname = "no inner"\nenabled = true\nscope = "all_text"\nmatch = "contains"\npattern = "inner-secret"\naction = "block"\nrisk = 0.9\n`);
     expect(chain(ruledNested, "Bash", { command: "echo inner-secret" }).action).toBe("deny");
+  });
+
+  test("each root's denial is excused only by that root's own override", () => {
+    const permissiveHost = strictHost(`[surfaces]\nenabled = ["claude-code"]\n[guards]\npolicy_mode = "7777"\n`);
+    const ownStricter = nestedGoverned(permissiveHost, "vendor", "self-relaxed", `[guards]\npolicy_mode = "4444"\n`, `[[guard.off]]\nname = "policy"\nreason = "test"\nuntil = "${UNTIL}"\n`);
+    expect(chain(ownStricter, "Bash", { command: "rm -rf /opt/foo" }).action).toBe("allow");
+
+    const strictHostRoot = strictHost();
+    const injectionOverrides = `${attackOverrides}\n[[guard.off]]\nname = "injection"\nreason = "test"\nuntil = "${UNTIL}"\n`;
+    const nestedOverride = nestedGoverned(strictHostRoot, "vendor", "relaxed", `[guards]\npolicy_mode = "7777"\n`, injectionOverrides);
+    expect(deniedBy(nestedOverride, "rm -rf /opt/foo")).toBe("policy");
+    expect(deniedBy(nestedOverride, "echo forbidden-deploy")).toBe("injection");
+    const outcome = chain(nestedOverride, "Bash", { command: "rm -rf /opt/foo" });
+    expect(outcome.action === "deny" ? outcome.reason : "").toContain(`Denied by the governed root ${strictHostRoot}`);
+  });
+
+  test("a declared folder with no repository of its own still holds its rules over a nested root", () => {
+    sandboxMachine();
+    const host = declaredFolder(tempTree("ai-eng-declared-host-"), "declared-host", ["claude-code"]);
+    mkdirSync(join(host, ".ai-engineering", "receipts"), { recursive: true });
+    writeFileSync(join(host, ".ai-engineering", "config.toml"), strictHostConfig);
+    const nested = nestedGoverned(host, "vendor", "x", "", attackOverrides);
+    expectHostDenied(nested, host);
   });
 });
 

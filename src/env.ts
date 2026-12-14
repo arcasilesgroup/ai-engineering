@@ -113,13 +113,14 @@ export function isGoverned(root: string | null = repoRoot()): boolean {
   return "surfaces" in declaration(root);
 }
 
-/** The governed repositories strictly above `root`, nearest first: each is a repository
- *  (a `.git`) that declares itself. */
+/** The governed roots strictly above `root`, nearest first: every folder that declares
+ *  itself governed, with or without a `.git`, so a declaration-only ancestor the root
+ *  picker could choose is in the chain too. */
 export function governedAncestors(root: string): string[] {
   const ancestors: string[] = [];
   let dir = resolve(root, "..");
   for (;;) {
-    if (existsSync(join(dir, ".git")) && isGoverned(dir)) ancestors.push(dir);
+    if (isGoverned(dir)) ancestors.push(dir);
     const parent = resolve(dir, "..");
     if (parent === dir) return ancestors;
     dir = parent;
