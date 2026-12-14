@@ -12,6 +12,8 @@ const ID_PATTERN = /^REQ-[A-Z]+-\d{3}$/;
 const SINCE_PATTERN = /^\d+\.\d+\.\d+$/;
 const DECISION_PATTERN = /^(?:DV|DS)\d+$/;
 const CITATION_PATTERN = /\[(REQ-[A-Z]+-\d{3})\]/g;
+
+// A trailing // comment that follows code on the same line is not stripped: the known limit.
 const TITLE_PATTERN =
   /(?<!["'`.])\b(?:test|it)(?:\.each\([\s\S]*?\)\(|(?:\.(?:only|failing|concurrent))?\()\s*(?:"([^"\n]*)"|'([^'\n]*)'|`([^`]*)`)/g;
 
@@ -161,19 +163,20 @@ function withoutComments(source: string): string {
   const kept: string[] = [];
   let inBlockComment = false;
   for (const line of source.split("\n")) {
+    let rest = line;
     if (inBlockComment) {
-      const end = line.indexOf("*/");
+      const end = rest.indexOf("*/");
       if (end === -1) continue;
       inBlockComment = false;
-      kept.push(line.slice(end + 2));
-      continue;
+      rest = rest.slice(end + 2);
     }
-    const withoutInlineBlocks = line.replace(/\/\*[^\n]*?\*\//g, "");
-    if (withoutInlineBlocks.trimStart().startsWith("/*")) {
+    rest = rest.replace(/\/\*[^\n]*?\*\//g, "");
+    const opener = rest.indexOf("/*");
+    if (opener !== -1) {
       inBlockComment = true;
-      continue;
+      rest = rest.slice(0, opener);
     }
-    kept.push(withoutInlineBlocks);
+    kept.push(rest);
   }
   return kept.filter((line) => !line.trimStart().startsWith("//") && !line.trimStart().startsWith("*")).join("\n");
 }

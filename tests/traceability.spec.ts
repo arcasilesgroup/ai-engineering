@@ -214,6 +214,18 @@ describe("conformance.traceability", () => {
     expect(report.outcome).toBe("fail");
   });
 
+  test("a block comment that opens after code is still a comment", () => {
+    const spec = [
+      "const retries = 3; /*",
+      'test("[REQ-FIXTURE-001] disabled", () => {});',
+      "*/",
+      "",
+    ].join("\n");
+    const report = runFixture([BLOCKING], spec);
+    expect(report.untested).toEqual(["REQ-FIXTURE-001"]);
+    expect(report.outcome).toBe("fail");
+  });
+
   test("an unknown check id exits 2", () => {
     const run = eng(ROOT, ["check", "run", "conformance.missing"]);
     expect(run.status).toBe(2);
