@@ -57,6 +57,15 @@ test("[REQ-CONF-002] a requirement record has the fields section 26.3 names", ()
     requirementIssues({ ...SAMPLE_REQUIREMENT, source: { decisions: ["DV31"], tests: ["P24"] } }, 0).length,
   ).toBeGreaterThan(0);
   expect(
+    requirementIssues({ ...SAMPLE_REQUIREMENT, source: { sections: ["7.2"], tests: ["P24"] } }, 0).length,
+  ).toBeGreaterThan(0);
+  expect(
+    requirementIssues({ ...SAMPLE_REQUIREMENT, source: { sections: ["7.2"], decisions: ["DV31"] } }, 0).length,
+  ).toBeGreaterThan(0);
+  expect(
+    requirementIssues({ ...SAMPLE_REQUIREMENT, source: { sections: ["7.2"], decisions: [], tests: [] } }, 0),
+  ).toEqual([]);
+  expect(
     requirementIssues({ ...SAMPLE_REQUIREMENT, source: { ...SAMPLE_REQUIREMENT.source, notes: "not in the source" } }, 0)
       .length,
   ).toBeGreaterThan(0);

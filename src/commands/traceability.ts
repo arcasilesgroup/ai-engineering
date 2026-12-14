@@ -67,7 +67,6 @@ function sourceIssues(source: unknown, index: number): readonly string[] {
   if (sections === null || sections.length === 0) return [`${where}.sections must name at least one design section`];
   const issues: string[] = [];
   for (const field of ["decisions", "tests"] as const) {
-    if (source[field] === undefined) continue;
     const values = stringList(source[field]);
     if (values === null) issues.push(`${where}.${field} must be a list of strings`);
     else if (field === "decisions" && values.some((decision) => !DECISION_PATTERN.test(decision))) {
@@ -104,8 +103,8 @@ function asRequirement(value: Record<string, unknown>): RequirementRecord {
     level: value.level as RequirementLevel,
     source: {
       sections: source.sections as readonly string[],
-      decisions: (source.decisions as readonly string[] | undefined) ?? [],
-      tests: (source.tests as readonly string[] | undefined) ?? [],
+      decisions: source.decisions as readonly string[],
+      tests: source.tests as readonly string[],
     },
     checked_by: value.checked_by as readonly string[],
     applies_to: value.applies_to as readonly string[],
