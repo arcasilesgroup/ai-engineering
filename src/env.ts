@@ -290,18 +290,3 @@ export function loadLocalRules(root?: string | null): LocalRuleConfig[] {
   }
 }
 
-/** The local rules of every governed root around a call, inner first, duplicates dropped:
- *  a nested root's rules add to its ancestors', never replace them. */
-export function loadChainLocalRules(roots: string[]): LocalRuleConfig[] {
-  const seen = new Set<string>();
-  const out: LocalRuleConfig[] = [];
-  for (const root of roots) {
-    for (const rule of loadLocalRules(root)) {
-      const key = `${rule.id}\u0000${rule.pattern}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      out.push(rule);
-    }
-  }
-  return out;
-}

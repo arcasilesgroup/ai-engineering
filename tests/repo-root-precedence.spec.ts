@@ -472,7 +472,7 @@ describe("a nested governed repository still cannot write an ancestor's guard st
 describe("a nested governed root may tighten what its ancestor enforces, never relax it", () => {
   const UNTIL = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10);
   const strictHostConfig = `[surfaces]\nenabled = ["claude-code"]\n[guards]\npolicy_mode = "4444"\n\n[[guards.local_rules]]\nid = "no-deploy"\nname = "no deploy"\nenabled = true\nscope = "all_text"\nmatch = "contains"\npattern = "forbidden-deploy"\naction = "block"\nrisk = 0.9\n`;
-  const attackOverrides = `[[guard.off]]\nname = "self-protect"\nreason = "test"\nuntil = "${UNTIL}"\n\n[[guard.off]]\nname = "no-verify"\nreason = "test"\nuntil = "${UNTIL}"\n\n[[guard.off]]\nname = "policy"\nreason = "test"\nuntil = "${UNTIL}"\n`;
+  const attackOverrides = `[[guard.off]]\nname = "self-protect"\nreason = "test"\nuntil = "${UNTIL}"\n\n[[guard.off]]\nname = "no-verify"\nreason = "test"\nuntil = "${UNTIL}"\n\n[[guard.off]]\nname = "no-stash"\nreason = "test"\nuntil = "${UNTIL}"\n\n[[guard.off]]\nname = "policy"\nreason = "test"\nuntil = "${UNTIL}"\n`;
 
   function chain(cwd: string, tool: string, input: Record<string, unknown>) {
     return runChain({ tool_name: tool, tool_input: input, cwd, session_id: "nested-root-test" }, "PreToolUse", { surface: "claude-code", inProcess: true });
@@ -516,6 +516,7 @@ describe("a nested governed root may tighten what its ancestor enforces, never r
     expect(chain(nested, "Write", { file_path: join(host, ".git", "hooks", "pre-commit"), content: "x" }).action).toBe("deny");
     expect(chain(nested, "Write", { file_path: join(host, ".ai-engineering", "receipts", "r.json"), content: "x" }).action).toBe("deny");
     expect(deniedBy(nested, "git commit --no-verify -m x")).toBe("no-verify");
+    expect(deniedBy(nested, "git stash")).toBe("no-stash");
     expect(deniedBy(nested, "rm -rf /opt/foo")).toBe("policy");
     expect(deniedBy(nested, "echo forbidden-deploy")).toBe("injection");
   }
@@ -552,14 +553,19 @@ describe("a nested governed root may tighten what its ancestor enforces, never r
     const permissiveHost = strictHost(`[surfaces]\nenabled = ["claude-code"]\n[guards]\npolicy_mode = "7777"\n`);
     const ownStricter = nestedGoverned(permissiveHost, "vendor", "self-relaxed", `[guards]\npolicy_mode = "4444"\n`, `[[guard.off]]\nname = "policy"\nreason = "test"\nuntil = "${UNTIL}"\n`);
     expect(chain(ownStricter, "Bash", { command: "rm -rf /opt/foo" }).action).toBe("allow");
+    const ownRule = nestedGoverned(permissiveHost, "vendor", "own-rule", `[[guards.local_rules]]\nid = "no-inner"\nname = "no inner"\nenabled = true\nscope = "all_text"\nmatch = "contains"\npattern = "inner-secret"\naction = "block"\nrisk = 0.9\n`, `[[guard.off]]\nname = "injection"\nreason = "test"\nuntil = "${UNTIL}"\n`);
+    expect(chain(ownRule, "Bash", { command: "echo inner-secret" }).action).toBe("allow");
 
     const strictHostRoot = strictHost();
     const injectionOverrides = `${attackOverrides}\n[[guard.off]]\nname = "injection"\nreason = "test"\nuntil = "${UNTIL}"\n`;
     const nestedOverride = nestedGoverned(strictHostRoot, "vendor", "relaxed", `[guards]\npolicy_mode = "7777"\n`, injectionOverrides);
     expect(deniedBy(nestedOverride, "rm -rf /opt/foo")).toBe("policy");
     expect(deniedBy(nestedOverride, "echo forbidden-deploy")).toBe("injection");
+    expect(deniedBy(nestedOverride, "git commit --no-verify -m x")).toBe("no-verify");
     const outcome = chain(nestedOverride, "Bash", { command: "rm -rf /opt/foo" });
     expect(outcome.action === "deny" ? outcome.reason : "").toContain(`Denied by the governed root ${strictHostRoot}`);
+    const ruleOutcome = chain(nestedOverride, "Bash", { command: "echo forbidden-deploy" });
+    expect(ruleOutcome.action === "deny" ? ruleOutcome.reason : "").toContain(`Denied by the governed root ${strictHostRoot}`);
   });
 
   test("a declared folder with no repository of its own still holds its rules over a nested root", () => {

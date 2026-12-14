@@ -7,7 +7,7 @@
 import { mkdirSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
-import { repoRoot, isGoverned, governedRoots, adoptSession, sessionId, receiptsDir, loadChainLocalRules, home } from "../env.ts";
+import { repoRoot, isGoverned, governedRoots, adoptSession, sessionId, receiptsDir, loadLocalRules, home } from "../env.ts";
 import { normalise, deduplicable, fingerprint, loopExact } from "../payload.ts";
 import { readNoFollowFile, writeNoFollowFile } from "../shared-project-fs.ts";
 import type { Payload } from "../payload.ts";
@@ -227,13 +227,8 @@ export function runChain(rawPayload: Record<string, unknown>, event: string, opt
       "unknown",
     );
   }
-  // Phase 1: attach declarative local rules from every governed root to the payload.
-  // The injection guard reads payload.localRules and evaluates them before
-  // falling through to the built-in IOC catalogue.
-  const localRules = loadChainLocalRules(roots);
-  if (localRules.length > 0) {
-    (payload as Record<string, unknown>)["localRules"] = localRules;
-  }
+  // Phase 1: the injection guard reads each root's own local rules; judgeGuard attaches
+  // them per root so a denial is attributed to the root that declared the rule.
   // A BigInt or a cycle in an in-process tool_input makes JSON.stringify throw: a payload
   // that cannot be fingerprinted cannot be judged, so it denies like any unreadable one.
   let fp: string;
@@ -356,8 +351,6 @@ export function judgeWrappedCommand(command: string, cwd: string): string | null
   const roots = governedRoots(root);
   const payload = normalise({ tool_name: "Bash", tool_input: { command }, cwd });
   payload._event = "PreToolUse";
-  const localRules = loadChainLocalRules(roots);
-  if (localRules.length > 0) (payload as Record<string, unknown>)["localRules"] = localRules;
   // The same exceptions as the call that was rewritten: without them, a command an
   // override let through would be refused again by its own wrapper.
   const ctx: ChainContext = { repoRoot: root, roots, overrides: readRootOverrides(roots) };
@@ -421,9 +414,19 @@ function dispatchGuard(name: GuardName, payload: Payload, ctx: ChainContext): Gu
     }
     // self-protect, no-verify, injection and loop answer in one shape.
     // injection can also return { review: true, ... } — handled below.
+    if (!ROOT_SCOPED.has(name)) {
+      // A root-independent guard judges the call once (loop state is recorded once) and
+      // every governed root owns the refusal: each must hold its own exception to excuse it.
+      const result = judgeGuard(name, payload, ctx.repoRoot);
+      if (result?.deny === true) return { deny: true, denials: ctx.roots.map((root) => ({ reason: result.reason, root })) };
+      if (result !== undefined && result.deny === false && "review" in result && result.review) {
+        return { deny: false, review: true, reason: result.reason, rule: result.rule };
+      }
+      return undefined;
+    }
     const denials: GuardDenial[] = [];
     let reviewOutcome: GuardResult;
-    for (const root of ROOT_SCOPED.has(name) ? ctx.roots : [ctx.repoRoot]) {
+    for (const root of ctx.roots) {
       const result = judgeGuard(name, payload, root);
       if (result?.deny === true) {
         denials.push({ reason: result.reason, root });
@@ -465,7 +468,7 @@ function judgeGuard(name: GuardName, payload: Payload, root: string | null): Gua
       return runPolicy(command, cwd, policyModeFor(root));
     }
     case "injection":
-      return runInjection(payload, root);
+      return runInjection({ ...payload, localRules: loadLocalRules(root) }, root);
     case "spoken-secret":
       return runSpokenSecret(payload);
     case "checkpoint":
