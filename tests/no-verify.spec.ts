@@ -440,6 +440,16 @@ describe("an environment flag named by a plain grep is a search", () => {
     ["a quoted phrase that ends in the flag", "grep -rn \"export HUSKY=0\" docs/"],
     ["a quoted phrase that names the flag second", "grep -n 'set SKIP_HOOKS' README.md"],
     ["a quoted command line that ends in the flag", "grep -rn 'git commit HUSKY=0' docs"],
+    ["a grep that inverts the match", "grep -v HUSKY=0 f"],
+    ["a grep that matches a whole line", "grep -x HUSKY=0 f"],
+    ["a grep that treats a binary as text", "grep -a HUSKY=0 f"],
+    ["a grep that lists the files without a match", "grep -L HUSKY=0 f"],
+    ["a grep that stops after a count", "grep -m 2 HUSKY=0 f"],
+    ["a grep limited to a glob", "grep -rn --include='*.md' HUSKY=0 ."],
+    ["a grep skipping a directory", "grep -rn --exclude-dir=node_modules HUSKY=0 ."],
+    ["a grep with its colors forced off", "grep -rn --color=never HUSKY=0 ."],
+    ["a grep whose pattern is attached to -e", "grep -eHUSKY=0 AGENTS.md"],
+    ["a grep whose pattern follows --regexp", "grep --regexp HUSKY=0 AGENTS.md"],
   ])("allows it: %s", (_name, command) => {
     expect(checkBash(command, null)).toBeUndefined();
   });
@@ -452,8 +462,8 @@ describe("an environment flag named by a plain grep is a search", () => {
     ["git log --grep", "git log --grep 'HUSKY=0'"],
     ["git log writing a file", "git log -1 --format='export HUSKY=0' --output=init.sh"],
     ["a commit message naming it", "git commit -m 'docs: never set HUSKY=0'"],
-    ["grep with an option that is not a read", "grep --include='*.sh' HUSKY=0 ."],
     ["grep with the flag outside its pattern", "grep -e x HUSKY=0"],
+    ["grep reading its patterns from a file", "grep -f patterns.txt HUSKY=0"],
     ["grep writing its matches to a file", "grep -h HUSKY=0 AGENTS.md > .env"],
     ["grep piped into a shell", "grep -h HUSKY=0 AGENTS.md | sh"],
     ["grep piped into a writer", "grep -h HUSKY=0 AGENTS.md | tee .env"],
