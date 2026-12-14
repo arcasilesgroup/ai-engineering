@@ -14,9 +14,6 @@ import { preCommit } from "../src/floor/index.ts";
 
 const REPO = join(import.meta.dir, "..");
 
-function isHistoryFingerprint(entry: string): boolean {
-  return /^[0-9a-f]{40}:/.test(entry);
-}
 const FIXTURE_FILES = ["tests/spoken-secret.spec.ts", "tests/hardening.spec.ts"] as const;
 const ALLOWLIST_FILES = [".gitleaksrc.toml", ".gitleaksignore"] as const;
 const HOME_BEFORE = process.env.AI_ENG_HOME;
@@ -103,12 +100,11 @@ function stagePlantedKey(root: string): ReturnType<typeof preCommit> {
 const gitleaksBin = Bun.which("gitleaks");
 
 describe.skipIf(gitleaksBin === null)("gitleaks fixture fingerprints, through the real gates", () => {
-  test("every fixture-file finding is listed, and the list holds no file entry beyond them", () => {
+  test("the fixture files carry no finding of their own, and the list holds fingerprints only", () => {
     if (gitleaksBin === null) return;
-    const bare = scanDir(gitleaksBin, plantedFixtureRepo(), []);
-    expect(bare.status).toBe(1);
-    const files = ignoreEntries().filter((entry) => !isHistoryFingerprint(entry));
-    expect(bare.fingerprints).toEqual([...files].sort());
+    expect(scanDir(gitleaksBin, plantedFixtureRepo(), [])).toEqual({ status: 0, fingerprints: [] });
+    const fingerprint = /^(?:[0-9a-f]{40}:)?[^:]+:[a-z0-9-]+:\d+$/;
+    expect(ignoreEntries().filter((entry) => !fingerprint.test(entry))).toEqual([]);
   });
 
   test("the repository config loads the default rules, and only a planted key outside the list fails", () => {
@@ -132,6 +128,16 @@ describe.skipIf(gitleaksBin === null)("gitleaks fixture fingerprints, through th
     const planted = stagePlantedKey(root);
     expect(planted.ok).toBe(false);
     expect(planted.lines[0]).toBe("gitleaks: secret in the staged files → BLOCKED.");
+  });
+
+  test("a commit that moves lines in a fixture file is no longer blocked", () => {
+    const root = committedAllowlistRepo();
+    git(root, ["add", ...FIXTURE_FILES]);
+    git(root, ["commit", "-q", "-m", "test: the fixture files"]);
+    const fixtureFile = join(root, "tests/spoken-secret.spec.ts");
+    writeFileSync(fixtureFile, `// a new first line shifts every line below it\n${readFileSync(fixtureFile, "utf8")}`);
+    git(root, ["add", "tests/spoken-secret.spec.ts"]);
+    expect(preCommit(root)).toEqual({ ok: true, lines: [] });
   });
 
   test("the pre-commit floor honours a fingerprint committed in HEAD's .gitleaksignore", () => {
