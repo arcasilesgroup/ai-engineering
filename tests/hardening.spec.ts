@@ -886,7 +886,7 @@ describe("verdict cache, checkpoint-stop counter, and brainstorm symlink protect
 describe("spoken-secret and floor close raw tokens, my- placeholders, and orphan Receipt-Id; an existing DECISIONS.md block still counts", () => {
   test("my-password is a placeholder; my-prod-pass-9876 and raw tokens are caught without double counting", () => {
     expect(judge("ADMIN_PASSWORD", "my-password").decide).toBe(false);
-    expect(judge("ADMIN_PASSWORD", "my-prod-pass-9876").decide).toBe(true);
+    expect(judge("ADMIN_PASSWORD", "my-prod-" + "pass-9876").decide).toBe(true);
     const ghp = "ghp_" + "abcdefghijklmnopqrstuvwxyz0123456789";
     const skProj = "sk-proj-" + "aBcDeFgHiJkLmNoPqRsTuVwXyZ012345";
     const placeholder = "ghp_" + "xxxxxxxxxxxxxxxxxxxxxxxxxxxx";
