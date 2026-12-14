@@ -3,7 +3,15 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
-import { gateOf, parsedJobs, runFloorStep as runFloorStepIn, SERVED_APP, type FloorStepRun, type Provider } from "./fixtures/a11y-floor-step.ts";
+import {
+  gateOf,
+  parsedJobs,
+  runDependenciesStep,
+  runFloorStep as runFloorStepIn,
+  SERVED_APP,
+  type FloorStepRun,
+  type Provider,
+} from "./fixtures/a11y-floor-step.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const TEMPLATE = resolve(ROOT, "templates/ci.yml.tpl");
@@ -246,6 +254,27 @@ describe("the a11y job switches on by detection, with no config file", () => {
       expect(jobsOf(provider, gateOf(provider, ignored))).toEqual(withoutJob);
     });
 
+    test(`${provider}: public is build output only for a tree with no package.json`, () => {
+      const railsAssets = tracked(
+        project(
+          { scripts: { test: "node test.js" } },
+          { Gemfile: "source 'https://rubygems.org'\n", "public/404.html": "<!doctype html>" },
+        ),
+      );
+      expect(jobsOf(provider, gateOf(provider, railsAssets))).toEqual(withoutJob);
+      const rails = tracked(
+        project(
+          { scripts: { build: "esbuild app/javascript/application.js --bundle --outdir=app/assets/builds" } },
+          { Gemfile: "source 'https://rubygems.org'\n", "public/404.html": "<!doctype html>" },
+        ),
+      );
+      expect(jobsOf(provider, gateOf(provider, rails))).toEqual(withoutJob);
+      const appPage = tracked(project({ scripts: { build: "echo built" } }, { "public/index.html": "<!doctype html>" }));
+      expect(jobsOf(provider, gateOf(provider, appPage))).toEqual(withoutJob);
+      const hugoBuilt = tracked(project(null, { "public/posts/first.html": "<!doctype html>" }));
+      expect(jobsOf(provider, gateOf(provider, hugoBuilt))).toContain("a11y");
+    });
+
     test(`${provider}: an index.html at a web root is a page, without a manifest`, () => {
       expect(jobsOf(provider, gateOf(provider, project(null, { "index.html": "<!doctype html>" })))).toContain("a11y");
       expect(jobsOf(provider, gateOf(provider, project(null, { "src/index.html": "<!doctype html>" })))).toContain("a11y");
@@ -286,8 +315,12 @@ describe("the generated floor step runs something, or fails naming the gap", () 
       const run = runFloorStep(provider, webProject({ name: "site" }));
       expect(run.status).toBe(1);
       expect(run.stderr).toContain("nothing to measure");
-      expect(run.stderr).toContain("dist build out public _site");
+      expect(run.stderr).toContain("dist build out _site docs/.vitepress/dist");
       expect(run.bunx).toBe("");
+
+      const plainSite = runFloorStep(provider, project(null, { "hugo.toml": "baseURL = '/'" + "\n" }));
+      expect(plainSite.status).toBe(1);
+      expect(plainSite.stderr).toContain("dist build out public _site docs/.vitepress/dist");
     });
 
     test(`${provider}: a built page is measured by the published engine, config-free`, () => {
@@ -309,6 +342,27 @@ describe("the generated floor step runs something, or fails naming the gap", () 
       expect(run.bunx).toBe("--bun @arcasiles/web-quality@1.0.0 --base http://127.0.0.1:4399/\n");
       expect(run.served).toContain("served by start");
       expect(spawnSync("curl", ["-s", "-o", "/dev/null", "http://127.0.0.1:4399/"]).status).not.toBe(0);
+    });
+
+    test(`${provider}: an app with a start script is served, not measured from the assets in public`, () => {
+      const files = { ...SERVED_APP, "public/google1234abcd.html": "google-site-verification: google1234abcd.html" };
+      const run = runFloorStep(provider, tracked(webProject({ scripts: { build: "echo built", start: "bun server.ts" } }, files)));
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.bunx).toBe("--bun @arcasiles/web-quality@1.0.0 --base http://127.0.0.1:4399/\n");
+      expect(run.served).toContain("served by start");
+    });
+
+    test(`${provider}: dependencies install with the package manager the lockfile names`, () => {
+      const lockfiles: Array<[string, string]> = [
+        ["package-lock.json", "npm ci\n"],
+        ["bun.lock", "bun install --frozen-lockfile\n"],
+        ["pnpm-lock.yaml", "corepack pnpm install --frozen-lockfile\n"],
+        ["yarn.lock", "corepack yarn install --immutable\n"],
+      ];
+      for (const [lockfile, installed] of lockfiles) {
+        const nextApp = webProject({ scripts: { build: "next build", start: "next start" } }, { [lockfile]: "{}\n" });
+        expect(runDependenciesStep(provider, nextApp, scratchRoots)).toBe(installed);
+      }
     });
 
     test(`${provider}: a start script that never answers fails the job, naming the script`, () => {

@@ -979,6 +979,36 @@ describe("doctor · the web floor", () => {
     );
   });
 
+  test("a base set in a module config is a warning, because doctor never runs project code", async () => {
+    const { root } = sandbox();
+    writeFileSync(join(root, "package.json"), JSON.stringify({ dependencies: { next: "16.4.2" }, scripts: { build: "next build" } }));
+    for (const name of ["web-floor.config.ts", "web-floor.config.js", "web-floor.config.mjs"]) {
+      writeFileSync(join(root, name), 'export default { base: "https://staging.example.com/" };\n');
+      const run = await doctor();
+      expect(row(run, "web floor")).toContain("▲");
+      expect(detail(run, "web floor")).toBe(
+        "a page by detection (next in package.json), but doctor cannot confirm the job has a page to measure: base is set in a module config",
+      );
+      rmSync(join(root, name));
+    }
+  });
+
+  test("an app's public folder is its static assets, not a built site", async () => {
+    const { root } = sandbox();
+    gitInit(root);
+    mkdirSync(join(root, "public"));
+    writeFileSync(join(root, "public", "404.html"), "<!doctype html>\n");
+    writeFileSync(join(root, "package.json"), JSON.stringify({ scripts: { build: "esbuild app/javascript/application.js --bundle" } }));
+    spawnSync("git", ["-C", root, "add", "-A"], { encoding: "utf8" });
+    expect(detail(await doctor(), "web floor")).toBe("no page to measure — the floor arrives with a web UI");
+
+    writeFileSync(join(root, "package.json"), JSON.stringify({ scripts: { test: "node test.js" } }));
+    expect(detail(await doctor(), "web floor")).toBe("no page to measure — the floor arrives with a web UI");
+
+    rmSync(join(root, "package.json"));
+    expect(detail(await doctor(), "web floor")).toBe("a page by detection (public/404.html) — the a11y CI job runs the published engine");
+  });
+
   test("an index.html alone is the page, and the project's own script runs the floor", async () => {
     const { root } = sandbox();
     mkdirSync(join(root, "src"));

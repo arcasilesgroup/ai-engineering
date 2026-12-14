@@ -141,16 +141,20 @@ jobs:
       - bash: |
           set -euo pipefail
           if [ -f bun.lock ] || [ -f bun.lockb ]; then bun install --frozen-lockfile
-          elif [ -f package.json ]; then echo "package.json without a bun lockfile — install with your own package manager step"
+          elif [ -f package-lock.json ]; then npm ci
+          elif [ -f pnpm-lock.yaml ]; then corepack pnpm install --frozen-lockfile
+          elif [ -f yarn.lock ]; then corepack yarn install --immutable
+          elif [ -f package.json ]; then echo "package.json without a lockfile — the job builds and starts the app without installing"
           else echo "no package.json — the project brings its own runtime"; fi
         displayName: Dependencies (only when the project is a JavaScript one)
       # Chrome is preinstalled on ubuntu-latest, and the floor downloads no browser of its own.
       # The project's own script wins when it declares one. With none, the published engine
       # measures, in this order: the routes of a `web-floor.config.*` whose `base` is a server
-      # the runner can reach; the app its `start` script serves, when that `base` is local;
-      # the static pages the build produced; the app its `start` script serves on a local
-      # port; or a copy of the folder that holds the entry page, with its dependency and report
-      # folders left out. A root `tokens.json` or `*.tokens.json` that declares DTCG colours is
+      # the runner can reach; the app its `start` script serves, on the port of a local `base`
+      # or on a port of its own; the static pages the build produced (`public` only for a tree
+      # with no `package.json`, as Hugo builds it: an app keeps static assets there); or
+      # a copy of the folder that holds the entry page, with its dependency and report folders
+      # left out. A root `tokens.json` or `*.tokens.json` that declares DTCG colours is
       # passed as `--tokens`, so a raw hex fails the run. With nothing to measure the job fails
       # and names the gap, because nothing to run is never a green job.
       - bash: |
@@ -214,14 +218,15 @@ jobs:
           if [ -n "$config_base" ] && [ -n "$start" ]; then
             serve_and_measure "$config_base" ${tokens:+--tokens "$tokens"}
           fi
-          candidates="dist build out public _site docs/.vitepress/dist"
+          if [ -n "$start" ]; then
+            serve_and_measure 4399 --base "http://127.0.0.1:4399/" ${tokens:+--tokens "$tokens"}
+          fi
+          candidates="dist build out _site docs/.vitepress/dist"
+          if [ ! -f package.json ]; then candidates="dist build out public _site docs/.vitepress/dist"; fi
           folder=""
           for candidate in $candidates; do
             if [ -d "$candidate" ] && [ -n "$(find "$candidate" -name '*.html' -print -quit)" ]; then folder="$candidate"; break; fi
           done
-          if [ -z "$folder" ] && [ -n "$start" ]; then
-            serve_and_measure 4399 --base "http://127.0.0.1:4399/" ${tokens:+--tokens "$tokens"}
-          fi
           if [ -z "$folder" ]; then
             for page in index.html src/index.html static/index.html app/index.html; do
               if [ -f "$page" ]; then

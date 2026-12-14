@@ -108,18 +108,25 @@ function manifestOf(root: string): Record<string, unknown> {
 
 /** Site frameworks whose build writes static pages into one of the output folders the a11y job
  *  measures. */
-const STATIC_SITE_GENERATORS = new Set(["@11ty/eleventy", "@angular/core", "@docusaurus/core", "astro", "gatsby", "vitepress"]);
+const STATIC_SITE_GENERATORS = new Set(["@11ty/eleventy", "@angular/core", "@docusaurus/core", "astro", "vitepress"]);
 
-/** Site frameworks that render on a server: the a11y job measures them through the app's own
- *  `start` script. */
-const SERVER_FRAMEWORKS = new Set(["@builder.io/qwik", "@remix-run/react", "@sveltejs/kit", "next", "nuxt"]);
+/** Site frameworks the a11y job measures through the app's own `start` script: the ones that
+ *  render on a server, and Gatsby, whose `public` folder is never build output to the job. */
+const SERVER_FRAMEWORKS = new Set(["@builder.io/qwik", "@remix-run/react", "@sveltejs/kit", "gatsby", "next", "nuxt"]);
 
 /** An `index.html` is a page wherever a site keeps its entry: the root of a plain static site,
  *  and the folder a framework reads its document from. */
-const ENTRY_PAGES = ["index.html", "public/index.html", "src/index.html", "static/index.html", "app/index.html"];
+const ENTRY_PAGES = ["index.html", "src/index.html", "static/index.html", "app/index.html"];
 
 /** The folders a build leaves its pages in, in the order the a11y job looks through them. */
 const BUILD_OUTPUT_FOLDERS = ["dist", "build", "out", "public", "_site", "docs/.vitepress/dist"];
+
+/** The output folders for this tree. `public` holds the static assets of an app, which its own
+ *  build or start script puts there (Next's verification pages, Rails' error pages), so it is
+ *  build output only for a site with no manifest at all, the way Hugo builds into it. */
+function buildOutputFoldersOf(root: string): string[] {
+  return existsSync(join(root, "package.json")) ? BUILD_OUTPUT_FOLDERS.filter((folder) => folder !== "public") : BUILD_OUTPUT_FOLDERS;
+}
 
 /** The site frameworks this tree's manifest declares. A UI library (react, vue, svelte, lit…)
  *  or a bundler (vite) is no evidence on its own — CLIs, component libraries and library-mode
@@ -139,10 +146,11 @@ export function entryPage(root: string = repoTemplateRoot()): string | null {
 /** The first `.html` git tracks in one of the output folders, or null. Output a local build
  *  left behind and git ignores decides nothing, so one commit gets the same gate everywhere. */
 export function builtPage(root: string = repoTemplateRoot()): string | null {
-  const listed = isolatedGit(root, ["ls-files", "-z", "--", ...BUILD_OUTPUT_FOLDERS]);
+  const folders = buildOutputFoldersOf(root);
+  const listed = isolatedGit(root, ["ls-files", "-z", "--", ...folders]);
   if (listed.status !== 0) return null;
   const pages = listed.stdout.split("\0").filter((path) => path.endsWith(".html"));
-  for (const folder of BUILD_OUTPUT_FOLDERS) {
+  for (const folder of folders) {
     const page = pages.find((path) => path.startsWith(`${folder}/`));
     if (page !== undefined) return page;
   }

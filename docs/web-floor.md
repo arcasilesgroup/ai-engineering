@@ -22,10 +22,12 @@ framework in `package.json` (`next`, `nuxt`, `astro`, `gatsby`, `@sveltejs/kit`,
 and the rest), an `index.html` at a web root, a built `.html` page git tracks in `dist`,
 `build`, `out`, `public`, `_site` or `docs/.vitepress/dist`, or a static site's own config. A
 build a person ran locally and git ignores decides nothing, so one commit gets the same gate on
-every machine. A UI library (`react`, `react-dom`,
-`vue`, `svelte`, `lit`, `preact`, `solid-js`) or a bundler (`vite`) is no evidence on its own,
-because CLIs, component libraries and library-mode builds carry them too; those apps are
-detected by the entry page or the built page they really have. That fact is
+every machine. `public` counts only for a site with no `package.json` at all, the way Hugo
+builds into it: an app keeps its static assets there, such as Next's `public/google….html`
+verification page or Rails' `public/404.html`, and those are not its pages. A UI library
+(`react`, `react-dom`, `vue`, `svelte`, `lit`, `preact`, `solid-js`) or a bundler (`vite`) is
+no evidence on its own, because CLIs, component libraries and library-mode builds carry them
+too; those apps are detected by the entry page or the built page they really have. That fact is
 `project.has-web-ui`, and it is the only switch. A project that renders nothing keeps the gate
 it already had, byte for byte.
 
@@ -38,9 +40,11 @@ state always applies, its base URL and route list when no target is named, and i
 
 The engine never logs in and never stores credentials: the storage state holds the session
 cookies a signed-in browser would carry, so it must be gitignored and never committed —
-`ai-eng doctor` warns when it is tracked. The link check probes from its own anonymous context:
-it never carries that session, so a link such as `/logout` cannot act as the reader, and a
-protected link answering 401 or 403 counts as existing.
+`ai-eng doctor` warns when the `web-floor.config.json` it reads the name from points at a file
+git tracks, and a name a module config sets is not read, because doctor does not run project
+code. The link check probes from its own anonymous context: it never carries that session, so a
+link such as `/logout` cannot act as the reader, and a protected link answering 401 or 403
+counts as existing.
 
 ## What the generated job runs
 
@@ -48,19 +52,24 @@ One step, three outcomes, and the project's own script always wins:
 
 1. **The project's script**, when it declares `a11y`, `web:floor` or `web-floor` — the same
    seam as `typecheck`, `lint`, `test` and `arch`.
-2. **The published engine**, when it declares none. The job runs `bun run build` when the
-   project declares one, then `bunx --bun @arcasiles/web-quality@1.0.0` measures, in this order:
+2. **The published engine**, when it declares none. The job installs the dependencies with the
+   package manager the lockfile names — `bun install --frozen-lockfile` for `bun.lock` or
+   `bun.lockb`, `npm ci` for `package-lock.json`, `pnpm install --frozen-lockfile` for
+   `pnpm-lock.yaml` and `yarn install --immutable` for `yarn.lock`, the last two through
+   `corepack` — and runs `bun run build` when the project declares one. Then
+   `bunx --bun @arcasiles/web-quality@1.0.0` measures, in this order:
    - the routes of a `web-floor.config.*` whose `base` is a server the runner can reach — the
      config's routes win where it names one;
    - the same routes when the `base` is local (`localhost`, `127.0.0.1`), once the project's
      `start` script serves the app on that port;
-   - otherwise every page the build left in `dist`, `build`, `out`, `public`, `_site` or
-     `docs/.vitepress/dist`, passed as `--dir`, and a config without a `base` still applies its
-     widths and storage state;
-   - otherwise the app the `start` script serves: a server-rendered app (`next start`,
-     `remix-serve`) is started in the background with `PORT=4399`, measured with
-     `--base http://127.0.0.1:4399/` once it answers, and stopped. A start script that does not
-     answer within 120 seconds fails the job, naming the script and showing its last output;
+   - otherwise the app the `start` script serves, whenever the project declares one: a
+     server-rendered app (`next start`, `remix-serve`) is started in the background with
+     `PORT=4399`, measured with `--base http://127.0.0.1:4399/` once it answers, and stopped. A
+     start script that does not answer within 120 seconds fails the job, naming the script and
+     showing its last output;
+   - otherwise every page the build left in `dist`, `build`, `out`, `_site` or
+     `docs/.vitepress/dist` — and in `public` when the project has no `package.json` — passed
+     as `--dir`, and a config without a `base` still applies its widths and storage state;
    - otherwise a copy of the folder that holds the `index.html` entry page, so a plain static
      site with only a root `index.html` is measured too. The copy leaves out `node_modules`,
      `bower_components`, `.git`, `coverage`, `playwright-report` and `test-results`, because
@@ -88,7 +97,10 @@ a page the job cannot reach — no floor script, no `start` script, no static bu
 built page, or a static-site generator with a `build` script), no entry page and no reachable
 config `base` — because the job will fail with "nothing to measure", and doctor names that gap
 first. A server-rendered framework with only a `build` script is that case: its build leaves no
-page, so the job needs the `start` script that serves one.
+page, so the job needs the `start` script that serves one. Doctor never runs project code, so a
+`web-floor.config.ts`, `.js` or `.mjs` whose `base` is the only page the job could reach is a
+warning too — "cannot confirm the job has a page to measure: base is set in a module config" —
+while a `web-floor.config.json` keeps the exact check.
 
 The `touch-target` pass applies WCAG 2.5.8's two exemptions and no others — a target inline in
 a sentence, and an undersized target whose 24px circle reaches no other target. A native form

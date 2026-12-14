@@ -425,12 +425,12 @@ The `a11y` job needed a `web-floor.config.*` before `ai-eng init` would write it
 
 ### Decision
 
-`project.has-web-ui` — a site framework, an `index.html` at a web root, a built page git tracks in an output folder, or a static site's own config — selects the job, and `webUiEvidence` returns the file that proves it so doctor can print it. Only tracked files decide, so one commit gets one gate on every machine. A floor config stays as an optional override of what the run measures, never as the switch. A server-rendered app is measured through its own `start` script. A project with nothing the job can measure fails the job with the gap named, and doctor warns about the same gap before CI does.
+`project.has-web-ui` — a site framework, an `index.html` at a web root, a built page git tracks in an output folder, or a static site's own config — selects the job, and `webUiEvidence` returns the file that proves it so doctor can print it. Only tracked files decide, so one commit gets one gate on every machine; `public` is an output folder only for a site with no `package.json`, because an app keeps its static assets there. A floor config stays as an optional override of what the run measures, never as the switch. An app with a `start` script is measured through it. A project with nothing the job can measure fails the job with the gap named, and doctor warns about the same gap before CI does.
 
 ### Consequences
 
 - A web project receives the job on its next `ai-eng update`, and a project that renders nothing keeps its gate byte for byte.
-- `ai-eng doctor` reads the same function the gate does, so the two cannot disagree about a tree.
+- `ai-eng doctor` and `ai-eng init` read the same detection function, so they agree on whether a tree gets the job. Whether the job has a page to measure doctor reads from the tree without running project code: it checks a `web-floor.config.json` base exactly, and warns that it cannot confirm one set in a module config.
 - A stack detection misses is measured by nobody; the fix belongs in the detector, not in a repository's config.
 
 ### Alternatives considered

@@ -464,11 +464,9 @@ function declaredStorageState(root: string): string | null {
 /** The hosts that name the runner itself: a server there exists only once the job starts it. */
 const LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]", "0.0.0.0"];
 
-/** Whether the floor config hands the engine routes on a server the runner can reach without
- *  starting one. The engine reads the JSON name first; a module config is only known by
- *  running it, so it is taken at its word. */
-function configDeclaresReachableBase(root: string): boolean {
-  if (!existsSync(join(root, "web-floor.config.json"))) return hasWebFloorConfig(root);
+/** Whether the JSON floor config hands the engine routes on a server the runner can reach
+ *  without starting one. The engine reads the JSON name first. */
+function jsonDeclaresReachableBase(root: string): boolean {
   const base = jsonFloorConfig(root)?.["base"];
   if (typeof base !== "string") return false;
   try {
@@ -506,11 +504,19 @@ function checkWebFloor(root: string | null): CheckResult {
   const declared = scripts.find((name) => WEB_FLOOR_SCRIPTS.includes(name));
   const canMeasure =
     declared !== undefined ||
-    configDeclaresReachableBase(root) ||
+    jsonDeclaresReachableBase(root) ||
     scripts.includes("start") ||
     builtPage(root) !== null ||
     buildsStaticPages(root) ||
     entryPage(root) !== null;
+  const hasModuleConfig = hasConfig && !existsSync(join(root, "web-floor.config.json"));
+  if (!canMeasure && hasModuleConfig) {
+    return {
+      name: "web floor",
+      status: "warn",
+      detail: `a page by detection (${evidence}), but doctor cannot confirm the job has a page to measure: base is set in a module config`,
+    };
+  }
   if (!canMeasure) {
     return {
       name: "web floor",

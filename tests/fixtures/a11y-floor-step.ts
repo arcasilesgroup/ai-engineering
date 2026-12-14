@@ -21,12 +21,33 @@ export function parsedJobs(gate: string): GateJob[] {
   return Array.isArray(jobs) ? jobs : Object.values(jobs);
 }
 
-/** The floor step a generated gate runs, exactly as the gate declares it. */
-function floorCommand(gate: string): string {
-  const steps = parsedJobs(gate).flatMap((job) => job.steps ?? []);
-  const step = steps.find((candidate) => `${candidate.name ?? ""}${candidate.displayName ?? ""}`.includes("web floor"));
-  if (step === undefined) throw new Error("the gate declares no floor step");
+const stepTitle = (step: GateStep): string => `${step.name ?? ""}${step.displayName ?? ""}`;
+
+/** A step of the a11y job, exactly as the gate declares it. */
+function a11yStepCommand(gate: string, title: string): string {
+  const a11yJob = parsedJobs(gate).find((job) => (job.steps ?? []).some((step) => stepTitle(step).includes("web floor")));
+  const step = a11yJob?.steps?.find((candidate) => stepTitle(candidate).includes(title));
+  if (step === undefined) throw new Error(`the a11y job declares no ${title} step`);
   return step.run ?? step.bash ?? "";
+}
+
+/** Run the a11y job's Dependencies step with stand-ins for every package manager it may call,
+ *  and return the commands it ran, one per line. */
+export function runDependenciesStep(provider: Provider, root: string, scratch: string[]): string {
+  const stub = mkdtempSync(join(tmpdir(), "a11y-install-"));
+  scratch.push(stub);
+  const log = join(stub, "install.log");
+  for (const manager of ["bun", "npm", "corepack"]) {
+    writeFileSync(join(stub, manager), `#!/bin/sh\nprintf '%s %s\\n' "${manager}" "$*" >> "${log}"\n`);
+    chmodSync(join(stub, manager), 0o755);
+  }
+  const result = spawnSync("bash", ["-c", a11yStepCommand(gateOf(provider, root), "Dependencies")], {
+    cwd: root,
+    encoding: "utf8",
+    env: { ...process.env, PATH: `${stub}${delimiter}${process.env.PATH ?? ""}` },
+  });
+  if (result.status !== 0) throw new Error(`the Dependencies step failed: ${result.stderr}`);
+  return existsSync(log) ? readFileSync(log, "utf8") : "";
 }
 
 export type FloorStepRun = {
@@ -67,7 +88,7 @@ export function runFloorStep(provider: Provider, root: string, scratch: string[]
   chmodSync(join(stub, "bunx"), 0o755);
   const staging = join(stub, "staging");
   mkdirSync(staging);
-  const result = spawnSync("bash", ["-c", floorCommand(gateOf(provider, root))], {
+  const result = spawnSync("bash", ["-c", a11yStepCommand(gateOf(provider, root), "web floor")], {
     cwd: root,
     encoding: "utf8",
     env: {
