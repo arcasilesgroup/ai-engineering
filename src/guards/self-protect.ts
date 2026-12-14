@@ -220,28 +220,52 @@ const MAX_SHELL_DEPTH = 4;
 type ShellContext = { paths: ProtectedPaths; bases: string[]; isPowerShell: boolean; root: string | null; cwd: string | null };
 
 /** Verbs that create every path they name, and verbs that create only their destination. */
-const CREATES_EVERY_OPERAND = new Set(["mkdir", "touch", "tee", "new-item", "ni"]);
+const CREATES_EVERY_OPERAND = new Set(["mkdir", "md", "touch", "tee", "new-item", "ni"]);
 const CREATES_DESTINATION = new Set(["cp", "mv", "ln", "install", "rsync", "ditto", "copy-item", "cpi", "move-item", "mi"]);
 
-/** Verbs whose destination can also be named with `-t DIR` / `--target-directory=DIR`,
- *  where it is not the last operand. */
+/** Verbs whose destination can be named with `-t DIR` / `-tDIR` / `--target-directory=DIR`
+ *  instead of the last operand. */
 const TAKES_TARGET_DIRECTORY = new Set(["cp", "mv", "ln", "install"]);
-const TARGET_DIRECTORY_FLAG = /^(?:-t|--target-directory)$/;
-const ATTACHED_TARGET_DIRECTORY = /^--target-directory=/;
-/** `install -d` makes a directory of every operand, like `mkdir`. */
-const INSTALLS_DIRECTORIES = /^-[a-zA-Z]*d/;
+/** PowerShell item verbs name the destination with `-Destination DIR` or `-Destination:DIR`. */
+const TAKES_PS_DESTINATION = new Set(["copy-item", "cpi", "move-item", "mi"]);
+const TARGET_DIRECTORY_FLAG = /^(?:-[A-Za-z]*t|--target-directory)$/;
+const PS_DESTINATION_FLAG = /^-(?:destination|dest)$/i;
+
+function flaggedDestination(verb: string, args: string[]): string | undefined {
+  if (TAKES_TARGET_DIRECTORY.has(verb)) {
+    const at = args.findIndex((arg) => TARGET_DIRECTORY_FLAG.test(arg));
+    if (at >= 0) return args[at + 1];
+    for (const arg of args) {
+      if (arg.startsWith("--target-directory=")) return arg.slice("--target-directory=".length);
+      const attached = /^-[A-Za-z]*t(.+)$/.exec(arg);
+      if (attached !== null) return attached[1];
+    }
+    return undefined;
+  }
+  if (!TAKES_PS_DESTINATION.has(verb)) return undefined;
+  const at = args.findIndex((arg) => PS_DESTINATION_FLAG.test(arg));
+  if (at >= 0) return args[at + 1];
+  for (const arg of args) {
+    const attached = /^-(?:destination|dest):(.+)$/i.exec(arg);
+    if (attached !== null) return attached[1];
+  }
+  return undefined;
+}
+
+/** `install -d` and `install --directory` make a directory of every operand, like `mkdir`. */
+function createsEveryOperand(verb: string, args: string[]): boolean {
+  if (CREATES_EVERY_OPERAND.has(verb)) return true;
+  return verb === "install" && args.some((arg) => arg === "--directory" || /^-[a-zA-Z]*d/.test(arg));
+}
 
 /** The paths a creating verb brings into being: each operand of `mkdir` (or `install -d`),
- *  or the destination of `cp`, named as the last operand or by `-t`/`--target-directory`,
- *  plus `destination/<source name>` when the destination is a folder already. */
+ *  or the destination of `cp`, named as the last operand or by a flag, plus
+ *  `destination/<source name>` when the destination is a folder already. */
 function createdPaths(verb: string, args: string[], runDir: string | null): string[] {
   const operands = args.filter((arg) => !arg.startsWith("-"));
-  if (CREATES_EVERY_OPERAND.has(verb) || (verb === "install" && args.some((arg) => INSTALLS_DIRECTORIES.test(arg)))) return operands;
+  if (createsEveryOperand(verb, args)) return operands;
   if (!CREATES_DESTINATION.has(verb)) return [];
-  const readsDestinationFlag = TAKES_TARGET_DIRECTORY.has(verb);
-  const flagAt = readsDestinationFlag ? args.findIndex((arg) => TARGET_DIRECTORY_FLAG.test(arg)) : -1;
-  const attached = readsDestinationFlag ? args.find((arg) => ATTACHED_TARGET_DIRECTORY.test(arg)) : undefined;
-  const namedDirectory = flagAt >= 0 ? args[flagAt + 1] : attached?.slice(attached.indexOf("=") + 1);
+  const namedDirectory = flaggedDestination(verb, args);
   const destination = namedDirectory ?? operands.at(-1);
   if (destination === undefined || (namedDirectory === undefined && operands.length < 2)) return [];
   const sources = namedDirectory === undefined ? operands.slice(0, -1) : operands.filter((operand) => operand !== namedDirectory);
@@ -288,11 +312,20 @@ function createdRepositories(args: string[]): string[] {
   const { name, index } = gitSubcommand(args);
   const operands = args.slice(index + 1).filter((arg, at, rest) => !arg.startsWith("-") && !GIT_VALUE_OPTIONS.has(rest[at - 1] ?? ""));
   const clonedInto = (url: string | undefined): string[] => (url === undefined ? [] : [basename(url.replace(/\/+$/, "").replace(/:/g, "/")).replace(/\.git$/, "")]);
-  if (name === "init") return [operands[0] ?? "."];
-  if (name === "clone") return operands[1] === undefined ? clonedInto(operands[0]) : [operands[1]];
-  if (name === "worktree" && operands[0] === "add") return operands.slice(1, 2);
-  if (name === "submodule" && operands[0] === "add") return operands[2] === undefined ? clonedInto(operands[1]) : [operands[2]];
-  return [];
+  const directories = name === "init" ? [operands[0] ?? "."]
+    : name === "clone" ? (operands[1] === undefined ? clonedInto(operands[0]) : [operands[1]])
+    : name === "worktree" && operands[0] === "add" ? operands.slice(1, 2)
+    : name === "submodule" && operands[0] === "add" ? (operands[2] === undefined ? clonedInto(operands[1]) : [operands[2]])
+    : [];
+  if (directories.length === 0) return [];
+  const gitDirs = args.flatMap((arg, at) => {
+    for (const flag of ["--git-dir", "--separate-git-dir"]) {
+      if (arg === flag && args[at + 1] !== undefined) return [args[at + 1]!];
+      if (arg.startsWith(`${flag}=`)) return [arg.slice(flag.length + 1)];
+    }
+    return [];
+  });
+  return [...directories, ...gitDirs];
 }
 
 /** Where each `git -C dir` value sits. Git runs from dir, as after `cd dir`: dir is a base
@@ -524,9 +557,6 @@ function judgeShell(command: string, context: ShellContext, depth = 0): string |
       else bases.push(...(pathCandidates(target, [...bases]) ?? []));
     }
   }
-  // The folder each command runs in: where the call starts, moved by each `cd` before it.
-  // Unlike `bases`, one folder per command, so a repository made after `cd /elsewhere` is
-  // judged where it lands and not also below the root.
   // The folder each command runs in, tracked per shell scope: a `cd` inside a subshell is
   // gone when the subshell closes, while a top-level `cd` moves the commands after it. A
   // `pushd` keeps the folder it left on a stack for the matching `popd`. `cd` with no
@@ -576,14 +606,8 @@ function judgeShell(command: string, context: ShellContext, depth = 0): string |
         }
         continue;
       }
-      // A `cd` the reader cannot attribute to this scope — a brace group runs in the
-      // current shell — still fails closed: the command may stand where the call started.
-      const bases = new Set<string>([runDir]);
-      if (!isAbsolute(form) && context.cwd !== null) bases.add(context.cwd);
-      for (const base of bases) {
-        const created = createdNestedRepository(context.root, isAbsolute(form) ? resolve(form) : resolve(base, form));
-        if (created !== null) return `it ${nestedRepositoryReason(created)}`;
-      }
+      const created = createdNestedRepository(context.root, isAbsolute(form) ? resolve(form) : resolve(runDir, form));
+      if (created !== null) return `it ${nestedRepositoryReason(created)}`;
     }
     return null;
   };

@@ -259,6 +259,16 @@ describe("a session cannot turn a declared folder below the governed root into i
     ["bare git init onto a .git", "git init --bare packages/app/.git", "host"],
     ["bare git clone onto a .git", "git clone --bare https://example.com/lib.git packages/app/.git", "host"],
     ["mirror git clone onto a .git", "git clone --mirror https://example.com/lib.git packages/app/.git", "host"],
+    ["cp attached target-directory", "cp -rtpackages/app ../elsewhere/.git", "host"],
+    ["mv attached target-directory", "mv -tpackages/app ../elsewhere/.git", "host"],
+    ["install attached target-directory", "install -tpackages/app ../elsewhere/.git", "host"],
+    ["ln attached target-directory", "ln -s /elsewhere/x -tpackages/app/.git", "host"],
+    ["copy-item destination flag", "Copy-Item -Destination packages/app/.git -Path ../x", "host"],
+    ["move-item destination flag", "Move-Item -Destination packages/app -Path ../elsewhere/.git", "host"],
+    ["git init with --git-dir", "git init --git-dir=packages/app/.git", "host"],
+    ["git clone with --separate-git-dir", "git clone https://example.com/lib.git --separate-git-dir=packages/app/.git", "host"],
+    ["install --directory of a .git", "install --directory packages/app/.git", "host"],
+    ["md of a .git directory", "md packages/app/.git", "host"],
   ])("denies %s", (_label, command, from) => {
     const { host, app } = governedHost();
     const cwd = from === "app" ? app : host;
@@ -268,7 +278,6 @@ describe("a session cannot turn a declared folder below the governed root into i
   test.each([
     (outside: string) => `( cd ${outside} ) ; mkdir .git`,
     (outside: string) => `( cd ${outside} ) ; git init`,
-    (outside: string) => `{ cd ${outside}; } ; mkdir .git`,
     (outside: string) => `pushd ${outside} >/dev/null; popd >/dev/null; mkdir .git`,
     () => "cd ; mkdir .git",
     () => "cd - ; mkdir .git",
@@ -351,10 +360,17 @@ describe("a session cannot turn a declared folder below the governed root into i
     expect(shell("git init", outside, null)).toBeUndefined();
   });
 
+  test("allows a repository made out of the tree when the call starts in a declared folder", () => {
+    const { host, app, outside } = governedHost();
+    expect(shell(`cd ${outside} && git init`, app, host)).toBeUndefined();
+    expect(shell(`cd ${outside} && mkdir .git`, app, host)).toBeUndefined();
+  });
+
   test.each([
     (outside: string) => `cd ${outside} && git init demo`,
     (outside: string) => `cd ${outside} && git clone https://example.com/lib.git`,
     (outside: string) => `cd ${outside} && mkdir -p proj/.git`,
+    (outside: string) => `{ cd ${outside}; } ; mkdir .git`,
   ])("allows a repository made after a cd out of the governed tree (%#)", (command) => {
     const { host, outside } = governedHost();
     expect(shell(command(outside), host, host)).toBeUndefined();
