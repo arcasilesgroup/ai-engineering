@@ -269,10 +269,15 @@ function createdPaths(verb: string, args: string[], runDir: string | null): stri
   const destination = namedDirectory ?? operands.at(-1);
   if (destination === undefined || (namedDirectory === undefined && operands.length < 2)) return [];
   const sources = namedDirectory === undefined ? operands.slice(0, -1) : operands.filter((operand) => operand !== namedDirectory);
-  const expanded = expandTilde(destination);
-  const destinationPath = isAbsolute(expanded) ? expanded : runDir === null ? null : resolve(runDir, expanded);
-  const intoFolder = namedDirectory !== undefined || (destinationPath !== null && isDirectory(destinationPath));
-  return [destination, ...(intoFolder ? sources.map((source) => join(destination, basename(source))) : [])];
+  const expandedSources = sources.flatMap((source) => expandBraces(expandTilde(source)));
+  const paths: string[] = [];
+  for (const form of expandBraces(expandTilde(destination))) {
+    const destinationPath = isAbsolute(form) ? form : runDir === null ? null : resolve(runDir, form);
+    const intoFolder = namedDirectory !== undefined || (destinationPath !== null && isDirectory(destinationPath));
+    paths.push(form);
+    if (intoFolder) for (const source of expandedSources) paths.push(join(form, basename(source)));
+  }
+  return paths;
 }
 
 /** The folder `cd` or `pushd` moves to, or undefined when it names none. */
@@ -563,19 +568,47 @@ function judgeShell(command: string, context: ShellContext, depth = 0): string |
   // gone when the subshell closes, while a top-level `cd` moves the commands after it. A
   // `pushd` keeps the folder it left on a stack for the matching `popd`. `cd` with no
   // operand and `cd -` name no folder this reader can know.
+  const expandPwd = (word: string, dir: string | null): string => word.replace(/\$\{PWD\}|\$PWD(?![\w])/g, dir ?? "$PWD");
+  const scopeParent = new Map<number, number>();
+  for (const { segment } of parsed) scopeParent.set(segment.scope, segment.parentScope);
   const dirByScope = new Map<number, string | null>([[0, context.cwd]]);
   const pushStack = new Map<number, Array<string | null>>();
+  const dirOfScope = (scopeId: number): string | null => {
+    const seen = new Set<number>();
+    let current = scopeId;
+    for (;;) {
+      if (dirByScope.has(current)) return dirByScope.get(current) ?? null;
+      if (current === 0) return context.cwd;
+      const parent = scopeParent.get(current);
+      current = parent === undefined ? 0 : parent;
+      if (seen.has(current)) return dirByScope.get(0) ?? null;
+      seen.add(current);
+    }
+  };
+  const stackOfScope = (scopeId: number): Array<string | null> => {
+    const seen = new Set<number>();
+    let current = scopeId;
+    for (;;) {
+      const stack = pushStack.get(current);
+      if (stack !== undefined) return [...stack];
+      if (current === 0) return [];
+      const parent = scopeParent.get(current);
+      current = parent === undefined ? 0 : parent;
+      if (seen.has(current)) return [];
+      seen.add(current);
+    }
+  };
   const runDirs = parsed.map(({ segment, name, args }) => {
     const scope = segment.scope;
     let here = dirByScope.get(scope);
     if (here === undefined) {
-      here = dirByScope.has(segment.parentScope) ? dirByScope.get(segment.parentScope) ?? null : dirByScope.get(0) ?? null;
+      here = dirOfScope(segment.parentScope);
       dirByScope.set(scope, here);
+      pushStack.set(scope, stackOfScope(segment.parentScope));
     }
     const target = cdTarget(args);
-    const movedTo = here !== null && target !== undefined && target !== "-" && !/^[+-]/.test(target) && !/[$`]/.test(target)
-      ? resolve(here, expandTilde(target))
-      : null;
+    const cdWord = target === undefined || target === "-" || /^[+-]/.test(target) ? null : expandPwd(expandTilde(target), here);
+    const movedTo = cdWord === null || /[$`]/.test(cdWord) ? null : isAbsolute(cdWord) ? resolve(cdWord) : here === null ? null : resolve(here, cdWord);
     if (name === "cd") dirByScope.set(scope, movedTo);
     if (name === "pushd") {
       pushStack.set(scope, [...(pushStack.get(scope) ?? []), here]);
@@ -587,19 +620,14 @@ function judgeShell(command: string, context: ShellContext, depth = 0): string |
     }
     return here;
   });
-  /** The word with `$PWD` / `${PWD}` read against the folder the command runs in, or null
-   *  when anything else is still computed or expanded: an unjudgeable folder is let through,
-   *  the same limit `cp -r` of a tree holding a `.git` already has. */
-  const knownFolder = (word: string, runDir: string): string | null => {
-    const expanded = word.replace(/\$\{PWD\}|\$PWD(?![\w])/g, runDir);
-    return /[$`]/.test(expanded) || GLOB_CHARS.test(expanded) ? null : expanded;
-  };
   const nestedRepositoryDenial = (word: string, runDir: string | null): string | null => {
-    if (context.root === null || runDir === null) return null;
+    if (context.root === null) return null;
     for (const form of expandBraces(expandTilde(word))) {
-      const known = knownFolder(form, runDir);
-      if (known === null) continue;
-      const created = createdNestedRepository(context.root, isAbsolute(known) ? resolve(known) : resolve(runDir, known));
+      const withPwd = expandPwd(form, runDir);
+      if (/[$`]/.test(withPwd) || GLOB_CHARS.test(withPwd)) continue;
+      const target = isAbsolute(withPwd) ? resolve(withPwd) : runDir === null ? null : resolve(runDir, withPwd);
+      if (target === null) continue;
+      const created = createdNestedRepository(context.root, target);
       if (created !== null) return `it ${nestedRepositoryReason(created)}`;
     }
     return null;
@@ -727,7 +755,12 @@ function judgeShell(command: string, context: ShellContext, depth = 0): string |
       if (created !== null) return created;
     }
     if (name === "git") {
-      const gitRunDir = gitWorkingDirIndexes(args).reduce<string | null>((dir, index) => (dir === null || /[$`]/.test(args[index]!) ? null : resolve(dir, expandTilde(args[index]!))), runDir);
+      const gitRunDir = gitWorkingDirIndexes(args).reduce<string | null>((dir, index) => {
+        const value = expandPwd(expandTilde(args[index]!), runDir);
+        if (/[$`]/.test(value)) return null;
+        if (isAbsolute(value)) return resolve(value);
+        return dir === null ? null : resolve(dir, value);
+      }, runDir);
       const writesBareRepository = args.includes("--bare") || args.includes("--mirror");
       const repositories = createdRepositories(args);
       for (const directory of repositories) {

@@ -271,6 +271,9 @@ describe("a session cannot turn a declared folder below the governed root into i
     ["env GIT_DIR pointing at a declared .git", "env GIT_DIR=packages/app/.git git init", "host"],
     ["exported GIT_DIR pointing at a declared .git", "export GIT_DIR=packages/app/.git; git init", "host"],
     ["install --directory of a .git", "install --directory packages/app/.git", "host"],
+    ["cp into a brace-expanded folder", "cp -r ../elsewhere/.git packages/{other,app}", "host"],
+    ["cp of a brace-expanded .git source", "cp -r ../elsewhere/{sub/.git,x} packages/app", "host"],
+    ["mv -t into a brace-expanded folder", "mv -t packages/{other,app} ../elsewhere/.git", "host"],
     ["md of a .git directory", "md packages/app/.git", "host"],
   ])("denies %s", (_label, command, from) => {
     const { host, app } = governedHost();
@@ -317,6 +320,22 @@ describe("a session cannot turn a declared folder below the governed root into i
     const { host, app, outside } = governedHost();
     expect(shell(`cd ${outside} && ( ( git init -q ) )`, app, host)).toBeUndefined();
     expect(shell('cd "$(mktemp -d)" && ( ( git init -q ) )', app, host)).toBeUndefined();
+  });
+
+  test("denies a repository made through an absolute path after an unknown folder", () => {
+    const { host, app } = governedHost();
+    expect(shell(`cd ; git init ${app}`, host, host)?.deny).toBe(true);
+    expect(shell(`cd ; mkdir -p ${app}/.git`, host, host)?.deny).toBe(true);
+    expect(shell(`cd ; echo 'gitdir: /x' > ${app}/.git`, host, host)?.deny).toBe(true);
+    expect(shell(`cd ; cd ${app} && git init`, host, host)?.deny).toBe(true);
+    expect(shell('cd "$PWD/packages/app" && git init', host, host)?.deny).toBe(true);
+    expect(shell(`cd ; git -C ${app} init`, host, host)?.deny).toBe(true);
+    expect(shell('git -C "$PWD/packages/app" init', host, host)?.deny).toBe(true);
+  });
+
+  test("denies git init after pushd and popd inside a subshell", () => {
+    const { host, app, outside } = governedHost();
+    expect(shell(`pushd ${outside} >/dev/null && ( popd >/dev/null && git init )`, app, host)?.deny).toBe(true);
   });
 
   test.each([
@@ -683,7 +702,7 @@ describe("a nested governed root may tighten what its ancestor enforces, never r
   ])("uses the call's process folder when the payload sends no cwd (%s, no-verify)", (_label, payloadFor) => {
     const host = strictHost();
     const nested = nestedGoverned(host, "vendor", "nocwd", "", attackOverrides);
-    process.chdir(nested);
+    process.chdir(_label === "omitted cwd" ? nested : host);
     const outcome = runChain(payloadFor(nested), "PreToolUse", { surface: "claude-code", inProcess: true });
     expect(outcome.action).toBe("deny");
     if (outcome.action === "deny") expect(outcome.by).toBe("no-verify");
@@ -698,7 +717,7 @@ describe("a nested governed root may tighten what its ancestor enforces, never r
     writeFileSync(join(host, ".ai-engineering", "spec.html"), "<html>host</html>\n");
     const nested = nestedGoverned(host, "vendor", "nocwd-spec", "");
     writeFileSync(join(nested, ".ai-engineering", "spec.html"), "<html>nested</html>\n");
-    process.chdir(nested);
+    process.chdir(_label === "omitted cwd" ? nested : host);
     const outcome = runChain({ tool_name: "Write", tool_input: { file_path: ".ai-engineering/spec.html", content: "<html>nested v2</html>\n" }, session_id: `nocwd-spec-${_label}`, ...extraFor(nested) }, "PreToolUse", { surface: "claude-code", inProcess: true });
     expect(outcome.action).toBe("allow");
   });
@@ -714,7 +733,7 @@ describe("a nested governed root may tighten what its ancestor enforces, never r
     mkdirSync(folder, { recursive: true });
     const plan = checkpointPlanJson("feat");
     writeFileSync(join(folder, "feat.json"), plan);
-    process.chdir(realpathSync(nested));
+    process.chdir(_label === "omitted cwd" ? realpathSync(nested) : host);
     const outcome = runChain({ tool_name: "Write", tool_input: { file_path: ".ai-engineering/workflow/checkpoints/feat.json", content: plan }, session_id: `nocwd-checkpoint-${_label}`, ...extraFor(realpathSync(nested)) }, "PreToolUse", { surface: "claude-code", inProcess: true });
     expect(outcome.action).toBe("allow");
   });
