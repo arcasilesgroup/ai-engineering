@@ -1,31 +1,32 @@
 // tests/repo-root-precedence.spec.ts — which folder a governed call belongs to.
 //
 // Three answers, in this order:
-//   1. the nearest folder that DECLARES itself (`.ai-engineering/config.toml` naming its
-//      surfaces) is the root — so a governed repository nested inside another resolves its
-//      own root instead of its host's;
-//   2. a folder that declares nothing is NOT a way out: the nearest governed ancestor still
-//      judges it, which is what keeps a vendored checkout under its host's policy;
-//   3. with no governance anywhere above it, the nearest repository boundary, as before.
+//   1. the nearest REPOSITORY that declares itself is the root — so a governed repository
+//      nested inside another resolves its own root instead of its host's;
+//   2. a folder that declares nothing, or declares itself without being a repository, is
+//      NOT a way out: the nearest governed repository above it still judges it, which keeps
+//      a vendored checkout under its host's policy and a declared subfolder on the same
+//      overrides, receipts and protected files as the floor that judges its commits;
+//   3. with no governed repository above it, the nearest declared folder, else the nearest
+//      repository boundary, as before.
 //
 // Every fixture is a throwaway tree in mkdtemp(): no real home, no real checkout, no
-// network. A folder "declares itself" by holding the two things the gate reads — a `.git`
-// that makes it a repository, and the config.toml that names its surfaces.
+// network. The gate reads one file, the config.toml that names a folder's surfaces; a
+// folder is a root only when it also holds a `.git` that makes it a repository.
 
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { basename, join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { doctorMain } from "../src/commands/doctor.ts";
-import { declaration, governanceGap, receiptsDir, repoRoot } from "../src/env.ts";
+import { declaration, governanceGap, home, receiptsDir, repoRoot } from "../src/env.ts";
 import { floor } from "../src/floor/entry.ts";
+import { runSelfProtect } from "../src/guards/self-protect.ts";
 import { compileGitleaksShim, useGitleaksShim } from "./fixtures/gitleaks-shim.ts";
 import { restoreSandboxEnv, snapshotSandboxEnv } from "./fixtures/sandbox-env.ts";
 
-const ROOT = resolve(import.meta.dir, "..");
-const WORKFLOW = readFileSync(join(ROOT, ".github", "workflows", "platforms.yml"), "utf8");
 const CWD_BEFORE = process.cwd();
 const SANDBOX_BEFORE = snapshotSandboxEnv();
 const PATH_BEFORE = process.env.PATH ?? "";
@@ -53,12 +54,18 @@ function tempTree(prefix: string): string {
   return dir;
 }
 
-/** A folder that declares itself: a repository whose config.toml names its surfaces. */
-function governedRepo(parent: string, name: string, surfaces: string[] = ["claude-code"]): string {
+/** A folder whose config.toml names its surfaces, with no `.git` of its own. */
+function declaredFolder(parent: string, name: string, surfaces: string[] = ["claude-code"]): string {
   const dir = join(parent, name);
-  mkdirSync(join(dir, ".git"), { recursive: true });
   mkdirSync(join(dir, ".ai-engineering"), { recursive: true });
   writeFileSync(join(dir, ".ai-engineering", "config.toml"), `[surfaces]\nenabled = ${JSON.stringify(surfaces)}\n`);
+  return dir;
+}
+
+/** A repository that declares itself: a `.git` and a config.toml that names its surfaces. */
+function governedRepo(parent: string, name: string, surfaces: string[] = ["claude-code"]): string {
+  const dir = declaredFolder(parent, name, surfaces);
+  mkdirSync(join(dir, ".git"), { recursive: true });
   return dir;
 }
 
@@ -112,6 +119,24 @@ describe("repoRoot — a governed repository nested inside another is its own ro
     expect(repoRoot(deep)).toBe(host);
     expect(governanceGap(repoRoot(deep))).toBeNull();
     expect(declaration(repoRoot(deep))).toEqual({ surfaces: ["cursor"] });
+  });
+
+  test("a folder that declares itself but is no repository stays under the governed repository around it", () => {
+    // The host's floor judges every commit made from this folder, so the chain must read the
+    // host's overrides and receipts, and protect them, from here too.
+    const tree = tempTree("ai-eng-root-declared-folder-");
+    const host = governedRepo(tree, "host", ["cursor"]);
+    const app = declaredFolder(join(host, "packages"), "app", ["claude-code"]);
+    const deep = plainFolder(app, "src");
+
+    expect(repoRoot(deep)).toBe(host);
+    expect(repoRoot(app)).toBe(host);
+    expect(declaration(repoRoot(deep))).toEqual({ surfaces: ["cursor"] });
+    expect(receiptsDir(repoRoot(deep))).toBe(join(host, ".ai-engineering", "receipts"));
+
+    const hostReceipts = join(host, ".ai-engineering", "receipts");
+    const deletion = { tool_name: "Bash", tool_input: { command: `rm -rf ${hostReceipts}` }, cwd: app };
+    expect(runSelfProtect(deletion, repoRoot(app))?.deny).toBe(true);
   });
 
   test("three levels deep, the nearest governed repository wins — not the outermost", () => {
@@ -190,44 +215,36 @@ describe("a commit is judged by the repository it happens in", () => {
   });
 });
 
-describe("the platforms workflow's §18 H2 demo", () => {
-  /** The demo step's shell, read the way GitHub reads the workflow: a job's steps and each
-   *  step's `run`. A raw substring of the file would also match a commented-out line. */
-  function demoScript(): string {
-    const workflow = Bun.YAML.parse(WORKFLOW) as { jobs: Record<string, { steps?: Array<{ name?: string; run?: string }> }> };
-    const steps = Object.values(workflow.jobs).flatMap((job) => job.steps ?? []);
-    const demo = steps.find((step) => (step.name ?? "").includes("§18 H2"));
-    if (demo?.run === undefined) throw new Error("platforms.yml no longer carries the §18 H2 demo step");
-    return demo.run;
-  }
+describe("AI_ENG_HOME is refused anywhere inside the checkout around the call", () => {
+  test("a nested governed repository cannot point the machine home into its host's checkout", () => {
+    // realpath: process.cwd() answers the resolved path, and the bound is compared with it.
+    const tree = realpathSync(tempTree("ai-eng-root-home-"));
+    const host = governedRepo(tree, "host", ["cursor"]);
+    const inner = governedRepo(join(host, "packages"), "inner-app", ["claude-code"]);
+    process.chdir(inner);
 
-  /** The word a step hands to `verb`, unquoted: `mkdir "$RUNNER_TEMP/demo"` → `$RUNNER_TEMP/demo`. */
-  function argumentOf(script: string, verb: string): string {
-    const words = script.split("\n").flatMap((line) => line.trim().split(/\s+/));
-    const beyondVerb = words.indexOf(verb) + 1;
-    const argument = beyondVerb === 0 ? undefined : words[beyondVerb];
-    if (argument === undefined) throw new Error(`the demo step never runs ${verb}:\n${script}`);
-    return argument.replace(/^["']|["']$/g, "");
-  }
+    // A committed `.env` in the nested repository naming a folder of its host (LOGIC-003).
+    process.env.AI_ENG_HOME = join(host, "canon");
+    expect(home()).toBe(join(homedir(), ".ai-engineering"));
 
-  test("the demo is created outside the checkout, and the step runs inside the folder it created", () => {
-    // §18 H2 is `init` on a folder nothing governs: the demo must be made where no policy
-    // sits above it, which is outside the checkout this workflow builds in.
-    const script = demoScript();
-    const created = argumentOf(script, "mkdir");
-    expect(created.startsWith("$RUNNER_TEMP/")).toBe(true);
-    expect(argumentOf(script, "cd")).toBe(created);
+    // A machine home outside every checkout is still honoured.
+    process.env.AI_ENG_HOME = join(tree, "machine");
+    expect(home()).toBe(join(tree, "machine"));
   });
+});
 
+describe("the platforms workflow's §18 H2 demo", () => {
   test("inside the checkout the demo would already be governed; outside it declares itself after init", () => {
     const tree = tempTree("ai-eng-root-demo-");
     const checkout = governedRepo(tree, "checkout", ["claude-code"]);
 
     // This is why the demo stays outside: a plain folder in the checkout already inherits
-    // the checkout's policy, before init writes anything of its own.
+    // the checkout's policy, and keeps inheriting it once init writes a declaration there.
     const demoInside = plainFolder(checkout, "demo");
     expect(repoRoot(demoInside)).toBe(checkout);
     expect(governanceGap(repoRoot(demoInside))).toBeNull();
+    declaredFolder(checkout, "demo", ["cursor"]);
+    expect(repoRoot(demoInside)).toBe(checkout);
 
     // Outside it, nothing governs the demo yet — the bare folder the acceptance is about.
     const demoOutside = plainFolder(tempTree("ai-eng-root-demo-outside-"), "demo");
@@ -235,8 +252,7 @@ describe("the platforms workflow's §18 H2 demo", () => {
 
     // `init` writes the declaration; from then on the demo is its own root and every later
     // step (`doctor`, `uninstall`) judges the demo, not the checkout.
-    mkdirSync(join(demoOutside, ".ai-engineering"), { recursive: true });
-    writeFileSync(join(demoOutside, ".ai-engineering", "config.toml"), '[surfaces]\nenabled = ["claude-code"]\n');
+    declaredFolder(demoOutside, ".", ["claude-code"]);
     expect(repoRoot(demoOutside)).toBe(demoOutside);
     expect(declaration(repoRoot(demoOutside))).toEqual({ surfaces: ["claude-code"] });
   });

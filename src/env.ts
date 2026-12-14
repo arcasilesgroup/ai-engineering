@@ -7,38 +7,59 @@ import { existsSync, readFileSync } from "node:fs";
 import { isReDoSSafePattern } from "./shared-regex.ts";
 
 /** AI_ENG_HOME for tests; ~/.ai-engineering in the wild. An override that resolves
- *  inside the governed repository is refused: Bun loads a committed `.env` into the
+ *  inside any checkout around the call is refused: Bun loads a committed `.env` into the
  *  process environment, so honouring one would let a repository supply the canon
  *  the binary executes — the governor running the repo's own code, in a client's CI
- *  (audit LOGIC-003). */
+ *  (audit LOGIC-003). The bound is the OUTERMOST repository or declaration above the
+ *  call, not the governing root: a nested repository's `.env` must not reach into its
+ *  host's checkout either. */
 export function home(): string {
   const override = process.env.AI_ENG_HOME;
   if (override) {
-    const root = repoRoot();
+    const checkout = outermostCheckout();
     const resolved = resolve(override);
-    if (root === null || !(resolved === root || resolved.startsWith(root + sep))) return override;
+    if (checkout === null || !(resolved === checkout || resolved.startsWith(checkout + sep))) return override;
   }
   return join(homedir(), ".ai-engineering");
+}
+
+function outermostCheckout(): string | null {
+  let dir = resolve(process.cwd());
+  let outermost: string | null = null;
+  for (;;) {
+    if (existsSync(join(dir, ".git")) || existsSync(configPath(dir))) outermost = dir;
+    const parent = resolve(dir, "..");
+    if (parent === dir) return outermost;
+    dir = parent;
+  }
 }
 
 /** The root a call belongs to: the NEAREST repository that declares itself governed, so a
  *  governed repository nested inside another resolves its own root.
  *
- *  A nested repository that does NOT declare itself is still judged by the nearest governed
- *  ancestor above it. That is the whole reason the search keeps walking past a nearer `.git`:
- *  stopping at the first boundary would make a vendored checkout ungoverned, which is a
- *  governance hole, not a convenience fix.
+ *  A root is a repository (a `.git`) AND a declaration. A nested repository that does NOT
+ *  declare itself is still judged by the nearest governed repository above it: stopping at
+ *  the first `.git` would make a vendored checkout ungoverned, a governance hole. A folder
+ *  that declares itself without being a repository owns no git toplevel, so inside a
+ *  governed repository it stays under that repository, whose floor judges its commits: the
+ *  chain must read the same overrides, receipts and protected files. Only with no governed
+ *  repository above it does such a folder answer for itself.
  *
  *  Nowhere governed above it, an ungoverned tree keeps its nearest repository boundary. */
 export function repoRoot(start?: string): string | null {
   let dir = resolve(start ?? process.cwd());
   let nearestBoundary: string | null = null;
+  let nearestDeclaredFolder: string | null = null;
   for (;;) {
-    const hasConfig = existsSync(join(dir, ".ai-engineering", "config.toml"));
-    if (existsSync(join(dir, ".git")) || hasConfig) nearestBoundary ??= dir;
-    if (hasConfig && isGoverned(dir)) return dir;
+    const isRepository = existsSync(join(dir, ".git"));
+    const hasConfig = existsSync(configPath(dir));
+    if (isRepository || hasConfig) nearestBoundary ??= dir;
+    if (hasConfig && isGoverned(dir)) {
+      if (isRepository) return dir;
+      nearestDeclaredFolder ??= dir;
+    }
     const parent = resolve(dir, "..");
-    if (parent === dir) return nearestBoundary;
+    if (parent === dir) return nearestDeclaredFolder ?? nearestBoundary;
     dir = parent;
   }
 }

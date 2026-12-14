@@ -17,7 +17,7 @@ import { installMachineCarriers } from "../surfaces/carriers-install.ts";
 import { SURFACES, surfaceCanGovern, machineCarrier, retireNpmPowerShellShim } from "../surfaces/adapters.ts";
 import { install, buildLock, lockText, parseLock, type PlanEntry } from "../install.ts";
 import { canonDrift, type CanonDrift } from "../embed.ts";
-import { canonicalSurfaceId, declaration, home, isCiProvider, isGoverned, CI_PROVIDERS, type CiProvider } from "../env.ts";
+import { canonicalSurfaceId, declaration, home, isCiProvider, isGoverned, repoRoot, CI_PROVIDERS, type CiProvider } from "../env.ts";
 import { planEntries, contractEntries, hasAdapter, advisoryRefusal, installLineRow, SURFACE_PICK_MESSAGE, surfaceOptions, refuseLine, refuseText, AZURE_PORTAL_STEPS, CI_PICK_MESSAGE, ciOptions, isLegacyHooksPath } from "./init-shared.ts";
 import { FLOOR_HOOKS } from "../floor/hooks.ts";
 import { configMain } from "./config.ts";
@@ -209,11 +209,18 @@ async function reinitHandoff(
   if (existsSync(join(cwd, ".ai-engineering", "config.toml"))) {
     // --surface naming other hosts than the declared ones is a settings change: it goes
     // straight to config's surface step — ticked with those hosts, or applied with --yes.
-    // The declaration compared, and the declaration config then writes, are both this
-    // folder's own: a governed folder is its own root, even nested inside another repo.
+    // The declaration compared here is this folder's own, and config writes the repo that
+    // governs: a nested governed repository is its own root, but a folder that declares
+    // itself without being a repository is governed by the repository around it, so it is
+    // refused instead.
     const declared = declaration(cwd);
     const requested = flags.surface ?? [];
     if ("surfaces" in declared && requested.length > 0 && !sameSurfaces(requested, declared.surfaces)) {
+      const governing = repoRoot(cwd);
+      if (governing !== null && governing !== cwd) {
+        ui.fail(`--surface is refused here: it would rewrite ${join(governing, ".ai-engineering", "config.toml")}, the declaration of ${governing}, which governs this folder — not ${join(cwd, ".ai-engineering", "config.toml")}, which the gate never reads and you edit by hand.`);
+        return 2;
+      }
       return configMain({ surfaces: requested, yes: flags.yes === true });
     }
     // --yes resolves the hand-off question: rewrite ours, never yours. Without

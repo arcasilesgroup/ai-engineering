@@ -448,13 +448,15 @@ Status: Accepted · Date: 2026-12-14
 
 ### Decision
 
-`repoRoot()` answers with the nearest ancestor that declares itself governed, and a folder that declares nothing is still judged by the nearest governed ancestor above it. So a governed repository nested inside another resolves its own root, while an undeclared checkout inside a governed repository stays under that repository's policy. A tree with no declaration anywhere above it keeps its nearest repository boundary, as before. `tests/repo-root-precedence.spec.ts` pins all four cases plus the platforms demo.
+`repoRoot()` answers with the nearest ancestor that is a repository (a `.git`) and declares itself governed. A folder that declares nothing, or declares itself without being a repository, is still judged by the nearest governed repository above it. So a governed repository nested inside another resolves its own root, while an undeclared checkout, or a declared subfolder, inside a governed repository stays under that repository's policy. With no governed repository above it, the nearest declared folder answers for itself, and a tree with no declaration anywhere above it keeps its nearest repository boundary, as before. `tests/repo-root-precedence.spec.ts` pins these cases plus the platforms demo.
 
 ### Consequences
 
 - `ai-eng doctor` in a nested governed repository names and judges that repository; its receipts and its git floor live there.
 - A vendored checkout with its own `.git` and no config.toml is still governed by the repository that contains it: the hole the old rule closed stays closed.
+- A declared subfolder with no `.git` owns no git toplevel: the host's floor judges its commits, so the chain reads the host's overrides, receipts and protected files from it too, and `init --surface` there is refused rather than rewriting the host.
 - `init --surface` in a nested governed repository now changes that repository's declaration instead of refusing, and the host repository keeps its bytes.
+- `AI_ENG_HOME` is refused anywhere inside the outermost repository or declaration around the call, not only inside the governing root: a nested repository's `.env` cannot point the machine home into its host's checkout (LOGIC-003).
 - The platforms demo still runs outside the checkout, now because §18 H2 is `init` on a folder nothing governs: a folder inside the checkout already inherits its policy.
 
 ### Alternatives considered
