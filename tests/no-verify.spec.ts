@@ -453,6 +453,8 @@ describe("an environment flag named by a plain grep is a search", () => {
     ["a grep whose path carries an inverted exclamation", "grep -n HUSKY=0 nota¡.md"],
     ["a grep whose pattern ends in an exclamation", "grep -n 'HUSKY=0!' f"],
     ["a grep whose arguments are tab separated", "grep -n HUSKY=0 f\tg"],
+    ["a grep whose line ends with a newline", "grep -n HUSKY=0 AGENTS.md\n"],
+    ["a grep whose line ends with a CRLF", "grep -rn 'SKIP_HOOKS' src/\r\n"],
   ])("allows it: %s", (_name, command) => {
     expect(checkBash(command, null)).toBeUndefined();
   });
@@ -466,6 +468,7 @@ describe("an environment flag named by a plain grep is a search", () => {
     ["git log writing a file", "git log -1 --format='export HUSKY=0' --output=init.sh"],
     ["a commit message naming it", "git commit -m 'docs: never set HUSKY=0'"],
     ["grep with the flag outside its pattern", "grep -e x HUSKY=0"],
+    ["grep continuing into a second command on a newline", "grep -n HUSKY=0 AGENTS.md\nHUSKY=0 git commit"],
     ["grep reading its patterns from a file", "grep --file=patterns HUSKY=0 f"],
     ["grep reading its patterns from a file by short flag", "grep -f patterns.txt HUSKY=0"],
     ["grep with an option outside the read flags", "grep --include='*.md' HUSKY=0 ."],

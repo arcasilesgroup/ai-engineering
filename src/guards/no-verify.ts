@@ -120,12 +120,14 @@ function environmentFlagSkip(command: string): string | null {
 }
 
 /** Whether the whole line is one plain `grep` whose flag text sits in a search pattern: only
- *  characters no shell executes, read options only, and the flag in no other argument.
+ *  characters no shell executes, read options only, and the flag in no other argument. A single
+ *  trailing line ending is the end of this command, not a second one.
  *  Anything a shell or PowerShell could run or carry to another command makes the line a use,
  *  so this is judged on the text, never on parsed segments. */
 function isPlainGrepSearch(command: string): boolean {
-  if (SHELL_CHARACTERS.test(command)) return false;
-  const words = argumentWords(command).map((word) => word.value);
+  const line = command.replace(/(?:\r\n|\r|\n)$/, "");
+  if (SHELL_CHARACTERS.test(line)) return false;
+  const words = argumentWords(line).map((word) => word.value);
   if (words[0] !== "grep") return false;
   const grepArguments = words.slice(1);
   const patterns = grepPatterns(grepArguments);
