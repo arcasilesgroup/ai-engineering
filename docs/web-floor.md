@@ -19,8 +19,10 @@ bun run web-floor:test                           # the fixture suite, in real Ch
 
 `ai-eng init` writes the `a11y` job into a generated gate when the tree renders a page: a site
 framework in `package.json` (`next`, `nuxt`, `astro`, `gatsby`, `@sveltejs/kit`, `vitepress`
-and the rest), an `index.html` at a web root, a `.html` page a build left in `dist`, `build`,
-`out`, `public` or `_site`, or a static site's own config. A UI library (`react`, `react-dom`,
+and the rest), an `index.html` at a web root, a built `.html` page git tracks in `dist`,
+`build`, `out`, `public`, `_site` or `docs/.vitepress/dist`, or a static site's own config. A
+build a person ran locally and git ignores decides nothing, so one commit gets the same gate on
+every machine. A UI library (`react`, `react-dom`,
 `vue`, `svelte`, `lit`, `preact`, `solid-js`) or a bundler (`vite`) is no evidence on its own,
 because CLIs, component libraries and library-mode builds carry them too; those apps are
 detected by the entry page or the built page they really have. That fact is
@@ -46,20 +48,27 @@ One step, three outcomes, and the project's own script always wins:
 
 1. **The project's script**, when it declares `a11y`, `web:floor` or `web-floor` — the same
    seam as `typecheck`, `lint`, `test` and `arch`.
-2. **The published engine**, when it declares none: `bunx --bun @arcasiles/web-quality@1.0.0`
-   measures, in this order:
-   - the routes of a `web-floor.config.*` that declares a `base` URL — the config's routes win
-     where it names a server to reach;
-   - otherwise every page the build left in `dist`, `build`, `out`, `public` or `_site`, passed
-     as `--dir`, and a config without a `base` still applies its widths and storage state;
+2. **The published engine**, when it declares none. The job runs `bun run build` when the
+   project declares one, then `bunx --bun @arcasiles/web-quality@1.0.0` measures, in this order:
+   - the routes of a `web-floor.config.*` whose `base` is a server the runner can reach — the
+     config's routes win where it names one;
+   - the same routes when the `base` is local (`localhost`, `127.0.0.1`), once the project's
+     `start` script serves the app on that port;
+   - otherwise every page the build left in `dist`, `build`, `out`, `public`, `_site` or
+     `docs/.vitepress/dist`, passed as `--dir`, and a config without a `base` still applies its
+     widths and storage state;
+   - otherwise the app the `start` script serves: a server-rendered app (`next start`,
+     `remix-serve`) is started in the background with `PORT=4399`, measured with
+     `--base http://127.0.0.1:4399/` once it answers, and stopped. A start script that does not
+     answer within 120 seconds fails the job, naming the script and showing its last output;
    - otherwise a copy of the folder that holds the `index.html` entry page, so a plain static
      site with only a root `index.html` is measured too. The copy leaves out `node_modules`,
      `bower_components`, `.git`, `coverage`, `playwright-report` and `test-results`, because
      the engine measures every `.html` below its `--dir` and an installed tool's own report
      pages are not the site.
 3. **A failure that names the gap**, when there is neither a script, nor a config with a base
-   URL, nor a built page, nor an entry page. Nothing to run is never a green job, and the
-   message says which script to declare.
+   URL, nor a built page, nor a start script, nor an entry page. Nothing to run is never a green
+   job, and the message says which script to declare.
 
 The engine checks colours against a palette only when it has one. When the root holds a DTCG
 tokens file — a `tokens.json` or `*.tokens.json` that declares at least one colour as a `$value`
@@ -75,9 +84,11 @@ Chrome is preinstalled on `ubuntu-latest`, and the floor downloads no browser of
 a page, and what the `a11y` job will run for it — the project's script, the published engine,
 or the override the project declared. Two cases are warnings. A floor config in a tree that
 renders nothing, because detection is what selects the job and no job would run that file. And
-a page the job cannot reach — no floor script, no build script, no built page, no entry page
-and no config `base` — because the job will fail with "nothing to measure", and doctor names
-that gap first.
+a page the job cannot reach — no floor script, no `start` script, no static build (a tracked
+built page, or a static-site generator with a `build` script), no entry page and no reachable
+config `base` — because the job will fail with "nothing to measure", and doctor names that gap
+first. A server-rendered framework with only a `build` script is that case: its build leaves no
+page, so the job needs the `start` script that serves one.
 
 The `touch-target` pass applies WCAG 2.5.8's two exemptions and no others — a target inline in
 a sentence, and an undersized target whose 24px circle reaches no other target. A native form

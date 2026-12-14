@@ -146,17 +146,20 @@ jobs:
         displayName: Dependencies (only when the project is a JavaScript one)
       # Chrome is preinstalled on ubuntu-latest, and the floor downloads no browser of its own.
       # The project's own script wins when it declares one. With none, the published engine
-      # measures the routes of a `web-floor.config.*` that declares a `base` URL, or else the
-      # pages the build produced, or else a copy of the folder that holds the entry page with
-      # its dependency and report folders left out. A root `tokens.json` or `*.tokens.json`
-      # that declares DTCG colours is passed as `--tokens`, so a raw hex fails the run. With
-      # nothing to measure the job fails and names the gap, because nothing to run is never a
-      # green job.
+      # measures, in this order: the routes of a `web-floor.config.*` whose `base` is a server
+      # the runner can reach; the app its `start` script serves, when that `base` is local;
+      # the static pages the build produced; the app its `start` script serves on a local
+      # port; or a copy of the folder that holds the entry page, with its dependency and report
+      # folders left out. A root `tokens.json` or `*.tokens.json` that declares DTCG colours is
+      # passed as `--tokens`, so a raw hex fails the run. With nothing to measure the job fails
+      # and names the gap, because nothing to run is never a green job.
       - bash: |
           set -euo pipefail
           declared=""
+          start=""
           if [ -f package.json ]; then
             declared="$(bun -e 'const scripts = require("./package.json").scripts ?? {}; process.stdout.write(["a11y", "web:floor", "web-floor"].find((name) => scripts[name]) ?? "")')"
+            start="$(bun -e 'process.stdout.write(require("./package.json").scripts?.start ? "start" : "")')"
           fi
           if [ -n "$declared" ]; then
             echo "→ bun run $declared"
@@ -169,22 +172,56 @@ jobs:
           for name in tokens.json *.tokens.json; do
             if [ -f "$name" ] && TOKENS="$name" bun -e 'const isColour = (value) => typeof value === "string" ? /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(value) : typeof value?.hex === "string" || Array.isArray(value?.components); const holdsColour = (node) => typeof node === "object" && node !== null && (isColour(node.$value) || Object.values(node).some(holdsColour)); const tree = (() => { try { return JSON.parse(require("node:fs").readFileSync(process.env.TOKENS, "utf8")); } catch { return null; } })(); process.exit(holdsColour(tree) ? 0 : 1)'; then tokens="$name"; break; fi
           done
+          serve_and_measure() {
+            port="$1"
+            shift
+            url="http://127.0.0.1:$port/"
+            server_log="$(mktemp)"
+            set -m
+            PORT="$port" bun run start >"$server_log" 2>&1 &
+            server=$!
+            set +m
+            is_ready=""
+            for _ in $(seq 1 120); do
+              if curl -s -o /dev/null "$url"; then is_ready=1; break; fi
+              if ! kill -0 "$server" 2>/dev/null; then break; fi
+              sleep 1
+            done
+            if [ -z "$is_ready" ]; then
+              echo "web-quality: the start script (bun run start, with PORT=$port) did not answer on $url within 120 seconds. Its last output:" >&2
+              tail -n 40 "$server_log" >&2
+              kill -- "-$server" 2>/dev/null || kill "$server" 2>/dev/null || true
+              exit 1
+            fi
+            echo "→ bunx --bun $engine $* — the app bun run start serves on $url"
+            status=0
+            bunx --bun "$engine" "$@" || status=$?
+            kill -- "-$server" 2>/dev/null || kill "$server" 2>/dev/null || true
+            exit "$status"
+          }
           config=""
           for name in web-floor.config.json web-floor.config.js web-floor.config.mjs web-floor.config.ts; do
             if [ -f "$name" ]; then config="$name"; break; fi
           done
+          config_base=""
           if [ -n "$config" ]; then
-            base="$(FLOOR_CONFIG="$config" bun -e 'const { default: config } = await import(require("node:path").resolve(process.env.FLOOR_CONFIG)); process.stdout.write(typeof config?.base === "string" ? config.base : "")')"
-            if [ -n "$base" ]; then
-              echo "→ bunx --bun $engine — the routes of $base, from $config"
-              exec bunx --bun "$engine" ${tokens:+--tokens "$tokens"}
-            fi
+            config_base="$(FLOOR_CONFIG="$config" bun -e 'const { default: config } = await import(require("node:path").resolve(process.env.FLOOR_CONFIG)); if (typeof config?.base === "string") { const url = new URL(config.base); const isLocal = ["localhost", "127.0.0.1", "[::1]", "0.0.0.0"].includes(url.hostname); process.stdout.write(isLocal ? url.port || (url.protocol === "https:" ? "443" : "80") : "remote"); }')"
           fi
-          candidates="dist build out public _site"
+          if [ "$config_base" = "remote" ]; then
+            echo "→ bunx --bun $engine — the routes $config declares"
+            exec bunx --bun "$engine" ${tokens:+--tokens "$tokens"}
+          fi
+          if [ -n "$config_base" ] && [ -n "$start" ]; then
+            serve_and_measure "$config_base" ${tokens:+--tokens "$tokens"}
+          fi
+          candidates="dist build out public _site docs/.vitepress/dist"
           folder=""
           for candidate in $candidates; do
             if [ -d "$candidate" ] && [ -n "$(find "$candidate" -name '*.html' -print -quit)" ]; then folder="$candidate"; break; fi
           done
+          if [ -z "$folder" ] && [ -n "$start" ]; then
+            serve_and_measure 4399 --base "http://127.0.0.1:4399/" ${tokens:+--tokens "$tokens"}
+          fi
           if [ -z "$folder" ]; then
             for page in index.html src/index.html static/index.html app/index.html; do
               if [ -f "$page" ]; then
@@ -196,7 +233,7 @@ jobs:
             done
           fi
           if [ -z "$folder" ]; then
-            echo "web-quality: nothing to measure — no a11y, web:floor or web-floor script is declared, no web-floor.config.* declares a base URL, the build left no .html page in any of: $candidates, and there is no index.html entry page. Declare the script that measures the built pages, or build them into one of those folders before this job." >&2
+            echo "web-quality: nothing to measure — no a11y, web:floor or web-floor script is declared, no start script serves the app, no web-floor.config.* declares a base URL, the build left no .html page in any of: $candidates, and there is no index.html entry page. Declare the script that measures the pages, or the start script that serves them." >&2
             exit 1
           fi
           echo "→ bunx --bun $engine --dir $folder${tokens:+ --tokens $tokens}"

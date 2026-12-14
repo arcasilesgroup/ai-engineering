@@ -10,6 +10,7 @@ import { embeddedTemplate } from "../embed.ts";
 import { SURFACES, surfaceCanGovern, repoCarrier, carrierFiles, type Surface } from "../surfaces/adapters.ts";
 import { CI_PROVIDERS, type CiProvider } from "../env.ts";
 import { FLOOR_HOOKS } from "../floor/hooks.ts";
+import { isolatedGit } from "../git/run.ts";
 
 export function repoTemplateRoot(): string {
   // src/commands → repo root is three up.
@@ -105,47 +106,54 @@ function manifestOf(root: string): Record<string, unknown> {
   }
 }
 
-/** The frameworks whose build is a site, so each one on its own means the tree renders pages.
- *  A UI library (react, vue, svelte, lit…) or a bundler (vite) is no evidence on its own —
- *  CLIs, component libraries and library-mode builds carry them too — so those trees are
- *  detected by the entry page or the built page they really have. */
-const SITE_FRAMEWORKS = new Set([
-  "@11ty/eleventy",
-  "@angular/core",
-  "@builder.io/qwik",
-  "@docusaurus/core",
-  "@remix-run/react",
-  "@sveltejs/kit",
-  "astro",
-  "gatsby",
-  "next",
-  "nuxt",
-  "vitepress",
-]);
+/** Site frameworks whose build writes static pages into one of the output folders the a11y job
+ *  measures. */
+const STATIC_SITE_GENERATORS = new Set(["@11ty/eleventy", "@angular/core", "@docusaurus/core", "astro", "gatsby", "vitepress"]);
+
+/** Site frameworks that render on a server: the a11y job measures them through the app's own
+ *  `start` script. */
+const SERVER_FRAMEWORKS = new Set(["@builder.io/qwik", "@remix-run/react", "@sveltejs/kit", "next", "nuxt"]);
 
 /** An `index.html` is a page wherever a site keeps its entry: the root of a plain static site,
  *  and the folder a framework reads its document from. */
 const ENTRY_PAGES = ["index.html", "public/index.html", "src/index.html", "static/index.html", "app/index.html"];
 
 /** The folders a build leaves its pages in, in the order the a11y job looks through them. */
-const BUILD_OUTPUT_FOLDERS = ["dist", "build", "out", "public", "_site"];
+const BUILD_OUTPUT_FOLDERS = ["dist", "build", "out", "public", "_site", "docs/.vitepress/dist"];
+
+/** The site frameworks this tree's manifest declares. A UI library (react, vue, svelte, lit…)
+ *  or a bundler (vite) is no evidence on its own — CLIs, component libraries and library-mode
+ *  builds carry them too — so those trees are detected by the entry page or the built page they
+ *  really have. */
+function siteFrameworksOf(root: string): string[] {
+  const manifest = manifestOf(root);
+  const declared = ["dependencies", "devDependencies"].flatMap((field) => Object.keys(objectAt(manifest[field])));
+  return declared.filter((name) => STATIC_SITE_GENERATORS.has(name) || SERVER_FRAMEWORKS.has(name));
+}
 
 /** The entry page this tree keeps, or null. */
 export function entryPage(root: string = repoTemplateRoot()): string | null {
   return ENTRY_PAGES.find((path) => existsSync(join(root, path))) ?? null;
 }
 
-/** The first `.html` a build left in one of the output folders, or null. */
+/** The first `.html` git tracks in one of the output folders, or null. Output a local build
+ *  left behind and git ignores decides nothing, so one commit gets the same gate everywhere. */
 export function builtPage(root: string = repoTemplateRoot()): string | null {
+  const listed = isolatedGit(root, ["ls-files", "-z", "--", ...BUILD_OUTPUT_FOLDERS]);
+  if (listed.status !== 0) return null;
+  const pages = listed.stdout.split("\0").filter((path) => path.endsWith(".html"));
   for (const folder of BUILD_OUTPUT_FOLDERS) {
-    try {
-      const page = readdirSync(join(root, folder), { recursive: true, encoding: "utf8" }).find((path) => path.endsWith(".html"));
-      if (page !== undefined) return `${folder}/${page.split("\\").join("/")}`;
-    } catch {
-      continue;
-    }
+    const page = pages.find((path) => path.startsWith(`${folder}/`));
+    if (page !== undefined) return page;
   }
   return null;
+}
+
+/** Whether the job's own `bun run build` writes static pages: a static-site generator with a
+ *  build script. */
+export function buildsStaticPages(root: string = repoTemplateRoot()): boolean {
+  const scripts = objectAt(manifestOf(root)["scripts"]);
+  return scripts["build"] !== undefined && siteFrameworksOf(root).some((name) => STATIC_SITE_GENERATORS.has(name));
 }
 
 /** A static site's own config, by names only a site uses: Hugo's modern ones and Jekyll's. */
@@ -162,9 +170,7 @@ const SITE_DIRECTORIES = new Set(["content", "_posts", "layouts", "_includes"]);
  *  The evidence it returns is the sentence doctor prints, which is why it is a path or a
  *  package name rather than a boolean: a detection a person cannot check is a guess. */
 export function webUiEvidence(root: string = repoTemplateRoot()): string | null {
-  const manifest = manifestOf(root);
-  const declared = ["dependencies", "devDependencies"].flatMap((field) => Object.keys(objectAt(manifest[field])));
-  const framework = declared.find((name) => SITE_FRAMEWORKS.has(name));
+  const framework = siteFrameworksOf(root)[0];
   if (framework !== undefined) return `${framework} in package.json`;
   const page = entryPage(root) ?? builtPage(root);
   if (page !== null) return page;

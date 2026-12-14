@@ -1,9 +1,9 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
-import { ciEntries } from "../src/commands/init-shared.ts";
+import { gateOf, parsedJobs, runFloorStep as runFloorStepIn, SERVED_APP, type FloorStepRun, type Provider } from "./fixtures/a11y-floor-step.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const TEMPLATE = resolve(ROOT, "templates/ci.yml.tpl");
@@ -155,7 +155,6 @@ describe("the version bump rewrites the template pins", () => {
 // job with no file to write, and a tree that renders none keeps the bytes ai-eng has already
 // installed in every repository. `web-floor.config.*` is an override the engine reads, not a
 // switch, so it changes nothing about which projects are measured.
-type Provider = "github-actions" | "azure-pipelines";
 const BASE_GATES: Readonly<Record<Provider, string>> = {
   "github-actions": resolve(ROOT, "tests/fixtures/ci/non-frontend-ci.yml"),
   "azure-pipelines": resolve(ROOT, "tests/fixtures/ci/non-frontend-azure-pipelines.yml"),
@@ -172,9 +171,9 @@ function project(manifest: Record<string, unknown> | null, files: Record<string,
   return root;
 }
 
-/** A project that opted in with a floor config and nothing else. */
-function withFloorConfig(root: string, name = "web-floor.config.json"): string {
-  writeFileSync(join(root, name), JSON.stringify({ base: "http://127.0.0.1:4399/", routes: ["/"] }));
+/** A floor config whose routes live on a server the runner can reach. */
+function withFloorConfig(root: string): string {
+  writeFileSync(join(root, "web-floor.config.json"), JSON.stringify({ base: "https://staging.example.com/", routes: ["/"] }));
   return root;
 }
 
@@ -183,17 +182,17 @@ function webProject(manifest: Record<string, unknown> = {}, files: Record<string
   return project({ dependencies: { next: "16.4.2" }, ...manifest }, files);
 }
 
-function gateOf(provider: Provider, root: string): string {
-  return ciEntries(provider, root)[0]?.ours ?? "";
+/** The tree as git sees it: every file it does not ignore is staged. */
+function tracked(root: string): string {
+  for (const args of [["init", "-q"], ["add", "-A"]]) {
+    const git = spawnSync("git", ["-C", root, ...args], { encoding: "utf8" });
+    if (git.status !== 0) throw new Error(`git ${args[0]} failed: ${git.stderr}`);
+  }
+  return root;
 }
 
-type GateStep = { name?: string; displayName?: string; uses?: string; run?: string; bash?: string };
-type GateJob = { steps?: GateStep[] };
-
-function parsedJobs(provider: Provider, gate: string): GateJob[] {
-  const parsed = Bun.YAML.parse(gate) as { jobs?: Record<string, GateJob> | GateJob[] };
-  const jobs = parsed.jobs ?? {};
-  return Array.isArray(jobs) ? jobs : Object.values(jobs);
+function runFloorStep(provider: Provider, root: string): FloorStepRun {
+  return runFloorStepIn(provider, root, scratchRoots);
 }
 
 /** The jobs a YAML gate declares, through a parser rather than a search of its text. */
@@ -205,7 +204,7 @@ function jobsOf(provider: Provider, gate: string): string[] {
 
 /** Every `uses:` the gate really declares, read from its parsed steps. */
 function actionRefs(provider: Provider, gate: string): string[] {
-  return parsedJobs(provider, gate).flatMap((job) => (job.steps ?? []).flatMap((step) => (step.uses === undefined ? [] : [step.uses])));
+  return parsedJobs(gate).flatMap((job) => (job.steps ?? []).flatMap((step) => (step.uses === undefined ? [] : [step.uses])));
 }
 
 describe("the a11y job switches on by detection, with no config file", () => {
@@ -239,9 +238,12 @@ describe("the a11y job switches on by detection, with no config file", () => {
       expect(jobsOf(provider, gateOf(provider, componentLibrary))).toEqual(withoutJob);
     });
 
-    test(`${provider}: a UI library whose build emitted a page is a web UI`, () => {
-      const app = project({ dependencies: { react: "19.0.0", "react-dom": "19.0.0" } }, { "dist/assets/index.html": "<!doctype html>" });
-      expect(jobsOf(provider, gateOf(provider, app))).toContain("a11y");
+    test(`${provider}: a built page git tracks is a web UI, and one git ignores decides nothing`, () => {
+      const files = { "dist/assets/index.html": "<!doctype html>" };
+      const committed = tracked(project({ dependencies: { react: "19.0.0", "react-dom": "19.0.0" } }, files));
+      expect(jobsOf(provider, gateOf(provider, committed))).toContain("a11y");
+      const ignored = tracked(project({ dependencies: { react: "19.0.0" } }, { ...files, ".gitignore": "dist/\n" }));
+      expect(jobsOf(provider, gateOf(provider, ignored))).toEqual(withoutJob);
     });
 
     test(`${provider}: an index.html at a web root is a page, without a manifest`, () => {
@@ -271,59 +273,6 @@ describe("the a11y job switches on by detection, with no config file", () => {
 /** The planted page packages/web-floor/tests/floor.browser.ts measures in a real browser. */
 const WEB_UI_FIXTURE = resolve(ROOT, "packages/web-floor/tests/fixtures/web-ui/planted");
 
-/** The floor step a generated gate runs, exactly as the gate declares it. */
-function floorCommand(provider: Provider, gate: string): string {
-  const steps = parsedJobs(provider, gate).flatMap((job) => job.steps ?? []);
-  const step = steps.find((candidate) => `${candidate.name ?? ""}${candidate.displayName ?? ""}`.includes("web floor"));
-  if (step === undefined) throw new Error("the gate declares no floor step");
-  return step.run ?? step.bash ?? "";
-}
-
-/** Run the gate's own floor step with a stand-in for `bunx`, so a registry fetch would show.
- *  `bunx` is the arguments it received, with a copied folder outside the project written as
- *  `<copy>`; `pages` is every `.html` the engine would have found under its `--dir`. */
-function runFloorStep(
-  provider: Provider,
-  root: string,
-): { status: number | null; stdout: string; stderr: string; bunx: string; pages: string[] } {
-  const stub = mkdtempSync(join(tmpdir(), "a11y-bunx-"));
-  scratchRoots.push(stub);
-  const log = join(stub, "bunx.log");
-  const pagesLog = join(stub, "pages.log");
-  writeFileSync(
-    join(stub, "bunx"),
-    [
-      "#!/bin/sh",
-      `printf '%s\\n' "$*" >> "${log}"`,
-      "while [ $# -gt 0 ]; do",
-      `  if [ "$1" = "--dir" ]; then (cd "$2" && find . -name '*.html' | sort) >> "${pagesLog}"; fi`,
-      "  shift",
-      "done",
-      "exit 0",
-      "",
-    ].join("\n"),
-  );
-  chmodSync(join(stub, "bunx"), 0o755);
-  const staging = join(stub, "staging");
-  mkdirSync(staging);
-  const result = spawnSync("bash", ["-c", floorCommand(provider, gateOf(provider, root))], {
-    cwd: root,
-    encoding: "utf8",
-    env: {
-      ...process.env,
-      TMPDIR: staging,
-      PATH: `${stub}${delimiter}${dirname(process.execPath)}${delimiter}${process.env.PATH ?? ""}`,
-    },
-  });
-  return {
-    status: result.status,
-    stdout: result.stdout ?? "",
-    stderr: result.stderr ?? "",
-    bunx: existsSync(log) ? readFileSync(log, "utf8").replace(/--dir \/\S+/g, "--dir <copy>") : "",
-    pages: existsSync(pagesLog) ? readFileSync(pagesLog, "utf8").split("\n").filter(Boolean) : [],
-  };
-}
-
 describe("the generated floor step runs something, or fails naming the gap", () => {
   for (const provider of ["github-actions", "azure-pipelines"] as const) {
     test(`${provider}: the project's own script runs the floor and nothing is fetched`, () => {
@@ -346,6 +295,36 @@ describe("the generated floor step runs something, or fails naming the gap", () 
       expect(run.status, run.stderr).toBe(0);
       expect(run.bunx).toContain("@arcasiles/web-quality@1.0.0");
       expect(run.bunx).toContain("--dir dist");
+    });
+
+    test(`${provider}: a VitePress build is measured where VitePress writes it`, () => {
+      const run = runFloorStep(provider, project({ devDependencies: { vitepress: "1.6.4" } }, { "docs/.vitepress/dist/index.html": "<!doctype html>" }));
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.bunx).toBe("--bun @arcasiles/web-quality@1.0.0 --dir docs/.vitepress/dist\n");
+    });
+
+    test(`${provider}: a server-rendered app is served by its start script, measured, and stopped`, () => {
+      const run = runFloorStep(provider, webProject({ scripts: { start: "bun server.ts" } }, SERVED_APP));
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.bunx).toBe("--bun @arcasiles/web-quality@1.0.0 --base http://127.0.0.1:4399/\n");
+      expect(run.served).toContain("served by start");
+      expect(spawnSync("curl", ["-s", "-o", "/dev/null", "http://127.0.0.1:4399/"]).status).not.toBe(0);
+    });
+
+    test(`${provider}: a start script that never answers fails the job, naming the script`, () => {
+      const run = runFloorStep(provider, webProject({ scripts: { start: "exit 3" } }));
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain("bun run start");
+      expect(run.bunx).toBe("");
+    });
+
+    test(`${provider}: a config whose base is a local server is served by the start script first`, () => {
+      const root = webProject({ scripts: { start: "bun server.ts" } }, SERVED_APP);
+      writeFileSync(join(root, "web-floor.config.json"), JSON.stringify({ base: "http://127.0.0.1:4398/", routes: ["/"] }));
+      const run = runFloorStep(provider, root);
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.bunx).toBe("--bun @arcasiles/web-quality@1.0.0\n");
+      expect(run.stdout).toContain("http://127.0.0.1:4398/");
     });
 
     test(`${provider}: a plain static site is measured from a copy of the folder of its index.html`, () => {
@@ -394,7 +373,7 @@ describe("the generated floor step runs something, or fails naming the gap", () 
     });
 
     test(`${provider}: a .ts config is read, and a name the engine cannot load is not`, () => {
-      const config = 'export default { base: "http://127.0.0.1:4399/" };\n';
+      const config = 'export default { base: "https://staging.example.com/" };\n';
       const readable = webProject({ name: "site" }, { "dist/index.html": "<!doctype html>", "web-floor.config.ts": config });
       expect(runFloorStep(provider, readable).bunx).toBe("--bun @arcasiles/web-quality@1.0.0\n");
       const unloadable = webProject({ name: "site" }, { "dist/index.html": "<!doctype html>", "web-floor.config.mts": config });

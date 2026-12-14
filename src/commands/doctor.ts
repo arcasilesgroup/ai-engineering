@@ -19,7 +19,7 @@ import {
 import { EXIT_STATUS_DEFAULT, isOurs, parseLock } from "../install.ts";
 import { SURFACES, machineCarrier, repoCarrier, carrierDefinition, carrierFiles, carrierPath, hookLauncher, isOnPath, surfaceEnforcement, surfaceStanding, type Surface } from "../surfaces/adapters.ts";
 import { machineStateUnavailable, readMachineState } from "../surfaces/machine-state.ts";
-import { builtPage, declaredScripts, entryPage, hasWebFloorConfig, refuseText, webUiEvidence } from "./init-shared.ts";
+import { buildsStaticPages, builtPage, declaredScripts, entryPage, hasWebFloorConfig, refuseText, webUiEvidence } from "./init-shared.ts";
 import { FLOOR_HOOKS } from "../floor/hooks.ts";
 import { VERSION, compareVersions } from "../version.ts";
 import { runChain } from "../chain/mod.ts";
@@ -461,11 +461,21 @@ function declaredStorageState(root: string): string | null {
   return typeof value === "string" && value !== "" ? value : null;
 }
 
-/** Whether the floor config hands the engine routes to open. The engine reads the JSON name
- *  first; a module config is only known by running it, so it is taken at its word. */
-function configDeclaresBase(root: string): boolean {
+/** The hosts that name the runner itself: a server there exists only once the job starts it. */
+const LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]", "0.0.0.0"];
+
+/** Whether the floor config hands the engine routes on a server the runner can reach without
+ *  starting one. The engine reads the JSON name first; a module config is only known by
+ *  running it, so it is taken at its word. */
+function configDeclaresReachableBase(root: string): boolean {
   if (!existsSync(join(root, "web-floor.config.json"))) return hasWebFloorConfig(root);
-  return typeof jsonFloorConfig(root)?.["base"] === "string";
+  const base = jsonFloorConfig(root)?.["base"];
+  if (typeof base !== "string") return false;
+  try {
+    return !LOCAL_HOSTS.includes(new URL(base).hostname);
+  } catch {
+    return false;
+  }
 }
 
 function checkWebFloor(root: string | null): CheckResult {
@@ -495,12 +505,17 @@ function checkWebFloor(root: string | null): CheckResult {
   const scripts = declaredScripts(root);
   const declared = scripts.find((name) => WEB_FLOOR_SCRIPTS.includes(name));
   const canMeasure =
-    declared !== undefined || scripts.includes("build") || builtPage(root) !== null || entryPage(root) !== null || configDeclaresBase(root);
+    declared !== undefined ||
+    configDeclaresReachableBase(root) ||
+    scripts.includes("start") ||
+    builtPage(root) !== null ||
+    buildsStaticPages(root) ||
+    entryPage(root) !== null;
   if (!canMeasure) {
     return {
       name: "web floor",
       status: "warn",
-      detail: `a page by detection (${evidence}), but the a11y CI job has nothing to measure — no a11y, web:floor or web-floor script, no build script, no built .html in dist, build, out, public or _site, no index.html entry page and no base URL in web-floor.config.*. Declare the script that measures the pages, or build them into one of those folders`,
+      detail: `a page by detection (${evidence}), but the a11y CI job has nothing to measure — no a11y, web:floor or web-floor script, no start script to serve the app, no static build, no index.html entry page and no reachable base URL in web-floor.config.*. Declare the script that measures the pages, or the start script that serves them`,
     };
   }
   const runs = declared === undefined ? "the published engine" : declared;
