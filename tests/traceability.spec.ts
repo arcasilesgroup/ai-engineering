@@ -130,11 +130,45 @@ describe("conformance.traceability", () => {
     expect(report.outcome).toBe("pass");
   });
 
-  test("test.todo, test.skip and it.skip leave the requirement untested", () => {
+  test("test.each, test.failing and test.concurrent titles are cited", () => {
+    const spec = [
+      "test.each([",
+      '  ["a", 1],',
+      '  ["b", 2],',
+      '])("[REQ-FIXTURE-001] covers %s", () => {});',
+      'it.each([1, 2])("[REQ-FIXTURE-001] takes %i", () => {});',
+      'test.failing("[REQ-FIXTURE-001] fails as expected", () => {});',
+      'it.failing("[REQ-FIXTURE-001] fails as expected", () => {});',
+      'test.concurrent("[REQ-FIXTURE-001] runs concurrently", async () => {});',
+      'it.concurrent("[REQ-FIXTURE-001] runs concurrently", async () => {});',
+      "",
+    ].join("\n");
+    const report = runFixture([BLOCKING], spec);
+    expect(report.untested).toEqual([]);
+    expect(report.outcome).toBe("pass");
+  });
+
+  test("test.todo, test.skip, test.skipIf, test.todoIf and their it forms leave the requirement untested", () => {
     const spec = [
       'test.todo("[REQ-FIXTURE-001] asks no model");',
+      'it.todo("[REQ-FIXTURE-001] asks no model");',
       'test.skip("[REQ-FIXTURE-001] asks no model", () => {});',
       'it.skip("[REQ-FIXTURE-001] asks no model", () => {});',
+      'test.skipIf(true)("[REQ-FIXTURE-001] asks no model", () => {});',
+      'it.skipIf(true)("[REQ-FIXTURE-001] asks no model", () => {});',
+      'test.todoIf(true)("[REQ-FIXTURE-001] asks no model", () => {});',
+      'it.todoIf(true)("[REQ-FIXTURE-001] asks no model", () => {});',
+      "",
+    ].join("\n");
+    const report = runFixture([BLOCKING], spec);
+    expect(report.untested).toEqual(["REQ-FIXTURE-001"]);
+    expect(report.outcome).toBe("fail");
+  });
+
+  test("a quoted snippet that looks like a test title is not a citation", () => {
+    const spec = [
+      'const example = \'test("[REQ-FIXTURE-001] inside a string")\';',
+      'const other = "it(\\"[REQ-FIXTURE-001] inside a string\\")";',
       "",
     ].join("\n");
     const report = runFixture([BLOCKING], spec);

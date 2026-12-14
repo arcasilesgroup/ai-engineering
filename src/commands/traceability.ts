@@ -12,7 +12,8 @@ const ID_PATTERN = /^REQ-[A-Z]+-\d{3}$/;
 const SINCE_PATTERN = /^\d+\.\d+\.\d+$/;
 const DECISION_PATTERN = /^(?:DV|DS)\d+$/;
 const CITATION_PATTERN = /\[(REQ-[A-Z]+-\d{3})\]/g;
-const TITLE_PATTERN = /\b(?:test|it)(?:\.only)?\(\s*(?:"([^"\n]*)"|'([^'\n]*)'|`([^`]*)`)/g;
+const TITLE_PATTERN =
+  /(?<!["'`])\b(?:test|it)(?:\.each\([\s\S]*?\)\(|(?:\.(?:only|failing|concurrent))?\()\s*(?:"([^"\n]*)"|'([^'\n]*)'|`([^`]*)`)/g;
 
 export type RequirementLevel = "blocking" | "advisory" | "unverified";
 
