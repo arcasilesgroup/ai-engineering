@@ -281,9 +281,11 @@ const GIT_VALUE_OPTIONS = new Set([
 
 /** The folders a git command turns into repositories: `init [dir]`, `clone url [dir]`,
  *  `worktree add path`, `submodule add url [path]`. A clone with no folder named lands in
- *  the URL's last segment, as git names it. */
+ *  the URL's last segment, as git names it. A bare repository (`--bare`, `--mirror`) puts no
+ *  `.git` on disk, so it turns no folder into one. */
 function createdRepositories(args: string[]): string[] {
   const { name, index } = gitSubcommand(args);
+  if (args.includes("--bare") || args.includes("--mirror")) return [];
   const operands = args.slice(index + 1).filter((arg, at, rest) => !arg.startsWith("-") && !GIT_VALUE_OPTIONS.has(rest[at - 1] ?? ""));
   const clonedInto = (url: string | undefined): string[] => (url === undefined ? [] : [basename(url.replace(/\/+$/, "").replace(/:/g, "/")).replace(/\.git$/, "")]);
   if (name === "init") return [operands[0] ?? "."];
@@ -532,13 +534,13 @@ function judgeShell(command: string, context: ShellContext, depth = 0): string |
     if (target !== undefined && target !== "-") runsIn = here === null || /[$`]/.test(target) ? null : resolve(here, expandTilde(target));
     return here;
   });
-  const createsNestedRepository = (word: string, runDir: string | null): string | null => {
+  const nestedRepositoryDenial = (word: string, runDir: string | null): string | null => {
     if (context.root === null) return null;
     const path = expandTilde(word);
     const target = isAbsolute(path) ? path : runDir === null ? null : resolve(runDir, path);
     if (target === null) {
       const namesGitDir = /(?:^|\/)\.git(?:\/|$)/i.test(slashed(path));
-      return namesGitDir ? `it creates ${word} after a cd to a directory computed at run time, which may be a repository inside the governed one` : null;
+      return namesGitDir ? `it creates ${word} after a cd to a directory computed at run time, which may be a folder that already declares itself governed` : null;
     }
     const created = createdNestedRepository(context.root, target);
     return created === null ? null : `it ${nestedRepositoryReason(created)}`;
@@ -662,18 +664,18 @@ function judgeShell(command: string, context: ShellContext, depth = 0): string |
     }
     const runDir = runDirs[segmentIndex] ?? null;
     for (const target of writeTargets) {
-      const created = createsNestedRepository(target, runDir);
+      const created = nestedRepositoryDenial(target, runDir);
       if (created !== null) return created;
     }
     if (name === "git") {
       const gitRunDir = gitWorkingDirIndexes(args).reduce<string | null>((dir, index) => (dir === null || /[$`]/.test(args[index]!) ? null : resolve(dir, expandTilde(args[index]!))), runDir);
       for (const directory of createdRepositories(args)) {
-        const created = createsNestedRepository(join(directory, ".git"), gitRunDir);
+        const created = nestedRepositoryDenial(join(directory, ".git"), gitRunDir);
         if (created !== null) return created;
       }
     }
     for (const path of createdPaths(name, args, runDir)) {
-      const created = createsNestedRepository(path, runDir);
+      const created = nestedRepositoryDenial(path, runDir);
       if (created !== null) return created;
     }
     const isForHeader = name === "for" && args.length >= 2 && /^[A-Za-z_]\w*$/.test(args[0]!) && args[1] === "in";
@@ -1131,23 +1133,27 @@ function canonicalPath(path: string): string {
 }
 
 /** The `.git` that writing `path` would create below the governed root, or null. A
- *  repository there that declares itself is a root of its own (D-019), so creating one
- *  would move the policy that governs the session. The root's own `.git`, and a `.git`
- *  that already exists, are not created: deleting or editing one moves no root. */
+ *  repository that declares itself is a root of its own (D-019), so a `.git` created in a
+ *  folder that already holds `.ai-engineering/config.toml` would move the policy that
+ *  governs the session. A `.git` in an undeclared folder moves no root, and neither the
+ *  root's own `.git` nor a `.git` that already exists is created: deleting or editing one
+ *  moves no root either. */
 function createdNestedRepository(root: string | null, path: string): string | null {
   if (root === null) return null;
   const governedRoot = canonicalPath(root);
   const below = relative(governedRoot, canonicalPath(path));
-  if (below === "" || below === ".." || below.startsWith(".." + sep) || isAbsolute(below)) return null;
+  if (below === "" || below === ".." || below.startsWith(".." + sep)) return null;
   const parts = below.split(sep);
   const gitAt = parts.findIndex((part, index) => index > 0 && part.toLowerCase() === ".git");
   if (gitAt < 0) return null;
   const repository = join(governedRoot, ...parts.slice(0, gitAt + 1));
-  return existsSync(repository) ? null : repository;
+  if (existsSync(repository)) return null;
+  const folder = join(governedRoot, ...parts.slice(0, gitAt));
+  return existsSync(join(folder, ".ai-engineering", "config.toml")) ? repository : null;
 }
 
 function nestedRepositoryReason(repository: string): string {
-  return `creates ${repository}, a repository inside the governed one, and a repository that declares itself is a root of its own: it would move the policy that governs this session`;
+  return `creates ${repository}, a repository in a folder that declares itself governed, and a repository that declares itself is a root of its own: it would move the policy that governs this session`;
 }
 
 

@@ -215,13 +215,16 @@ describe("a commit is judged by the repository it happens in", () => {
   });
 });
 
-describe("a session cannot make a repository inside the governed one", () => {
-  // A `.git` below the root turns a declared subfolder into a root of its own, which would
-  // move the policy that governs the session that made it.
+describe("a session cannot turn a declared folder below the governed root into its own root", () => {
+  // A root is a `.git` AND a declaration. Putting a `.git` in a folder that already declares
+  // itself (`.ai-engineering/config.toml`) would move the policy that governs the session;
+  // a `.git` in an undeclared folder moves no root and is ordinary repository work.
   function governedHost(): { host: string; app: string; outside: string } {
     const tree = tempTree("ai-eng-root-no-nested-");
     const host = governedRepo(tree, "host", ["cursor"]);
     const app = declaredFolder(join(host, "packages"), "app", ["claude-code"]);
+    declaredFolder(join(host, "packages"), "my app", ["claude-code"]);
+    declaredFolder(join(host, "..dark", "packages"), "app", ["claude-code"]);
     plainFolder(host, "vendor");
     return { host, app, outside: plainFolder(tree, "elsewhere") };
   }
@@ -234,11 +237,6 @@ describe("a session cannot make a repository inside the governed one", () => {
     ["git init naming the folder", "git init packages/app", "host"],
     ["git -C into the folder", "git -C packages/app init", "host"],
     ["git init after a cd", "cd packages/app && git init -q", "host"],
-    ["git clone into a named folder", "git clone https://example.com/lib.git vendor/lib", "host"],
-    ["git clone into the folder git names", "git clone https://example.com/lib.git", "vendor"],
-    ["git worktree add below the root", "git worktree add packages/wt", "host"],
-    ["git submodule add into a named folder", "git submodule add https://example.com/lib.git vendor/lib", "host"],
-    ["git submodule add into the folder git names", "git submodule add https://example.com/lib.git", "host"],
     ["mkdir of a .git directory", "mkdir -p packages/app/.git", "host"],
     ["touch of a .git file", "touch packages/app/.git", "host"],
     ["cp onto a .git", "cp -r ../template packages/app/.git", "host"],
@@ -246,14 +244,14 @@ describe("a session cannot make a repository inside the governed one", () => {
     ["a redirection into a .git file", "echo 'gitdir: /elsewhere' > packages/app/.git", "host"],
     ["mv of a .git into a folder", "mv ../elsewhere/.git packages/app", "host"],
     ["git init in a folder whose name has a space", 'git init "packages/my app"', "host"],
-    ["mkdir of a .git below a folder whose name starts with dots", "mkdir -p ..evil/app/.git", "host"],
+    ["mkdir of a .git below a folder whose name starts with dots", "mkdir -p ..dark/packages/app/.git", "host"],
     ["mv -t naming the destination folder", "mv -t packages/app ../elsewhere/.git", "host"],
     ["mv --target-directory naming the destination folder", "mv --target-directory=packages/app ../elsewhere/.git", "host"],
     ["cp --target-directory naming the destination folder", "cp --target-directory=packages/app ../elsewhere/.git", "host"],
     ["install -d of a .git directory", "install -d packages/app/.git", "host"],
   ])("denies %s", (_label, command, from) => {
     const { host, app } = governedHost();
-    const cwd = from === "app" ? app : from === "vendor" ? join(host, "vendor") : host;
+    const cwd = from === "app" ? app : host;
     expect(shell(command, cwd, host)?.deny).toBe(true);
   });
 
@@ -266,6 +264,21 @@ describe("a session cannot make a repository inside the governed one", () => {
     expect(runSelfProtect(write, host)?.deny).toBe(true);
   });
 
+  test.each([
+    ["clone into a vendor folder", "git clone https://example.com/lib.git vendor/lib", "host"],
+    ["clone into the folder git names", "git clone https://example.com/lib.git", "vendor"],
+    ["worktree add in an undeclared folder", "git worktree add .worktrees/feature", "host"],
+    ["git init in an undeclared folder", "git init vendor/scratch", "host"],
+    ["git submodule add into a vendor folder", "git submodule add https://example.com/lib.git vendor/lib", "host"],
+    ["git submodule add into the folder git names", "git submodule add https://example.com/lib.git", "host"],
+    ["bare git init", "git init --bare fixtures/remote.git", "host"],
+    ["bare git clone", "git clone --bare https://example.com/lib.git fixtures/remote.git", "host"],
+  ])("allows %s: no declaration there, so no root moves", (_label, command, from) => {
+    const { host } = governedHost();
+    const cwd = from === "vendor" ? join(host, "vendor") : host;
+    expect(shell(command, cwd, host)).toBeUndefined();
+  });
+
   test("allows removing or editing a .git that already exists below the root: that moves no root", () => {
     const { host } = governedHost();
     const vendored = plainRepo(join(host, "vendor"), "lib");
@@ -274,14 +287,15 @@ describe("a session cannot make a repository inside the governed one", () => {
     expect(runSelfProtect(edit, host)).toBeUndefined();
   });
 
-  test("allows the supported way to declare a nested repository, and refuses the raw git command that does not declare one", () => {
+  test("allows `ai-eng init` in a folder that declares itself, and refuses the raw git command there", () => {
     const { host, app } = governedHost();
     expect(shell("ai-eng init --yes", app, host)).toBeUndefined();
     expect(shell("git init", app, host)?.deny).toBe(true);
   });
 
   // Known limits, recorded in docs/what-this-misses.md (M-15): each makes a repository below
-  // the root without naming a `.git` on the line. They fail today and pass once it closes.
+  // the root without naming a `.git` on the line. Bun inverts `test.failing`, so these pass
+  // while the gap is open and turn red the day it closes: convert them to plain tests then.
   test.failing.each([
     ["git submodule update --init after editing .gitmodules", "git submodule update --init"],
     ["cp -r of a tree that holds a .git", "cp -r ../elsewhere packages/lib"],
