@@ -464,6 +464,10 @@ describe("an environment flag named by a plain grep is a search", () => {
     ["a grep whose last argument a list reuses", "grep -r HUSKY=0 && export \"$_\" && git push"],
     ["a grep whose last argument eval runs", "grep -r -e 'SKIP_HOOKS=1 git push'; eval \"$_\""],
     ["a grep whose last argument bash -c runs", "grep -r -e 'SKIP_HOOKS=1 git push'; bash -c \"$_\""],
+    ["a grep around a PowerShell call that sets the flag", "grep -e ([Environment]::SetEnvironmentVariable('SKIP_HOOKS','1')) (git push origin feat)"],
+    ["a grep around a PowerShell subexpression", "grep SKIP_HOOKS (git push origin feat)"],
+    ["a grep around a PowerShell array subexpression", "grep -e 'SKIP_HOOKS' @(git push origin feat)"],
+    ["a grep whose pattern holds a regex group", "grep -E '(HUSKY=0|x)' AGENTS.md"],
   ])("denies every other program that names it: %s", (_name, command) => {
     expect(checkBash(command, null)).toMatchObject({ deny: true, reason: expect.stringContaining(skipReason("an environment flag")) });
   });

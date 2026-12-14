@@ -21,6 +21,10 @@ const HOOK_FLAG = /\bHUSKY=0\b|\bPRE_COMMIT_ALLOW_NO_VERIFY\b|\bSKIP_HOOKS\b/;
 /** The grep options that only shape a search: what to match and how to print it. */
 const GREP_READ_LETTERS = new Set(["n", "i", "E", "F", "w", "l", "c", "r", "R", "s", "q", "o", "H", "h"]);
 
+/** Every character a plain grep line may hold. None of them runs, chains, expands or
+ *  substitutes anything in bash, zsh or PowerShell. */
+const PLAIN_GREP_CHARACTERS = /^[A-Za-z0-9 _./'"=:@,%+~*?[\]^-]*$/;
+
 /** The grep options whose value is a line count: `-A 3`, `-C2`. */
 const GREP_CONTEXT_LETTERS = new Set(["A", "B", "C"]);
 
@@ -110,13 +114,12 @@ function environmentFlagSkip(command: string): string | null {
   return null;
 }
 
-/** Whether the whole line is one plain `grep` whose flag text sits in a search pattern: no
- *  newline, continuation, quote-escape, list, redirect, pipe, comment, expansion or
- *  substitution, read options only, and the flag in no other argument. Anything a shell could
- *  carry to another command, bash's `$_` among them, makes the line a use, so this is judged
- *  on the text, never on parsed segments. */
+/** Whether the whole line is one plain `grep` whose flag text sits in a search pattern: only
+ *  characters no shell executes, read options only, and the flag in no other argument.
+ *  Anything a shell or PowerShell could run or carry to another command makes the line a use,
+ *  so this is judged on the text, never on parsed segments. */
 function isPlainGrepSearch(command: string): boolean {
-  if (/[\n\r\\#;&$|<>`]/.test(command)) return false;
+  if (!PLAIN_GREP_CHARACTERS.test(command)) return false;
   const words = argumentWords(command).map((word) => word.value);
   if (words[0] !== "grep") return false;
   const grepArguments = words.slice(1);
