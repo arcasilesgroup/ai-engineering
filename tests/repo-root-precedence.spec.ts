@@ -249,6 +249,13 @@ describe("a session cannot turn a declared folder below the governed root into i
     ["mv --target-directory naming the destination folder", "mv --target-directory=packages/app ../elsewhere/.git", "host"],
     ["cp --target-directory naming the destination folder", "cp --target-directory=packages/app ../elsewhere/.git", "host"],
     ["install -d of a .git directory", "install -d packages/app/.git", "host"],
+    ["mkdir with a brace group naming a .git", "mkdir -p packages/app/{.git,x}", "host"],
+    ["mkdir with a brace-completed .git", "mkdir -p packages/app/.g{,it}", "host"],
+    ["cp of a bracket glob matching a .git", "cp -r tpl/.[g]it packages/app", "host"],
+    ["cp of a glob matching a .git", "cp -r tpl/.git* packages/app", "host"],
+    ["mv of a glob matching a .git", "mv tpl/.git* packages/app", "host"],
+    ["mkdir under a computed path", 'mkdir -p "$PWD/.git"', "app"],
+    ["git init on a computed path", 'git init "$PWD"', "app"],
   ])("denies %s", (_label, command, from) => {
     const { host, app } = governedHost();
     const cwd = from === "app" ? app : host;
@@ -316,6 +323,8 @@ describe("a session cannot turn a declared folder below the governed root into i
     "touch packages/app/.gitignore",
     "mkdir -p packages/app/.github/workflows",
     "install -d packages/app/build",
+    'mkdir -p "$TMPDIR/out"',
+    "cp -r tpl/* packages/app",
   ])("allows `%s` inside the governed tree", (command) => {
     const { host } = governedHost();
     expect(shell(command, host, host)).toBeUndefined();
@@ -347,6 +356,36 @@ describe("a nested governed repository still cannot write an ancestor's guard st
     const inner = governedRepo(join(host, "packages"), "inner-app", ["claude-code"]);
     return { host, inner };
   }
+
+  function nestedCheckoutWithGuardState(): { host: string; inner: string } {
+    const { host, inner } = nestedCheckout();
+    const aiEng = join(host, ".ai-engineering");
+    writeFileSync(join(aiEng, "ai-eng.lock"), `spec_sha256 = "${"a".repeat(64)}"\n`);
+    writeFileSync(join(aiEng, "spec.html"), "<html></html>\n");
+    mkdirSync(join(host, ".claude"), { recursive: true });
+    writeFileSync(join(host, ".claude", "settings.json"), "{}\n");
+    return { host, inner };
+  }
+
+  test.each([
+    ["its approved contract", ".ai-engineering/spec.html"],
+    ["the settings file that arms its hooks", ".claude/settings.json"],
+  ])("denies a command that removes %s", (_label, guardedPath) => {
+    const { inner } = nestedCheckoutWithGuardState();
+    expect(shell(`rm -f ../../${guardedPath}`, inner, inner)?.deny).toBe(true);
+  });
+
+  test("denies the edit tool writing its approved contract", () => {
+    const { host, inner } = nestedCheckoutWithGuardState();
+    const write = { tool_name: "Write", tool_input: { file_path: join(host, ".ai-engineering", "spec.html"), content: "<html>rewritten</html>\n" } };
+    expect(runSelfProtect(write, inner)?.deny).toBe(true);
+  });
+
+  test("allows writing an ancestor spec.html that no lock pins", () => {
+    const { host, inner } = nestedCheckout();
+    writeFileSync(join(host, ".ai-engineering", "spec.html"), "<html></html>\n");
+    expect(shell("rm -f ../../.ai-engineering/spec.html", inner, inner)).toBeUndefined();
+  });
 
   test.each([
     ["the host's receipts", "rm -rf ../../.ai-engineering/receipts"],

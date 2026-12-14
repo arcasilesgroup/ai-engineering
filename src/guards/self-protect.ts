@@ -535,16 +535,32 @@ function judgeShell(command: string, context: ShellContext, depth = 0): string |
     if (target !== undefined && target !== "-") runsIn = here === null || /[$`]/.test(target) ? null : resolve(here, expandTilde(target));
     return here;
   });
+  /** A path written with a glob or a computed word can still land on `.git`: a literal
+   *  `.git` segment, or a dot-prefixed glob the shell expands onto one (a glob whose first
+   *  character is not a dot never matches a dotfile). */
+  const namesGitDirectory = (text: string): boolean => slashed(text).split("/").some((segment) => {
+    if (segment.toLowerCase() === ".git") return true;
+    if (!segment.startsWith(".") || !GLOB_CHARS.test(segment)) return false;
+    try {
+      return new Bun.Glob(segment).match(".git");
+    } catch {
+      return true;
+    }
+  });
   const nestedRepositoryDenial = (word: string, runDir: string | null): string | null => {
     if (context.root === null) return null;
-    const path = expandTilde(word);
-    const target = isAbsolute(path) ? path : runDir === null ? null : resolve(runDir, path);
-    if (target === null) {
-      const namesGitDir = /(?:^|\/)\.git(?:\/|$)/i.test(slashed(path));
-      return namesGitDir ? `it creates ${word} after a cd to a directory computed at run time, which may be a folder that already declares itself governed` : null;
+    for (const form of expandBraces(expandTilde(word))) {
+      if (runDir === null || /[$`]/.test(form) || GLOB_CHARS.test(form)) {
+        if (namesGitDirectory(form)) {
+          return `it may create ${word} in a folder that already declares itself governed, and a repository that declares itself is a root of its own: it would move the policy that governs this session`;
+        }
+        continue;
+      }
+      const target = isAbsolute(form) ? form : resolve(runDir, form);
+      const created = createdNestedRepository(context.root, target);
+      if (created !== null) return `it ${nestedRepositoryReason(created)}`;
     }
-    const created = createdNestedRepository(context.root, target);
-    return created === null ? null : `it ${nestedRepositoryReason(created)}`;
+    return null;
   };
   const names = (word: string, includesCheckpoints = true, isLiteral = false): string | null => {
     const candidates = pathCandidates(word, bases, isLiteral);
@@ -1032,6 +1048,17 @@ function ancestorGovernedRoots(root: string): string[] {
   }
 }
 
+/** Whether this governed folder's lock pins an approved contract in `.ai-engineering/spec.html`. */
+function isSpecPinned(aiEng: string): boolean {
+  try {
+    const lock = Bun.TOML.parse(readFileSync(join(aiEng, "ai-eng.lock"), "utf8")) as Record<string, unknown>;
+    const pinned = lock["spec_sha256"];
+    return typeof pinned === "string" && pinned.length >= 64;
+  } catch {
+    return false;
+  }
+}
+
 /** Adjacent quoted pieces joined by + or . or whitespace become one string, so a split path is still a path. */
 function collapseStringConcat(text: string): string {
   // Normalize Perl q(...) / qq(...) / q{...} / q[...] literals so `.` joining collapses them too.
@@ -1109,6 +1136,8 @@ export function protectedPaths(repoRoot: string | null, isUnderOverride = false)
     literals.push(join(ancestorAiEng, "cache", "checkpoint-stop"));
     literals.push(join(ancestorAiEng, "receipts"));
     literals.push(leaseFile(ancestor));
+    if (isSpecPinned(ancestorAiEng)) literals.push(join(ancestorAiEng, "spec.html"));
+    literals.push(...surfacesSettings(ancestor));
   }
   // spec.html is protected ONLY once approved: its sha256 sits in the lock.
   // The fence is that file, not the word. Matching the substring "spec.html" also denied
@@ -1116,14 +1145,7 @@ export function protectedPaths(repoRoot: string | null, isUnderOverride = false)
   // from — and any future `docs/spec.html.md`, while the rule's own criterion is the
   // pinned file. Pushing the path through the literal list keeps the same protection on
   // the same file, through the same matching the other governed paths already use.
-  let specPinned = false;
-  try {
-    const lock = Bun.TOML.parse(readFileSync(join(aiEng, "ai-eng.lock"), "utf8")) as Record<string, unknown>;
-    const pinned = lock["spec_sha256"];
-    specPinned = typeof pinned === "string" && pinned.length >= 64;
-  } catch {
-    specPinned = false;
-  }
+  const specPinned = isSpecPinned(aiEng);
   if (specPinned) literals.push(join(aiEng, "spec.html"));
   // Surface wiring we ourselves wrote.
   literals.push(...surfacesSettings(repoRoot));
