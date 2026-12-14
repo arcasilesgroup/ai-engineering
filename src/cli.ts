@@ -3,7 +3,7 @@
 // verbs get a line in --help. Machine verbs are named on one line: agents and
 // hooks type them, people do not. Both lists come from shared-verbs.ts.
 
-import { readFileSync } from "node:fs";
+import { readSync } from "node:fs";
 import { VERSION } from "./version.ts";
 import { showLogo } from "./branding.ts";
 import { noticeNow, refreshVersionCache, REFRESH_ENV } from "./notice.ts";
@@ -95,18 +95,33 @@ if (!isRefreshChild && verb === undefined) {
   process.exit(2);
 }
 
-/** The hook payload. A synchronous fd-0 read avoids both the Bun 1.4 async `Bun.stdin.text()`
- *  early-exit bug on Windows (oven-sh/bun#41850) and the ~8 ms CPU cost of initializing the
- *  Node `process.stdin` stream/TTY subsystem on every hook call. Falls back to the stream
- *  iterator when fd 0 is non-blocking (`EAGAIN`/`EWOULDBLOCK`) or cannot be read synchronously
- *  on Windows. */
+/** The hook payload. Reading fd 0 directly with `readSync` avoids both the Bun 1.4 async
+ *  `Bun.stdin.text()` early-exit bug on Windows (oven-sh/bun#41850) and the ~8 ms CPU cost
+ *  of initializing Node's `process.stdin` stream/TTY subsystem on every hook call. Any bytes
+ *  already drained before `EAGAIN`/`EWOULDBLOCK` (or a Windows fallback) are kept in `chunks`
+ *  and joined with whatever arrives from `process.stdin`, so a non-blocking pipe never drops
+ *  a partial or delayed-EOF payload. */
 async function readStdin(): Promise<string> {
+  const chunks: Buffer[] = [];
+  const buffer = Buffer.allocUnsafe(65_536);
   try {
-    return readFileSync(0, "utf8");
+    for (;;) {
+      let bytes: number;
+      try {
+        bytes = readSync(0, buffer, 0, buffer.length, null);
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code === "EINTR") continue;
+        if (code === "EOF") break;
+        throw error;
+      }
+      if (bytes === 0) break;
+      chunks.push(Buffer.from(buffer.subarray(0, bytes)));
+    }
+    return Buffer.concat(chunks).toString("utf8");
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (code !== "EAGAIN" && code !== "EWOULDBLOCK" && process.platform !== "win32") throw error;
-    const chunks: Buffer[] = [];
     for await (const chunk of process.stdin) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
     return Buffer.concat(chunks).toString("utf8");
   }
