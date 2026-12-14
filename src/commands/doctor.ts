@@ -447,7 +447,7 @@ function checkWebFloor(root: string | null): CheckResult {
   //     by itself (routes, widths, storage state), and the session cookies it points at must
   //     never be committed.
   if (!root) return { name: "web floor", status: "ok", detail: "no repo" };
-  const { evidence, floorScript, canOpen } = webFloorStanding(root);
+  const { evidence, floorScript, moduleConfig, canOpen } = webFloorStanding(root);
   const hasConfig = hasWebFloorConfig(root);
   const storageState = hasConfig ? declaredStorageState(root) : null;
   if (storageState !== null && trackedByGit(root, storageState)) {
@@ -465,8 +465,7 @@ function checkWebFloor(root: string | null): CheckResult {
       detail: "web-floor.config.* declares a floor, but nothing here gives the job a page to open — it switches on by detection, so no job runs it. Add the site framework, the index.html, the built page, the a11y or start script, or the reachable base this project really has",
     };
   }
-  const hasModuleConfig = hasConfig && !existsSync(join(root, "web-floor.config.json"));
-  if (!canOpen && hasModuleConfig) {
+  if (!canOpen && moduleConfig !== null) {
     return {
       name: "web floor",
       status: "warn",

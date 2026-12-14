@@ -283,7 +283,9 @@ describe("the a11y job switches on by detection, with no config file", () => {
 
     test(`${provider}: a script the job runs is a page it can open, and no manifest is no site`, () => {
       expect(jobsOf(provider, gateOf(provider, project({ scripts: { "web:floor": "web-floor --dir docs" } })))).toContain("a11y");
-      expect(jobsOf(provider, gateOf(provider, project({ scripts: { start: "node server.js" } })))).toContain("a11y");
+      expect(jobsOf(provider, gateOf(provider, project({ dependencies: { express: "4.21.2" }, scripts: { start: "node server.js" } })))).toEqual(withoutJob);
+      expect(jobsOf(provider, gateOf(provider, project({ scripts: { start: "node server.js" } }, { "index.html": "<!doctype html>" })))).toContain("a11y");
+      expect(jobsOf(provider, gateOf(provider, project({ dependencies: { next: "16.4.2" }, scripts: { start: "next start" } })))).toContain("a11y");
       for (const config of ["hugo.toml", "_config.yml"]) {
         const site = project(null, { [config]: "baseURL = '/'" + "\n", "content/posts/first.md": "# first" + "\n" });
         expect(jobsOf(provider, gateOf(provider, site)), config).toEqual(withoutJob);
@@ -326,7 +328,7 @@ describe("the a11y job switches on by detection, with no config file", () => {
     });
   }
 
-  test("a floor config is the switch only for a base the runner can reach", () => {
+  test("a floor config is the switch only for a base the runner can reach, and a module config counts", () => {
     for (const provider of ["github-actions", "azure-pipelines"] as const) {
       const withoutJob = jobsOf(provider, readFileSync(BASE_GATES[provider], "utf8"));
       expect(jobsOf(provider, gateOf(provider, withFloorConfig(project(null))))).toContain("a11y");
@@ -334,6 +336,10 @@ describe("the a11y job switches on by detection, with no config file", () => {
       expect(jobsOf(provider, gateOf(provider, unopenable))).toEqual(withoutJob);
       const widthsOnly = project(null, { "web-floor.config.json": JSON.stringify({ widths: [320, 1280] }) });
       expect(jobsOf(provider, gateOf(provider, widthsOnly))).toEqual(withoutJob);
+      for (const name of ["web-floor.config.js", "web-floor.config.mjs", "web-floor.config.ts"]) {
+        const moduleConfig = project(null, { [name]: 'export default { base: "https://staging.example.com/", routes: ["/"] };\n' });
+        expect(jobsOf(provider, gateOf(provider, moduleConfig)), name).toContain("a11y");
+      }
       const webProject = withFloorConfig(project({ dependencies: { next: "16.4.2" } }));
       expect(jobsOf(provider, gateOf(provider, webProject))).toContain("a11y");
     }

@@ -22,8 +22,11 @@ bun run web-floor:test                           # the fixture suite, in real Ch
 can open: a site framework in `package.json` the job can measure (`next`, `@remix-run/react`,
 `astro`, `gatsby` and the rest), an `index.html` at the root, a built `.html` page git tracks in
 `dist`, `build`, `out`, `public` or `_site`, the project's own `a11y`, `web:floor` or
-`web-floor` script, a `start` script the job will serve, or a base URL in
-`web-floor.config.json` that the runner can reach. A build a person ran locally and git ignores
+`web-floor` script, a `start` script alongside a framework or a page that the job serves, a
+base URL in `web-floor.config.json` that the runner can reach, or a floor config module
+(`.js`, `.mjs`, `.ts`) the job loads. A `start` script alone is not a page: a repository whose
+only signal is `"start": "node server.js"` renders nothing the job could measure, so it gets no
+job. A build a person ran locally and git ignores
 decides nothing, so one commit gets the same gate on every machine. `public` counts only for a
 site with no `package.json` at all, the way Hugo builds into it: an app keeps its static assets
 there, such as Next's `public/google….html` verification page or Rails' `public/404.html`, and
@@ -34,13 +37,15 @@ page they really have. Two kinds of tree are left alone on purpose: a stack whos
 no page the job can open, and a site that only its own generator's config names (`hugo.toml`,
 `_config.yml`, a `config.toml` beside `content/`) — the job can run no generator there and no
 script it instructs a person to declare would survive the next detection. A red job on every
-push teaches a project to ignore the gate. That fact is `project.has-web-ui`, and it is the only
-switch. A project that renders nothing keeps the gate it already had, byte for byte.
+push teaches a project to ignore the gate. That fact is the evidence `webFloorStanding` reads
+from the tree, and it is the only switch. A project that renders nothing keeps the gate it
+already had, byte for byte.
 
 A file nobody writes is a switch nobody flips. So `web-floor.config.*` is no longer the opt-in:
 it is an optional override of what the run measures — the base URL, the routes, the widths, and
 an optional `storageState` path to the project's own Playwright storage-state file — and only a
-base URL the runner can reach makes that same file a way in. The engine
+base URL the runner can reach, or a config module the job loads, makes that same file a way in.
+The engine
 reads it on every run, and a command-line flag overrides only the field it names: its storage
 state always applies, its base URL and route list when no target is named, and its widths unless
 `--widths` is given.
@@ -106,15 +111,18 @@ Chrome is preinstalled on `ubuntu-latest`, and the floor downloads no browser of
 `ai-eng doctor` reads the same facts the gate was decided from, once, and answers two
 questions: what evidence a person can check, and whether the `a11y` job for this tree has a page
 it can open. A page it can open is any one of these: a declared `a11y`, `web:floor` or
-`web-floor` script; a `start` script the job serves; a built page git tracks in `dist`, `build`,
-`out` or `_site`; a root `index.html`; a base URL in `web-floor.config.json` the runner can
-reach; or a site generator whose own `build` script writes the pages into one of those folders.
-Two cases are warnings. A floor config in a tree that renders nothing, because detection is what
-selects the job and no job would run that file. And a detected tree whose page doctor cannot
-confirm: a server framework the job serves through a `start` script that is not there.
-Doctor never runs project code, so a `web-floor.config.ts`, `.js` or `.mjs` that might set the
-base is a warning too — "cannot confirm the job has a page to measure: a module config it does
-not run may set a base" — while a `web-floor.config.json` keeps the exact check.
+`web-floor` script; a `start` script alongside a framework or a page, which the job serves; a
+built page git tracks in `dist`, `build`, `out` or `_site`; a root `index.html`; a base URL in
+`web-floor.config.json` the runner can reach; or a site generator whose own `build` script
+writes the pages into one of those folders. Two cases are warnings. A floor config in a tree
+that renders nothing, because detection is what selects the job and no job would run that file
+once it is a `web-floor.config.json` that names no reachable base. And a detected tree whose
+page doctor cannot confirm: a server framework the job serves through a `start` script that is
+not there.
+Doctor never runs project code, so a tree whose only floor config is a module (`.ts`, `.js` or
+`.mjs`) still gets its job, and doctor warns that it cannot confirm the page — "cannot confirm
+the job has a page to measure: a module config it does not run may set a base" — while a
+`web-floor.config.json` keeps the exact check.
 
 The `touch-target` pass applies WCAG 2.5.8's two exemptions and no others — a target inline in
 a sentence, and an undersized target whose 24px circle reaches no other target. A native form

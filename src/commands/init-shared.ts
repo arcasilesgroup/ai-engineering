@@ -159,7 +159,7 @@ export function builtPage(root: string = repoTemplateRoot()): string | null {
 }
 
 /** The scripts a project declares to measure its own pages, in the gate's order. */
-export const WEB_FLOOR_SCRIPTS = ["a11y", "web:floor", "web-floor"];
+const WEB_FLOOR_SCRIPTS = ["a11y", "web:floor", "web-floor"];
 
 /** The hosts that name the runner itself: a server there exists only once the job starts it. */
 const LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]", "0.0.0.0"];
@@ -183,7 +183,7 @@ export function declaredStorageState(root: string): string | null {
 
 /** Whether the JSON floor config hands the engine routes on a server the runner can reach
  *  without starting one. */
-export function jsonDeclaresReachableBase(root: string): boolean {
+function jsonDeclaresReachableBase(root: string): boolean {
   const base = jsonFloorConfig(root)?.["base"];
   if (typeof base !== "string") return false;
   try {
@@ -194,14 +194,16 @@ export function jsonDeclaresReachableBase(root: string): boolean {
 }
 
 /** What the generated job finds in this tree, read once: the evidence that a person can check,
- *  the script the job runs, and whether it has a page to open at all. `project.has-web-ui`
- *  selects the job by this evidence, and doctor reports whether the job it selected can open a
- *  page — one reading, so the two cannot disagree about a tree. */
+ *  the script the job runs, the config doctor cannot read, and whether the job has a page to
+ *  open at all. `hasWebUi` selects the job by this evidence, and doctor reports whether the job
+ *  it selected can open a page — one reading, so the two cannot disagree about a tree. */
 type WebFloorStanding = {
   /** The fact that proves this tree has a page, or null when it proves none. */
   readonly evidence: string | null;
   /** The script the project declares for the job, or null when it runs the published engine. */
   readonly floorScript: string | null;
+  /** A floor config the job loads by running it, which doctor never reads, or null. */
+  readonly moduleConfig: string | null;
   /** Whether the job a detected tree gets has a page it can open. */
   readonly canOpen: boolean;
 };
@@ -211,12 +213,22 @@ function generatorBuildsPages(framework: string | undefined, scripts: readonly s
   return framework !== undefined && STATIC_SITE_GENERATORS.has(framework) && scripts.includes("build");
 }
 
+/** The floor config module the engine loads, when the tree has no JSON config the engine reads
+ *  first. Doctor cannot read a module without running it. */
+function moduleFloorConfig(root: string): string | null {
+  if (existsSync(join(root, "web-floor.config.json"))) return null;
+  return ["web-floor.config.js", "web-floor.config.mjs", "web-floor.config.ts"].find((name) => existsSync(join(root, name))) ?? null;
+}
+
 export function webFloorStanding(root: string = repoTemplateRoot()): WebFloorStanding {
   const framework = siteFrameworksOf(root)[0];
   const scripts = declaredScripts(root);
   const floorScript = scripts.find((name) => WEB_FLOOR_SCRIPTS.includes(name)) ?? null;
   const page = entryPage(root) ?? builtPage(root);
   const reachableBase = jsonDeclaresReachableBase(root);
+  const moduleConfig = moduleFloorConfig(root);
+  const hasUi = framework !== undefined || page !== null;
+  const serves = scripts.includes("start") && hasUi;
   const evidence =
     framework !== undefined
       ? `${framework} in package.json`
@@ -224,18 +236,16 @@ export function webFloorStanding(root: string = repoTemplateRoot()): WebFloorSta
         ? page
         : floorScript !== null
           ? `${floorScript} in package.json`
-          : scripts.includes("start")
-            ? "start in package.json"
-            : reachableBase
-              ? "a reachable base in web-floor.config.json"
-              : null;
+          : reachableBase
+            ? "a reachable base in web-floor.config.json"
+            : moduleConfig;
   const canOpen =
     floorScript !== null ||
     reachableBase ||
-    scripts.includes("start") ||
+    serves ||
     page !== null ||
     generatorBuildsPages(framework, scripts);
-  return { evidence, floorScript, canOpen };
+  return { evidence, floorScript, moduleConfig, canOpen };
 }
 
 /** The same fact as a yes or no, for the callers that only branch on it. */
@@ -427,7 +437,7 @@ const SWIFTPM_STEP_LINE = { build: `${STEP_INDENT}swift build\n`, test: `${STEP_
 
 /** A section the project's own facts select: the macOS Swift job only a Swift tree builds
  *  (with XcodeGen only where `project.yml` generates the project), the a11y job every tree
- *  that renders a page (`project.has-web-ui`). Detection decides, so a web project gets the
+ *  that renders a page (`hasWebUi`). Detection decides, so a web project gets the
  *  job with no file to write; every other project's gate stays byte-for-byte what it was. */
 function ciGate(templateName: string, root: string): string {
   const swift = swiftBuildOf(root);

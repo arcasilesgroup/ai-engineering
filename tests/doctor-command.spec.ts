@@ -936,7 +936,12 @@ describe("doctor · the web floor", () => {
 
     writeFileSync(join(root, "package.json"), JSON.stringify({ scripts: { start: "node server.js" } }));
     run = await doctor();
-    expect(detail(run, "web floor")).toBe("a page by detection (start in package.json) — the a11y CI job runs the published engine");
+    expect(detail(run, "web floor")).toBe("no page to measure — the floor arrives with a web UI");
+
+    writeFileSync(join(root, "index.html"), "<!doctype html>\n");
+    run = await doctor();
+    expect(detail(run, "web floor")).toBe("a page by detection (index.html) — the a11y CI job runs the published engine");
+    rmSync(join(root, "index.html"));
 
     writeFileSync(join(root, "package.json"), JSON.stringify({ scripts: { "web:floor": "web-floor --dir docs" } }));
     run = await doctor();
@@ -1035,6 +1040,14 @@ describe("doctor · the web floor", () => {
       );
       rmSync(join(root, name));
     }
+
+    rmSync(join(root, "package.json"));
+    writeFileSync(join(root, "web-floor.config.ts"), 'export default { base: "https://staging.example.com/" };\n');
+    const alone = await doctor();
+    expect(row(alone, "web floor")).toContain("▲");
+    expect(detail(alone, "web floor")).toBe(
+      "a page by detection (web-floor.config.ts), but doctor cannot confirm the job has a page to measure: a module config it does not run may set a base, and it sees no a11y, web:floor or web-floor script, no start script to serve the app, no built page git tracks in an output folder the job measures and no index.html entry page",
+    );
   });
 
   test("an app's public folder is its static assets, not a built site", async () => {
