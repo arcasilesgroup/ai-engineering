@@ -236,15 +236,18 @@ export function retireNpmPowerShellShim(platform: NodeJS.Platform = process.plat
 
 const WINDOWS_SHIM = /^ai-eng\.(?:cmd|exe)$/;
 
-/** A settings template with its hook lines calling `launcher`. Only the call is renamed:
- *  the `command -v ai-eng` / `Get-Command ai-eng` probes look for any form of it. The agy
- *  guard is the one line whose syntax the shell itself owns (`command -v` and `{ …; }` do
- *  not exist in cmd.exe, which uses `where` and `( … )`), so it is rendered for this OS
- *  here too, and the guard probes the shim the call actually names. */
+/** A settings template with its hook lines calling `launcher`. For a POSIX packaged binary
+ *  path, both `command -v ai-eng` availability probes and `ai-eng chain` calls name that
+ *  binary so the probe checks the executable the line actually invokes. For Windows shims,
+ *  the `command -v ai-eng` / `Get-Command ai-eng` probes look for any form on PATH, while
+ *  the agy guard uses cmd.exe's `where` and probes the shim the call actually names. */
 export function withLauncher(template: string, launcher: string = hookLauncher(), isExitStatusRead = false): string {
   if (launcher === "ai-eng") return template;
-  // The packaged binary by path: a POSIX shell, so only the call changes.
-  if (!WINDOWS_SHIM.test(launcher)) return template.replaceAll("ai-eng chain ", `${launcher} chain `);
+  if (!WINDOWS_SHIM.test(launcher)) {
+    return template
+      .replaceAll("command -v ai-eng ", `command -v ${launcher} `)
+      .replaceAll("ai-eng chain ", `${launcher} chain `);
+  }
   const guarded = template.replaceAll(AGY_FAIL_SOFT_POSIX, agyFailSoftWindows(launcher));
   const renamed = guarded.replaceAll("ai-eng chain ", `${launcher} chain `);
   if (!isExitStatusRead) return renamed;

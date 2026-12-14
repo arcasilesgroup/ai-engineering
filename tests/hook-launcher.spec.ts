@@ -2,7 +2,7 @@
 // Restricted execution policy a fresh laptop ships with: a bare `ai-eng` resolves to npm's
 // ai-eng.ps1, which that policy refuses to load (first-install probe, windows-latest, 3.0.0).
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -165,8 +165,63 @@ describe.skipIf(process.platform === "win32")("the packaged binary — what an n
     const installed = packagedInstall("npm-marker");
     const launcher = hookLauncher("linux", installed.bin, installed.binary);
     for (const command of claudeCommands(launcher)) expect(isOurs({ type: "command", command })).toBe(true);
-    const rendered = withLauncher(embeddedTemplate("settings.agy.json.tpl"), launcher);
-    expect(portableHookText(rendered)).toBe(embeddedTemplate("settings.agy.json.tpl"));
+    for (const templateName of ["settings.copilot.json.tpl", "settings.agy.json.tpl"] as const) {
+      const original = embeddedTemplate(templateName);
+      const rendered = withLauncher(original, launcher);
+      expect(rendered).toContain(`command -v ${launcher} >/dev/null 2>&1`);
+      expect(rendered).not.toContain("command -v ai-eng ");
+      expect(portableHookText(rendered)).toBe(original);
+    }
+    const copilot = JSON.parse(withLauncher(embeddedTemplate("settings.copilot.json.tpl"), launcher)) as {
+      hooks: Record<string, Array<{ command: string }>>;
+    };
+    for (const entries of Object.values(copilot.hooks)) {
+      for (const entry of entries) expect(isOurs(entry)).toBe(true);
+    }
+    const agy = JSON.parse(withLauncher(embeddedTemplate("settings.agy.json.tpl"), launcher)) as {
+      "ai-eng-guard": Record<string, Array<{ hooks: Array<{ type: string; command: string }> }>>;
+    };
+    for (const matchers of Object.values(agy["ai-eng-guard"])) {
+      for (const matcher of matchers) {
+        for (const hook of matcher.hooks) expect(isOurs(hook)).toBe(true);
+      }
+    }
+  });
+
+  test("Copilot and agy probes check the packaged binary itself: runs with empty PATH and fails soft once removed", () => {
+    const installed = packagedInstall("npm-probe");
+    const launcher = hookLauncher("linux", installed.bin, installed.binary);
+    const copilot = JSON.parse(withLauncher(embeddedTemplate("settings.copilot.json.tpl"), launcher)) as {
+      hooks: Record<string, Array<{ command: string }>>;
+    };
+    const agy = JSON.parse(withLauncher(embeddedTemplate("settings.agy.json.tpl"), launcher)) as {
+      "ai-eng-guard": Record<string, Array<{ hooks: Array<{ command: string }> }>>;
+    };
+    const commands = [
+      ...Object.values(copilot.hooks).flatMap((entries) => entries.map((entry) => entry.command)),
+      ...Object.values(agy["ai-eng-guard"]).flatMap((matchers) => matchers.flatMap((matcher) => matcher.hooks.map((hook) => hook.command))),
+    ];
+    expect(commands.length).toBeGreaterThanOrEqual(4);
+
+    // GUI host whose PATH omits the global bin dir: the probe still finds the absolute binary and runs it.
+    for (const command of commands) {
+      const run = spawnSync("/bin/sh", ["-c", command], { encoding: "utf8", env: { PATH: "" } });
+      expect(run.status).toBe(0);
+      expect(run.stdout).toStartWith("packaged binary: chain ");
+    }
+
+    // Install moved/switched: old packaged binary is gone while another `ai-eng` sits on PATH.
+    // The probe must see the missing binary and fail soft (exit 0), never exit 127.
+    unlinkSync(installed.binary);
+    const replacementBin = binDir("replacement-ai-eng", []);
+    const replacement = join(replacementBin, "ai-eng");
+    writeFileSync(replacement, "#!/bin/sh\necho replacement\n");
+    chmodSync(replacement, 0o755);
+    for (const command of commands) {
+      const run = spawnSync("/bin/sh", ["-c", command], { encoding: "utf8", env: { PATH: replacementBin } });
+      expect(run.status).toBe(0);
+      expect(run.stdout).toBe("");
+    }
   });
 });
 
