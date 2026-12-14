@@ -359,7 +359,7 @@ function skipDenial(label: string): GuardResult {
   };
 }
 
-export function checkBash(rawCommand: string, repoRoot: string | null, depth = 0): GuardResult {
+export function checkBash(rawCommand: string, repoRoot: string | null, depth = 0, cwd: string | null = null): GuardResult {
   if (depth > 3) return skipDenial("a shell command nested too deep to read");
   const tokenSkip = gitHookSkip(rawCommand);
   if (tokenSkip) return skipDenial(tokenSkip);
@@ -375,11 +375,11 @@ export function checkBash(rawCommand: string, repoRoot: string | null, depth = 0
   }
   // The raw patterns name what they recognise; a git command they miss is still unread.
   if (tokenSkip === undefined && /\bgit\b/.test(rawCommand)) return skipDenial("a git command whose quoting or expansion cannot be read");
-  const written = silenceInWrites(rawCommand, repoRoot);
+  const written = silenceInWrites(rawCommand, repoRoot, cwd);
   if (written) return written;
   if (depth === 0) {
     for (const inner of inlineShellPrograms(rawCommand)) {
-      const nested = checkBash(inner, repoRoot, depth + 1);
+      const nested = checkBash(inner, repoRoot, depth + 1, cwd);
       if (nested) return nested;
     }
   }
@@ -463,19 +463,20 @@ function windowsSpelling(text: string): string {
  *  letter is judged by its spelling against the root's, never joined onto the root: joining
  *  `C:dirfile` to the repository is what made a write to the temp folder look governed. A word
  *  with no drive letter is still relative, so it keeps the platform's own resolution. */
-function isGovernedWindowsTarget(target: string, repoRoot: string): boolean {
+function isGovernedWindowsTarget(target: string, repoRoot: string, base: string): boolean {
   if (/^[A-Za-z]:/.test(target)) return windowsSpelling(target).startsWith(windowsSpelling(repoRoot));
-  const inside = win32.relative(repoRoot, win32.resolve(repoRoot, target));
+  const inside = win32.relative(repoRoot, win32.resolve(base, target));
   return inside === "" || (!inside.startsWith("..") && !win32.isAbsolute(inside));
 }
 
 /** Whether the file a write lands in is one this repository governs. With no repository to
  *  compare against, the write stays governed: this guard does not fall open. */
-function isGovernedTarget(target: string, repoRoot: string | null): boolean {
+function isGovernedTarget(target: string, repoRoot: string | null, cwd: string | null = null): boolean {
   if (repoRoot === null) return true;
-  if (WINDOWS_PATH.test(repoRoot)) return isGovernedWindowsTarget(target, repoRoot);
+  const base = cwd ?? repoRoot;
+  if (WINDOWS_PATH.test(repoRoot)) return isGovernedWindowsTarget(target, repoRoot, base);
   const root = resolve(repoRoot);
-  const inside = relative(root, resolve(root, target));
+  const inside = relative(root, resolve(base, target));
   return inside === "" || (!inside.startsWith("..") && !isAbsolute(inside));
 }
 
@@ -487,7 +488,7 @@ function outputTargets(segment: ShellSegment): string[] {
 /** A redirect or tee into a file carries the bytes a shell write puts on disk.
  *  Stderr redirects (`2>&1`, `2>/dev/null`) and commit-message heredocs are not file writes,
  *  and a token that only names a silence in the command's own arguments is never written. */
-function silenceInWrites(command: string, repoRoot: string | null): GuardResult {
+function silenceInWrites(command: string, repoRoot: string | null, cwd: string | null = null): GuardResult {
   const segments = shellSegments(normalizeRedirects(command));
   if (segments === null) return undefined;
   for (let index = 0; index < segments.length; index++) {
@@ -499,7 +500,7 @@ function silenceInWrites(command: string, repoRoot: string | null): GuardResult 
     // pipeline, redirects: `echo … | cat > f` writes the echo's bytes, not the cat's.
     const targets = [...outputTargets(segment), ...(edit?.files ?? [])];
     for (let later = index + 1; later < segments.length && segments[later]!.isAfterPipe; later++) targets.push(...outputTargets(segments[later]!));
-    if (!targets.some((target) => isGovernedTarget(target, repoRoot))) continue;
+    if (!targets.some((target) => isGovernedTarget(target, repoRoot, cwd))) continue;
     for (const payload of payloads) {
       const hit = checkContent(payload);
       if (hit) return hit;
@@ -556,7 +557,8 @@ export function runNoVerify(payload: Payload, repoRoot: string | null): GuardRes
   const shells = new Set(["Bash", "PowerShell", "shell", "command"]);
   if (shells.has(payload.tool_name)) {
     const command = payload.tool_input["command"];
-    if (typeof command === "string" && command.length > 0) return checkBash(command, repoRoot);
+    const cwd = typeof payload["cwd"] === "string" && payload["cwd"].length > 0 ? payload["cwd"] : null;
+    if (typeof command === "string" && command.length > 0) return checkBash(command, repoRoot, 0, cwd);
     return undefined;
   }
   for (const chunk of writtenChunks(payload.tool_input)) {

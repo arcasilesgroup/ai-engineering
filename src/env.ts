@@ -7,32 +7,61 @@ import { existsSync, readFileSync } from "node:fs";
 import { isReDoSSafePattern } from "./shared-regex.ts";
 
 /** AI_ENG_HOME for tests; ~/.ai-engineering in the wild. An override that resolves
- *  inside the governed repository is refused: Bun loads a committed `.env` into the
+ *  inside any checkout around the call is refused: Bun loads a committed `.env` into the
  *  process environment, so honouring one would let a repository supply the canon
  *  the binary executes — the governor running the repo's own code, in a client's CI
- *  (audit LOGIC-003). */
+ *  (audit LOGIC-003). The bound is the OUTERMOST repository or declaration above the
+ *  call, not the governing root: a nested repository's `.env` must not reach into its
+ *  host's checkout either. A caller that already resolved its root from the payload hands
+ *  it in as `knownRoot`, so the walk starts at the call's tree instead of the process's
+ *  working directory; with no root handed in it starts where the process stands. */
 export function home(knownRoot?: string | null): string {
   const override = process.env.AI_ENG_HOME;
   if (override) {
-    const root = knownRoot === undefined ? repoRoot() : knownRoot;
+    const checkout = outermostCheckout(knownRoot ?? process.cwd());
     const resolved = resolve(override);
-    if (root === null || !(resolved === root || resolved.startsWith(root + sep))) return override;
+    if (checkout === null || !(resolved === checkout || resolved.startsWith(checkout + sep))) return override;
   }
   return join(homedir(), ".ai-engineering");
 }
 
-/** Prefer the outermost governed ancestor so a nested .git cannot escape its policy.
- *  For an ungoverned tree, preserve the nearest repository boundary. */
+function outermostCheckout(start: string): string | null {
+  let dir = resolve(start);
+  let outermost: string | null = null;
+  for (;;) {
+    if (existsSync(join(dir, ".git")) || existsSync(configPath(dir))) outermost = dir;
+    const parent = resolve(dir, "..");
+    if (parent === dir) return outermost;
+    dir = parent;
+  }
+}
+
+/** The root a call belongs to: the NEAREST repository that declares itself governed, so a
+ *  governed repository nested inside another resolves its own root.
+ *
+ *  A root is a repository (a `.git`) AND a declaration. A nested repository that does NOT
+ *  declare itself is still judged by the nearest governed repository above it: stopping at
+ *  the first `.git` would make a vendored checkout ungoverned, a governance hole. A folder
+ *  that declares itself without being a repository owns no git toplevel, so inside a
+ *  governed repository it stays under that repository, whose floor judges its commits: the
+ *  chain must read the same overrides, receipts and protected files. Only with no governed
+ *  repository above it does such a folder answer for itself.
+ *
+ *  Nowhere governed above it, an ungoverned tree keeps its nearest repository boundary. */
 export function repoRoot(start?: string): string | null {
   let dir = resolve(start ?? process.cwd());
   let nearestBoundary: string | null = null;
-  let outermostGoverned: string | null = null;
+  let nearestDeclaredFolder: string | null = null;
   for (;;) {
-    const hasConfig = existsSync(join(dir, ".ai-engineering", "config.toml"));
-    if (existsSync(join(dir, ".git")) || hasConfig) nearestBoundary ??= dir;
-    if (hasConfig && isGoverned(dir)) outermostGoverned = dir;
+    const isRepository = existsSync(join(dir, ".git"));
+    const hasConfig = existsSync(configPath(dir));
+    if (isRepository || hasConfig) nearestBoundary ??= dir;
+    if (hasConfig && isGoverned(dir)) {
+      if (isRepository) return dir;
+      nearestDeclaredFolder ??= dir;
+    }
     const parent = resolve(dir, "..");
-    if (parent === dir) return outermostGoverned ?? nearestBoundary;
+    if (parent === dir) return nearestDeclaredFolder ?? nearestBoundary;
     dir = parent;
   }
 }
@@ -84,6 +113,27 @@ export function governanceGap(root: string | null = repoRoot()): GovernanceGap |
 
 export function isGoverned(root: string | null = repoRoot()): boolean {
   return "surfaces" in declaration(root);
+}
+
+/** The governed roots strictly above `root`, nearest first: every folder that declares
+ *  itself governed, with or without a `.git`, so a declaration-only ancestor the root
+ *  picker could choose is in the chain too. */
+export function governedAncestors(root: string): string[] {
+  const ancestors: string[] = [];
+  let dir = resolve(root, "..");
+  for (;;) {
+    if (isGoverned(dir)) ancestors.push(dir);
+    const parent = resolve(dir, "..");
+    if (parent === dir) return ancestors;
+    dir = parent;
+  }
+}
+
+/** Every governed root around a call, innermost first: the chosen root plus each governed
+ *  ancestor above it. The chain holds all of them: a nested root may tighten what an
+ *  ancestor enforces, never relax it. */
+export function governedRoots(root: string): string[] {
+  return [root, ...governedAncestors(root)];
 }
 
 /** The base every machine-side path hangs off — the canon mirrors, the carriers, the git

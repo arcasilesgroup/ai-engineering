@@ -243,6 +243,7 @@ tests/
   release-policy.spec.ts       Tag, signer and NOTICE.md refusals of the release policy
   check-workflow.spec.ts       check.yml's update step syncs with this checkout's binary, never a release installed behind it
   chain-contract.spec.ts       Dispatcher receipts, repo resolution, verdict cache and malformed-payload denial
+  repo-root-precedence.spec.ts Which root a call belongs to: a governed repo nested in another wins, an undeclared one still inherits
   checkpoint-guard-contract.spec.ts  Exact checkpoint-guard refusals and allowed writes
   self-protect-contract.spec.ts      Exact self-protect verdict per shell shape and the layer that gives it
   shell-guard-contract.spec.ts       The shared shell reader: segments, quoting, redirects and substitutions

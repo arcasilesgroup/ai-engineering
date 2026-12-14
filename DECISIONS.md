@@ -438,7 +438,36 @@ The `a11y` job needed a `web-floor.config.*` before `ai-eng init` would write it
 - **Keep the config as the opt-in and write one from `ai-eng init`:** a generated file that only repeats what the tree already says, and one that can drift from it. Rejected.
 - **Detect at CI time from the runner instead of in the template:** the gate would carry a rule that the binary cannot explain or doctor check. Rejected.
 
-## D-020: The npm package carries the release binary for the host that packs it
+## D-020: A governed repository nested in another resolves its own root
+
+Status: Accepted · Date: 2026-12-14
+
+### Context
+
+`repoRoot()` preferred the outermost governed ancestor, and `.github/workflows/platforms.yml` built its demo outside the checkout because of it. The rule was written so a nested `.git` could not escape its repository's policy, and it did that — at the price of the opposite error: a repository that declares itself, sitting inside another governed repository, was governed by its host's config.toml and its host's hooks, so its own declaration was never read.
+
+### Decision
+
+`repoRoot()` answers with the nearest ancestor that is a repository (a `.git`) and declares itself governed. A folder that declares nothing, or declares itself without being a repository, is still judged by the nearest governed repository above it. So a governed repository nested inside another resolves its own root, while an undeclared checkout, or a declared subfolder, inside a governed repository stays under that repository's policy. With no governed repository above it, the nearest declared folder answers for itself, and a tree with no declaration anywhere above it keeps its nearest repository boundary, as before. A nested governed root may tighten what an ancestor governed root enforces, never relax it: every call is judged under the chosen root and each governed ancestor above it, so the ancestor's guards, policy mode, `local_rules`, loop limits and overrides stay in force, and the nested root's own stricter rules apply on top. `tests/repo-root-precedence.spec.ts` pins these cases plus the platforms demo.
+
+### Consequences
+
+- `ai-eng doctor` in a nested governed repository names and judges that repository; its receipts and its git floor live there.
+- A vendored checkout with its own `.git` and no config.toml is still governed by the repository that contains it: the hole the old rule closed stays closed.
+- A declared subfolder with no `.git` owns no git toplevel: the host's floor judges its commits, so the chain reads the host's overrides, receipts and protected files from it too, and `init --surface` there is refused rather than rewriting the host.
+- `init --surface` in a nested governed repository now changes that repository's declaration instead of refusing, and the host repository keeps its bytes.
+- `AI_ENG_HOME` is refused anywhere inside the outermost repository or declaration around the call, not only inside the governing root: a nested repository's `.env` cannot point the machine home into its host's checkout (LOGIC-003).
+- A nested governed repository still cannot write the guard state an ancestor governed checkout keeps: the ancestor's `.ai-engineering/receipts`, its one-writer lease file, its `.ai-engineering/cache/checkpoint-stop`, its approved contract once its lock pins it (`.ai-engineering/spec.html`) and the surface settings files that arm its hooks (such as `.claude/settings.json`).
+- A nested governed root may tighten what an ancestor governed root enforces, never relax it: the chain judges every call under the chosen root and each governed ancestor above it, so the ancestor's guards, its policy mode, its `local_rules`, its loop limits and its overrides stay in force, and the nested root's `overrides.toml`, a looser `guards.policy_mode` or a thinner `local_rules` cannot switch off or weaken anything the ancestor enforces. A governed repository cloned into an undeclared folder, added as a submodule or extracted from an archive becomes such a nested root and answers to both.
+- A nested `.git` created in a folder below a governed root, directly or indirectly, is allowed: `self-protect` does not interpret shell verbs to refuse it, and creating one moves only the session's own root. The folder becomes a nested root bounded by the rule above: every governed ancestor still enforces its guards, policy mode, `local_rules`, loop limits and overrides, and the nested root can only tighten them. `ai-eng init` in a subfolder creates a repository only where the folder declares nothing; where the folder already declares itself, `initMain` hands off to `update` without running `git init`, so that folder gains no `.git`.
+- The platforms demo still runs outside the checkout, now because §18 H2 is `init` on a folder nothing governs: inside the checkout the folder already inherits its policy before `init`, and `init`, which runs `git init` first, would make it a repository nested inside the CI checkout.
+
+### Alternatives considered
+
+- **Keep outermost and special-case doctor:** the precedence would then be two rules in two places, and the hook path would still judge the host. Rejected.
+- **Nearest `.git`, full stop:** it makes the vendored checkout an ungoverned island, which is a governance hole rather than a convenience. Rejected.
+
+## D-021: The npm package carries the release binary for the host that packs it
 
 Status: Accepted · Date: 2026-12-14
 

@@ -209,8 +209,10 @@ async function reinitHandoff(
   if (existsSync(join(cwd, ".ai-engineering", "config.toml"))) {
     // --surface naming other hosts than the declared ones is a settings change: it goes
     // straight to config's surface step — ticked with those hosts, or applied with --yes.
-    // The declaration compared here is this folder's own, and config would write the repo
-    // that governs, so a folder the governing repo does not cover is refused instead.
+    // The declaration compared here is this folder's own, and config writes the repo that
+    // governs: a nested governed repository is its own root, but a folder that declares
+    // itself without being a repository is governed by the repository around it, so it is
+    // refused instead.
     const declared = declaration(cwd);
     const requested = flags.surface ?? [];
     if ("surfaces" in declared && requested.length > 0 && !sameSurfaces(requested, declared.surfaces)) {

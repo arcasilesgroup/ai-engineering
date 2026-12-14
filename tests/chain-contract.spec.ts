@@ -200,6 +200,28 @@ describe("the verdict cache", () => {
     expect(run(payload)).toEqual({ action: "deny", by: "no-verify", reason: "cached words", guards: [], receiptId: expect.any(String) });
   });
 
+  test("a cached denial written before the upgrade is excused by a live override", () => {
+    const root = governedRepo();
+    const payload = bash(root, "git commit --no-verify -m x", { tool_use_id: "u-legacy" });
+    const fp = fingerprint(normalise(payload, undefined, "PreToolUse"));
+    const file = cacheFile(String(payload["session_id"]));
+    mkdirSync(join(file, ".."), { recursive: true });
+    writeFileSync(file, JSON.stringify({ [fp]: { deny: true, by: "no-verify", message: "cached denial" } }));
+    writeFileSync(join(root, ".ai-engineering", "overrides.toml"), `[[guard.off]]\nname = "no-verify"\nreason = "legacy cache"\nuntil = "${SOON}"\n`);
+
+    const outcome = run(payload);
+    expect(outcome.action).toBe("allow");
+    expectReceipt(root, outcome.receiptId, {
+      event: "PreToolUse",
+      surface: "unknown",
+      tool: "Bash",
+      guards: { ran: ALL_PRE_BASH, denied_by: null },
+      outcome: "allow",
+      head: null,
+      override: [{ key: "no-verify", reason: "legacy cache", until: SOON }],
+    });
+  });
+
   test("each session's verdicts land in their own file; a session's verdicts accumulate", () => {
     const root = governedRepo();
     const first = bash(root, "git status", { tool_use_id: "u-1" });

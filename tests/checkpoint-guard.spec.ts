@@ -1361,3 +1361,26 @@ describe("checkpoint guard U28-U29 — trigger scope and refusal guidance", () =
     });
   });
 });
+
+describe("checkpoint guard for a nested governed root and a declared-only ancestor", () => {
+  test("a relative checkpoint write resolves from the call's cwd, not an ancestor root", () => {
+    withFixture((fixture) => {
+      const app = join(fixture.root, "packages", "app");
+      mkdirSync(app, { recursive: true });
+      const payload = {
+        tool_name: "Write",
+        tool_input: { file_path: ".ai-engineering/workflow/checkpoints/feat.json", content: JSON.stringify(plan(fixture.slug)) },
+        cwd: app,
+      } as Payload;
+      expect(runCheckpointGuard(payload, fixture.root)).toBeUndefined();
+    });
+  });
+
+  test("Stop under a declared folder that holds no repository is not refused", () => {
+    const dir = join(fixtureRoot, `declared-${randomUUID()}`);
+    mkdirSync(join(dir, ".ai-engineering"), { recursive: true });
+    writeFileSync(join(dir, ".ai-engineering", "config.toml"), `[surfaces]\nenabled = ["claude-code"]\n`);
+    const payload = { tool_name: "", tool_input: {}, hook_event_name: "Stop", _event: "Stop" } as Payload;
+    expect(runCheckpointGuard(payload, dir)?.deny ?? false).toBe(false);
+  });
+});
