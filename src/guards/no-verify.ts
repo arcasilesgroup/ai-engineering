@@ -18,34 +18,16 @@ const SKIPS: Skip[] = [
  *  base spelled them: husky's disable value (`HUSKY=0`) and the other two by name. */
 const HOOK_FLAG = /\bHUSKY=0\b|\bPRE_COMMIT_ALLOW_NO_VERIFY\b|\bSKIP_HOOKS\b/;
 
-/** The short grep options that carry an argument: the next word, or an attached suffix. */
-const GREP_ARG_LETTERS = new Set(["e", "f", "m", "A", "B", "C", "d", "D"]);
+/** The grep options that only shape a search: what to match and how to print it. */
+const GREP_READ_LETTERS = new Set(["n", "i", "E", "F", "w", "l", "c", "r", "R", "s", "q", "o", "H", "h"]);
 
 /** Every character a plain grep line may hold: letters, digits, space, and the punctuation a
  *  path, a flag, a quoted pattern or a regex uses. Anything else — a separator, a redirect, a
  *  substitution, a parenthesis, a brace — is a shell's, so the line is not one plain grep. */
 const PLAIN_GREP_CHARACTERS = /^[A-Za-z0-9 _./'"=:@,%+~*?[\]^-]+$/;
 
-/** The long grep options that carry an argument the same way. `--color` takes one only
- *  attached, as `--color=never`, so it is not here. */
-const GREP_ARG_OPTIONS = new Set([
-  "--regexp",
-  "--file",
-  "--max-count",
-  "--after-context",
-  "--before-context",
-  "--context",
-  "--directories",
-  "--devices",
-  "--binary-files",
-  "--group-separator",
-  "--label",
-  "--include",
-  "--exclude",
-  "--exclude-from",
-  "--exclude-dir",
-  "--include-dir",
-]);
+/** The grep options whose value is a line count: `-A 3`, `-C2`. */
+const GREP_CONTEXT_LETTERS = new Set(["A", "B", "C"]);
 
 const GIT_CONFIG_ENV_ASSIGN = /^(?:\$env:)?GIT_CONFIG(?:_(?:COUNT|KEY_\d+|VALUE_\d+|PARAMETERS|GLOBAL|SYSTEM))?=/i;
 const GIT_CONFIG_ENV_NAME = /^GIT_CONFIG(?:_(?:COUNT|KEY_\d+|VALUE_\d+|PARAMETERS|GLOBAL|SYSTEM))?$/;
@@ -135,7 +117,7 @@ function environmentFlagSkip(command: string): string | null {
 }
 
 /** Whether the whole line is one plain `grep` whose flag text sits in a search pattern: only
- *  characters no shell executes, the flag in a pattern and in no other argument.
+ *  characters no shell executes, read options only, and the flag in no other argument.
  *  Anything a shell or PowerShell could run or carry to another command makes the line a use,
  *  so this is judged on the text, never on parsed segments. */
 function isPlainGrepSearch(command: string): boolean {
@@ -149,12 +131,9 @@ function isPlainGrepSearch(command: string): boolean {
   return patterns.some((pattern) => HOOK_FLAG.test(pattern.text)) && !HOOK_FLAG.test(otherWords.join(" "));
 }
 
-/** grep's search patterns and the argument each stands in: every `-e` / `--regexp` value, or
- *  else the first operand. A pattern is that argument, not its text: the same text in another
- *  word is an argument. Null when grep reads its patterns from a file (`-f`), because then the
- *  pattern is not on the line. No grep option runs or writes, and the line's characters are
- *  already limited to the ones a search needs, so only the arguments that carry a pattern or
- *  shift the operands are named here. */
+/** grep's search patterns and the argument each stands in: every `-e` value, or else the first
+ *  operand. A pattern is that argument, not its text: the same text in another word is an
+ *  argument. Null when an option is anything but a read option, so the line is not a plain search. */
 function grepPatterns(args: readonly string[]): Array<{ position: number; text: string }> | null {
   const patterns: Array<{ position: number; text: string }> = [];
   const operands: Array<{ position: number; text: string }> = [];
@@ -169,29 +148,18 @@ function grepPatterns(args: readonly string[]): Array<{ position: number; text: 
       isOptionsEnded = true;
       continue;
     }
-    if (arg.startsWith("--")) {
-      const separator = arg.indexOf("=");
-      const name = separator === -1 ? arg : arg.slice(0, separator);
-      if (name === "--file") return null;
-      if (name === "--regexp") {
-        const value = separator === -1 ? args[++index] : arg.slice(separator + 1);
-        patterns.push({ position: index, text: value ?? "" });
-        continue;
-      }
-      if (separator === -1 && GREP_ARG_OPTIONS.has(name)) index++;
-      continue;
-    }
     for (let at = 1; at < arg.length; at++) {
       const letter = arg[at]!;
-      if (letter === "f") return null;
-      if (!GREP_ARG_LETTERS.has(letter)) continue;
-      const attached = arg.slice(at + 1);
+      if (GREP_READ_LETTERS.has(letter)) continue;
+      const rest = arg.slice(at + 1);
       if (letter === "e") {
-        if (attached === "") index++;
-        patterns.push({ position: index, text: attached === "" ? (args[index] ?? "") : attached });
+        if (rest === "") index++;
+        patterns.push({ position: index, text: rest === "" ? (args[index] ?? "") : rest });
         break;
       }
-      if (attached === "") index++;
+      if (!GREP_CONTEXT_LETTERS.has(letter)) return null;
+      const count = rest === "" ? args[++index] : rest;
+      if (!/^\d+$/.test(count ?? "")) return null;
       break;
     }
   }
