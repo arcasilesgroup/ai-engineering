@@ -261,7 +261,7 @@ export function runChain(rawPayload: Record<string, unknown>, event: string, opt
         // the root that denied holds an active exception now, the call is judged live
         // instead: every guard the live path runs still decides it, so a later denial is
         // never replayed as an allow.
-        const denial: GuardDenial = { reason: verdict.message ?? "denied", crashed: verdict.crashed === true, root: verdict.root ?? null };
+        const denial: GuardDenial = { reason: verdict.message ?? "denied", crashed: verdict.crashed === true, root: verdict.root ?? root };
         if (excusingEntry(verdict.by as GuardName, payload, ctx, denial) === null) {
           const by = verdict.by ?? "chain";
           return denyOutcome(by, denialReason(by, denial.reason, denial.root, ctx), [], event, options, started, root, tool);
