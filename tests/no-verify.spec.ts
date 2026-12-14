@@ -413,6 +413,9 @@ describe("an environment flag named by a plain grep is a search", () => {
     ["grep piped into a reader whose pager is a shell", "grep 'HUSKY=0 git commit -m x' notes.txt | bat --style=plain --paging=always --pager=sh"],
     ["grep piped into a reader with a pager", "grep 'HUSKY=0 git commit -m x' notes.txt | bat --pager=sh"],
     ["grep at the end of a pipe", "cat docs/troubleshooting.md | grep HUSKY=0"],
+    ["a program named grep in the working folder", "./grep HUSKY=0"],
+    ["a program named grep at another path", "/tmp/x/grep -n HUSKY=0 f"],
+    ["an upper-case spelling of grep", "GREP HUSKY=0 f"],
     ["grep inside a substitution", "env $(grep -o HUSKY=0 AGENTS.md) git commit -m x"],
   ])("denies every other program that names it: %s", (_name, command) => {
     expect(checkBash(command, null)).toMatchObject({ deny: true, reason: expect.stringContaining(skipReason("an environment flag")) });

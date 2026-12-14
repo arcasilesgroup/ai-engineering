@@ -122,7 +122,7 @@ function isPlainGrepSearch(segment: ShellSegment, words: readonly string[]): boo
   const argumentValues = argumentWords(segment.text).map((word) => word.value);
   // A redirect target is a word argumentWords drops: a flag there is fed or written, not searched.
   if (argumentValues.length !== words.length) return false;
-  if (win32.basename(argumentValues[0] ?? "").toLowerCase().replace(/\.exe$/, "") !== "grep") return false;
+  if (argumentValues[0] !== "grep") return false;
   const patterns = grepPatterns(argumentValues.slice(1));
   if (patterns === null) return false;
   const otherWords = argumentValues.filter((word) => !patterns.includes(word));
