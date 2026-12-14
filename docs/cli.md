@@ -18,13 +18,14 @@ ai-eng contract suggest  # AGENTS.md lines the repeated refusals argue for; prin
 ai-eng uninstall   # remove everything it installed, keep your files
 ```
 
-Four commands for hooks, CI and agents:
+Five commands for hooks, CI and agents:
 
 ```bash
 echo "$PAYLOAD" | ai-eng chain PreToolUse   # judge one tool call: JSON in, JSON out
 ai-eng git pre-commit                       # the pre-commit, commit-msg and pre-push checks
 ai-eng wrap test --base64 <encoded command> # run tests, print only the failures
 ai-eng worktree new <branch>                # start a lane checkout (also: list, merge, rm, request-changes)
+ai-eng check run conformance.traceability   # name every blocking requirement no test title cites
 ```
 
 Only the `wrap` guard writes its form: it encodes a recognised test command and hands the agent
