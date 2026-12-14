@@ -171,7 +171,13 @@ docs/
   issues-draft/                Good-first-issue drafts, written and checked, not yet opened on GitHub
   skills.md                    The build loop, its triggers and the catalogue of all 27 skills
   web-floor.md                 The web floor: what it measures, the project's config, where it runs, and what it is not
+  v6/
+    design.md                  The v6 design: the specification spec/design.lock hashes and spec/requirements.json cites
   history/                     Records, never rewritten: the early blueprint, the recap, the learnings log
+spec/
+  design.lock                  The SHA-256 of docs/v6/design.md, so conformance.drift can tell the design moved
+  requirements.json            Every requirement record: id, statement, level, design source and the check that proves it
+  tasks/                       One brief per task, <ID>.json, the task record design 25.1 defines
 .ai-engineering/
   PRD.html                     Product scope, roles, business rules
   brainstorm.html              The interview behind this feature: what was wanted, what was refused

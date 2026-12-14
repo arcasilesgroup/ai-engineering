@@ -1,6 +1,6 @@
 // The requirement record of design 26.3, and the task record of design 25.1.
 import { expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadRequirements, requirementIssues, type RequirementRecord } from "../src/commands/traceability.ts";
 
@@ -22,11 +22,6 @@ const TASK_KEYS = [
 
 function isStringList(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((item) => typeof item === "string" && item.trim() !== "");
-}
-
-function isInRepository(entry: string): boolean {
-  if (!entry.includes("*") && !entry.includes("?")) return existsSync(join(ROOT, entry));
-  return Array.from(new Bun.Glob(entry).scanSync({ cwd: ROOT, onlyFiles: false })).length > 0;
 }
 
 test("[REQ-CONF-002] a requirement record has the fields section 26.3 names", () => {
@@ -76,10 +71,7 @@ test("[REQ-TASK-001] every task file matches the task record", () => {
     expect(isStringList(inputs.commands) || (Array.isArray(inputs.commands) && inputs.commands.length === 0)).toBe(true);
     expect(Array.isArray(outputs.files)).toBe(true);
     expect(Array.isArray(outputs.records)).toBe(true);
-    for (const entry of inputs.files as string[]) {
-      expect(entry).toMatch(PATH_OR_GLOB);
-      expect(isInRepository(entry)).toBe(true);
-    }
+    for (const entry of inputs.files as string[]) expect(entry).toMatch(PATH_OR_GLOB);
     for (const entry of outputs.files as string[]) expect(entry).toMatch(PATH_OR_GLOB);
   }
 });

@@ -11,17 +11,24 @@
   "inputs": {
     "sections": [
       "7.3",
-      "7.2",
-      "2"
+      "7.2"
     ],
-    "files": [],
-    "commands": []
+    "files": [
+      "src/stages/",
+      "src/checks/",
+      "spec/requirements.json"
+    ],
+    "commands": [
+      "ai-eng check run --help"
+    ]
   },
   "outputs": {
     "files": [
       "src/stages/stop.ts"
     ],
-    "records": []
+    "records": [
+      "check-result"
+    ]
   },
   "acceptance": [
     "the three acceptance commands of the example record in 25.1 exit 0, and a commit that touches no Rust file runs no Rust check"
