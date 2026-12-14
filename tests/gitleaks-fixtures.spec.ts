@@ -100,12 +100,34 @@ function stagePlantedKey(root: string): ReturnType<typeof preCommit> {
 const gitleaksBin = Bun.which("gitleaks");
 
 describe.skipIf(gitleaksBin === null)("gitleaks fixture fingerprints, through the real gates", () => {
-  test("the fixture files carry no finding of their own, and the list holds fingerprints only", () => {
+  test("the fixture files carry no finding of their own, and the list holds exactly the history's fingerprints", () => {
     if (gitleaksBin === null) return;
     expect(scanDir(gitleaksBin, plantedFixtureRepo(), [])).toEqual({ status: 0, fingerprints: [] });
-    const fingerprint = /^(?:[0-9a-f]{40}:)?[^:]+:[a-z0-9-]+:\d+$/;
-    expect(ignoreEntries().filter((entry) => !fingerprint.test(entry))).toEqual([]);
-  });
+
+    const historyDir = scratchDir("ai-eng-gitleaks-history-");
+    const cloneRoot = join(historyDir, "repo");
+    git(historyDir, ["clone", "-q", "--no-hardlinks", REPO, cloneRoot]);
+    rmSync(join(cloneRoot, ".gitleaksignore"));
+    const reportPath = join(scratchDir("ai-eng-gitleaks-history-report-"), "report.json");
+    spawnSync(
+      gitleaksBin,
+      [
+        "detect",
+        "--redact",
+        "--no-banner",
+        "-c",
+        ".gitleaksrc.toml",
+        "--log-opts=HEAD",
+        "--report-format",
+        "json",
+        "--report-path",
+        reportPath,
+      ],
+      { cwd: cloneRoot, encoding: "utf8" },
+    );
+    const findings = JSON.parse(readFileSync(reportPath, "utf8")) as { Fingerprint: string }[];
+    expect(findings.map((finding) => finding.Fingerprint).sort()).toEqual([...ignoreEntries()].sort());
+  }, { timeout: 60_000 });
 
   test("the repository config loads the default rules, and only a planted key outside the list fails", () => {
     if (gitleaksBin === null) return;
@@ -148,21 +170,36 @@ describe.skipIf(gitleaksBin === null)("gitleaks fixture fingerprints, through th
   test("a key planted inside a fixture file fails every gate: no path exemption hides the file", () => {
     if (gitleaksBin === null) return;
     const fixtureFile = "tests/spoken-secret.spec.ts";
-    const plantedLineNumber = readFileSync(join(REPO, fixtureFile), "utf8").split("\n").length;
-    const plantedFingerprint = `${fixtureFile}:generic-api-key:${plantedLineNumber}`;
-    expect(ignoreEntries()).not.toContain(plantedFingerprint);
+    const fixtureSource = readFileSync(join(REPO, fixtureFile), "utf8");
+    const lastLineNumber = fixtureSource.split("\n").length;
+    const plantings: { lineNumber: number; plant: (file: string) => void }[] = [
+      { lineNumber: lastLineNumber, plant: (file) => appendFileSync(file, PLANTED_LINE) },
+      {
+        lineNumber: 19,
+        plant: (file) => {
+          const lines = readFileSync(file, "utf8").split("\n");
+          lines[18] = PLANTED_LINE.trimEnd();
+          writeFileSync(file, lines.join("\n"));
+        },
+      },
+    ];
 
-    const scanRoot = plantedFixtureRepo();
-    copyFromRepo(scanRoot, ALLOWLIST_FILES);
-    appendFileSync(join(scanRoot, fixtureFile), PLANTED_LINE);
-    expect(scanDir(gitleaksBin, scanRoot, ["-c", ".gitleaksrc.toml"])).toEqual({ status: 1, fingerprints: [plantedFingerprint] });
+    for (const { lineNumber, plant } of plantings) {
+      const plantedFingerprint = `${fixtureFile}:generic-api-key:${lineNumber}`;
+      expect(ignoreEntries()).not.toContain(plantedFingerprint);
 
-    const commitRoot = committedAllowlistRepo();
-    appendFileSync(join(commitRoot, fixtureFile), PLANTED_LINE);
-    git(commitRoot, ["add", ...FIXTURE_FILES]);
-    const planted = preCommit(commitRoot);
-    expect(planted.ok).toBe(false);
-    expect(planted.lines[0]).toBe("gitleaks: secret in the staged files → BLOCKED.");
+      const scanRoot = plantedFixtureRepo();
+      copyFromRepo(scanRoot, ALLOWLIST_FILES);
+      plant(join(scanRoot, fixtureFile));
+      expect(scanDir(gitleaksBin, scanRoot, ["-c", ".gitleaksrc.toml"])).toEqual({ status: 1, fingerprints: [plantedFingerprint] });
+
+      const commitRoot = committedAllowlistRepo();
+      plant(join(commitRoot, fixtureFile));
+      git(commitRoot, ["add", ...FIXTURE_FILES]);
+      const planted = preCommit(commitRoot);
+      expect(planted.ok).toBe(false);
+      expect(planted.lines[0]).toBe("gitleaks: secret in the staged files → BLOCKED.");
+    }
   });
 
   test("the pre-commit floor ignores a fingerprint that is only in the unreviewed working-tree .gitleaksignore", () => {

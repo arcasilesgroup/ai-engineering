@@ -1,14 +1,22 @@
-# Allow-list of fixture secrets. Each entry below is one gitleaks fingerprint
-# (file:rule:line from `gitleaks dir`).
+# Allow-list of fixture secrets: one gitleaks fingerprint per line, in the form
+# `gitleaks detect` reports (commit:file:rule:line).
 # Key this file by fingerprint only, never by path and never by rule.
 # A path or a rule would hide every future secret in that file or under that rule.
-tests/spoken-secret.spec.ts:stripe-access-token:17
-tests/spoken-secret.spec.ts:generic-api-key:19
-tests/spoken-secret.spec.ts:generic-api-key:35
-tests/spoken-secret.spec.ts:generic-api-key:59
-tests/spoken-secret.spec.ts:generic-api-key:77
-tests/spoken-secret.spec.ts:generic-api-key:105
-tests/spoken-secret.spec.ts:generic-api-key:161
-# History fingerprints from `gitleaks detect` (commit:file:rule:line). Never a path or a rule.
+# Each entry names the one commit that holds the literal, so a later secret in the
+# live file is never skipped by sharing its line number.
+# The "sk_test_..." shape fixture the registers tests use.
+5be86d297d771c602c3e8029e68055fa29edbb6a:tests/spoken-secret.spec.ts:stripe-access-token:17
+# The "a9f3c1d0..." camelCase signing key.
+5be86d297d771c602c3e8029e68055fa29edbb6a:tests/spoken-secret.spec.ts:generic-api-key:19
+# The "eyJhbGci..." public-by-design JWT the NEXT_PUBLIC_ANON_KEY tests use.
+5be86d297d771c602c3e8029e68055fa29edbb6a:tests/spoken-secret.spec.ts:generic-api-key:35
+# The "gravel-harbor-plume-19" prompt password.
+5be86d297d771c602c3e8029e68055fa29edbb6a:tests/spoken-secret.spec.ts:generic-api-key:59
+# The "eyJhbGci..." public-by-design JWT inside a prompt.
+5be86d297d771c602c3e8029e68055fa29edbb6a:tests/spoken-secret.spec.ts:generic-api-key:77
+# The "eyJhbGci..." public-by-design JWT in the judge test.
+b0fd9cf734bad739d205faa7fd2474ed41749fdf:tests/spoken-secret.spec.ts:generic-api-key:105
+# The "hunter-and-friends" and "velvet-anchor-thistle-21" prompt passwords.
+b0fd9cf734bad739d205faa7fd2474ed41749fdf:tests/spoken-secret.spec.ts:generic-api-key:161
 # The "my-pro..." placeholder the judge test exercises.
 41e000d136a92f4540454476f3f0ba65505c7c79:tests/hardening.spec.ts:generic-api-key:368
