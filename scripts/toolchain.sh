@@ -10,10 +10,16 @@
 # we got are that release. Version and checksum live here, once, for every workflow.
 #
 # bun is NOT here: it comes from `oven-sh/setup-bun`, which runs on every OS the build
-# matrix needs and is maintained upstream. This script exists for the two tools the
+# matrix needs and is maintained upstream. This script exists for the tools the
 # org's pattern list does not cover.
 #
-# Usage: sh scripts/toolchain.sh trivy gitleaks actionlint
+# ShellCheck is here for what actionlint does with it: actionlint runs shellcheck over
+# every workflow `run:` block only when shellcheck is on PATH, so a runner whose image
+# carries an old shellcheck checks those blocks against old rules and says nothing.
+# The runner image lags the release that knows a new rule (SC2337 among them), so the
+# pin is what makes the rule run in CI at all.
+#
+# Usage: sh scripts/toolchain.sh trivy gitleaks actionlint shellcheck
 set -eu
 
 TRIVY_VERSION=0.74.0
@@ -22,9 +28,11 @@ GITLEAKS_VERSION=8.30.0
 GITLEAKS_SHA256=79a3ab579b53f71efd634f3aaf7e04a0fa0cf206b7ed434638d1547a2470a66e
 ACTIONLINT_VERSION=1.7.12
 ACTIONLINT_SHA256=8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+SHELLCHECK_VERSION=0.12.0
+SHELLCHECK_SHA256=11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e
 
 if [ "$#" = "0" ]; then
-  echo "usage: sh scripts/toolchain.sh trivy|gitleaks|actionlint [...]" >&2
+  echo "usage: sh scripts/toolchain.sh trivy|gitleaks|actionlint|shellcheck [...]" >&2
   exit 2
 fi
 
@@ -56,6 +64,14 @@ install_actionlint() {
   echo "  ✓ actionlint ${ACTIONLINT_VERSION} → ${bin}/actionlint"
 }
 
+install_shellcheck() {
+  # The release is an archive of a versioned directory, not a bare binary.
+  fetch "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.gz" "$SHELLCHECK_SHA256" "$tmp/shellcheck.tgz"
+  tar -xzf "$tmp/shellcheck.tgz" -C "$tmp" "shellcheck-v${SHELLCHECK_VERSION}/shellcheck"
+  install -m 0755 "$tmp/shellcheck-v${SHELLCHECK_VERSION}/shellcheck" "$bin/shellcheck"
+  echo "  ✓ shellcheck ${SHELLCHECK_VERSION} → ${bin}/shellcheck"
+}
+
 install_gitleaks() {
   fetch "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" "$GITLEAKS_SHA256" "$tmp/gitleaks.tgz"
   tar -xzf "$tmp/gitleaks.tgz" -C "$tmp" gitleaks
@@ -65,8 +81,8 @@ install_gitleaks() {
 
 for tool in "$@"; do
   case "$tool" in
-    trivy | gitleaks | actionlint) "install_${tool}" ;;
-    *) echo "toolchain: '${tool}' is not one of trivy, gitleaks, actionlint" >&2; exit 2 ;;
+    trivy | gitleaks | actionlint | shellcheck) "install_${tool}" ;;
+    *) echo "toolchain: '${tool}' is not one of trivy, gitleaks, actionlint, shellcheck" >&2; exit 2 ;;
   esac
 done
 

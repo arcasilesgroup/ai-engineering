@@ -1,4 +1,2 @@
-[allowlist]
-  paths = [
-    "tests/spoken-secret.spec.ts",
-  ]
+[extend]
+useDefault = true

@@ -70,14 +70,15 @@ function decisionsBlock(cwd: string): FloorResult {
   return { ok: true, lines: [] };
 }
 
-/** The staged scan's one exception: the allowlist `paths` exactly as they exist in
- *  HEAD's .gitleaksrc.toml — the reviewed baseline. A commit can widen the list and
- *  exploit it only in a LATER commit, never in the one that lands the widening, and
- *  only `paths` ever travels: this gate must not become a general trust in whatever
- *  config the working tree carries (pre-push loads the full file; this one stays
- *  narrow). No HEAD config, no parse, no paths → no exception: the default rules
- *  decide, which is the fail-narrow direction. The argv never changes — the
- *  contract test pins `dir --redact --no-banner --exit-code 1 <dir>` byte-exact. */
+/** The staged scan's exceptions: the allowlist `paths` of HEAD's .gitleaksrc.toml and
+ *  the fingerprints of HEAD's .gitleaksignore — the reviewed baseline. A commit can
+ *  widen the list and exploit it only in a LATER commit, never in the one that lands
+ *  the widening, and only those two travel: this gate must not become a general trust
+ *  in whatever config the working tree carries (pre-push loads the full file; this one
+ *  stays narrow). The default rules always apply; no HEAD file, no parse, no paths →
+ *  no exception from it, which is the fail-narrow direction. The argv is
+ *  `dir --redact --no-banner --exit-code 1 .`, run from inside the scratch directory,
+ *  so fingerprints stay repo-relative and match HEAD's .gitleaksignore. */
 
 /** The dials of the staged exemption itself. When the staged diff touches any of them,
  *  the scan runs with NO exemption (no HEAD allowlist, no materialised
@@ -86,7 +87,9 @@ function decisionsBlock(cwd: string): FloorResult {
  *  judged by the default rules. */
 const ALLOWLIST_FILES = new Set([".gitleaksrc.toml", ".gitleaksignore", ".gitleaks.toml", "gitleaks.toml"]);
 
-function headAllowlistEnv(cwd: string, scratch: string): NodeJS.ProcessEnv | undefined {
+function headExemptionsEnv(cwd: string, scratch: string): NodeJS.ProcessEnv | undefined {
+  const headIgnore = runGit(["show", "HEAD:.gitleaksignore"], { cwd });
+  if (headIgnore.status === 0) writeFileSync(join(scratch, ".gitleaksignore"), headIgnore.stdout);
   const head = runGit(["show", "HEAD:.gitleaksrc.toml"], { cwd });
   if (head.status !== 0) return undefined;
   try {
@@ -96,7 +99,7 @@ function headAllowlistEnv(cwd: string, scratch: string): NodeJS.ProcessEnv | und
       : [];
     if (paths.length === 0) return undefined;
     const config = join(scratch, ".gitleaksrc.toml");
-    writeFileSync(config, `[allowlist]\npaths = ${JSON.stringify(paths)}\n`);
+    writeFileSync(config, `[extend]\nuseDefault = true\n\n[allowlist]\npaths = ${JSON.stringify(paths)}\n`);
     return { ...process.env, GITLEAKS_CONFIG: config };
   } catch {
     return undefined;
@@ -144,8 +147,9 @@ function stageSecrets(cwd: string): FloorResult {
       present.push(copy);
     }
     if (present.length === 0) return { ok: true, lines: [] };
-    const args = ["dir", "--redact", "--no-banner", "--exit-code", "1", scratch];
-    execFileSync(gitleaks, args, { cwd, stdio: "pipe", env: isEditingAllowlist ? undefined : headAllowlistEnv(cwd, scratch) });
+    const env = isEditingAllowlist ? undefined : headExemptionsEnv(cwd, scratch);
+    const args = ["dir", "--redact", "--no-banner", "--exit-code", "1", "."];
+    execFileSync(gitleaks, args, { cwd: scratch, stdio: "pipe", env });
     return { ok: true, lines: [] };
   } catch (error) {
     const e = error as { stdout?: unknown; stderr?: unknown; message?: string };
