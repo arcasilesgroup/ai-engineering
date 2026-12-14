@@ -181,9 +181,11 @@ jobs:
           else echo "no package.json — the project brings its own runtime"; fi
       # Chrome is preinstalled on ubuntu-latest, and the floor downloads no browser of its own.
       # The project's own script wins when it declares one. With none, the published engine
-      # measures the pages the build produced or the routes `web-floor.config.*` declares; with
-      # neither a script nor a page, the job fails and names the gap, because nothing to run is
-      # never a green job.
+      # measures the routes of a `web-floor.config.*` that declares a `base` URL, or else the
+      # pages the build produced, or else the folder that holds the entry page. A DTCG tokens
+      # file at the root (`tokens.json` or `*.tokens.json`) is passed as `--tokens`, so a raw
+      # hex fails the run. With nothing to measure the job fails and names the gap, because
+      # nothing to run is never a green job.
       - name: The web floor — the project's own script, or the published engine
         run: |
           set -euo pipefail
@@ -198,13 +200,20 @@ jobs:
           fi
           if [ -f package.json ]; then bun run --if-present build; fi
           engine="@arcasiles/web-quality@1.0.0"
+          tokens=""
+          for name in tokens.json *.tokens.json; do
+            if [ -f "$name" ]; then tokens="$name"; break; fi
+          done
           config=""
           for name in web-floor.config.json web-floor.config.js web-floor.config.mjs web-floor.config.ts; do
-            if [ -f "$name" ]; then config="$name"; fi
+            if [ -f "$name" ]; then config="$name"; break; fi
           done
           if [ -n "$config" ]; then
-            echo "→ bunx --bun $engine — base URL, routes and widths from $config"
-            exec bunx --bun "$engine"
+            base="$(FLOOR_CONFIG="$config" bun -e 'const { default: config } = await import(require("node:path").resolve(process.env.FLOOR_CONFIG)); process.stdout.write(typeof config?.base === "string" ? config.base : "")')"
+            if [ -n "$base" ]; then
+              echo "→ bunx --bun $engine — the routes of $base, from $config"
+              exec bunx --bun "$engine" ${tokens:+--tokens "$tokens"}
+            fi
           fi
           candidates="dist build out public _site"
           folder=""
@@ -212,9 +221,14 @@ jobs:
             if [ -d "$candidate" ] && [ -n "$(find "$candidate" -name '*.html' -print -quit)" ]; then folder="$candidate"; break; fi
           done
           if [ -z "$folder" ]; then
-            echo "web-quality: nothing to measure — no a11y, web:floor or web-floor script is declared, no web-floor.config.* names the routes, and the build left no .html page in any of: $candidates. Declare the script that measures the built pages." >&2
+            for page in index.html src/index.html static/index.html app/index.html; do
+              if [ -f "$page" ]; then folder="$(dirname "$page")"; break; fi
+            done
+          fi
+          if [ -z "$folder" ]; then
+            echo "web-quality: nothing to measure — no a11y, web:floor or web-floor script is declared, no web-floor.config.* declares a base URL, the build left no .html page in any of: $candidates, and there is no index.html entry page. Declare the script that measures the built pages, or build them into one of those folders before this job." >&2
             exit 1
           fi
-          echo "→ bunx --bun $engine --dir $folder"
-          exec bunx --bun "$engine" --dir "$folder"
+          echo "→ bunx --bun $engine --dir $folder${tokens:+ --tokens $tokens}"
+          exec bunx --bun "$engine" --dir "$folder" ${tokens:+--tokens "$tokens"}
 # ai-eng:a11y-end

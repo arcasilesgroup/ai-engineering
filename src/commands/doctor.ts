@@ -465,6 +465,14 @@ function checkWebFloor(root: string | null): CheckResult {
   if (!root) return { name: "web floor", status: "ok", detail: "no repo" };
   const evidence = webUiEvidence(root);
   const hasConfig = hasWebFloorConfig(root);
+  const storageState = hasConfig ? declaredStorageState(root) : null;
+  if (storageState !== null && trackedByGit(root, storageState)) {
+    return {
+      name: "web floor",
+      status: "warn",
+      detail: `the storage state ${storageState} is tracked by git — it holds session cookies; gitignore it and never commit it`,
+    };
+  }
   if (evidence === null) {
     if (!hasConfig) return { name: "web floor", status: "ok", detail: "no page to measure — the floor arrives with a web UI" };
     return {
@@ -474,14 +482,6 @@ function checkWebFloor(root: string | null): CheckResult {
     };
   }
   const declared = declaredScripts(root).find((name) => WEB_FLOOR_SCRIPTS.includes(name));
-  const storageState = hasConfig ? declaredStorageState(root) : null;
-  if (storageState !== null && trackedByGit(root, storageState)) {
-    return {
-      name: "web floor",
-      status: "warn",
-      detail: `the storage state ${storageState} is tracked by git — it holds session cookies; gitignore it and never commit it`,
-    };
-  }
   const runs = declared === undefined ? "the published engine" : declared;
   const override = hasConfig ? ", with web-floor.config.* as the override" : "";
   return {

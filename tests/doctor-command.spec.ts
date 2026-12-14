@@ -1011,6 +1011,12 @@ describe("doctor · the web floor", () => {
     expect(row(run, "web floor")).toContain("\u25b2");
     expect(detail(run, "web floor")).toContain("tracked by git");
     expect(detail(run, "web floor")).toContain(".auth/state.json");
+
+    writeFileSync(join(root, "package.json"), JSON.stringify({ scripts: { "web:floor": "web-floor" } }));
+    run = await doctor();
+    expect(row(run, "web floor")).toContain("▲");
+    expect(detail(run, "web floor")).toContain("tracked by git");
+    expect(detail(run, "web floor")).toContain(".auth/state.json");
   });
 
   test("a repository that renders nothing is held to nothing", async () => {

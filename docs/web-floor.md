@@ -17,11 +17,12 @@ bun run web-floor:test                           # the fixture suite, in real Ch
 
 ## The job switches on by detection, with no file to write
 
-`ai-eng init` writes the `a11y` job into a generated gate when the tree renders a page: a
-rendering dependency in `package.json` (`next`, `astro`, `vite`, `svelte`, `vue`, `react-dom`
-and the rest), an `index.html` at a web root, or a static site's own config. That fact is
-`project.has-web-ui`, and it is the only switch. A project that renders nothing keeps the gate
-it already had, byte for byte.
+`ai-eng init` writes the `a11y` job into a generated gate when the tree renders a page: a UI
+framework or static-site generator in `package.json` (`next`, `astro`, `svelte`, `vue`,
+`react-dom` and the rest), an `index.html` at a web root, or a static site's own config. A
+bundler such as `vite` is no evidence on its own, because it builds libraries too; a vite app is
+detected by the `index.html` it renders. That fact is `project.has-web-ui`, and it is the only
+switch. A project that renders nothing keeps the gate it already had, byte for byte.
 
 A file nobody writes is a switch nobody flips. So `web-floor.config.*` is no longer the opt-in:
 it is an optional override of what the run measures — the base URL, the routes, the widths, and
@@ -43,10 +44,22 @@ One step, three outcomes, and the project's own script always wins:
 1. **The project's script**, when it declares `a11y`, `web:floor` or `web-floor` — the same
    seam as `typecheck`, `lint`, `test` and `arch`.
 2. **The published engine**, when it declares none: `bunx --bun @arcasiles/web-quality@1.0.0`
-   measures the routes a `web-floor.config.*` names, or every page the build left in `dist`,
-   `build`, `out`, `public` or `_site`.
-3. **A failure that names the gap**, when there is neither a script nor a config nor a built
-   page. Nothing to run is never a green job, and the message says which script to declare.
+   measures, in this order:
+   - the routes of a `web-floor.config.*` that declares a `base` URL — the config's routes win
+     where it names a server to reach;
+   - otherwise every page the build left in `dist`, `build`, `out`, `public` or `_site`, passed
+     as `--dir`, and a config without a `base` still applies its widths and storage state;
+   - otherwise the folder that holds the `index.html` entry page, so a plain static site with
+     only a root `index.html` is measured with `--dir .`.
+3. **A failure that names the gap**, when there is neither a script, nor a config with a base
+   URL, nor a built page, nor an entry page. Nothing to run is never a green job, and the
+   message says which script to declare.
+
+The engine checks colours against a palette only when it has one. When the root holds a DTCG
+tokens file — `tokens.json` or `*.tokens.json` — the job passes it as `--tokens`, and a colour
+the file does not declare fails the run. Without one, the job runs every other check — axe,
+contrast, touch targets, reflow, links, overlap, alignment and layout shift — and a raw hex is
+not a finding.
 
 Chrome is preinstalled on `ubuntu-latest`, and the floor downloads no browser of its own.
 

@@ -105,8 +105,9 @@ function manifestOf(root: string): Record<string, unknown> {
   }
 }
 
-/** The packages that put a page in a browser: UI frameworks, static-site generators and the
- *  two build tools that render one. */
+/** The packages that put a page in a browser: UI frameworks and static-site generators. A
+ *  bundler such as vite is no evidence on its own — it builds libraries too — so a vite app
+ *  is detected by the `index.html` entry it renders. */
 const RENDERING_PACKAGES = new Set([
   "@11ty/eleventy",
   "@angular/core",
@@ -124,7 +125,6 @@ const RENDERING_PACKAGES = new Set([
   "react-dom",
   "solid-js",
   "svelte",
-  "vite",
   "vitepress",
   "vue",
 ]);

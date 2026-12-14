@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { ciEntries } from "../src/commands/init-shared.ts";
@@ -222,8 +222,11 @@ describe("the a11y job switches on by detection, with no config file", () => {
       expect(refs.filter((ref) => !/@[0-9a-f]{40}/.test(ref))).toEqual([]);
     });
 
-    test(`${provider}: a build tool that renders a page is a rendering dependency too`, () => {
-      expect(jobsOf(provider, gateOf(provider, project({ devDependencies: { vite: "7.1.0" } })))).toContain("a11y");
+    test(`${provider}: a vite app is detected by its index.html entry, and a vite library is not`, () => {
+      const app = project({ devDependencies: { vite: "7.1.0" }, scripts: { build: "vite build" } }, { "index.html": "<!doctype html>" });
+      expect(jobsOf(provider, gateOf(provider, app))).toContain("a11y");
+      const library = project({ devDependencies: { vite: "7.1.0" }, scripts: { build: "vite build --lib" } });
+      expect(jobsOf(provider, gateOf(provider, library))).toEqual(withoutJob);
     });
 
     test(`${provider}: an index.html at a web root is a page, without a manifest`, () => {
@@ -248,13 +251,10 @@ describe("the a11y job switches on by detection, with no config file", () => {
       expect(jobsOf(provider, gateOf(provider, webProject))).toContain("a11y");
     }
   });
-
-  test("a .ts config is an override too, and only the names the engine loads count", () => {
-    const root = project({ dependencies: { react: "19.0.0" } });
-    writeFileSync(join(root, "web-floor.config.ts"), "export default {};\n");
-    expect(jobsOf("github-actions", gateOf("github-actions", root))).toContain("a11y");
-  });
 });
+
+/** The planted page packages/web-floor/tests/floor.browser.ts measures in a real browser. */
+const WEB_UI_FIXTURE = resolve(ROOT, "packages/web-floor/tests/fixtures/web-ui/planted");
 
 /** The floor step a generated gate runs, exactly as the gate declares it. */
 function floorCommand(provider: Provider, gate: string): string {
@@ -314,11 +314,41 @@ describe("the generated floor step runs something, or fails naming the gap", () 
       expect(run.bunx).toContain("--dir dist");
     });
 
-    test(`${provider}: a floor config hands the engine its own routes, and no --dir overrides them`, () => {
-      const run = runFloorStep(provider, withFloorConfig(webProject({ name: "site" })));
+    test(`${provider}: a plain static site is measured from the folder of its index.html`, () => {
+      const run = runFloorStep(provider, project(null, { "index.html": "<!doctype html>" }));
       expect(run.status, run.stderr).toBe(0);
-      expect(run.bunx).toContain("@arcasiles/web-quality@1.0.0");
-      expect(run.bunx).not.toContain("--dir");
+      expect(run.bunx).toBe("--bun @arcasiles/web-quality@1.0.0 --dir .\n");
+    });
+
+    test(`${provider}: a config that declares a base URL hands the engine its own routes`, () => {
+      const run = runFloorStep(provider, withFloorConfig(webProject({ name: "site" }, { "dist/index.html": "<!doctype html>" })));
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.bunx).toBe("--bun @arcasiles/web-quality@1.0.0\n");
+    });
+
+    test(`${provider}: a config without a base URL still measures the built pages`, () => {
+      const root = webProject({ name: "site" }, { "dist/index.html": "<!doctype html>" });
+      writeFileSync(join(root, "web-floor.config.json"), JSON.stringify({ storageState: ".auth/state.json" }));
+      const run = runFloorStep(provider, root);
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.bunx).toBe("--bun @arcasiles/web-quality@1.0.0 --dir dist\n");
+    });
+
+    test(`${provider}: a .ts config is read, and a name the engine cannot load is not`, () => {
+      const config = 'export default { base: "http://127.0.0.1:4399/" };\n';
+      const readable = webProject({ name: "site" }, { "dist/index.html": "<!doctype html>", "web-floor.config.ts": config });
+      expect(runFloorStep(provider, readable).bunx).toBe("--bun @arcasiles/web-quality@1.0.0\n");
+      const unloadable = webProject({ name: "site" }, { "dist/index.html": "<!doctype html>", "web-floor.config.mts": config });
+      expect(runFloorStep(provider, unloadable).bunx).toBe("--bun @arcasiles/web-quality@1.0.0 --dir dist\n");
+    });
+
+    test(`${provider}: the committed web UI fixture is measured with its tokens file`, () => {
+      const root = mkdtempSync(join(tmpdir(), "a11y-fixture-"));
+      scratchRoots.push(root);
+      cpSync(WEB_UI_FIXTURE, root, { recursive: true });
+      const run = runFloorStep(provider, root);
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.bunx).toBe("--bun @arcasiles/web-quality@1.0.0 --dir . --tokens tokens.json\n");
     });
   }
 });

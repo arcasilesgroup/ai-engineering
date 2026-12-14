@@ -411,16 +411,18 @@ describe("the optional DTCG token check", () => {
 });
 
 describe("the committed web UI fixture", () => {
-  // The two pages a governed web repository must not be able to commit, measured through the
-  // command line with the arguments the generated CI job passes: no config file, and the
-  // palette a project declares. What is proven here is the fixture's own page, not a page the
-  // suite built in memory, which is why these bytes are committed under tests/fixtures.
+  // Each page is a whole project tree — an index.html and its tokens.json, no config file —
+  // measured from its own root with the arguments the generated CI job passes there, which
+  // tests/ci-template-pins.spec.ts reads off the job itself. What is proven here is the
+  // fixture's own page, not a page the suite built in memory, which is why these bytes are
+  // committed under tests/fixtures.
   const FIXTURE = join(import.meta.dir, "fixtures", "web-ui");
   const measure = async (page: "sound" | "planted"): Promise<{ status: number; stdout: string; stderr: string }> => {
-    const child = Bun.spawn(
-      [process.execPath, CLI, "--dir", ".", "--tokens", join(FIXTURE, "tokens.json"), "--widths", "320", "1280"],
-      { cwd: join(FIXTURE, page), stdout: "pipe", stderr: "pipe" },
-    );
+    const child = Bun.spawn([process.execPath, CLI, "--dir", ".", "--tokens", "tokens.json"], {
+      cwd: join(FIXTURE, page),
+      stdout: "pipe",
+      stderr: "pipe",
+    });
     const [stdout, stderr, status] = await Promise.all([
       new Response(child.stdout).text(),
       new Response(child.stderr).text(),

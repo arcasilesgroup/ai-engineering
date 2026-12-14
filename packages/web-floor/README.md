@@ -87,10 +87,12 @@ is the sound page with exactly one edit, so a passing run proves the defect fire
 nothing else fired with it.
 
 Two of those pages are committed rather than built in memory: `tests/fixtures/web-ui` holds a
-sound page and the same page with a raw hex and an unlabeled button, measured through the
-command line with a tokens file and no config. That is the fixture a governed web repository
-carries, and `tests/fixtures/web-ui/README.md` says how to run both halves by hand. Not part of
-`bun test`: that suite has to pass on a machine with no Chrome.
+sound tree and the same tree with a raw hex and an unlabeled button, each an `index.html` beside
+a DTCG `tokens.json` and no config, measured through the command line with the arguments the
+generated `a11y` job passes there (`--dir . --tokens tokens.json`). The raw hex fails only
+because the tree carries that tokens file: in a project with none, the job runs every other
+check and the colour check does not run. `tests/fixtures/web-ui/README.md` says how to run both
+halves by hand. Not part of `bun test`: that suite has to pass on a machine with no Chrome.
 
 ## Licence
 
