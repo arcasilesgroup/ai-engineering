@@ -428,6 +428,8 @@ describe("an environment flag named by a plain grep is a search", () => {
     ["the powershell form", "$env:HUSKY=0; git commit -m x"],
     ["the spaced powershell form", "$env:SKIP_HOOKS = 1; git commit -m x"],
     ["the spaced powershell form with a quoted value", "$env:PRE_COMMIT_ALLOW_NO_VERIFY = '1'; git commit -m x"],
+    ["husky's disable value, spaced in powershell", "$env:HUSKY = 0; git commit -m x"],
+    ["husky's disable value, spaced and quoted in powershell", "$env:HUSKY = '0'; git commit -m x"],
     ["a flag set by printf -v and exported bare", "printf -v SKIP_HOOKS 1; export SKIP_HOOKS; git push"],
     ["a flag set by read and exported bare", "read SKIP_HOOKS <<< 1; export SKIP_HOOKS; git push"],
     ["husky's own init file", "echo 'export HUSKY=0' >> ~/.config/husky/init.sh"],
