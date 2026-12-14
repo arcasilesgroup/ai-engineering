@@ -274,7 +274,8 @@ describe("checkBash", () => {
   });
 
   // bash, sh and zsh end a comment at its newline even after a backslash: `bash -c $'echo a #\\\necho b'`
-  // prints a and b. The line after `#\` runs, so it is judged; outside a comment the backslash still joins.
+  // prints a and b. The line after `#\` runs, so it is judged for the environment flags; a `--no-verify`
+  // there stays a known gap (M-16). Outside a comment the backslash still joins.
   test.each([
     ["husky's flag", "true #\\\nHUSKY=0 git commit -m x", "an environment flag"],
     ["an exported flag", "true #\\\nexport SKIP_HOOKS=1", "an environment flag"],

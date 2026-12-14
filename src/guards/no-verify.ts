@@ -21,9 +21,10 @@ const HOOK_FLAG = /\bHUSKY=0\b|\bPRE_COMMIT_ALLOW_NO_VERIFY\b|\bSKIP_HOOKS\b/;
 /** The grep options that only shape a search: what to match and how to print it. */
 const GREP_READ_LETTERS = new Set(["n", "i", "E", "F", "w", "l", "c", "r", "R", "s", "q", "o", "H", "h"]);
 
-/** Every character a plain grep line may hold. None of them runs, chains, expands or
- *  substitutes anything in bash, zsh or PowerShell. */
-const PLAIN_GREP_CHARACTERS = /^[A-Za-z0-9 _./'"=:@,%+~*?[\]^-]*$/;
+/** Every character a plain grep line may hold: letters, digits, space, and the punctuation a
+ *  path, a flag, a quoted pattern or a regex uses. Anything else — a separator, a redirect, a
+ *  substitution, a parenthesis, a brace — is a shell's, so the line is not one plain grep. */
+const PLAIN_GREP_CHARACTERS = /^[A-Za-z0-9 _./'"=:@,%+~*?[\]^-]+$/;
 
 /** The grep options whose value is a line count: `-A 3`, `-C2`. */
 const GREP_CONTEXT_LETTERS = new Set(["A", "B", "C"]);
@@ -344,7 +345,8 @@ export function checkBash(rawCommand: string, repoRoot: string | null, depth = 0
   const flagSkip = environmentFlagSkip(rawCommand);
   if (flagSkip) return skipDenial(flagSkip);
   // `--no-ver''ify` and `\-\-no-verify` are `--no-verify` to the shell; judge both forms.
-  // An unreadable line keeps the raw patterns, the environment flag among them.
+  // An unreadable line keeps the raw `--no-verify` patterns; the environment flag was already
+  // judged above, on the raw text.
   const skips = tokenSkip === undefined ? [...SKIPS, ...RAW_SKIPS] : SKIPS;
   for (const command of [rawCommand, unquoteShell(rawCommand)]) {
     const denied = checkBashForm(command, repoRoot, skips);
