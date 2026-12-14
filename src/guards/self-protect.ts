@@ -155,64 +155,6 @@ function readOperands(name: string, args: readonly string[]): number[] {
   });
 }
 
-/** Ways a program changes a file: the handle a read opens is itself a path to delete, rename
- *  or empty. One of these anywhere in the program and the read it also makes proves nothing,
- *  so no literal of that program is excused. A bare `open(…)` is absent because its own mode
- *  decides for the one path it names; `os.open(…)` is present because this guard does not
- *  read its flags at all. */
-const INLINE_WRITE_CALL = /\b(?:write\w*|appendFile\w*|unlink\w*|remove\w*|rm\w*|rename\w*|replace|truncate\w*|chmod|chown|lchown|mkdir|makedirs|mkfifo|mknod|symlink|link|utime|system|popen|spawn\w*|Popen|exec\w*|eval|compile|fdopen|dup|dup2|chdir|copy\w*|move|shutil|subprocess|child_process|mkstemp|mktemp|NamedTemporaryFile|os\.open|ctypes|O_(?:WRONLY|RDWR|CREAT|TRUNC|APPEND))\b/i;
-
-/** A bare `open(<literal>)` or `open(<literal>, '<mode>')`: the only call this guard reads as
- *  opening a file. `os.open(`, `io.open(` and `gzip.open(` are other functions with other
- *  flags, and a literal inside one of them is never excused. */
-const OPEN_CALL = /(?<![\w.])open\s*\(\s*(['"])(.*?)\1\s*(?:,\s*(?:mode\s*=\s*)?(['"])([^'"]*)\3)?\s*\)/g;
-
-/** Every call named `open`, whatever it opens and however: `open(f.name, 'w')`, `io.open(…)`. */
-const ANY_OPEN_CALL = /\bopen\s*\(/g;
-
-/** Python's read modes: `r`, `b` and `t` may appear, alone or together. */
-const READ_MODE = /^[rbt]+$/;
-
-/** A handle read for its content the moment it opens: `open(p).read()`, `.readline()`,
- *  `.readlines()`. */
-const CONTENT_READ_AFTER = /^\s*\.read(?:line|lines)?\s*\(/;
-
-/** A handle that is the whole argument of `json.load(…)`, which reads its content and no more. */
-const JSON_LOAD_BEFORE = /\bjson\s*\.\s*load\s*\(\s*$/;
-const JSON_LOAD_AFTER = /^\s*\)/;
-
-/** The interpreters whose bare `open` only opens a file. Ruby's and Perl's run a command
- *  when the name starts with `|`, so a literal handed to theirs is never a plain read. */
-const PYTHONS = new Set(["python", "python3"]);
-
-/** The text with every path a Python program opens for reading blanked out. A session that
- *  reads a governed file names it in the code it runs; it does not write it. Blanking keeps
- *  every other character where it stood, so the same path named anywhere else — assigned to
- *  a variable, handed to `np.save`, opened a second time with `w` — is still there to deny. A
- *  program that writes in any other way, or opens anything but a literal path whose handle
- *  is consumed for its content (`json.load(open(p))`, `open(p).read()`), keeps all of its
- *  text: a handle that is kept or passed on (`f = open(p)`, `repr(open(p))`) still names
- *  the file, and any writer can take the path back from it. */
-function withoutReadLiterals(text: string): string {
-  if (INLINE_WRITE_CALL.test(text)) return text;
-  const reads = [...text.matchAll(OPEN_CALL)].filter((call) => READ_MODE.test(call[4] ?? "r") && !/^[|-]/.test(call[2] ?? "") && isConsumedForContent(text, call));
-  if (reads.length !== (text.match(ANY_OPEN_CALL) ?? []).length) return text;
-  let blanked = text;
-  for (const call of reads) {
-    const literal = call[2] ?? "";
-    const start = (call.index ?? 0) + call[0].indexOf(literal);
-    blanked = `${blanked.slice(0, start)}${" ".repeat(literal.length)}${blanked.slice(start + literal.length)}`;
-  }
-  return blanked;
-}
-
-/** Whether the handle this `open(…)` call returns is read for its content and dropped. */
-function isConsumedForContent(text: string, call: RegExpMatchArray): boolean {
-  const start = call.index ?? 0;
-  const after = text.slice(start + call[0].length);
-  return CONTENT_READ_AFTER.test(after) || (JSON_LOAD_BEFORE.test(text.slice(0, start)) && JSON_LOAD_AFTER.test(after));
-}
-
 const GIT_READERS = new Set(["diff", "log", "show", "status", "blame", "ls-files", "cat-file", "grep", "check-ignore", "rev-parse", "shortlog", "describe"]);
 /** git subcommands that record what is on disk without changing a byte of it. An agent may
  *  stage and commit governance files ai-eng wrote (the lock after `ai-eng update`): the
@@ -540,8 +482,6 @@ function judgeShell(command: string, context: ShellContext, depth = 0): string |
     const inlineIndex = args.findIndex((arg) => inline.test(arg));
     const inlineArg = inlineIndex >= 0 ? args[inlineIndex]! : undefined;
     const program = inlineArg === undefined ? undefined : inlineArg.includes("=") ? inlineArg.slice(inlineArg.indexOf("=") + 1) : args[inlineIndex + 1];
-    // `-c code` puts the code after the flag; `--eval=code` puts it in the flag's own word.
-    const programIndex = inlineArg === undefined ? -1 : inlineArg.includes("=") ? inlineIndex : inlineIndex + 1;
     if (INTERPRETERS.has(name) && ((program !== undefined && /[$`]/.test(program)) || inputs.some((input) => /[$`]/.test(input)))) {
       return "an interpreter fed generated text runs code the guards cannot read";
     }
@@ -656,17 +596,12 @@ function judgeShell(command: string, context: ShellContext, depth = 0): string |
         const isLiteral = !isWriter && argIsExpanded[index] === false;
         const joinsStrings = INTERPRETERS.has(name) || name === "awk";
         const scanned = joinsStrings ? collapseStringConcat(arg) : arg;
-        // A Python inline program is code on the line, not an opaque blob: the paths it opens
-        // for reading are reads, and everything else it says is judged as it stands.
-        const named = index === programIndex && PYTHONS.has(name) ? withoutReadLiterals(scanned) : scanned;
-        const scannedAsPath = pathScanText(named);
+        const scannedAsPath = pathScanText(scanned);
         const embedded = isProse ? [] : [...scannedAsPath.matchAll(EMBEDDED_PATH)]
           .filter((match) => match[0] !== scannedAsPath && !(isLiteral && GLOB_CHARS.test(scannedAsPath[(match.index ?? 0) + match[0].length] ?? "")))
           .map((match) => match[0]);
         const fromLoop = loopVariableValues(scanned, loopVariables);
-        // The program word of an interpreter is code, not a path: the paths it spells are
-        // the embedded ones just found, and the whole word resolves to no file at all.
-        for (const path of [...(index === programIndex ? [] : [named]), ...embedded, ...fromLoop]) {
+        for (const path of [scanned, ...embedded, ...fromLoop]) {
           const hit = names(path, name !== "git", isLiteral && !fromLoop.includes(path));
           if (hit !== null) return `${name} names ${hit}, which governs this session, and ${name} is not a read-only command`;
         }
@@ -1085,10 +1020,7 @@ function writesIn(paths: ProtectedPaths, shellCommand: ShellCommand): string | n
     // What the command only reads (the script it runs, the folder it serves) is not
     // written: judge the rest of the command.
     const reads = readOperands(verb, args).map((index) => index + shellCommand.verbIndex + 1);
-    const named = shellCommand.plain.filter((_word, index) => !reads.includes(index)).map((word) => word.value).join(" ");
-    // A Python inline program is code on the line, not an opaque blob: the paths it only
-    // opens for reading are reads, and everything else keeps the writer's deny.
-    const found = offendingPath(paths, PYTHONS.has(verb) ? withoutReadLiterals(named) : named);
+    const found = offendingPath(paths, shellCommand.plain.filter((_word, index) => !reads.includes(index)).map((word) => word.value).join(" "));
     if (found) return found;
   }
   for (const target of shellCommand.writes) {

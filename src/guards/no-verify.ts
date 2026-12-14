@@ -4,7 +4,7 @@
 import { basename, resolve, isAbsolute, join, relative, win32 } from "node:path";
 import { realpathSync } from "node:fs";
 import type { Payload } from "../payload.ts";
-import { argumentWords, COMMAND_PREFIXES, commandIndex, fileRedirectTargets, inlineShellPrograms, normalizeRedirects, RESERVED_WORDS, shellSegments, shellWords, staticPrintfValue, SUBSTITUTION, unquoteShell, type ShellSegment, type ShellWord } from "./shell.ts";
+import { argumentWords, COMMAND_PREFIXES, commandIndex, fileRedirectTargets, inlineShellPrograms, normalizeRedirects, readsOperandsOnly, RESERVED_WORDS, shellSegments, shellWords, staticPrintfValue, SUBSTITUTION, unquoteShell, type ShellSegment, type ShellWord } from "./shell.ts";
 import type { GuardResult } from "./result.ts";
 
 type Skip = { pattern: RegExp; label: string };
@@ -18,11 +18,11 @@ const SKIPS: Skip[] = [
  *  way a shell or PowerShell sets one (`HUSKY=0`, `$env:HUSKY = '0'`, `export SKIP_HOOKS`). */
 const HOOK_FLAG = /\bHUSKY\s*=\s*['"]?0\b|\bPRE_COMMIT_ALLOW_NO_VERIFY\b|\bSKIP_HOOKS\b/;
 
-/** The searches that may name a flag as the text they look for. */
-const FLAG_SEARCHERS = new Set(["grep", "egrep", "fgrep", "rg"]);
+/** The grep options that only shape a search: what to match and how to print it. */
+const GREP_READ_LETTERS = new Set(["n", "i", "E", "F", "w", "l", "c", "r", "R", "s", "q", "o", "H", "h"]);
 
-/** The git subcommands that may name a flag: a search of history, or a commit message. */
-const FLAG_NAMING_GIT_SUBCOMMANDS = new Set(["log", "commit"]);
+/** The grep options whose value is a line count: `-A 3`, `-C2`. */
+const GREP_CONTEXT_LETTERS = new Set(["A", "B", "C"]);
 
 const GIT_CONFIG_ENV_ASSIGN = /^(?:\$env:)?GIT_CONFIG(?:_(?:COUNT|KEY_\d+|VALUE_\d+|PARAMETERS|GLOBAL|SYSTEM))?=/i;
 const GIT_CONFIG_ENV_NAME = /^GIT_CONFIG(?:_(?:COUNT|KEY_\d+|VALUE_\d+|PARAMETERS|GLOBAL|SYSTEM))?$/;
@@ -97,36 +97,86 @@ function xargsHidesHook(words: ShellWord[], gitAt: number, sub: string): boolean
   return sub === "" || (feed.placeholder !== undefined && sub === feed.placeholder);
 }
 
-/** The environment flag a line uses, or null when every segment that names one only searches
- *  for it or quotes it in a commit message; undefined means the shell cannot be read, so the
- *  raw pattern above decides. Anything else that names a flag is a use: an assignment, an
- *  `export`, an `echo` into `~/.config/husky/init.sh`, or text piped on to `xargs env`. */
+/** The environment flag a line uses, or null when the only segments that name one are plain
+ *  grep searches for it; undefined means the shell cannot be read, so the raw pattern above
+ *  decides. Every other program that names a flag uses it: an assignment, an `export`, an
+ *  `echo` into `~/.config/husky/init.sh`, `rg --pre`, a commit message, text fed to `xargs`. */
 function environmentFlagSkip(command: string): string | null | undefined {
   const segments = shellSegments(normalizeRedirects(command));
   if (segments === null) return undefined;
   for (let index = 0; index < segments.length; index++) {
     const segment = segments[index]!;
-    const words = argumentWords(segment.text).map((word) => word.value);
-    const isNamed = [segment.text, words.join(" "), ...segment.heredocs.map((heredoc) => heredoc.body)].some((text) => HOOK_FLAG.test(text));
+    const words = shellWords(segment.text).filter((word) => !word.isOperator).map((word) => word.value);
+    const isNamed = [segment.text, ...words, ...segment.heredocs.map((heredoc) => heredoc.body)].some((text) => HOOK_FLAG.test(text));
     if (!isNamed) continue;
-    // Output that leaves the segment (a file, a later stage, a substitution) can carry the
-    // flag into a program's environment, whatever the program that printed it.
-    const isOutputKept = outputTargets(segment).length === 0 && segments[index + 1]?.isAfterPipe !== true && !segment.isInSubstitution;
-    if (!isOutputKept || !namesFlagAsText(words)) return "an environment flag";
+    if (!isPlainGrepSearch(segment, words) || !isReadOnlyDownstream(segments, index)) return "an environment flag";
   }
   return null;
 }
 
-/** Whether the flag stands only in a search pattern or a commit message: no word before the
- *  program names it (`env SKIP_HOOKS=1 grep …`), and the program is a search or a commit. */
-function namesFlagAsText(words: string[]): boolean {
-  // commandIndex steps over assignments, reserved words and prefixes (`env HUSKY=0 git…`),
-  // so every word before the program it names stands in that program's environment.
-  const commandAt = commandIndex(words);
-  if (words.slice(0, commandAt).some((word) => HOOK_FLAG.test(word))) return false;
-  const program = basename(words[commandAt] ?? "");
-  if (FLAG_SEARCHERS.has(program)) return true;
-  return program === "git" && FLAG_NAMING_GIT_SUBCOMMANDS.has(words[commandAt + 1] ?? "");
+/** Whether the segment is a plain `grep` whose only mention of a flag is its search pattern:
+ *  read options only, no redirect, heredoc or substitution, and the flag in no other word. */
+function isPlainGrepSearch(segment: ShellSegment, words: readonly string[]): boolean {
+  if (hasSideChannel(segment) || segment.heredocs.length > 0) return false;
+  const argumentValues = argumentWords(segment.text).map((word) => word.value);
+  // A redirect target is a word argumentWords drops: a flag there is fed or written, not searched.
+  if (argumentValues.length !== words.length) return false;
+  if (win32.basename(argumentValues[0] ?? "").toLowerCase().replace(/\.exe$/, "") !== "grep") return false;
+  const patterns = grepPatterns(argumentValues.slice(1));
+  if (patterns === null) return false;
+  const otherWords = argumentValues.filter((word) => !patterns.includes(word));
+  return patterns.some((pattern) => HOOK_FLAG.test(pattern)) && !HOOK_FLAG.test(otherWords.join(" "));
+}
+
+/** The search patterns of grep's arguments: every `-e` value, or else the first operand. Null
+ *  when an option is anything but a read option, so the line is not a plain search. */
+function grepPatterns(args: readonly string[]): string[] | null {
+  const patterns: string[] = [];
+  const operands: string[] = [];
+  let isOptionsEnded = false;
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index]!;
+    if (isOptionsEnded || !arg.startsWith("-") || arg === "-") {
+      operands.push(arg);
+      continue;
+    }
+    if (arg === "--") {
+      isOptionsEnded = true;
+      continue;
+    }
+    for (let at = 1; at < arg.length; at++) {
+      const letter = arg[at]!;
+      if (GREP_READ_LETTERS.has(letter)) continue;
+      const rest = arg.slice(at + 1);
+      if (letter === "e") {
+        patterns.push(rest === "" ? (args[++index] ?? "") : rest);
+        break;
+      }
+      if (!GREP_CONTEXT_LETTERS.has(letter)) return null;
+      const count = rest === "" ? args[++index] : rest;
+      if (!/^\d+$/.test(count ?? "")) return null;
+      break;
+    }
+  }
+  if (patterns.length === 0 && operands.length > 0) patterns.push(operands[0]!);
+  return patterns;
+}
+
+/** Whether every later stage of the segment's pipeline only reads what it is handed, so the
+ *  search's output reaches the screen and nothing that could set or run it. */
+function isReadOnlyDownstream(segments: readonly ShellSegment[], index: number): boolean {
+  for (let later = index + 1; later < segments.length && segments[later]!.isAfterPipe; later++) {
+    const stage = segments[later]!;
+    const words = argumentWords(stage.text).map((word) => word.value);
+    if (hasSideChannel(stage) || !readsOperandsOnly(basename(words[0] ?? ""), words.slice(1))) return false;
+  }
+  return true;
+}
+
+/** Whether a segment writes a file or runs inside, or around, a substitution. */
+function hasSideChannel(segment: ShellSegment): boolean {
+  if (segment.isInSubstitution || segment.isProcessSubstitution || segment.opensSubstitution) return true;
+  return segment.substitutions.length > 0 || segment.text.includes(SUBSTITUTION) || outputTargets(segment).length > 0;
 }
 
 /** The hook skip a hooked git command spells as the shell will read it, or null. A message

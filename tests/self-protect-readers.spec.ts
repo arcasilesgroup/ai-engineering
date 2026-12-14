@@ -61,6 +61,34 @@ describe("self-protect — an interpreter may run a governed script", () => {
       expect(verdict(command)?.deny, command).toBe(true);
     }
   });
+
+  // Matching program text cannot prove that a one-line program only reads: it can rebind
+  // `open`, keep the handle, or recover the path from it. An interpreter that names a governed
+  // file is a writer; the read-only form is deferred to V2 (docs/what-this-misses.md).
+  test("a one-line program that names a governed file is a writer, even when it reads", () => {
+    const settings = join(machineBase(), ".claude", "settings.json");
+    for (const command of [
+      `python3 -c "open('${settings}')"`,
+      `python3 -c "import json; json.load(open('${settings}'))"`,
+      `python3 -c "print(open('${settings}', 'rb').read())"`,
+      `python3 -c "f=open('${settings}'); import os; os.remove(f.name)"`,
+      `python3 -c "import io; f=open('${settings}'); io.FileIO(f.name, 'w')"`,
+      `python3 -c "import io; io.FileIO(repr(open('${settings}')).split(chr(39))[1], 'w')"`,
+      `python3 -c "open=lambda p,o=open: o(p,'w'); open('${settings}').read()"`,
+    ]) {
+      expect(verdict(command)?.deny, command).toBe(true);
+    }
+  });
+
+  test("a writer's operand after a short option is judged: mkdir -p is not inline code", () => {
+    for (const command of [
+      "mkdir -p .git/hooks/pre-commit",
+      `mkdir -p ${join(machineBase(), ".claude", "settings.json")}`,
+      "mkdir -p .ai-engineering/config.toml",
+    ]) {
+      expect(verdict(command)?.deny, command).toBe(true);
+    }
+  });
 });
 
 describe("self-protect — a quoted glob names only its own text", () => {
@@ -152,80 +180,5 @@ describe("self-protect — a URL is not a file path", () => {
     ]) {
       expect(verdict(command)?.deny, command).toBe(true);
     }
-  });
-});
-
-describe("self-protect — an inline program that only reads a governed file", () => {
-  // Read at test time, not at collection: beforeAll points AI_ENG_HOME at a fresh home, and
-  // the carrier under it is the protected one for every case below.
-  const settings = (): string => join(machineBase(), ".claude", "settings.json");
-
-  test("open() in a read mode, or with no mode at all, is the read it is written as", () => {
-    for (const command of [
-      `python3 -c "import json; json.load(open('${settings()}'))"`,
-      `python3 -c "import json; json.load(open('${settings()}', 'r'))"`,
-      `python3 -c "print(open('${settings()}', 'rb').read())"`,
-      `python -c "print(open('${settings()}').read())"`,
-    ]) {
-      expect(verdict(command), command).toBeUndefined();
-    }
-  });
-
-  test("every other way of naming the file in inline code stays a write", () => {
-    for (const command of [
-      `python3 -c "open('${settings()}', 'w')"`,
-      `python3 -c "open('${settings()}', 'a').write('{}')"`,
-      `python3 -c "open('${settings()}', 'r+').write('{}')"`,
-      `python3 -c "p = '${settings()}'; open(p, 'w')"`,
-      `python3 -c "import os; os.remove('${settings()}')"`,
-      `python3 -c "f = open('${settings()}'); import os; os.remove(f.name)"`,
-      `python3 -c "import shutil; shutil.copy('${settings()}', 'copy.json')"`,
-    ]) {
-      expect(verdict(command)?.deny, command).toBe(true);
-    }
-  });
-
-  test("the same path named again outside the read keeps its deny", () => {
-    for (const command of [
-      `python3 -c "open('${settings()}'); open('${settings()}', 'w')"`,
-      `python3 -c "import json, numpy; json.load(open('${settings()}')); numpy.save('${settings()}', 1)"`,
-      `python3 -c "open('${settings()}'); import json; json.dump({}, open('${settings()}', 'a'))"`,
-    ]) {
-      expect(verdict(command)?.deny, command).toBe(true);
-    }
-  });
-
-  test("a read whose handle is kept or passed on keeps the deny: the handle names the file", () => {
-    for (const command of [
-      `python3 -c "open(open('${settings()}').name, 'w')"`,
-      `python3 -c "import json; f=open('${settings()}'); d=json.load(f); json.dump(d, open(f.name, 'w'))"`,
-      `python3 -c "import io; f=open('${settings()}'); io.open(f.name, 'w')"`,
-      `python3 -c "import io; f=open('${settings()}'); io.FileIO(f.name, 'w')"`,
-      `python3 -c "import zipfile; f=open('${settings()}'); zipfile.ZipFile(f.name, 'w')"`,
-      `python3 -c "import fileinput; f=open('${settings()}'); [print('', end='') for l in fileinput.input(f.name, inplace=True)]"`,
-      `python3 -c "import sqlite3; f=open('${settings()}'); sqlite3.connect(f.name)"`,
-      `python3 -c "import sqlite3; f=open('${settings()}'); sqlite3.connect('/dev/fd/%d' % f.fileno())"`,
-      `python3 -c "import zipfile; f=open('${settings()}'); zipfile.ZipFile(repr(f).split(chr(39))[1], 'w')"`,
-      `python3 -c "import io; f=open('${settings()}'); io.FileIO(str(f).split(chr(39))[1], 'w')"`,
-      `python3 -c "import io; io.FileIO(repr(open('${settings()}')).split(chr(39))[1], 'w')"`,
-      `python3 -c "import io; f=open('${settings()}'); io.FileIO(f'{f}'.split(chr(39))[1], 'w')"`,
-      `python3 -c "import io; io.FileIO(('%s' % open('${settings()}')).split(chr(39))[1], 'w')"`,
-    ]) {
-      expect(verdict(command)?.deny, command).toBe(true);
-    }
-  });
-
-  test("only Python's open is excused: Ruby's runs a command when the name starts with a pipe", () => {
-    for (const command of [
-      `ruby -e "open('|cp /dev/null ${settings()}')"`,
-      `ruby -e "open('|tee ${settings()}')"`,
-      `ruby -e "puts open('${settings()}').read"`,
-    ]) {
-      expect(verdict(command)?.deny, command).toBe(true);
-    }
-  });
-
-  test("a heredoc is judged where it is, so the same read through stdin stays denied", () => {
-    expect(verdict(`python3 - <<'EOF'\nopen('${settings()}')\nEOF`)?.deny).toBe(true);
   });
 });

@@ -386,18 +386,34 @@ describe("runNoVerify", () => {
   });
 });
 
-// A word is a flag only where the shell would put it in a program's environment. After the
-// command name it is that program's argument, and a search pattern that names a flag is text
-// being searched for: judged as a use, a read-only grep costs the agent a whole turn.
-describe("an environment flag is judged by where it stands", () => {
+// A plain grep whose pattern names a flag searches for the text; it sets nothing. Judged as a
+// use, that read costs the agent a whole turn. Every other program that names a flag stays a
+// use, because rg, git and a shell can each run or write what they are handed.
+describe("an environment flag named by a plain grep is a search", () => {
   test.each([
     ["grep for the flag", "grep -n 'HUSKY=0' AGENTS.md"],
-    ["ripgrep for the flag", "rg -n 'SKIP_HOOKS' src/"],
-    ["git log -S", "git log -S 'PRE_COMMIT_ALLOW_NO_VERIFY' --oneline"],
-    ["a commit message naming it", "git commit -m 'docs: never set HUSKY=0'"],
-    ["a reader naming it", "cat docs/troubleshooting.md | grep HUSKY=0"],
-  ])("allows a search or a message that names it: %s", (_name, command) => {
+    ["a piped search that reaches only a reader", "cat docs/troubleshooting.md | grep HUSKY=0"],
+    ["a grep over several files with read flags", "grep -rn 'SKIP_HOOKS' src/"],
+  ])("allows it: %s", (_name, command) => {
     expect(checkBash(command, null)).toBeUndefined();
+  });
+
+  test.each([
+    ["ripgrep for the flag", "rg -n 'HUSKY=0' src/"],
+    ["ripgrep running a preprocessor", "rg --pre 'env HUSKY=0 git commit -m x' HUSKY ."],
+    ["ripgrep running a joined preprocessor", "rg --pre='env SKIP_HOOKS=1 git push' x"],
+    ["git log -S", "git log -S 'PRE_COMMIT_ALLOW_NO_VERIFY' --oneline"],
+    ["git log --grep", "git log --grep 'HUSKY=0'"],
+    ["git log writing a file", "git log -1 --format='export HUSKY=0' --output=init.sh"],
+    ["a commit message naming it", "git commit -m 'docs: never set HUSKY=0'"],
+    ["grep with an option that is not a read", "grep --include='*.sh' HUSKY=0 ."],
+    ["grep with the flag outside its pattern", "grep -e x HUSKY=0"],
+    ["grep writing its matches to a file", "grep -h HUSKY=0 AGENTS.md > .env"],
+    ["grep piped into a shell", "grep -h HUSKY=0 AGENTS.md | sh"],
+    ["grep piped into a writer", "grep -h HUSKY=0 AGENTS.md | tee .env"],
+    ["grep inside a substitution", "env $(grep -o HUSKY=0 AGENTS.md) git commit -m x"],
+  ])("denies every other program that names it: %s", (_name, command) => {
+    expect(checkBash(command, null)).toMatchObject({ deny: true, reason: expect.stringContaining(skipReason("an environment flag")) });
   });
 
   test.each([
@@ -418,7 +434,7 @@ describe("an environment flag is judged by where it stands", () => {
     ["a dotenv the shell sources", "printf HUSKY=0 > .env; set -a; . ./.env; git commit -m x"],
     ["a flag fed through xargs to env", "echo HUSKY=0 | xargs -I{} env {} git commit -m x"],
     ["a here-string fed through xargs to env", "cat <<< HUSKY=0 | xargs -I{} env {} git commit -m x"],
-    ["a search whose output becomes the environment", "env $(grep -o HUSKY=0 AGENTS.md) git commit -m x"],
+    ["a flag exported bare", "export SKIP_HOOKS; git push"],
     ["a search with the flag in its own environment", "HUSKY=0 grep -n x AGENTS.md"],
     ["git grep running a pager command", "git grep -O'env HUSKY=0 git commit -m x' HUSKY"],
     ["git grep running a long-form pager command", "git grep --open-files-in-pager='env HUSKY=0 git push' x"],
