@@ -1,0 +1,27 @@
+{
+  "id": "V2-05",
+  "title": "The back-end, data and documentation packs",
+  "milestone": "V2",
+  "role": "implementer",
+  "why": "A planted OpenAPI error, an unsafe migration and a broken link have to fail at the stage the catalogue names.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "9.7",
+      "11.2"
+    ],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [],
+    "records": []
+  },
+  "acceptance": [
+    "one planted OpenAPI error, one unsafe migration and one broken link each fail at the stage the catalogue names"
+  ],
+  "depends_on": [
+    "V2-04"
+  ],
+  "done_when": "one planted OpenAPI error, one unsafe migration and one broken link each fail at the stage the catalogue names"
+}

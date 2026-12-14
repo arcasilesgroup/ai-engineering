@@ -1,0 +1,27 @@
+{
+  "id": "V2-14",
+  "title": "Scorecard in the background set",
+  "milestone": "V2",
+  "role": "implementer",
+  "why": "Scorecard has to write a score, and an unpinned action has to lose points.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "11.2",
+      "24.2"
+    ],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [],
+    "records": []
+  },
+  "acceptance": [
+    "scorecard --local . --format json writes a score into the record, and a repository with an unpinned action loses points in the report"
+  ],
+  "depends_on": [
+    "V1-06"
+  ],
+  "done_when": "scorecard --local . --format json writes a score into the record, and a repository with an unpinned action loses points in the report"
+}

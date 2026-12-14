@@ -273,6 +273,38 @@ describe("checkBash", () => {
     expect(checkBash(command, null)).toMatchObject({ deny: true, reason: expect.stringContaining(skipReason(label)) });
   });
 
+  // bash, sh and zsh end a comment at its newline even after a backslash: `bash -c $'echo a #\\\necho b'`
+  // prints a and b. The line after `#\` runs, so it is judged for the environment flags; a `--no-verify`
+  // there stays a known gap (M-16). Outside a comment the backslash still joins.
+  test.each([
+    ["husky's flag", "true #\\\nHUSKY=0 git commit -m x", "an environment flag"],
+    ["an exported flag", "true #\\\nexport SKIP_HOOKS=1", "an environment flag"],
+    ["the pre-commit flag", "true #\\\nPRE_COMMIT_ALLOW_NO_VERIFY=1 pre-commit run", "an environment flag"],
+    ["husky's own init file", "true #\\\necho export HUSKY=0 >> ~/.config/husky/init.sh", "an environment flag"],
+    ["a grep that only seems whole", "grep -n HUSKY=0 f #\\\nHUSKY=0 git commit -m x", "an environment flag"],
+    ["husky's flag after a comment ending in `>`", "true # >\\\nHUSKY=0 git commit -m x", "an environment flag"],
+    ["a flag after a grep ending in an escaped backslash", "grep HUSKY=0 f \\\\\nHUSKY=0 git commit", "an environment flag"],
+    ["a push after a grep ending in an escaped backslash", "grep HUSKY=0 f \\\\\nHUSKY=0 git push origin feat", "an environment flag"],
+    ["--no-verify after a heredoc whose closing line is continued", "cat <<EOF\nx\nE\\\nOF\ngit commit --no-verify -m x\nEOF", "--no-verify"],
+    ["a continued line outside a comment", "git commit -m x \\\n--no-verify", "--no-verify"],
+  ])("judges the line a backslash continues or a comment ends: %s", (_name, command, label) => {
+    expect(checkBash(command, null)).toMatchObject({ deny: true, reason: expect.stringContaining(skipReason(label)) });
+  });
+
+  // Known gaps, open on base too and recorded as M-16 in docs/what-this-misses.md. Each row asserts
+  // the deny as an expected failure, so the row turns red the day its gap closes.
+  for (const [name, command] of [
+    ["--no-verify after a comment's continuation", "true #\\\ngit commit --no-verify -m x"],
+    ["--no-verify after a CRLF continuation in a comment", "true #\\\r\ngit commit --no-verify -m x"],
+    ["--no-verify after a comment ending in `>`", "true # >\\\ngit commit --no-verify -m x"],
+    ["--no-verify after a comment ending in `2>`", "true # 2>\\\ngit commit --no-verify -m x"],
+    ["--no-verify after a comment ending in `&>`", "true # &>\\\ngit commit --no-verify -m x"],
+  ]) {
+    test.failing(`known gap M-16, denies: ${name}`, () => {
+      expect(checkBash(command!, null)).toMatchObject({ deny: true });
+    });
+  }
+
   // xargs completes argv from stdin, from -I{}, or from a process substitution.
   // A hooked git command hides --no-verify there. wc and a non-hooked git
   // subcommand do not: those rows stay allowed so a later change cannot ban xargs outright.
@@ -356,6 +388,20 @@ describe("runNoVerify", () => {
     expect(runNoVerify(payload(tool, input), null)).toMatchObject({ deny: true });
   });
 
+  // PowerShell runs whatever follows the `#>` of a `<# … #>` block comment; bash rejects `<#`
+  // as a syntax error, so the line is judged by its raw text, not as a comment.
+  test.each([
+    ["a flag after a block comment", "<# n #> $env:HUSKY=0; git commit -m x", "an environment flag"],
+    ["a flag after a command and a block comment", "git status <# n #>; $env:HUSKY=0; git commit -m x", "an environment flag"],
+  ])("PowerShell: denies %s", (_name, command, label) => {
+    expect(runNoVerify(payload("PowerShell", { command }), null)).toMatchObject({ deny: true, reason: expect.stringContaining(skipReason(label)) });
+  });
+
+  // Known gap, open on base too and recorded as M-16: an expected failure that turns red once closed.
+  test.failing("known gap M-16, PowerShell denies --no-verify after a block comment", () => {
+    expect(runNoVerify(payload("PowerShell", { command: "<# n #> git commit --no-verify -m x" }), null)).toMatchObject({ deny: true });
+  });
+
   test.each([
     ["array command", { command: [42] }],
     ["empty command", { command: "" }],
@@ -383,5 +429,108 @@ describe("runNoVerify", () => {
     ["no content keys", {}],
   ])("Write %s → undefined", (_name, input) => {
     expect(runNoVerify(payload("Write", input), null)).toBeUndefined();
+  });
+});
+
+// A plain grep whose pattern names a flag searches for the text; it sets nothing. Judged as a
+// use, that read costs the agent a whole turn. Every other program that names a flag stays a
+// use, because rg, git and a shell can each run or write what they are handed.
+describe("an environment flag named by a plain grep is a search", () => {
+  test.each([
+    ["grep for the flag", "grep -n 'HUSKY=0' AGENTS.md"],
+    ["a grep over several files with read flags", "grep -rn 'SKIP_HOOKS' src/"],
+    ["a quoted phrase that ends in the flag", "grep -rn \"export HUSKY=0\" docs/"],
+    ["a quoted phrase that names the flag second", "grep -n 'set SKIP_HOOKS' README.md"],
+    ["a quoted command line that ends in the flag", "grep -rn 'git commit HUSKY=0' docs"],
+    ["a grep whose pattern is attached to -e", "grep -eHUSKY=0 AGENTS.md"],
+    ["a grep whose pattern follows --regexp", "grep --regexp 'HUSKY=0' AGENTS.md"],
+    ["a grep whose pattern is attached to --regexp", "grep --regexp=HUSKY=0 f"],
+    ["a grep that stops after a count, long spelling", "grep --max-count=2 HUSKY=0 f"],
+    ["a grep that stops after a count, short spelling", "grep -m 2 HUSKY=0 f"],
+    ["a grep that prints context lines, long spelling", "grep --after-context 3 HUSKY=0 f"],
+    ["a grep whose path carries a Spanish letter", "grep -n HUSKY=0 año.md"],
+    ["a recursive grep into a Spanish folder", "grep -rn SKIP_HOOKS src/año/"],
+    ["a grep whose path carries an inverted exclamation", "grep -n HUSKY=0 nota¡.md"],
+    ["a grep whose pattern ends in an exclamation", "grep -n 'HUSKY=0!' f"],
+    ["a grep whose arguments are tab separated", "grep -n HUSKY=0 f\tg"],
+    ["a grep whose line ends with a newline", "grep -n HUSKY=0 AGENTS.md\n"],
+    ["a grep whose line ends with a CRLF", "grep -rn 'SKIP_HOOKS' src/\r\n"],
+  ])("allows it: %s", (_name, command) => {
+    expect(checkBash(command, null)).toBeUndefined();
+  });
+
+  test.each([
+    ["ripgrep for the flag", "rg -n 'HUSKY=0' src/"],
+    ["ripgrep running a preprocessor", "rg --pre 'env HUSKY=0 git commit -m x' HUSKY ."],
+    ["ripgrep running a joined preprocessor", "rg --pre='env SKIP_HOOKS=1 git push' x"],
+    ["git log -S", "git log -S 'PRE_COMMIT_ALLOW_NO_VERIFY' --oneline"],
+    ["git log --grep", "git log --grep 'HUSKY=0'"],
+    ["git log writing a file", "git log -1 --format='export HUSKY=0' --output=init.sh"],
+    ["a commit message naming it", "git commit -m 'docs: never set HUSKY=0'"],
+    ["grep with the flag outside its pattern", "grep -e x HUSKY=0"],
+    ["grep continuing into a second command on a newline", "grep -n HUSKY=0 AGENTS.md\nHUSKY=0 git commit"],
+    ["grep reading its patterns from a file", "grep --file=patterns HUSKY=0 f"],
+    ["grep reading its patterns from a file by short flag", "grep -f patterns.txt HUSKY=0"],
+    ["grep with an option outside the read flags", "grep --include='*.md' HUSKY=0 ."],
+    ["grep inverting the match", "grep -v HUSKY=0 f"],
+    ["grep forcing a color", "grep -rn --color=never HUSKY=0 ."],
+    ["grep labelling its output", "grep --label=x -H HUSKY=0 f"],
+    ["grep writing its matches to a file", "grep -h HUSKY=0 AGENTS.md > .env"],
+    ["grep piped into a shell", "grep -h HUSKY=0 AGENTS.md | sh"],
+    ["grep piped into a writer", "grep -h HUSKY=0 AGENTS.md | tee .env"],
+    ["grep piped into a reader whose pager is a shell", "grep 'HUSKY=0 git commit -m x' notes.txt | bat --style=plain --paging=always --pager=sh"],
+    ["grep piped into a reader with a pager", "grep 'HUSKY=0 git commit -m x' notes.txt | bat --pager=sh"],
+    ["grep at the end of a pipe", "cat docs/troubleshooting.md | grep HUSKY=0"],
+    ["a program named grep in the working folder", "./grep HUSKY=0"],
+    ["a program named grep at another path", "/tmp/x/grep -n HUSKY=0 f"],
+    ["an upper-case spelling of grep", "GREP HUSKY=0 f"],
+    ["grep inside a substitution", "env $(grep -o HUSKY=0 AGENTS.md) git commit -m x"],
+    ["a grep whose last argument an export reuses", "grep -r -e SKIP_HOOKS=1; export \"$_\"; git push origin feat"],
+    ["a grep whose last argument a list reuses", "grep -r HUSKY=0 && export \"$_\" && git push"],
+    ["a grep whose last argument eval runs", "grep -r -e 'SKIP_HOOKS=1 git push'; eval \"$_\""],
+    ["a grep whose last argument bash -c runs", "grep -r -e 'SKIP_HOOKS=1 git push'; bash -c \"$_\""],
+    ["a grep around a PowerShell call that sets the flag", "grep -e ([Environment]::SetEnvironmentVariable('SKIP_HOOKS','1')) (git push origin feat)"],
+    ["a grep around a PowerShell subexpression", "grep SKIP_HOOKS (git push origin feat)"],
+    ["a grep around a PowerShell array subexpression", "grep -e 'SKIP_HOOKS' @(git push origin feat)"],
+    ["a grep whose pattern holds a regex group", "grep -E '(HUSKY=0|x)' AGENTS.md"],
+    ["a grep whose file argument spells the flag in split quotes", "grep x 'HUSK''Y=0'"],
+  ])("denies every other program that names it: %s", (_name, command) => {
+    expect(checkBash(command, null)).toMatchObject({ deny: true, reason: expect.stringContaining(skipReason("an environment flag")) });
+  });
+
+  // Known gap, open on base too and recorded as M-17: husky's disable value with spaces or quotes
+  // around the `=`. Expected failures that turn red once the flag test sees these spellings.
+  for (const command of ["$env:HUSKY = 0; git commit -m x", "$env:HUSKY = '0'; git commit -m x"]) {
+    test.failing(`known gap M-17, denies: ${command}`, () => {
+      expect(checkBash(command, null)).toMatchObject({ deny: true });
+    });
+  }
+
+  test.each([
+    ["a bare assignment", "HUSKY=0"],
+    ["before git", "HUSKY=0 git commit -m x"],
+    ["through env", "env HUSKY=0 git commit -m x"],
+    ["through sudo", "sudo SKIP_HOOKS=1 git push"],
+    ["the pre-commit flag", "PRE_COMMIT_ALLOW_NO_VERIFY=1 pre-commit run --all-files"],
+    ["an exported flag", "export HUSKY=0; git commit -m x"],
+    ["the powershell form", "$env:HUSKY=0; git commit -m x"],
+    ["the spaced powershell form", "$env:SKIP_HOOKS = 1; git commit -m x"],
+    ["the spaced powershell form with a quoted value", "$env:PRE_COMMIT_ALLOW_NO_VERIFY = '1'; git commit -m x"],
+    ["a flag set by printf -v and exported bare", "printf -v SKIP_HOOKS 1; export SKIP_HOOKS; git push"],
+    ["a flag set by read and exported bare", "read SKIP_HOOKS <<< 1; export SKIP_HOOKS; git push"],
+    ["husky's own init file", "echo 'export HUSKY=0' >> ~/.config/husky/init.sh"],
+    ["the init file through tee", "echo 'HUSKY=0' | tee -a ~/.config/husky/init.sh"],
+    ["a shell startup file", "echo 'export SKIP_HOOKS=1' >> ~/.zshenv"],
+    ["a dotenv the shell sources", "printf HUSKY=0 > .env; set -a; . ./.env; git commit -m x"],
+    ["a flag fed through xargs to env", "echo HUSKY=0 | xargs -I{} env {} git commit -m x"],
+    ["a here-string fed through xargs to env", "cat <<< HUSKY=0 | xargs -I{} env {} git commit -m x"],
+    ["a flag exported bare", "export SKIP_HOOKS; git push"],
+    ["a search with the flag in its own environment", "HUSKY=0 grep -n x AGENTS.md"],
+    ["git grep running a pager command", "git grep -O'env HUSKY=0 git commit -m x' HUSKY"],
+    ["git grep running a long-form pager command", "git grep --open-files-in-pager='env HUSKY=0 git push' x"],
+    ["inside an inline shell program", "bash -c 'HUSKY=0 git commit -m x'"],
+    ["a quoted assignment", "'HUSKY=0' git commit -m x"],
+  ])("denies the flag where the shell sets it: %s", (_name, command) => {
+    expect(checkBash(command, null)).toMatchObject({ deny: true, reason: expect.stringContaining(skipReason("an environment flag")) });
   });
 });

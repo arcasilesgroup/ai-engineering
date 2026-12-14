@@ -1,0 +1,29 @@
+{
+  "id": "V2-15",
+  "title": "ASVS requirement IDs in the map",
+  "milestone": "V2",
+  "role": "implementer",
+  "why": "Every compliance-map row has to name the ASVS requirement ids it satisfies.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "11.2",
+      "24.2"
+    ],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      "compliance-map.json"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "every control row in compliance-map.json names the ASVS 5.0.0 requirement IDs it satisfies, and a mapping test fails on a row with none"
+  ],
+  "depends_on": [
+    "V1-03"
+  ],
+  "done_when": "every control row in compliance-map.json names the ASVS 5.0.0 requirement IDs it satisfies, and a mapping test fails on a row with none"
+}

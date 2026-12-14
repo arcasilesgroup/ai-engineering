@@ -1,0 +1,28 @@
+{
+  "id": "V2-02",
+  "title": "Architecture rules, native per stack",
+  "milestone": "V2",
+  "role": "implementer",
+  "why": "A planted layer violation has to fail stage 2 and CI.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "9.4"
+    ],
+    "files": [
+      ".ai-engineering/arch.rules.json"
+    ],
+    "commands": []
+  },
+  "outputs": {
+    "files": [],
+    "records": []
+  },
+  "acceptance": [
+    "one planted layer violation per stack fails stage 2 and CI, in 0.1 s for the architecture test"
+  ],
+  "depends_on": [
+    "V2-01"
+  ],
+  "done_when": "one planted layer violation per stack fails stage 2 and CI, in 0.1 s for the architecture test"
+}

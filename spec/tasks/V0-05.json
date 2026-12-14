@@ -1,0 +1,30 @@
+{
+  "id": "V0-05",
+  "title": "Carry the release binary in the npm package",
+  "milestone": "V0",
+  "role": "implementer",
+  "why": "The npm package ships source, so the hot path is a script rather than the release binary the latency budget was measured on.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "7.3"
+    ],
+    "files": [
+      "scripts/build.ts",
+      ".github/workflows/release.yml"
+    ],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      "bin/",
+      "package.json"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "ai-eng chain PreToolUse from the installed package has a p95 under 15 ms over 200 calls, and the bench gate fails on a planted 20 ms delay"
+  ],
+  "depends_on": [],
+  "done_when": "ai-eng chain PreToolUse from the installed package has a p95 under 15 ms over 200 calls, and the bench gate fails on a planted 20 ms delay"
+}

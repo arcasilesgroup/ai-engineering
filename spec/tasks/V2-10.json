@@ -1,0 +1,29 @@
+{
+  "id": "V2-10",
+  "title": "Windows as a first-class platform",
+  "milestone": "V2",
+  "role": "implementer",
+  "why": "A red Windows leg has to block the merge.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "5.4"
+    ],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      ".github/workflows/platforms.yml"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "windows-latest runs the install, every planted-defect fixture and P1 to P24, and a red Windows leg blocks the merge"
+  ],
+  "depends_on": [
+    "V1-07",
+    "V2-04"
+  ],
+  "done_when": "windows-latest runs the install, every planted-defect fixture and P1 to P24, and a red Windows leg blocks the merge"
+}
