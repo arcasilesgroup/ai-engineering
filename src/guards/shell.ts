@@ -82,7 +82,7 @@ function heredocAt(source: string, at: number): { length: number; delimiter: str
     const char = source[index]!;
     if (char === "`" || (char === "$" && /['"({]/.test(source[index + 1] ?? ""))) return null;
     if (char === "\\") {
-      if (index + 1 >= source.length) return null;
+      if (index + 1 >= source.length || continuationAt(source, index) > 0) return null;
       delimiter += source[index + 1];
       isLiteral = true;
       index += 2;
@@ -165,7 +165,7 @@ export function shellSegments(command: string): ShellSegment[] | null {
 
 /** One pass of the grammar: the segments, and the whole command with only the operators
  *  the shell reads respelled (null when the quoting cannot be read). */
-function readShell(command: string): { segments: ShellSegment[] | null; normalized: string | null } {
+function readShell(source: string): { segments: ShellSegment[] | null; normalized: string | null } {
   const segments: ShellSegment[] = [];
   let normalized = "";
   let copiedUpTo = 0;
@@ -288,19 +288,16 @@ function readShell(command: string): { segments: ShellSegment[] | null; normaliz
     const isSingleCommand = segments.length - frame.innerStart === 1;
     substitutions = [...frame.parentSubstitutions, isSingleCommand ? segments[frame.innerStart]!.text.trim() : ""];
   };
-  // Read with every line continuation joined, except inside a comment: a comment ends at
-  // its newline even after a backslash, so `true #\` runs the next line, as in bash.
-  const { joined: source, continuedAt } = joinContinuations(command);
-  // Set when a comment ends on a continuation: the next character read is its newline.
-  let isCommentLineEnd = false;
+  // Where the last redirection operator ends: a `#` there opens a comment where bash needs a
+  // file name, a syntax error, and PowerShell's `<# … #>` block comment looks exactly like it.
+  let redirectEnd = -1;
   // Whether the next character begins a word: only there does `#` open a comment, so the
   // `#` of `a\ #` (an escaped space, still inside the word) is a character, as in bash.
   let isWordStart = true;
   // Grammar stands where a command starts, never as an argument: in `echo if` the `if` is data.
   const isCommandStart = (): boolean => isCoprocPrefix(current) || isGrammarPrefix(shellWords(current));
   for (let index = 0; index < source.length; index++) {
-    const char = isCommentLineEnd ? "\n" : source[index]!;
-    isCommentLineEnd = false;
+    const char = source[index]!;
     const next = source[index + 1];
     const wasWordStart = isWordStart;
     isWordStart = false;
@@ -308,8 +305,10 @@ function readShell(command: string): { segments: ShellSegment[] | null; normaliz
       if (char === "'") quote = null;
       current += char;
     } else if (char === "\\") {
-      current += char + (next ?? "");
-      index++;
+      const continuation = continuationAt(source, index);
+      if (continuation > 0) isWordStart = wasWordStart;
+      else current += char + (next ?? "");
+      index += (continuation || 2) - 1;
     } else if (char === "$" && ((next === "'" && quote === null) || next === "{")) {
       const end = quotedSpanEnd(source, index);
       if (end >= source.length) return UNREADABLE;
@@ -338,14 +337,10 @@ function readShell(command: string): { segments: ShellSegment[] | null; normaliz
       isProcessSubstitution = true;
       isWordStart = true;
       index++;
+    } else if (char === "#" && index === redirectEnd) {
+      return UNREADABLE;
     } else if (char === "#" && wasWordStart) {
-      while (index + 1 < source.length && source[index + 1] !== "\n" && !continuedAt.has(index + 1)) index++;
-      if (continuedAt.has(index + 1)) {
-        normalized += source.slice(copiedUpTo, index + 1) + "\n";
-        copiedUpTo = index + 1;
-        isCommentLineEnd = true;
-        index--;
-      }
+      while (index + 1 < source.length && source[index + 1] !== "\n") index++;
     } else if (char === "<" && next === "<" && source[index + 2] === "<") {
       // A here-string is one word of data, not a heredoc.
       current += "<<<";
@@ -358,7 +353,7 @@ function readShell(command: string): { segments: ShellSegment[] | null; normaliz
       current += source.slice(index, index + heredoc.length);
       isWordStart = true;
       index += heredoc.length - 1;
-    } else if (char !== "\n" && redirectAt(source, index) !== null) {
+    } else if (redirectAt(source, index) !== null) {
       const operator = redirectAt(source, index)!;
       // `2>&1` copies a descriptor. Respelled ` > 1` it would read as a write to a file named
       // 1, so the descriptor is spelled as the file it is: /dev/fd/1. A redirect right after
@@ -370,6 +365,7 @@ function readShell(command: string): { segments: ShellSegment[] | null; normaliz
       // Read whole, so the `|` of `>|` or the `&` of `>&` never cuts the command.
       current += operator;
       isWordStart = true;
+      redirectEnd = index + operator.length;
       index += operator.length - 1;
     } else if (char === "\n" && pending.length > 0) {
       cut(isAfterPipe);
@@ -378,9 +374,10 @@ function readShell(command: string): { segments: ShellSegment[] | null; normaliz
         const bodyStart = index + 1;
         let lineStart = bodyStart;
         let bodyEnd = source.length;
+        const bodyText = (text: string): string => (heredoc.isLiteral ? text : withoutContinuations(text));
         for (;;) {
-          const lineEnd = source.indexOf("\n", lineStart);
-          const line = source.slice(lineStart, lineEnd < 0 ? source.length : lineEnd);
+          const lineEnd = heredoc.isLiteral ? source.indexOf("\n", lineStart) : lineEndAt(source, lineStart);
+          const line = bodyText(source.slice(lineStart, lineEnd < 0 ? source.length : lineEnd));
           if ((heredoc.stripsTabs ? line.replace(/^\t+/, "") : line) === heredoc.delimiter) {
             bodyEnd = lineStart;
             index = (lineEnd < 0 ? source.length : lineEnd) - 1;
@@ -392,7 +389,7 @@ function readShell(command: string): { segments: ShellSegment[] | null; normaliz
           }
           lineStart = lineEnd + 1;
         }
-        const body = source.slice(bodyStart, bodyEnd);
+        const body = bodyText(source.slice(bodyStart, bodyEnd));
         heredoc.owner.push({ body, isLiteral: heredoc.isLiteral });
         if (!heredoc.isLiteral && /\$\(|`/.test(body)) {
           const expanded = shellSegments(body.replace(/['"]/g, " "));
@@ -410,7 +407,7 @@ function readShell(command: string): { segments: ShellSegment[] | null; normaliz
           nextScope += maxInner;
         }
       }
-    } else if (char !== "\n" && wasWordStart && isCommandStart() && compoundTokenAt(source, index) !== null) {
+    } else if (wasWordStart && isCommandStart() && compoundTokenAt(source, index) !== null) {
       const token = compoundTokenAt(source, index)!;
       const closer = COMPOUND_CLOSERS[token];
       if (BODY_WORDS.has(token)) {
@@ -456,6 +453,7 @@ function readShell(command: string): { segments: ShellSegment[] | null; normaliz
     } else {
       current += char;
       isWordStart = /\s/.test(char);
+      if (char === "<") redirectEnd = index + 1;
     }
   }
   resolveCompounds(false);
@@ -476,17 +474,26 @@ function readShell(command: string): { segments: ShellSegment[] | null; normaliz
 }
 const UNREADABLE = { segments: null, normalized: null };
 
-/** `command` with each line continuation (a backslash and a newline) removed, as the shell
- *  joins the lines it reads, and the indexes of `joined` where one was removed. */
-function joinContinuations(command: string): { joined: string; continuedAt: Set<number> } {
-  const continuedAt = new Set<number>();
-  let removed = 0;
-  const joined = command.replace(/\\\r?\n/g, (continuation: string, at: number) => {
-    continuedAt.add(at - removed);
-    removed += continuation.length;
-    return "";
-  });
-  return { joined, continuedAt };
+/** The length of the line continuation (a backslash and a newline) at `at`, or 0 when none starts there. */
+function continuationAt(text: string, at: number): number {
+  if (text[at] !== "\\") return 0;
+  if (text[at + 1] === "\n") return 2;
+  return text[at + 1] === "\r" && text[at + 2] === "\n" ? 3 : 0;
+}
+
+/** `text` with each line continuation removed. An escaped backslash (`\\`) is read as a
+ *  pair, so a newline after it still ends the line, as in bash. */
+function withoutContinuations(text: string): string {
+  return text.replace(/\\(\\|\r?\n)/g, (pair: string, escaped: string) => (escaped === "\\" ? pair : ""));
+}
+
+/** Where the line starting at `from` ends: its first newline no line continuation joins, or -1. */
+function lineEndAt(text: string, from: number): number {
+  for (let at = from; at < text.length; at++) {
+    if (text[at] === "\\") at += Math.max(continuationAt(text, at), 2) - 1;
+    else if (text[at] === "\n") return at;
+  }
+  return -1;
 }
 
 /** Words the shell reads as grammar where a command name would stand: `{ git …; }`,
@@ -925,7 +932,7 @@ export function fileRedirectTargets(words: readonly ShellWord[]): ShellWord[] {
 /** The command with quoting and escapes removed, for pattern checks that must not be
  *  defeated by `--no-ver''ify` or `\-\-no-verify`. */
 export function unquoteShell(command: string): string {
-  return shellWords(command.replace(/\\\r?\n/g, "")).map((word) => word.value).join(" ");
+  return shellWords(withoutContinuations(command)).map((word) => word.value).join(" ");
 }
 
 /** What `$(echo …)` or `$(printf …)` with literal words prints, or null when that cannot be

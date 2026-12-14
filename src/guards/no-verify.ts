@@ -123,22 +123,24 @@ function isPlainGrepSearch(segment: ShellSegment, words: readonly string[]): boo
   // A redirect target is a word argumentWords drops: a flag there is fed or written, not searched.
   if (argumentValues.length !== words.length) return false;
   if (argumentValues[0] !== "grep") return false;
-  const patterns = grepPatterns(argumentValues.slice(1));
+  const grepArguments = argumentValues.slice(1);
+  const patterns = grepPatterns(grepArguments);
   if (patterns === null) return false;
-  const otherWords = argumentValues.filter((word) => !patterns.includes(word));
-  return patterns.some((pattern) => HOOK_FLAG.test(pattern)) && !HOOK_FLAG.test(otherWords.join(" "));
+  const otherWords = grepArguments.filter((_word, position) => !patterns.some((pattern) => pattern.position === position));
+  return patterns.some((pattern) => HOOK_FLAG.test(pattern.text)) && !HOOK_FLAG.test(otherWords.join(" "));
 }
 
-/** The search patterns of grep's arguments: every `-e` value, or else the first operand. Null
- *  when an option is anything but a read option, so the line is not a plain search. */
-function grepPatterns(args: readonly string[]): string[] | null {
-  const patterns: string[] = [];
-  const operands: string[] = [];
+/** grep's search patterns and the argument each stands in: every `-e` value, or else the first
+ *  operand. A pattern is that argument, not its text: the same text in another word is an
+ *  argument. Null when an option is anything but a read option, so the line is not a plain search. */
+function grepPatterns(args: readonly string[]): Array<{ position: number; text: string }> | null {
+  const patterns: Array<{ position: number; text: string }> = [];
+  const operands: Array<{ position: number; text: string }> = [];
   let isOptionsEnded = false;
   for (let index = 0; index < args.length; index++) {
     const arg = args[index]!;
     if (isOptionsEnded || !arg.startsWith("-") || arg === "-") {
-      operands.push(arg);
+      operands.push({ position: index, text: arg });
       continue;
     }
     if (arg === "--") {
@@ -150,7 +152,8 @@ function grepPatterns(args: readonly string[]): string[] | null {
       if (GREP_READ_LETTERS.has(letter)) continue;
       const rest = arg.slice(at + 1);
       if (letter === "e") {
-        patterns.push(rest === "" ? (args[++index] ?? "") : rest);
+        if (rest === "") index++;
+        patterns.push({ position: index, text: rest === "" ? (args[index] ?? "") : rest });
         break;
       }
       if (!GREP_CONTEXT_LETTERS.has(letter)) return null;

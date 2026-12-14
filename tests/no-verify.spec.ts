@@ -285,6 +285,9 @@ describe("checkBash", () => {
     ["--no-verify after a CRLF continuation", "true #\\\r\ngit commit --no-verify -m x", "--no-verify"],
     ["--no-verify after a comment ending in `>`", "true # >\\\ngit commit --no-verify -m x", "--no-verify"],
     ["husky's flag after a comment ending in `>`", "true # >\\\nHUSKY=0 git commit -m x", "an environment flag"],
+    ["a flag after a grep ending in an escaped backslash", "grep HUSKY=0 f \\\\\nHUSKY=0 git commit", "an environment flag"],
+    ["a push after a grep ending in an escaped backslash", "grep HUSKY=0 f \\\\\nHUSKY=0 git push origin feat", "an environment flag"],
+    ["--no-verify after a heredoc whose closing line is continued", "cat <<EOF\nx\nE\\\nOF\ngit commit --no-verify -m x\nEOF", "--no-verify"],
     ["a continued line outside a comment", "git commit -m x \\\n--no-verify", "--no-verify"],
   ])("judges the line a backslash continues or a comment ends: %s", (_name, command, label) => {
     expect(checkBash(command, null)).toMatchObject({ deny: true, reason: expect.stringContaining(skipReason(label)) });
@@ -371,6 +374,16 @@ describe("runNoVerify", () => {
     ["PowerShell", { command: "git commit --no-verify" }],
   ])("routes %s to checkBash", (tool, input) => {
     expect(runNoVerify(payload(tool, input), null)).toMatchObject({ deny: true });
+  });
+
+  // PowerShell runs whatever follows the `#>` of a `<# … #>` block comment; bash rejects `<#`
+  // as a syntax error, so the line is judged by its raw text, not as a comment.
+  test.each([
+    ["a flag after a block comment", "<# n #> $env:HUSKY=0; git commit -m x", "an environment flag"],
+    ["a flag after a command and a block comment", "git status <# n #>; $env:HUSKY=0; git commit -m x", "an environment flag"],
+    ["--no-verify after a block comment", "<# n #> git commit --no-verify -m x", "--no-verify"],
+  ])("PowerShell: denies %s", (_name, command, label) => {
+    expect(runNoVerify(payload("PowerShell", { command }), null)).toMatchObject({ deny: true, reason: expect.stringContaining(skipReason(label)) });
   });
 
   test.each([
