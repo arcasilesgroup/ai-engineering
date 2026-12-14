@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   budgetVerdict,
+  CHAIN_OVER_BARE_BUDGET_MS,
   CPU_BUDGET_MS,
   INSTALLED_CPU_BUDGET_MS,
   mean,
@@ -33,7 +34,10 @@ function runBench(args: string[]) {
  *  building a 90 MB executable: it answers `chain <event>` with `exitCode`. With `delayMs` it
  *  burns that much CPU on the `chain` path first — the planted regression the gate has to
  *  catch. A busy loop, not a sleep: the gate reads the child's CPU, and a sleep spends none. */
-function standInBinary(prefix: string, { delayMs = 0, exitCode = 0 }: { delayMs?: number; exitCode?: number } = {}): string {
+function standInBinary(
+  prefix: string,
+  { delayMs = 0, bareDelayMs = 0, exitCode = 0 }: { delayMs?: number; bareDelayMs?: number; exitCode?: number } = {},
+): string {
   const directory = mkdtempSync(join(tmpdir(), prefix));
   staging.push(directory);
   const path = join(directory, "ai-eng");
@@ -42,7 +46,8 @@ function standInBinary(prefix: string, { delayMs = 0, exitCode = 0 }: { delayMs?
     [
       "#!/usr/bin/env perl",
       "use Time::HiRes qw(time);",
-      `if (($ARGV[0] // "") eq "chain") { my $until = time + ${delayMs / 1000}; 1 while time < $until; }`,
+      `my $total = ${bareDelayMs / 1000} + (($ARGV[0] // "") eq "chain" ? ${delayMs / 1000} : 0);`,
+      "if ($total > 0) { my $until = time + $total; 1 while time < $until; }",
       `exit ${exitCode};`,
       "",
     ].join("\n"),
@@ -106,35 +111,60 @@ describe("the in-process gate", () => {
 });
 
 describe.skipIf(IS_WINDOWS)("the installed hook line's gate", () => {
-  const budget = `budget ${INSTALLED_CPU_BUDGET_MS.toFixed(1)} ms`;
+  const installedBudget = `budget ${INSTALLED_CPU_BUDGET_MS.toFixed(1)} ms`;
+  const overheadBudget = `budget ${CHAIN_OVER_BARE_BUDGET_MS.toFixed(1)} ms`;
 
-  test("charges each run's own CPU, process start included, against the 15 ms ceiling", () => {
+  test("charges each run's own CPU against the 35 ms installed ceiling and 12 ms chain-over-bare-start gate", () => {
     const result = runBench(["--binary", standInBinary("ai-eng-bench-fast-")]);
     expect(result.stderr).toBe("");
     expect(result.status).toBe(0);
-    expect(result.stdout).toMatch(new RegExp(`^installed hook CPU p95 \\d+\\.\\d\\d ms \\(${budget}\\): within`));
+    expect(result.stdout).toMatch(new RegExp(`^installed hook CPU p95 \\d+\\.\\d\\d ms \\(${installedBudget}\\): within`));
+    expect(result.stdout).toMatch(new RegExp(`bare start CPU p95 \\d+\\.\\d\\d ms · chain over bare start \\d+\\.\\d\\d ms \\(${overheadBudget}\\): within`));
     expect(result.stdout).toContain("wall p95");
     expect(result.stdout).toContain(`${SAMPLE_COUNT} runs of`);
     expect(result.stdout).toContain("The assertion reads CPU time");
   }, 60_000);
 
-  test("fails when the chain itself burns 20 ms more", () => {
-    const result = runBench(["--binary", standInBinary("ai-eng-bench-slow-", { delayMs: 20 })]);
-    expect(result.status).toBe(1);
-    expect(result.stdout).toContain(`(${budget}): OVER`);
+  test("fails both default and --overhead-only when the chain itself burns 20 ms more", () => {
+    const slow = standInBinary("ai-eng-bench-slow-", { delayMs: 20 });
+    for (const args of [["--binary", slow], ["--binary", slow, "--overhead-only"]]) {
+      const result = runBench(args);
+      expect(result.status).toBe(1);
+      expect(result.stdout).toContain(`(${overheadBudget}): OVER`);
+    }
   }, 60_000);
+
+  test("a slow bare start fails the full installed-path gate while --overhead-only stays green and prints the breakdown", () => {
+    const slowStart = standInBinary("ai-eng-bench-slow-start-", { bareDelayMs: 38 });
+    const full = runBench(["--binary", slowStart]);
+    expect(full.status).toBe(1);
+    expect(full.stdout).toContain(`(${installedBudget}): OVER`);
+    expect(full.stdout).toContain(`(${overheadBudget}): within`);
+
+    const overheadOnly = runBench(["--binary", slowStart, "--overhead-only"]);
+    expect(overheadOnly.status).toBe(0);
+    expect(overheadOnly.stdout).toContain(`(${installedBudget}): OVER`);
+    expect(overheadOnly.stdout).toContain(`(${overheadBudget}): within`);
+  }, 120_000);
 
   test("fails when the command never ran the chain, however cheap that was", () => {
     // A binary that dies at startup costs less than one that works: its speed is no pass.
-    const result = runBench(["--binary", standInBinary("ai-eng-bench-broken-", { exitCode: 1 })]);
-    expect(result.status).toBe(1);
-    expect(result.stdout).toContain(`(${budget}): within`);
-    expect(result.stderr).toContain("chain PreToolUse exited 1");
+    const broken = standInBinary("ai-eng-bench-broken-", { exitCode: 1 });
+    for (const args of [["--binary", broken], ["--binary", broken, "--overhead-only"]]) {
+      const result = runBench(args);
+      expect(result.status).toBe(1);
+      expect(result.stdout).toContain(`(${installedBudget}): within`);
+      expect(result.stderr).toContain("exited 1");
+    }
   }, 60_000);
 
-  test("the plant is refused beside --binary, where it could not reach the child", () => {
+  test("the plant is refused beside --binary, and --overhead-only requires --binary", () => {
     const result = runBench(["--binary", standInBinary("ai-eng-bench-plant-"), "--plant-delay-ms", "20"]);
     expect(result.status).toBe(2);
     expect(result.stderr).toContain("--plant-delay-ms measures the in-process shape only");
+
+    const orphanOverhead = runBench(["--overhead-only"]);
+    expect(orphanOverhead.status).toBe(2);
+    expect(orphanOverhead.stderr).toContain("--overhead-only requires --binary");
   }, 60_000);
 });

@@ -17,7 +17,7 @@ import {
   type ReceiptSummary,
 } from "../receipts.ts";
 import { EXIT_STATUS_DEFAULT, PACKAGED_BINARY_CALL, isOurs, parseLock, portableHookText } from "../install.ts";
-import { SURFACES, machineCarrier, repoCarrier, carrierDefinition, carrierFiles, carrierPath, hookLauncher, isOnPath, surfaceEnforcement, surfaceStanding, type Surface } from "../surfaces/adapters.ts";
+import { SURFACES, machineCarrier, repoCarrier, carrierDefinition, carrierFiles, carrierPath, hookLauncher, isOnPath, packagedBinaryStamp, surfaceEnforcement, surfaceStanding, type Surface } from "../surfaces/adapters.ts";
 import { machineStateUnavailable, readMachineState } from "../surfaces/machine-state.ts";
 import { declaredStorageState, hasWebFloorConfig, refuseText, webFloorStanding } from "./init-shared.ts";
 import { FLOOR_HOOKS } from "../floor/hooks.ts";
@@ -592,12 +592,27 @@ function checkSurfaces(root: string | null, surfaces: string[], isVerbose: boole
           status = status === "fail" ? "fail" : "warn";
           parts.push(`machine carrier ~/${machine.path} calls ${launcher}, which is not on PATH; this PATH runs ${current} → ai-eng update`);
         }
-        // The packaged binary goes with its package: uninstalled, every hook line naming it
-        // errors while the file still looks like ours.
+        // The packaged binary goes with its package: uninstalled, superseded by a newer
+        // install, or pinned to a different package copy, every hook line naming it drifts
+        // or errors while the file still looks like ours.
         for (const binary of new Set([...text.matchAll(PACKAGED_BINARY_CALL)].map((match) => match[1]!))) {
-          if (existsSync(binary)) continue;
-          status = status === "fail" ? "fail" : "warn";
-          parts.push(`machine carrier ~/${machine.path} calls ${binary}, which no longer exists → ai-eng update`);
+          if (!existsSync(binary)) {
+            status = status === "fail" ? "fail" : "warn";
+            parts.push(`machine carrier ~/${machine.path} calls ${binary}, which no longer exists → ai-eng update`);
+            continue;
+          }
+          const stamp = packagedBinaryStamp(binary);
+          if (stamp !== VERSION) {
+            status = status === "fail" ? "fail" : "warn";
+            parts.push(
+              `machine carrier ~/${machine.path} calls ${binary}, stamped ${stamp ?? "none"} instead of ${VERSION} → ai-eng update`,
+            );
+            continue;
+          }
+          if (current.startsWith("'") && current !== `'${binary}'`) {
+            status = status === "fail" ? "fail" : "warn";
+            parts.push(`machine carrier ~/${machine.path} calls ${binary}, not this install's ${current} → ai-eng update`);
+          }
         }
       }
     }

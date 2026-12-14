@@ -26,9 +26,9 @@
 // in an installed package is bytes from another build, another version, or a stray
 // compile — the incident above, staged. prebuilt/ is held to the same rule and one
 // more: the file must be named this host's target, so a binary compiled for another
-// kernel is skipped instead of executed. A binary this CPU cannot execute (the packed
-// x64 build needs AVX2) dies of SIGILL before it reads anything, and the source runs
-// in its place: slower, never wrong.
+// kernel is skipped instead of executed. A packaged binary this host cannot start or
+// execute (for instance noexec or SIGILL on a CPU without AVX2) never reads anything,
+// and the source runs in its place: slower, never wrong.
 //
 // Still plain Node-compatible JS on purpose: `node bin/ai-eng.js` (or a shim
 // that picks node) must keep working by handing the source to the bun on
@@ -77,12 +77,14 @@ export function hostTarget() {
   return resolveTarget(process.platform, process.arch, musl);
 }
 
-/** Spawn one candidate binary and exit with its status. Returns only when this CPU
- *  cannot execute it (SIGILL): it died before reading stdin, so the source can still
- *  answer the same call. */
-function runBinary(bin) {
+/** Spawn one candidate binary and exit with its status. Returns when this CPU cannot
+ *  execute it (SIGILL), or on a spawn error when `fallbackOnError` is set for the
+ *  packaged binary: in either case the binary never ran or read stdin, so the source
+ *  can still answer the same call. */
+function runBinary(bin, fallbackOnError = false) {
   const run = spawnSync(bin, process.argv.slice(2), { stdio: "inherit" });
   if (run.error) {
+    if (fallbackOnError) return;
     process.stderr.write(`ai-eng: ${bin} could not be executed: ${run.error.message}\n`);
     process.exit(1);
   }
@@ -185,7 +187,7 @@ async function main() {
   // the tarball has no dist/, so anything there came from a build this package cannot
   // vouch for (see the header).
   const packaged = packagedBinary(root, target);
-  if (packaged) runBinary(packaged);
+  if (packaged) runBinary(packaged, true);
   if (process.versions.bun) {
     await import(join(root, "src", "cli.ts"));
     return;

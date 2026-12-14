@@ -301,6 +301,20 @@ describe.skipIf(IS_WINDOWS)("published install", () => {
       stderr: "",
     });
   });
+
+  test("a packaged binary this host cannot spawn (EACCES) hands the call to the source", () => {
+    const staged = stageLauncher("ai-eng-launcher-prebuilt-eacces-");
+    addRealSource(staged);
+    plantBinary(staged, `ai-eng-${TARGET}`, "from-nonexec-prebuilt", { directory: "prebuilt" });
+    const binary = join(staged.packageRoot, "prebuilt", `ai-eng-${TARGET}`);
+    chmodSync(binary, 0o644);
+
+    expect(run(NODE, [staged.launcher, "--version"], bunOnlyPath(staged))).toEqual({
+      status: 0,
+      stdout: `ai-eng ${VERSION}\n`,
+      stderr: "",
+    });
+  });
 });
 
 describe.skipIf(IS_WINDOWS)("dev checkout", () => {
@@ -402,6 +416,19 @@ describe.skipIf(IS_WINDOWS)("dev checkout", () => {
       stderr: NO_BUN_ERROR,
     });
   });
+
+  test("a dev dist binary that cannot be spawned reports the error instead of falling back", () => {
+    const staged = stageLauncher("ai-eng-launcher-dev-eacces-");
+    markDevCheckout(staged);
+    addRealSource(staged);
+    plantBinary(staged, "ai-eng", "from-nonexec-dist");
+    chmodSync(join(staged.packageRoot, "dist", "ai-eng"), 0o644);
+
+    const result = run(NODE, [staged.launcher, "--version"], bunOnlyPath(staged));
+    expect(result.status).toBe(1);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toContain("could not be executed");
+  });
 });
 
 // The shebang path: the launcher itself runs under bun, so in a published
@@ -460,6 +487,18 @@ describe.skipIf(IS_WINDOWS)("under bun", () => {
     expect(run(process.execPath, [staged.launcher, "--version"], fakeBin)).toEqual({
       status: 0,
       stdout: "from-prebuilt --version\n",
+      stderr: "",
+    });
+  });
+
+  test("a published install whose packaged binary cannot be spawned imports the source in-process", () => {
+    const { staged, fakeBin } = stageUnderBun("ai-eng-launcher-bun-prebuilt-eacces-");
+    plantBinary(staged, `ai-eng-${TARGET}`, "from-nonexec-prebuilt", { directory: "prebuilt" });
+    chmodSync(join(staged.packageRoot, "prebuilt", `ai-eng-${TARGET}`), 0o644);
+
+    expect(run(process.execPath, [staged.launcher, "--version"], fakeBin)).toEqual({
+      status: 0,
+      stdout: "from-in-process-import --version\n",
       stderr: "",
     });
   });

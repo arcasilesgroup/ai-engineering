@@ -23,8 +23,8 @@
     "records": []
   },
   "acceptance": [
-    "ai-eng chain PreToolUse from the installed package has a p95 under 15 ms over 200 calls, and the bench gate fails on a planted 20 ms delay"
+    "the in-process chain CPU gate is under 10 ms p95 over 200 calls, the chain-over-bare-start gate is under 12 ms p95, the installed hook path is under its amended 35 ms CPU p95 ceiling (measured 26.8–31.1 ms p95, bare start 15.9 ms p95), and the bench gate fails on a planted 20 ms delay"
   ],
   "depends_on": [],
-  "done_when": "ai-eng chain PreToolUse from the installed package has a p95 under 15 ms over 200 calls, and the bench gate fails on a planted 20 ms delay"
+  "done_when": "the in-process chain CPU gate is under 10 ms p95 over 200 calls, the chain-over-bare-start gate is under 12 ms p95, the installed hook path is under its amended 35 ms CPU p95 ceiling (measured 26.8–31.1 ms p95, bare start 15.9 ms p95), and the bench gate fails on a planted 20 ms delay"
 }

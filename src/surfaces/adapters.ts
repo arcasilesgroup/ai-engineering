@@ -7,7 +7,7 @@
 
 import surfacesJson from "./surfaces.json";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, unlinkSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, unlinkSync } from "node:fs";
 import { basename, delimiter, dirname, join } from "node:path";
 import { buildStampPath } from "../../bin/ai-eng.js";
 import { machineBase } from "../env.ts";
@@ -139,17 +139,40 @@ export function isOnPath(name: string, path: string = process.env["PATH"] ?? pro
   return path.split(delimiter).filter(Boolean).some((dir) => existsSync(join(dir, name)));
 }
 
-/** The release binary the npm package ships, when this very process is it: the launcher
- *  ran `prebuilt/ai-eng-<target>` because its stamp named this version, and running proves
- *  this machine can execute it. A hook line that calls it by path skips the Bun start the
- *  launcher costs on every tool call (V0-05). Anything else — the source under Bun, a
- *  dist/ build, a release binary on PATH — answers null and the hook calls the launcher.
- *  A path the hook's shell or JSON would have to escape is passed over the same way. */
-export function packagedHookBinary(execPath: string = process.execPath): string | null {
+/** The version recorded in a packaged binary's build stamp, or null when absent or unreadable. */
+export function packagedBinaryStamp(binaryPath: string): string | null {
+  try {
+    return readFileSync(buildStampPath(binaryPath), "utf8").trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+/** The release binary the npm package ships, when this very process is it AND `ai-eng`
+ *  on PATH resolves to this same package's `bin/ai-eng.js` (never a transient `npx`/
+ *  `bunx` or project-local `node_modules/.bin` copy). A hook line that calls it by path
+ *  skips the Bun start the launcher costs on every tool call (V0-05). Anything else —
+ *  the source under Bun, a dist/ build, a transient cache copy, a shadowed package —
+ *  answers null and the hook calls the launcher. A path the hook's shell or JSON would
+ *  have to escape is passed over the same way. */
+export function packagedHookBinary(
+  execPath: string = process.execPath,
+  path: string = process.env["PATH"] ?? process.env["Path"] ?? "",
+): string | null {
   if (basename(dirname(execPath)) !== "prebuilt" || !/^ai-eng-[a-z0-9-]+$/.test(basename(execPath))) return null;
   if (/['"\\]/.test(execPath)) return null;
+  if (packagedBinaryStamp(execPath) !== VERSION) return null;
   try {
-    return readFileSync(buildStampPath(execPath), "utf8").trim() === VERSION ? execPath : null;
+    const launcher = realpathSync(join(dirname(dirname(execPath)), "bin", "ai-eng.js"));
+    const onPath = path
+      .split(delimiter)
+      .filter(Boolean)
+      .map((dir) => join(dir, "ai-eng"))
+      .find((candidate) => existsSync(candidate));
+    if (onPath === undefined) return null;
+    const binDir = dirname(onPath);
+    if (basename(binDir) === ".bin" && basename(dirname(binDir)) === "node_modules") return null;
+    return realpathSync(onPath) === launcher ? execPath : null;
   } catch {
     return null;
   }
@@ -170,7 +193,7 @@ export function hookLauncher(
   execPath: string = process.execPath,
 ): string {
   if (platform !== "win32") {
-    const binary = packagedHookBinary(execPath);
+    const binary = packagedHookBinary(execPath, path);
     return binary === null ? "ai-eng" : `'${binary}'`;
   }
   for (const dir of path.split(";").filter(Boolean)) {

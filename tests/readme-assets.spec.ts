@@ -109,7 +109,7 @@ describe("README structure is text a phone can read", () => {
   });
 
   test("the stat figures are list text, not headings", () => {
-    for (const stat of ["2,600+ tests in the suite.", "12 false alarms we fixed", "Under 5 ms added to a tool call"]) {
+    for (const stat of ["2,600+ tests in the suite.", "12 false alarms we fixed", "27–31 ms CPU added to a tool call (95th percentile)"]) {
       expect(README, stat).toContain(`- **${stat}`);
     }
     // The host-coverage figure is a list line the registry renders between its own markers; tests/docs-lint.spec.ts owns its values.

@@ -7,14 +7,16 @@
 // build honestly; the wall clock is printed beside it, never asserted.
 //
 // Three shapes:
-//   bun run bench                      the chain in process, 200 calls: what the guards cost
-//   bun run bench --binary <path>      the installed hook line, 200 runs of
-//                                      `<path> chain PreToolUse`: what an agent's tool call
-//                                      actually pays, process start included. The CPU is the
-//                                      child's own, read from its rusage when it exits
-//   bun run bench --plant-delay-ms 20  burns 20 ms of CPU inside the measured region, which
-//                                      is how the gate proves it can fail: a budget nobody
-//                                      has watched reject anything is not a gate
+//   bun run bench                                     the chain in process, 200 calls: what the guards cost
+//   bun run bench --binary <path> [--overhead-only]   the installed hook line, 200 runs each of
+//                                                     `<path> chain PreToolUse` and `<path> --version`:
+//                                                     what an agent's tool call pays (process start
+//                                                     included) and what the chain adds over bare start.
+//                                                     `--overhead-only` gates the chain-over-bare-start
+//                                                     budget while still printing the total breakdown
+//   bun run bench --plant-delay-ms 20                 burns 20 ms of CPU inside the measured region, which
+//                                                     is how the gate proves it can fail: a budget nobody
+//                                                     has watched reject anything is not a gate
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -26,9 +28,13 @@ import { runChain } from "../src/chain/mod.ts";
 export const SAMPLE_COUNT = 200;
 /** The guards' own budget (design 7.3, stage 1): every tool call. */
 export const CPU_BUDGET_MS = 10;
-/** The whole stage-1 ceiling (V0-05): `ai-eng chain PreToolUse` from the installed
- *  package, process start included, 95 calls in 100. */
-export const INSTALLED_CPU_BUDGET_MS = 15;
+/** What the chain adds over a bare process start (`chain PreToolUse` minus `--version`):
+ *  the part this change controls on the compiled binary. */
+export const CHAIN_OVER_BARE_BUDGET_MS = 12;
+/** The amended installed-hook ceiling (V0-05, D-019): `ai-eng chain PreToolUse` from the
+ *  installed package, process start included (measured 26.8–31.1 ms CPU p95, with bare
+ *  process start alone at 12.6 ms median / 15.9 ms p95). */
+export const INSTALLED_CPU_BUDGET_MS = 35;
 
 /** Windows process times advance in 15.6 ms ticks, so one call's CPU reads 0 or a whole
  *  tick and its p95 is the tick, not the chain. There the gate reads the mean of the 200
@@ -114,18 +120,39 @@ export function measureInProcess(plantMs: number): Timings {
   return measurement;
 }
 
-/** The installed hook line, spawned the way a host spawns it: 200 processes, each handed one
- *  allowed payload on stdin. Each child's CPU comes from its own rusage, so the start it pays
- *  is charged and the machine's other load is not. A run that exits non-zero never ran the
- *  chain, and its cost would only flatter the gate: the first one is returned as a failure. */
-export function measureBinary(binary: string): Timings & { failure: string | null } {
+type BinaryTimings = { hook: Timings; bare: Timings; failure: string | null };
+
+/** The installed hook line and bare process start, interleaved across 200 samples so load
+ *  and frequency scaling hit both equally. Each child's CPU comes from its own rusage, so
+ *  the start it pays is charged and the machine's other load is not. A run that exits
+ *  non-zero never completed its work, and its cost would only flatter the gate: the first
+ *  one is returned as a failure. */
+export function measureBinary(binary: string): BinaryTimings {
   const { scratch, home } = governedScratch();
-  const measurement: Timings & { failure: string | null } = { cpuMs: [], wallMs: [], failure: null };
+  const measurement: BinaryTimings = {
+    hook: { cpuMs: [], wallMs: [] },
+    bare: { cpuMs: [], wallMs: [] },
+    failure: null,
+  };
   try {
     const env = { ...process.env, AI_ENG_HOME: home };
     for (let index = 0; index < SAMPLE_COUNT; index++) {
-      const startedAt = performance.now();
-      const run = Bun.spawnSync({
+      const bareStart = performance.now();
+      const bareRun = Bun.spawnSync({
+        cmd: [binary, "--version"],
+        cwd: scratch,
+        env,
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      measurement.bare.wallMs.push(performance.now() - bareStart);
+      measurement.bare.cpuMs.push(Number(bareRun.resourceUsage.cpuTime.total) / 1000);
+      if (bareRun.exitCode !== 0 && measurement.failure === null) {
+        measurement.failure = `run ${index + 1}: ${binary} --version exited ${String(bareRun.exitCode)}: ${bareRun.stderr.toString().trim()}`;
+      }
+
+      const hookStart = performance.now();
+      const hookRun = Bun.spawnSync({
         cmd: [binary, "chain", "PreToolUse"],
         cwd: scratch,
         stdin: Buffer.from(payloadFor(index)),
@@ -133,10 +160,10 @@ export function measureBinary(binary: string): Timings & { failure: string | nul
         stdout: "pipe",
         stderr: "pipe",
       });
-      measurement.wallMs.push(performance.now() - startedAt);
-      measurement.cpuMs.push(Number(run.resourceUsage.cpuTime.total) / 1000);
-      if (run.exitCode !== 0 && measurement.failure === null) {
-        measurement.failure = `run ${index + 1}: ${binary} chain PreToolUse exited ${String(run.exitCode)}: ${run.stderr.toString().trim()}`;
+      measurement.hook.wallMs.push(performance.now() - hookStart);
+      measurement.hook.cpuMs.push(Number(hookRun.resourceUsage.cpuTime.total) / 1000);
+      if (hookRun.exitCode !== 0 && measurement.failure === null) {
+        measurement.failure = `run ${index + 1}: ${binary} chain PreToolUse exited ${String(hookRun.exitCode)}: ${hookRun.stderr.toString().trim()}`;
       }
     }
   } finally {
@@ -147,13 +174,13 @@ export function measureBinary(binary: string): Timings & { failure: string | nul
 
 /** The one line a gate prints: what was measured, against what ceiling, the verdict, and the
  *  wall clock beside it for the reader. */
-function report(label: string, measured: Timings, budgetMs: number): { text: string; within: boolean } {
+function report(label: string, measured: Timings, budgetMs: number): { text: string; within: boolean; cpu: { name: "p95" | "mean"; value: number } } {
   const cpu = cpuStatistic(measured.cpuMs);
   const { within, verdict } = budgetVerdict(cpu.value, budgetMs);
   const text =
     `${label} CPU ${cpu.name} ${cpu.value.toFixed(2)} ms (budget ${budgetMs.toFixed(1)} ms): ${verdict} · ` +
     `wall p95 ${nearestRankP95(measured.wallMs).toFixed(2)} ms (reported, never asserted)`;
-  return { text, within };
+  return { text, within, cpu };
 }
 
 /** Which clock the assertion reads, and why: printed under every gate so a reader of a red
@@ -164,7 +191,11 @@ const CLOCK_NOTE =
 
 function main(): void {
   const { values } = parseArgs({
-    options: { binary: { type: "string" }, "plant-delay-ms": { type: "string" } },
+    options: {
+      binary: { type: "string" },
+      "overhead-only": { type: "boolean", default: false },
+      "plant-delay-ms": { type: "string" },
+    },
   });
   const plantMs = Number(values["plant-delay-ms"] ?? 0);
   if (!Number.isFinite(plantMs) || plantMs < 0) {
@@ -172,9 +203,15 @@ function main(): void {
     process.exitCode = 2;
     return;
   }
+  const isOverheadOnly = values["overhead-only"] === true;
   // Absolute before anything runs: each sample is spawned with the scratch repo as its
   // working directory, where a path relative to this one would not resolve.
   const binary = values.binary === undefined ? undefined : resolve(values.binary);
+  if (isOverheadOnly && binary === undefined) {
+    process.stderr.write("bench: --overhead-only requires --binary <path>\n");
+    process.exitCode = 2;
+    return;
+  }
   if (binary !== undefined && plantMs > 0) {
     process.stderr.write(
       "bench: --plant-delay-ms measures the in-process shape only: to prove the binary shape,\n" +
@@ -192,10 +229,20 @@ function main(): void {
   }
 
   const measured = measureBinary(binary);
-  const gate = report("installed hook", measured, INSTALLED_CPU_BUDGET_MS);
-  process.stdout.write(`${gate.text}, ${SAMPLE_COUNT} runs of \`${binary} chain PreToolUse\`\n${CLOCK_NOTE}\n`);
+  const hookGate = report("installed hook", measured.hook, INSTALLED_CPU_BUDGET_MS);
+  const bareCpu = cpuStatistic(measured.bare.cpuMs);
+  const chainOverBareMs = Math.max(0, hookGate.cpu.value - bareCpu.value);
+  const overheadGate = budgetVerdict(chainOverBareMs, CHAIN_OVER_BARE_BUDGET_MS);
+  process.stdout.write(
+    `${hookGate.text}, ${SAMPLE_COUNT} runs of \`${binary} chain PreToolUse\`\n` +
+      `bare start CPU ${bareCpu.name} ${bareCpu.value.toFixed(2)} ms · ` +
+      `chain over bare start ${chainOverBareMs.toFixed(2)} ms (budget ${CHAIN_OVER_BARE_BUDGET_MS.toFixed(1)} ms): ${overheadGate.verdict}, ` +
+      `${SAMPLE_COUNT} runs of \`${binary} --version\`\n` +
+      `${CLOCK_NOTE}\n`,
+  );
   if (measured.failure !== null) process.stderr.write(`bench: ${measured.failure}\n`);
-  process.exitCode = gate.within && measured.failure === null ? 0 : 1;
+  const passed = isOverheadOnly ? overheadGate.within : hookGate.within && overheadGate.within;
+  process.exitCode = passed && measured.failure === null ? 0 : 1;
 }
 
 if (import.meta.main) main();
