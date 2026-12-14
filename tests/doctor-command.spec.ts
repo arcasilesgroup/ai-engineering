@@ -1000,7 +1000,7 @@ describe("doctor · the web floor", () => {
     const run = await doctor();
     expect(row(run, "web floor")).toContain("▲");
     expect(detail(run, "web floor")).toBe(
-      "a page by detection (next in package.json), but doctor cannot confirm the job has a page to measure: no a11y, web:floor or web-floor script, no start script to serve the app, no built page git tracks in an output folder the job measures, no index.html entry page and no reachable base URL in web-floor.config.json. Declare the script that measures the pages, or the start script that serves them",
+      "a page by detection (next in package.json), but doctor cannot confirm the job has a page to measure: no a11y, web:floor or web-floor script, no built page git tracks in an output folder the job measures, no index.html entry page, no reachable base URL in web-floor.config.json, and no start script it can serve — a start script counts only alongside a framework or a page. Declare the script that measures the pages, or the start script that serves them",
     );
 
     writeFileSync(join(root, "web-floor.config.json"), JSON.stringify({ storageState: ".auth/state.json" }));
@@ -1024,7 +1024,7 @@ describe("doctor · the web floor", () => {
 
     writeFileSync(join(root, "package.json"), JSON.stringify({ devDependencies: { astro: "5.0.0" }, scripts: { preview: "astro preview" } }));
     expect(detail(await doctor(), "web floor")).toBe(
-      "a page by detection (astro in package.json), but doctor cannot confirm the job has a page to measure: no a11y, web:floor or web-floor script, no start script to serve the app, no built page git tracks in an output folder the job measures, no index.html entry page and no reachable base URL in web-floor.config.json. Declare the script that measures the pages, or the start script that serves them",
+      "a page by detection (astro in package.json), but doctor cannot confirm the job has a page to measure: no a11y, web:floor or web-floor script, no built page git tracks in an output folder the job measures, no index.html entry page, no reachable base URL in web-floor.config.json, and no start script it can serve — a start script counts only alongside a framework or a page. Declare the script that measures the pages, or the start script that serves them",
     );
   });
 
@@ -1036,7 +1036,7 @@ describe("doctor · the web floor", () => {
       const run = await doctor();
       expect(row(run, "web floor")).toContain("▲");
       expect(detail(run, "web floor")).toBe(
-        "a page by detection (next in package.json), but doctor cannot confirm the job has a page to measure: a module config it does not run may set a base, and it sees no a11y, web:floor or web-floor script, no start script to serve the app, no built page git tracks in an output folder the job measures and no index.html entry page",
+        "a page by detection (next in package.json), but doctor cannot confirm the job has a page to measure: a module config it does not run may set a base, and there is no a11y, web:floor or web-floor script, no built page git tracks in an output folder the job measures, no index.html entry page, and no start script it can serve — a start script counts only alongside a framework or a page",
       );
       rmSync(join(root, name));
     }
@@ -1046,7 +1046,7 @@ describe("doctor · the web floor", () => {
     const alone = await doctor();
     expect(row(alone, "web floor")).toContain("▲");
     expect(detail(alone, "web floor")).toBe(
-      "a page by detection (web-floor.config.ts), but doctor cannot confirm the job has a page to measure: a module config it does not run may set a base, and it sees no a11y, web:floor or web-floor script, no start script to serve the app, no built page git tracks in an output folder the job measures and no index.html entry page",
+      "a page by detection (web-floor.config.ts), but doctor cannot confirm the job has a page to measure: a module config it does not run may set a base, and there is no a11y, web:floor or web-floor script, no built page git tracks in an output folder the job measures, no index.html entry page, and no start script it can serve — a start script counts only alongside a framework or a page",
     );
   });
 
@@ -1083,6 +1083,12 @@ describe("doctor · the web floor", () => {
     let run = await doctor();
     expect(row(run, "web floor")).toContain("\u25b2");
     expect(detail(run, "web floor")).toContain("declares a floor, but nothing here gives the job a page to open");
+
+    writeFileSync(join(root, "package.json"), JSON.stringify({ scripts: { start: "node server.js" } }));
+    run = await doctor();
+    expect(row(run, "web floor")).toContain("\u25b2");
+    expect(detail(run, "web floor")).not.toContain("start");
+    rmSync(join(root, "package.json"));
 
     writeFileSync(join(root, "package.json"), JSON.stringify({ dependencies: { next: "16.4.2" }, scripts: { "web:floor": "web-floor" } }));
     run = await doctor();

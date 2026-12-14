@@ -462,21 +462,21 @@ function checkWebFloor(root: string | null): CheckResult {
     return {
       name: "web floor",
       status: "warn",
-      detail: "web-floor.config.* declares a floor, but nothing here gives the job a page to open — it switches on by detection, so no job runs it. Add the site framework, the index.html, the built page, the a11y or start script, or the reachable base this project really has",
+      detail: "web-floor.config.* declares a floor, but nothing here gives the job a page to open — it switches on by detection, so no job runs it. Add the site framework, the index.html, the built page, the a11y script, or the reachable base this project really has",
     };
   }
   if (!canOpen && moduleConfig !== null) {
     return {
       name: "web floor",
       status: "warn",
-      detail: `a page by detection (${evidence}), but doctor cannot confirm the job has a page to measure: a module config it does not run may set a base, and it sees no a11y, web:floor or web-floor script, no start script to serve the app, no built page git tracks in an output folder the job measures and no index.html entry page`,
+      detail: `a page by detection (${evidence}), but doctor cannot confirm the job has a page to measure: a module config it does not run may set a base, and there is no a11y, web:floor or web-floor script, no built page git tracks in an output folder the job measures, no index.html entry page, and no start script it can serve — a start script counts only alongside a framework or a page`,
     };
   }
   if (!canOpen) {
     return {
       name: "web floor",
       status: "warn",
-      detail: `a page by detection (${evidence}), but doctor cannot confirm the job has a page to measure: no a11y, web:floor or web-floor script, no start script to serve the app, no built page git tracks in an output folder the job measures, no index.html entry page and no reachable base URL in web-floor.config.json. Declare the script that measures the pages, or the start script that serves them`,
+      detail: `a page by detection (${evidence}), but doctor cannot confirm the job has a page to measure: no a11y, web:floor or web-floor script, no built page git tracks in an output folder the job measures, no index.html entry page, no reachable base URL in web-floor.config.json, and no start script it can serve — a start script counts only alongside a framework or a page. Declare the script that measures the pages, or the start script that serves them`,
     };
   }
   const runs = floorScript ?? "the published engine";
