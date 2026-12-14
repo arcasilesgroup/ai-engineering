@@ -256,10 +256,10 @@ describe("a Swift repository receives the macOS job, and the Linux gate stays", 
     expect(gate).not.toContain("# ai-eng:");
   });
 
-  test("both optional jobs arrive when a project is Swift and opted into the floor", () => {
+  test("both optional jobs arrive when a project is Swift and renders a page", () => {
     const repo = initWith({
       "Package.swift": "// swift-tools-version: 6.2\n",
-      "web-floor.config.json": JSON.stringify({ base: "http://127.0.0.1:4399/", routes: ["/"] }),
+      "index.html": "<!doctype html>\n",
     });
     const gate = gateOf(repo);
     expect(Object.keys(jobsOf(gate))).toEqual(["check", "swift", "security", "a11y"]);

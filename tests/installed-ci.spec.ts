@@ -111,20 +111,30 @@ test("the GitHub gate a non-frontend project receives is the bytes ai-eng alread
   );
 });
 
-// The opt-in is decided from the project's own root, so a real init — not a second call to
-// the renderer — is the only place the root threading can be falsified.
-test("a project that opted in receives the a11y job from a real init, on either host", () => {
+// The job is decided from the project's own root, so a real init — not a second call to the
+// renderer — is the only place the root threading can be falsified.
+test("a project that renders a page receives the a11y job from a real init, on either host", () => {
   for (const [provider, file] of [
     ["github-actions", WORKFLOW],
     ["azure-pipelines", PIPELINE],
   ] as const) {
-    const dir = join(sandbox, "repos", `gate-optin-${provider}`);
+    const dir = join(sandbox, "repos", `gate-web-ui-${provider}`);
     mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, "web-floor.config.json"), JSON.stringify({ base: "http://127.0.0.1:4399/", routes: ["/"] }));
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ dependencies: { next: "16.4.2" }, scripts: { start: "next start" } }));
     const run = init("claude-code", dir, ["--ci", provider]);
     expect(run.status, run.stderr).toBe(0);
     expect(installedJobs(join(dir, file))).toContain("a11y");
   }
+});
+
+test("a plain static site receives it from an index.html alone, with no config file", () => {
+  const dir = join(sandbox, "repos", "gate-index-html");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "index.html"), "<!doctype html>\n");
+  const run = init("claude-code", dir);
+  expect(run.status, run.stderr).toBe(0);
+  expect(installedJobs(join(dir, WORKFLOW))).toContain("a11y");
+  expect(existsSync(join(dir, "web-floor.config.json"))).toBe(false);
 });
 
 test("--ci=none installs no CI file at all", () => {
