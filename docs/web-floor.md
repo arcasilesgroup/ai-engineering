@@ -18,18 +18,19 @@ bun run web-floor:test                           # the fixture suite, in real Ch
 ## The job switches on by detection, with no file to write
 
 `ai-eng init` writes the `a11y` job into a generated gate when the tree renders a page: a site
-framework in `package.json` (`next`, `nuxt`, `astro`, `gatsby`, `@sveltejs/kit`, `vitepress`
-and the rest), an `index.html` at a web root, a built `.html` page git tracks in `dist`,
-`build`, `out`, `public`, `_site` or `docs/.vitepress/dist`, or a static site's own config. A
-build a person ran locally and git ignores decides nothing, so one commit gets the same gate on
-every machine. `public` counts only for a site with no `package.json` at all, the way Hugo
-builds into it: an app keeps its static assets there, such as Next's `public/google….html`
-verification page or Rails' `public/404.html`, and those are not its pages. A UI library
-(`react`, `react-dom`, `vue`, `svelte`, `lit`, `preact`, `solid-js`) or a bundler (`vite`) is
-no evidence on its own, because CLIs, component libraries and library-mode builds carry them
-too; those apps are detected by the entry page or the built page they really have. That fact is
-`project.has-web-ui`, and it is the only switch. A project that renders nothing keeps the gate
-it already had, byte for byte.
+framework in `package.json` the job can measure (`next`, `@remix-run/react`, `astro`, `gatsby`,
+`vitepress` and the rest), an `index.html` at the root, a built `.html` page git tracks in
+`dist`, `build`, `out`, `public`, `_site` or `docs/.vitepress/dist`, or a static site's own
+config in a tree with no `package.json`. A build a person ran locally and git ignores decides
+nothing, so one commit gets the same gate on every machine. `public` counts only for a site with
+no `package.json` at all, the way Hugo builds into it: an app keeps its static assets there, such
+as Next's `public/google….html` verification page or Rails' `public/404.html`, and those are not
+its pages. A UI library (`react`, `react-dom`, `vue`, `svelte`, `lit`, `preact`, `solid-js`) or
+a bundler (`vite`) is no evidence on its own, because CLIs, component libraries and library-mode
+builds carry them too; those apps are detected by the entry page or the built page they really
+have. A stack whose presets leave no page the job can open is not detected either: a red job on
+every push teaches a project to ignore the gate. That fact is `project.has-web-ui`, and it is the
+only switch. A project that renders nothing keeps the gate it already had, byte for byte.
 
 A file nobody writes is a switch nobody flips. So `web-floor.config.*` is no longer the opt-in:
 it is an optional override of what the run measures — the base URL, the routes, the widths, and
@@ -62,16 +63,18 @@ One step, three outcomes, and the project's own script always wins:
      config's routes win where it names one;
    - the same routes when the `base` is local (`localhost`, `127.0.0.1`), once the project's
      `start` script serves the app on that port;
-   - otherwise the app the `start` script serves, whenever the project declares one: a
-     server-rendered app (`next start`, `remix-serve`) is started in the background with
-     `PORT=4399`, measured with `--base http://127.0.0.1:4399/` once it answers, and stopped. A
-     start script that does not answer within 120 seconds fails the job, naming the script and
-     showing its last output;
    - otherwise every page the build left in `dist`, `build`, `out`, `_site` or
      `docs/.vitepress/dist` — and in `public` when the project has no `package.json` — passed
-     as `--dir`, and a config without a `base` still applies its widths and storage state;
-   - otherwise a copy of the folder that holds the `index.html` entry page, so a plain static
-     site with only a root `index.html` is measured too. The copy leaves out `node_modules`,
+     as `--dir`, and a config without a `base` still applies its widths and storage state. The
+     build's own pages are what the floor wants, so a generator that writes them there
+     (`astro`, `vitepress`, `docusaurus`, `angular`, `eleventy`) is measured from them;
+   - otherwise the app the `start` script serves, whenever the project declares one: a
+     server-rendered app whose build writes no page there (`next start`, `remix-serve`) is
+     started in the background with `PORT=4399`, measured with `--base
+     http://127.0.0.1:4399/` once it answers, and stopped. A start script that does not answer
+     within 120 seconds fails the job, naming the script and showing its last output;
+   - otherwise a copy of the tree that holds the root `index.html`, so a plain static site with
+     only a root `index.html` is measured too. The copy leaves out `node_modules`,
      `bower_components`, `.git`, `coverage`, `playwright-report` and `test-results`, because
      the engine measures every `.html` below its `--dir` and an installed tool's own report
      pages are not the site.
@@ -81,9 +84,12 @@ One step, three outcomes, and the project's own script always wins:
 
 The engine checks colours against a palette only when it has one. When the root holds a DTCG
 tokens file — a `tokens.json` or `*.tokens.json` that declares at least one colour as a `$value`
-— the job passes it as `--tokens`, and a colour the file does not declare fails the run. A file
-in another shape, such as a Style Dictionary export that uses `value`, is not passed: an empty
-palette would turn every colour into a finding. Without a palette, the job runs every other
+the engine reads: a hex string, a hex, or an `srgb` colour in numeric components — the job
+passes it as `--tokens`, and a colour the file does not declare fails the run. A file in another
+shape is not passed, such as a Style Dictionary export that uses `value`, a colour in a space
+the engine does not read (`oklch`), or a hex it cannot parse: an empty palette would turn every
+colour into a finding, and a colour space it refuses would fail the run before it measured
+anything. Without a palette, the job runs every other
 check — axe, contrast, touch targets, reflow, links, overlap, alignment and layout shift — and
 a raw hex is not a finding.
 
@@ -93,11 +99,10 @@ Chrome is preinstalled on `ubuntu-latest`, and the floor downloads no browser of
 a page, and what the `a11y` job will run for it — the project's script, the published engine,
 or the override the project declared. Two cases are warnings. A floor config in a tree that
 renders nothing, because detection is what selects the job and no job would run that file. And
-a page the job cannot reach — no floor script, no `start` script, no static build (a tracked
-built page, or a static-site generator with a `build` script), no entry page and no reachable
-config `base` — because the job will fail with "nothing to measure", and doctor names that gap
-first. A server-rendered framework with only a `build` script is that case: its build leaves no
-page, so the job needs the `start` script that serves one. Doctor never runs project code, so a
+a page doctor cannot confirm the job can open — no floor script, no `start` script, no built
+page git tracks in an output folder the job measures, no `index.html` entry page and no
+reachable config `base` — because only the job's own run proves what its build leaves, and
+doctor names that gap first. Doctor never runs project code, so a
 `web-floor.config.ts`, `.js` or `.mjs` whose `base` is the only page the job could reach is a
 warning too — "cannot confirm the job has a page to measure: base is set in a module config" —
 while a `web-floor.config.json` keeps the exact check.

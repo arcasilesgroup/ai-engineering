@@ -185,11 +185,12 @@ jobs:
       # Chrome is preinstalled on ubuntu-latest, and the floor downloads no browser of its own.
       # The project's own script wins when it declares one. With none, the published engine
       # measures, in this order: the routes of a `web-floor.config.*` whose `base` is a server
-      # the runner can reach; the app its `start` script serves, on the port of a local `base`
-      # or on a port of its own; the static pages the build produced (`public` only for a tree
-      # with no `package.json`, as Hugo builds it: an app keeps static assets there); or
-      # a copy of the folder that holds the entry page, with its dependency and report folders
-      # left out. A root `tokens.json` or `*.tokens.json` that declares DTCG colours is
+      # the runner can reach; the app its `start` script serves, on the port of a local `base`;
+      # the static pages the build left (`public` only for a tree with no `package.json`, as
+      # Hugo builds it: an app keeps static assets there); the app the `start` script serves on
+      # a port of its own, for a stack whose build leaves no page there; or a copy of the tree
+      # that holds the root `index.html`, with its dependency and report folders left out. A
+      # root `tokens.json` or `*.tokens.json` that declares DTCG colours is
       # passed as `--tokens`, so a raw hex fails the run. With nothing to measure the job fails
       # and names the gap, because nothing to run is never a green job.
       - name: The web floor — the project's own script, or the published engine
@@ -210,7 +211,24 @@ jobs:
           engine="@arcasiles/web-quality@1.0.0"
           tokens=""
           for name in tokens.json *.tokens.json; do
-            if [ -f "$name" ] && TOKENS="$name" bun -e 'const isColour = (value) => typeof value === "string" ? /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(value) : typeof value?.hex === "string" || Array.isArray(value?.components); const holdsColour = (node) => typeof node === "object" && node !== null && (isColour(node.$value) || Object.values(node).some(holdsColour)); const tree = (() => { try { return JSON.parse(require("node:fs").readFileSync(process.env.TOKENS, "utf8")); } catch { return null; } })(); process.exit(holdsColour(tree) ? 0 : 1)'; then tokens="$name"; break; fi
+            if [ -f "$name" ] && TOKENS="$name" bun -e '
+              const isHex = (value) => typeof value === "string" && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(value);
+              const isComponents = (value) => typeof value === "object" && value !== null && Array.isArray(value.components) && value.components.length >= 3 && value.components.every((part) => typeof part === "number");
+              const normalises = (value) => typeof value === "string" ? isHex(value) : typeof value === "object" && value !== null && (isHex(value.hex) || isComponents(value));
+              const reads = (value) => typeof value !== "object" || value === null || isHex(value.hex) || value.colorSpace === undefined || value.colorSpace === "srgb";
+              const tree = (() => { try { return JSON.parse(require("node:fs").readFileSync(process.env.TOKENS, "utf8")); } catch { return null; } })();
+              const found = { colour: false, refused: false };
+              const scan = (node) => {
+                if (typeof node !== "object" || node === null) return;
+                for (const [key, child] of Object.entries(node)) {
+                  if (key !== "$value") { scan(child); continue; }
+                  if (!normalises(child)) continue;
+                  if (reads(child)) found.colour = true; else found.refused = true;
+                }
+              };
+              scan(tree);
+              process.exit(found.colour && !found.refused ? 0 : 1);
+            '; then tokens="$name"; break; fi
           done
           serve_and_measure() {
             port="$1"
@@ -254,24 +272,19 @@ jobs:
           if [ -n "$config_base" ] && [ -n "$start" ]; then
             serve_and_measure "$config_base" ${tokens:+--tokens "$tokens"}
           fi
-          if [ -n "$start" ]; then
-            serve_and_measure 4399 --base "http://127.0.0.1:4399/" ${tokens:+--tokens "$tokens"}
-          fi
           candidates="dist build out _site docs/.vitepress/dist"
           if [ ! -f package.json ]; then candidates="dist build out public _site docs/.vitepress/dist"; fi
           folder=""
           for candidate in $candidates; do
             if [ -d "$candidate" ] && [ -n "$(find "$candidate" -name '*.html' -print -quit)" ]; then folder="$candidate"; break; fi
           done
-          if [ -z "$folder" ]; then
-            for page in index.html src/index.html static/index.html app/index.html; do
-              if [ -f "$page" ]; then
-                folder="$(mktemp -d)"
-                tar -C "$(dirname "$page")" --exclude=node_modules --exclude=bower_components --exclude=.git --exclude=coverage --exclude=playwright-report --exclude=test-results -cf - . | tar -C "$folder" -xf -
-                echo "→ the pages of $(dirname "$page")/, without its dependency and report folders, copied to $folder"
-                break
-              fi
-            done
+          if [ -z "$folder" ] && [ -n "$start" ]; then
+            serve_and_measure 4399 --base "http://127.0.0.1:4399/" ${tokens:+--tokens "$tokens"}
+          fi
+          if [ -z "$folder" ] && [ -f index.html ]; then
+            folder="$(mktemp -d)"
+            tar -C . --exclude=node_modules --exclude=bower_components --exclude=.git --exclude=coverage --exclude=playwright-report --exclude=test-results -cf - . | tar -C "$folder" -xf -
+            echo "→ index.html and the files beside it, without the dependency and report folders, copied to $folder"
           fi
           if [ -z "$folder" ]; then
             echo "web-quality: nothing to measure — no a11y, web:floor or web-floor script is declared, no start script serves the app, no web-floor.config.* declares a base URL, the build left no .html page in any of: $candidates, and there is no index.html entry page. Declare the script that measures the pages, or the start script that serves them." >&2

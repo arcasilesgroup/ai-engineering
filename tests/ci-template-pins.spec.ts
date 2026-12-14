@@ -275,9 +275,35 @@ describe("the a11y job switches on by detection, with no config file", () => {
       expect(jobsOf(provider, gateOf(provider, hugoBuilt))).toContain("a11y");
     });
 
-    test(`${provider}: an index.html at a web root is a page, without a manifest`, () => {
+    test(`${provider}: an index.html at the root is a page, and a framework template is not`, () => {
       expect(jobsOf(provider, gateOf(provider, project(null, { "index.html": "<!doctype html>" })))).toContain("a11y");
-      expect(jobsOf(provider, gateOf(provider, project(null, { "src/index.html": "<!doctype html>" })))).toContain("a11y");
+      expect(jobsOf(provider, gateOf(provider, project(null, { "src/index.html": "<!doctype html>" })))).toEqual(withoutJob);
+      expect(jobsOf(provider, gateOf(provider, project(null, { "static/index.html": "<!doctype html>" })))).toEqual(withoutJob);
+    });
+
+    test(`${provider}: a stack the job cannot measure is not detected`, () => {
+      for (const preset of [
+        { nuxt: "4.0.0" },
+        { "@sveltejs/kit": "2.8.0" },
+        { "@builder.io/qwik": "1.9.0" },
+      ]) {
+        const tree = project({ dependencies: preset, scripts: { build: "echo built" } }, { "src/routes/index.svelte": "<h1>hi</h1>" });
+        expect(jobsOf(provider, gateOf(provider, tree))).toEqual(withoutJob);
+      }
+      // A Hugo tree that carries a manifest builds into public, which the job never searches there.
+      const hugoWithManifest = project(
+        { devDependencies: { tailwindcss: "4.1.0" }, scripts: { build: "tailwindcss -i in.css -o out.css" } },
+        { "hugo.toml": "baseURL = '/'" + "\n", "content/posts/first.md": "# first" + "\n" },
+      );
+      expect(jobsOf(provider, gateOf(provider, hugoWithManifest))).toEqual(withoutJob);
+      // A committed page in an output folder the job still searches is measured.
+      const hugoBuilt = tracked(
+        project(
+          { devDependencies: { tailwindcss: "4.1.0" }, scripts: { build: "tailwindcss -i in.css -o out.css" } },
+          { "hugo.toml": "baseURL = '/'" + "\n", "_site/about/index.html": "<!doctype html>" },
+        ),
+      );
+      expect(jobsOf(provider, gateOf(provider, hugoBuilt))).toContain("a11y");
     });
 
     test(`${provider}: a project that renders no page keeps the bytes already installed`, () => {
@@ -334,6 +360,16 @@ describe("the generated floor step runs something, or fails naming the gap", () 
       const run = runFloorStep(provider, project({ devDependencies: { vitepress: "1.6.4" } }, { "docs/.vitepress/dist/index.html": "<!doctype html>" }));
       expect(run.status, run.stderr).toBe(0);
       expect(run.bunx).toBe("--bun @arcasiles/web-quality@1.0.0 --dir docs/.vitepress/dist\n");
+    });
+
+    test(`${provider}: a generator whose build writes pages is measured from them, not served`, () => {
+      const docs = project(
+        { devDependencies: { "@docusaurus/core": "3.9.0" }, scripts: { build: "echo built", start: "docusaurus start" } },
+        { "build/index.html": "<!doctype html>" },
+      );
+      const run = runFloorStep(provider, docs);
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.bunx).toBe("--bun @arcasiles/web-quality@1.0.0 --dir build\n");
     });
 
     test(`${provider}: a server-rendered app is served by its start script, measured, and stopped`, () => {
@@ -405,11 +441,23 @@ describe("the generated floor step runs something, or fails naming the gap", () 
       expect(run.pages).toEqual(["./index.html"]);
     });
 
-    test(`${provider}: a tokens.json that declares no DTCG colour is not passed as the palette`, () => {
-      const legacy = { color: { ink: { value: "#111111", type: "color" } } };
-      const run = runFloorStep(provider, project(null, { "index.html": "<!doctype html>", "tokens.json": JSON.stringify(legacy) }));
+    test(`${provider}: only a palette the engine can read is passed as the tokens file`, () => {
+      const notPalettes: Array<[string, unknown]> = [
+        ["a Style Dictionary export", { color: { ink: { value: "#111111", type: "color" } } }],
+        ["a colour space the engine refuses", { ink: { $value: { colorSpace: "oklch", components: [0.6, 0.1, 20] } } }],
+        ["a hex it cannot parse", { ink: { $value: { hex: "rebeccapurple" } } }],
+        ["components that are not numbers", { ink: { $value: { colorSpace: "srgb", components: ["a", "b", "c"] } } }],
+      ];
+      for (const [name, tokens] of notPalettes) {
+        const run = runFloorStep(provider, project(null, { "index.html": "<!doctype html>", "tokens.json": JSON.stringify(tokens) }));
+        expect(run.status, `${name}: ${run.stderr}`).toBe(0);
+        expect(run.bunx, name).toBe("--bun @arcasiles/web-quality@1.0.0 --dir <copy>\n");
+      }
+
+      const srgb = { ink: { $value: { colorSpace: "srgb", components: [0.1, 0.1, 0.1] } } };
+      const run = runFloorStep(provider, project(null, { "index.html": "<!doctype html>", "tokens.json": JSON.stringify(srgb) }));
       expect(run.status, run.stderr).toBe(0);
-      expect(run.bunx).toBe("--bun @arcasiles/web-quality@1.0.0 --dir <copy>\n");
+      expect(run.bunx).toBe("--bun @arcasiles/web-quality@1.0.0 --dir <copy> --tokens tokens.json\n");
     });
 
     test(`${provider}: a config that declares a base URL hands the engine its own routes`, () => {

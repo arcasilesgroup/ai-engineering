@@ -425,12 +425,12 @@ The `a11y` job needed a `web-floor.config.*` before `ai-eng init` would write it
 
 ### Decision
 
-`project.has-web-ui` — a site framework, an `index.html` at a web root, a built page git tracks in an output folder, or a static site's own config — selects the job, and `webUiEvidence` returns the file that proves it so doctor can print it. Only tracked files decide, so one commit gets one gate on every machine; `public` is an output folder only for a site with no `package.json`, because an app keeps its static assets there. A floor config stays as an optional override of what the run measures, never as the switch. An app with a `start` script is measured through it. A project with nothing the job can measure fails the job with the gap named, and doctor warns about the same gap before CI does.
+`project.has-web-ui` — a site framework the job can measure, an `index.html` at the root, a built page git tracks in an output folder, or a static site's own config in a tree with no `package.json` — selects the job, and `webUiEvidence` returns the file that proves it so doctor can print it. Only tracked files decide, so one commit gets one gate on every machine; `public` is an output folder only for a site with no `package.json`, because an app keeps its static assets there. A floor config stays as an optional override of what the run measures, never as the switch. An app whose build writes no page where the job looks is measured through its `start` script. A stack the job cannot measure is not detected at all, because a red job on every push teaches a project to ignore the gate. A detected project no path reaches fails the job with the gap named, and doctor warns about what it cannot confirm before CI does.
 
 ### Consequences
 
 - A web project receives the job on its next `ai-eng update`, and a project that renders nothing keeps its gate byte for byte.
-- `ai-eng doctor` and `ai-eng init` read the same detection function, so they agree on whether a tree gets the job. Whether the job has a page to measure doctor reads from the tree without running project code: it checks a `web-floor.config.json` base exactly, and warns that it cannot confirm one set in a module config.
+- `ai-eng doctor` and `ai-eng init` read the same detection function, so they agree on whether a tree gets the job. Whether the job has a page to measure doctor reports as confirmed or not, from the tree alone: it reads a tracked built page, a root `index.html`, a `start` script and a `web-floor.config.json` base exactly, and warns when it cannot confirm one a module config sets or one only a build it does not run would leave.
 - A stack detection misses is measured by nobody; the fix belongs in the detector, not in a repository's config.
 
 ### Alternatives considered

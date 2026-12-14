@@ -19,7 +19,7 @@ import {
 import { EXIT_STATUS_DEFAULT, isOurs, parseLock } from "../install.ts";
 import { SURFACES, machineCarrier, repoCarrier, carrierDefinition, carrierFiles, carrierPath, hookLauncher, isOnPath, surfaceEnforcement, surfaceStanding, type Surface } from "../surfaces/adapters.ts";
 import { machineStateUnavailable, readMachineState } from "../surfaces/machine-state.ts";
-import { buildsStaticPages, builtPage, declaredScripts, entryPage, hasWebFloorConfig, refuseText, webUiEvidence } from "./init-shared.ts";
+import { builtPage, declaredScripts, entryPage, hasWebFloorConfig, refuseText, webUiEvidence } from "./init-shared.ts";
 import { FLOOR_HOOKS } from "../floor/hooks.ts";
 import { VERSION, compareVersions } from "../version.ts";
 import { runChain } from "../chain/mod.ts";
@@ -507,7 +507,6 @@ function checkWebFloor(root: string | null): CheckResult {
     jsonDeclaresReachableBase(root) ||
     scripts.includes("start") ||
     builtPage(root) !== null ||
-    buildsStaticPages(root) ||
     entryPage(root) !== null;
   const hasModuleConfig = hasConfig && !existsSync(join(root, "web-floor.config.json"));
   if (!canMeasure && hasModuleConfig) {
@@ -521,7 +520,7 @@ function checkWebFloor(root: string | null): CheckResult {
     return {
       name: "web floor",
       status: "warn",
-      detail: `a page by detection (${evidence}), but the a11y CI job has nothing to measure — no a11y, web:floor or web-floor script, no start script to serve the app, no static build, no index.html entry page and no reachable base URL in web-floor.config.*. Declare the script that measures the pages, or the start script that serves them`,
+      detail: `a page by detection (${evidence}), but doctor cannot confirm the job has a page to measure: no a11y, web:floor or web-floor script, no start script to serve the app, no built page git tracks in an output folder the job measures, no index.html entry page and no reachable base URL in web-floor.config.json. Declare the script that measures the pages, or the start script that serves them`,
     };
   }
   const runs = declared === undefined ? "the published engine" : declared;

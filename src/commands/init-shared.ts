@@ -110,13 +110,14 @@ function manifestOf(root: string): Record<string, unknown> {
  *  measures. */
 const STATIC_SITE_GENERATORS = new Set(["@11ty/eleventy", "@angular/core", "@docusaurus/core", "astro", "vitepress"]);
 
-/** Site frameworks the a11y job measures through the app's own `start` script: the ones that
- *  render on a server, and Gatsby, whose `public` folder is never build output to the job. */
-const SERVER_FRAMEWORKS = new Set(["@builder.io/qwik", "@remix-run/react", "@sveltejs/kit", "gatsby", "next", "nuxt"]);
+/** Site frameworks the a11y job measures through the app's own `start` script: the ones whose
+ *  presets ship one that serves the app on the `PORT` it is given. */
+const SERVER_FRAMEWORKS = new Set(["@remix-run/react", "gatsby", "next"]);
 
-/** An `index.html` is a page wherever a site keeps its entry: the root of a plain static site,
- *  and the folder a framework reads its document from. */
-const ENTRY_PAGES = ["index.html", "src/index.html", "static/index.html", "app/index.html"];
+/** An `index.html` at the root of the tree is the site itself. A folder a framework reads its
+ *  document template from (`src`, `static`, `app`) is not: copying it measures a page whose
+ *  assets and bundle never load. */
+const ENTRY_PAGES = ["index.html"];
 
 /** The folders a build leaves its pages in, in the order the a11y job looks through them. */
 const BUILD_OUTPUT_FOLDERS = ["dist", "build", "out", "public", "_site", "docs/.vitepress/dist"];
@@ -157,13 +158,6 @@ export function builtPage(root: string = repoTemplateRoot()): string | null {
   return null;
 }
 
-/** Whether the job's own `bun run build` writes static pages: a static-site generator with a
- *  build script. */
-export function buildsStaticPages(root: string = repoTemplateRoot()): boolean {
-  const scripts = objectAt(manifestOf(root)["scripts"]);
-  return scripts["build"] !== undefined && siteFrameworksOf(root).some((name) => STATIC_SITE_GENERATORS.has(name));
-}
-
 /** A static site's own config, by names only a site uses: Hugo's modern ones and Jekyll's. */
 const STATIC_SITE_FILES = new Set(["hugo.toml", "hugo.yaml", "hugo.json", "_config.yml"]);
 
@@ -182,6 +176,9 @@ export function webUiEvidence(root: string = repoTemplateRoot()): string | null 
   if (framework !== undefined) return `${framework} in package.json`;
   const page = entryPage(root) ?? builtPage(root);
   if (page !== null) return page;
+  // A site's own config names where its generator writes (Hugo's `public`), and a manifest
+  // takes that folder away from the job, so the config alone measures nothing there.
+  if (existsSync(join(root, "package.json"))) return null;
   try {
     const entries = readdirSync(root, { withFileTypes: true });
     const siteConfig = entries.find((entry) => STATIC_SITE_FILES.has(entry.name));
