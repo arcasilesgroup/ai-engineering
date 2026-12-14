@@ -558,6 +558,23 @@ describe("init · initMain, phase 1 and phase 2", () => {
     expect(out).toMatch(/nothing to sync|nothing written/); // the declared surfaces are already current or patches kept
   });
 
+  test("in a declared subfolder of a governed repo, --yes creates no .git and keeps the declaration", async () => {
+    const { cwd } = sandboxed();
+    const host = dirname(cwd);
+    mkdirSync(join(host, ".git"), { recursive: true });
+    mkdirSync(join(host, ".ai-engineering"), { recursive: true });
+    writeFileSync(join(host, ".ai-engineering", "config.toml"), `[surfaces]\nenabled = ["cursor"]\n`);
+    mkdirSync(join(cwd, ".ai-engineering"), { recursive: true });
+    const declarationBytes = `[surfaces]\nenabled = ["claude-code"]\n`;
+    writeFileSync(join(cwd, ".ai-engineering", "config.toml"), declarationBytes);
+
+    expect(await initMain({ yes: true })).toBe(0);
+
+    expect(existsSync(join(cwd, ".git"))).toBe(false);
+    expect(existsSync(join(host, ".git", "hooks", "pre-commit"))).toBe(true);
+    expect(readFileSync(join(cwd, ".ai-engineering", "config.toml"), "utf8")).toBe(declarationBytes);
+  });
+
   test("--yes --surface on a governed repo makes those hosts the declared set, with no question", async () => {
     const { cwd } = sandboxed();
     expect(await initMain({ yes: true })).toBe(0);

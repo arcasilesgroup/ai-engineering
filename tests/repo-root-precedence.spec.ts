@@ -342,9 +342,8 @@ describe("a session cannot turn a declared folder below the governed root into i
     expect(runSelfProtect(edit, host)).toBeUndefined();
   });
 
-  test("allows `ai-eng init` in a folder that declares itself, and refuses the raw git command there", () => {
+  test("refuses the raw git init in a folder that declares itself", () => {
     const { host, app } = governedHost();
-    expect(shell("ai-eng init --yes", app, host)).toBeUndefined();
     expect(shell("git init", app, host)?.deny).toBe(true);
   });
 
