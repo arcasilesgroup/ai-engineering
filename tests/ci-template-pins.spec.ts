@@ -281,14 +281,26 @@ describe("the a11y job switches on by detection, with no config file", () => {
       expect(jobsOf(provider, gateOf(provider, project(null, { "static/index.html": "<!doctype html>" })))).toEqual(withoutJob);
     });
 
+    test(`${provider}: a script the job runs is a page it can open, and no manifest is no site`, () => {
+      expect(jobsOf(provider, gateOf(provider, project({ scripts: { "web:floor": "web-floor --dir docs" } })))).toContain("a11y");
+      expect(jobsOf(provider, gateOf(provider, project({ scripts: { start: "node server.js" } })))).toContain("a11y");
+      for (const config of ["hugo.toml", "_config.yml"]) {
+        const site = project(null, { [config]: "baseURL = '/'" + "\n", "content/posts/first.md": "# first" + "\n" });
+        expect(jobsOf(provider, gateOf(provider, site)), config).toEqual(withoutJob);
+      }
+      const generic = project(null, { "config.toml": "baseURL = '/'" + "\n", "content/posts/first.md": "# first" + "\n" });
+      expect(jobsOf(provider, gateOf(provider, generic))).toEqual(withoutJob);
+    });
+
     test(`${provider}: a stack the job cannot measure is not detected`, () => {
       for (const preset of [
         { nuxt: "4.0.0" },
         { "@sveltejs/kit": "2.8.0" },
         { "@builder.io/qwik": "1.9.0" },
+        { vitepress: "1.6.4" },
       ]) {
         const tree = project({ dependencies: preset, scripts: { build: "echo built" } }, { "src/routes/index.svelte": "<h1>hi</h1>" });
-        expect(jobsOf(provider, gateOf(provider, tree))).toEqual(withoutJob);
+        expect(jobsOf(provider, gateOf(provider, tree)), JSON.stringify(preset)).toEqual(withoutJob);
       }
       // A Hugo tree that carries a manifest builds into public, which the job never searches there.
       const hugoWithManifest = project(
@@ -314,11 +326,14 @@ describe("the a11y job switches on by detection, with no config file", () => {
     });
   }
 
-  test("a floor config on its own selects nothing: detection decides, the config overrides", () => {
+  test("a floor config is the switch only for a base the runner can reach", () => {
     for (const provider of ["github-actions", "azure-pipelines"] as const) {
       const withoutJob = jobsOf(provider, readFileSync(BASE_GATES[provider], "utf8"));
-      expect(jobsOf(provider, gateOf(provider, withFloorConfig(project(null))))).toEqual(withoutJob);
-      // …and it cannot take the job away from a project that does render.
+      expect(jobsOf(provider, gateOf(provider, withFloorConfig(project(null))))).toContain("a11y");
+      const unopenable = project(null, { "web-floor.config.json": JSON.stringify({ base: "http://127.0.0.1:4399/" }) });
+      expect(jobsOf(provider, gateOf(provider, unopenable))).toEqual(withoutJob);
+      const widthsOnly = project(null, { "web-floor.config.json": JSON.stringify({ widths: [320, 1280] }) });
+      expect(jobsOf(provider, gateOf(provider, widthsOnly))).toEqual(withoutJob);
       const webProject = withFloorConfig(project({ dependencies: { next: "16.4.2" } }));
       expect(jobsOf(provider, gateOf(provider, webProject))).toContain("a11y");
     }
@@ -341,12 +356,8 @@ describe("the generated floor step runs something, or fails naming the gap", () 
       const run = runFloorStep(provider, webProject({ name: "site" }));
       expect(run.status).toBe(1);
       expect(run.stderr).toContain("nothing to measure");
-      expect(run.stderr).toContain("dist build out _site docs/.vitepress/dist");
+      expect(run.stderr).toContain("dist build out _site");
       expect(run.bunx).toBe("");
-
-      const plainSite = runFloorStep(provider, project(null, { "hugo.toml": "baseURL = '/'" + "\n" }));
-      expect(plainSite.status).toBe(1);
-      expect(plainSite.stderr).toContain("dist build out public _site docs/.vitepress/dist");
     });
 
     test(`${provider}: a built page is measured by the published engine, config-free`, () => {
@@ -354,12 +365,6 @@ describe("the generated floor step runs something, or fails naming the gap", () 
       expect(run.status, run.stderr).toBe(0);
       expect(run.bunx).toContain("@arcasiles/web-quality@1.0.0");
       expect(run.bunx).toContain("--dir dist");
-    });
-
-    test(`${provider}: a VitePress build is measured where VitePress writes it`, () => {
-      const run = runFloorStep(provider, project({ devDependencies: { vitepress: "1.6.4" } }, { "docs/.vitepress/dist/index.html": "<!doctype html>" }));
-      expect(run.status, run.stderr).toBe(0);
-      expect(run.bunx).toBe("--bun @arcasiles/web-quality@1.0.0 --dir docs/.vitepress/dist\n");
     });
 
     test(`${provider}: a generator whose build writes pages is measured from them, not served`, () => {
@@ -393,7 +398,7 @@ describe("the generated floor step runs something, or fails naming the gap", () 
         ["package-lock.json", "npm ci\n"],
         ["bun.lock", "bun install --frozen-lockfile\n"],
         ["pnpm-lock.yaml", "corepack pnpm install --frozen-lockfile\n"],
-        ["yarn.lock", "corepack yarn install --immutable\n"],
+        ["yarn.lock", "corepack yarn install\n"],
       ];
       for (const [lockfile, installed] of lockfiles) {
         const nextApp = webProject({ scripts: { build: "next build", start: "next start" } }, { [lockfile]: "{}\n" });

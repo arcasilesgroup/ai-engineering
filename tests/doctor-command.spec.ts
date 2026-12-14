@@ -933,6 +933,21 @@ describe("doctor · the web floor", () => {
     writeFileSync(join(root, "package.json"), JSON.stringify({ dependencies: { react: "19.0.0" } }));
     run = await doctor();
     expect(detail(run, "web floor")).toBe("no page to measure — the floor arrives with a web UI");
+
+    writeFileSync(join(root, "package.json"), JSON.stringify({ scripts: { start: "node server.js" } }));
+    run = await doctor();
+    expect(detail(run, "web floor")).toBe("a page by detection (start in package.json) — the a11y CI job runs the published engine");
+
+    writeFileSync(join(root, "package.json"), JSON.stringify({ scripts: { "web:floor": "web-floor --dir docs" } }));
+    run = await doctor();
+    expect(detail(run, "web floor")).toBe("a page by detection (web:floor in package.json) — the a11y CI job runs web:floor");
+
+    rmSync(join(root, "package.json"));
+    writeFileSync(join(root, "web-floor.config.json"), JSON.stringify({ base: "https://staging.example.com/" }));
+    run = await doctor();
+    expect(detail(run, "web floor")).toBe(
+      "a page by detection (a reachable base in web-floor.config.json) — the a11y CI job runs the published engine, with web-floor.config.* as the override",
+    );
   });
 
   test("doctor is green exactly when the generated job has a page to measure", async () => {
@@ -958,7 +973,7 @@ describe("doctor · the web floor", () => {
     }
   });
 
-  test("a framework template is not the built site, and a manifest takes a generator's config away", async () => {
+  test("a framework template, a site's own config and a stack the job cannot measure are no page", async () => {
     const { root } = sandbox();
     mkdirSync(join(root, "src"));
     writeFileSync(join(root, "src", "index.html"), "<!doctype html>\n");
@@ -966,9 +981,10 @@ describe("doctor · the web floor", () => {
 
     rmSync(join(root, "src"), { recursive: true });
     writeFileSync(join(root, "hugo.toml"), "baseURL = '/'" + "\n");
-    writeFileSync(join(root, "package.json"), JSON.stringify({ devDependencies: { tailwindcss: "4.1.0" }, scripts: { build: "tailwindcss -i in.css -o out.css" } }));
+    mkdirSync(join(root, "content"));
     expect(detail(await doctor(), "web floor")).toBe("no page to measure — the floor arrives with a web UI");
 
+    rmSync(join(root, "hugo.toml"));
     writeFileSync(join(root, "package.json"), JSON.stringify({ dependencies: { nuxt: "4.0.0" }, scripts: { build: "nuxt build" } }));
     expect(detail(await doctor(), "web floor")).toBe("no page to measure — the floor arrives with a web UI");
   });
@@ -1012,7 +1028,7 @@ describe("doctor · the web floor", () => {
       const run = await doctor();
       expect(row(run, "web floor")).toContain("▲");
       expect(detail(run, "web floor")).toBe(
-        "a page by detection (next in package.json), but doctor cannot confirm the job has a page to measure: base is set in a module config",
+        "a page by detection (next in package.json), but doctor cannot confirm the job has a page to measure: a module config it does not run may set a base, and it sees no a11y, web:floor or web-floor script, no start script to serve the app, no built page git tracks in an output folder the job measures and no index.html entry page",
       );
       rmSync(join(root, name));
     }
@@ -1050,7 +1066,7 @@ describe("doctor · the web floor", () => {
     writeFileSync(join(root, "web-floor.config.json"), JSON.stringify({ base: "http://127.0.0.1:4399/", routes: ["/"] }));
     let run = await doctor();
     expect(row(run, "web floor")).toContain("\u25b2");
-    expect(detail(run, "web floor")).toContain("declares a floor, but nothing here renders a page");
+    expect(detail(run, "web floor")).toContain("declares a floor, but nothing here gives the job a page to open");
 
     writeFileSync(join(root, "package.json"), JSON.stringify({ dependencies: { next: "16.4.2" }, scripts: { "web:floor": "web-floor" } }));
     run = await doctor();
@@ -1069,32 +1085,27 @@ describe("doctor · the web floor", () => {
     expect(detail(run, "web floor")).not.toContain("override");
   });
 
-  test("a generic config only names a site when the site's own folder sits beside it", async () => {
-    const { root } = sandbox();
-    writeFileSync(join(root, "config.toml"), "baseURL = '/'" + "\n");
-    expect(detail(await doctor(), "web floor")).toBe("no page to measure — the floor arrives with a web UI");
-
-    mkdirSync(join(root, "content"));
-    const run = await doctor();
-    expect(row(run, "web floor")).toContain("\u25b2");
-    expect(detail(run, "web floor")).toStartWith("a page by detection (config.toml), but doctor cannot confirm the job has a page to measure");
-  });
-
-  test("a static site's config is the evidence, and only a built site git tracks is measured", async () => {
+  test("a site's own config selects nothing, and only a built site git tracks is measured", async () => {
     const { root } = sandbox();
     gitInit(root);
-    writeFileSync(join(root, "hugo.toml"), "baseURL = '/'" + "\n");
-    let run = await doctor();
-    expect(detail(run, "web floor")).toStartWith("a page by detection (hugo.toml), but doctor cannot confirm the job has a page to measure");
+    for (const [config, content] of [
+      ["hugo.toml", "baseURL = '/'" + "\n"],
+      ["_config.yml", "title: site" + "\n"],
+      ["config.toml", "baseURL = '/'" + "\n"],
+    ] as const) {
+      mkdirSync(join(root, "content"), { recursive: true });
+      writeFileSync(join(root, config), content);
+      expect(detail(await doctor(), "web floor"), config).toBe("no page to measure — the floor arrives with a web UI");
+      rmSync(join(root, config));
+    }
+    rmSync(join(root, "content"), { recursive: true });
 
     mkdirSync(join(root, "_site", "about"), { recursive: true });
     writeFileSync(join(root, "_site", "about", "index.html"), "<!doctype html>\n");
-    run = await doctor();
-    expect(detail(run, "web floor")).toStartWith("a page by detection (hugo.toml), but doctor cannot confirm the job has a page to measure");
+    expect(detail(await doctor(), "web floor")).toBe("no page to measure — the floor arrives with a web UI");
 
     spawnSync("git", ["-C", root, "add", "_site"], { encoding: "utf8" });
-    run = await doctor();
-    expect(detail(run, "web floor")).toBe("a page by detection (_site/about/index.html) — the a11y CI job runs the published engine");
+    expect(detail(await doctor(), "web floor")).toBe("a page by detection (_site/about/index.html) — the a11y CI job runs the published engine");
   });
 
   test("a storage state tracked by git warns whatever selects the job", async () => {

@@ -143,7 +143,7 @@ jobs:
           if [ -f bun.lock ] || [ -f bun.lockb ]; then bun install --frozen-lockfile
           elif [ -f package-lock.json ]; then npm ci
           elif [ -f pnpm-lock.yaml ]; then corepack pnpm install --frozen-lockfile
-          elif [ -f yarn.lock ]; then corepack yarn install --immutable
+          elif [ -f yarn.lock ]; then corepack yarn install
           elif [ -f package.json ]; then echo "package.json without a lockfile — the job builds and starts the app without installing"
           else echo "no package.json — the project brings its own runtime"; fi
         displayName: Dependencies (only when the project is a JavaScript one)
@@ -236,8 +236,8 @@ jobs:
           if [ -n "$config_base" ] && [ -n "$start" ]; then
             serve_and_measure "$config_base" ${tokens:+--tokens "$tokens"}
           fi
-          candidates="dist build out _site docs/.vitepress/dist"
-          if [ ! -f package.json ]; then candidates="dist build out public _site docs/.vitepress/dist"; fi
+          candidates="dist build out _site"
+          if [ ! -f package.json ]; then candidates="dist build out public _site"; fi
           folder=""
           for candidate in $candidates; do
             if [ -d "$candidate" ] && [ -n "$(find "$candidate" -name '*.html' -print -quit)" ]; then folder="$candidate"; break; fi

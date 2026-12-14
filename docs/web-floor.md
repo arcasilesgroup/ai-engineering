@@ -17,24 +17,29 @@ bun run web-floor:test                           # the fixture suite, in real Ch
 
 ## The job switches on by detection, with no file to write
 
-`ai-eng init` writes the `a11y` job into a generated gate when the tree renders a page: a site
-framework in `package.json` the job can measure (`next`, `@remix-run/react`, `astro`, `gatsby`,
-`vitepress` and the rest), an `index.html` at the root, a built `.html` page git tracks in
-`dist`, `build`, `out`, `public`, `_site` or `docs/.vitepress/dist`, or a static site's own
-config in a tree with no `package.json`. A build a person ran locally and git ignores decides
-nothing, so one commit gets the same gate on every machine. `public` counts only for a site with
-no `package.json` at all, the way Hugo builds into it: an app keeps its static assets there, such
-as Next's `public/google….html` verification page or Rails' `public/404.html`, and those are not
-its pages. A UI library (`react`, `react-dom`, `vue`, `svelte`, `lit`, `preact`, `solid-js`) or
-a bundler (`vite`) is no evidence on its own, because CLIs, component libraries and library-mode
-builds carry them too; those apps are detected by the entry page or the built page they really
-have. A stack whose presets leave no page the job can open is not detected either: a red job on
-every push teaches a project to ignore the gate. That fact is `project.has-web-ui`, and it is the
-only switch. A project that renders nothing keeps the gate it already had, byte for byte.
+`ai-eng init` writes the `a11y` job into a generated gate when the tree has something the job
+can open: a site framework in `package.json` the job can measure (`next`, `@remix-run/react`,
+`astro`, `gatsby` and the rest), an `index.html` at the root, a built `.html` page git tracks in
+`dist`, `build`, `out`, `public` or `_site`, the project's own `a11y`, `web:floor` or
+`web-floor` script, a `start` script the job will serve, or a base URL in
+`web-floor.config.json` that the runner can reach. A build a person ran locally and git ignores
+decides nothing, so one commit gets the same gate on every machine. `public` counts only for a
+site with no `package.json` at all, the way Hugo builds into it: an app keeps its static assets
+there, such as Next's `public/google….html` verification page or Rails' `public/404.html`, and
+those are not its pages. A UI library (`react`, `react-dom`, `vue`, `svelte`, `lit`, `preact`,
+`solid-js`) or a bundler (`vite`) is no evidence on its own, because CLIs, component libraries
+and library-mode builds carry them too; those apps are detected by the entry page or the built
+page they really have. Two kinds of tree are left alone on purpose: a stack whose presets leave
+no page the job can open, and a site that only its own generator's config names (`hugo.toml`,
+`_config.yml`, a `config.toml` beside `content/`) — the job can run no generator there and no
+script it instructs a person to declare would survive the next detection. A red job on every
+push teaches a project to ignore the gate. That fact is `project.has-web-ui`, and it is the only
+switch. A project that renders nothing keeps the gate it already had, byte for byte.
 
 A file nobody writes is a switch nobody flips. So `web-floor.config.*` is no longer the opt-in:
 it is an optional override of what the run measures — the base URL, the routes, the widths, and
-an optional `storageState` path to the project's own Playwright storage-state file. The engine
+an optional `storageState` path to the project's own Playwright storage-state file — and only a
+base URL the runner can reach makes that same file a way in. The engine
 reads it on every run, and a command-line flag overrides only the field it names: its storage
 state always applies, its base URL and route list when no target is named, and its widths unless
 `--widths` is given.
@@ -56,18 +61,18 @@ One step, three outcomes, and the project's own script always wins:
 2. **The published engine**, when it declares none. The job installs the dependencies with the
    package manager the lockfile names — `bun install --frozen-lockfile` for `bun.lock` or
    `bun.lockb`, `npm ci` for `package-lock.json`, `pnpm install --frozen-lockfile` for
-   `pnpm-lock.yaml` and `yarn install --immutable` for `yarn.lock`, the last two through
-   `corepack` — and runs `bun run build` when the project declares one. Then
-   `bunx --bun @arcasiles/web-quality@1.0.0` measures, in this order:
+   `pnpm-lock.yaml` and `yarn install` for `yarn.lock`, the last two through `corepack` and both
+   of which freeze the lockfile in CI — and runs `bun run build` when the project declares one.
+   Then `bunx --bun @arcasiles/web-quality@1.0.0` measures, in this order:
    - the routes of a `web-floor.config.*` whose `base` is a server the runner can reach — the
      config's routes win where it names one;
    - the same routes when the `base` is local (`localhost`, `127.0.0.1`), once the project's
      `start` script serves the app on that port;
-   - otherwise every page the build left in `dist`, `build`, `out`, `_site` or
-     `docs/.vitepress/dist` — and in `public` when the project has no `package.json` — passed
-     as `--dir`, and a config without a `base` still applies its widths and storage state. The
-     build's own pages are what the floor wants, so a generator that writes them there
-     (`astro`, `vitepress`, `docusaurus`, `angular`, `eleventy`) is measured from them;
+   - otherwise every page the build left in `dist`, `build`, `out` or `_site` — and in
+     `public` when the project has no `package.json` — passed as `--dir`, and a config without
+     a `base` still applies its widths and storage state. The build's own pages are what the
+     floor wants, so a generator that writes them there (`astro`, `docusaurus`, `angular`,
+     `eleventy`) is measured from them;
    - otherwise the app the `start` script serves, whenever the project declares one: a
      server-rendered app whose build writes no page there (`next start`, `remix-serve`) is
      started in the background with `PORT=4399`, measured with `--base
@@ -99,13 +104,13 @@ Chrome is preinstalled on `ubuntu-latest`, and the floor downloads no browser of
 a page, and what the `a11y` job will run for it — the project's script, the published engine,
 or the override the project declared. Two cases are warnings. A floor config in a tree that
 renders nothing, because detection is what selects the job and no job would run that file. And
-a page doctor cannot confirm the job can open — no floor script, no `start` script, no built
-page git tracks in an output folder the job measures, no `index.html` entry page and no
-reachable config `base` — because only the job's own run proves what its build leaves, and
+a frame the job was selected by that doctor cannot confirm it can open — a stack with no floor
+script, no `start` script, no built page git tracks in an output folder the job measures and no
+`index.html` entry page — because only the job's own run proves what its build leaves, and
 doctor names that gap first. Doctor never runs project code, so a
-`web-floor.config.ts`, `.js` or `.mjs` whose `base` is the only page the job could reach is a
-warning too — "cannot confirm the job has a page to measure: base is set in a module config" —
-while a `web-floor.config.json` keeps the exact check.
+`web-floor.config.ts`, `.js` or `.mjs` that might set the base is a warning too — "cannot
+confirm the job has a page to measure: a module config it does not run may set a base" — while
+a `web-floor.config.json` keeps the exact check.
 
 The `touch-target` pass applies WCAG 2.5.8's two exemptions and no others — a target inline in
 a sentence, and an undersized target whose 24px circle reaches no other target. A native form

@@ -19,7 +19,7 @@ import {
 import { EXIT_STATUS_DEFAULT, isOurs, parseLock } from "../install.ts";
 import { SURFACES, machineCarrier, repoCarrier, carrierDefinition, carrierFiles, carrierPath, hookLauncher, isOnPath, surfaceEnforcement, surfaceStanding, type Surface } from "../surfaces/adapters.ts";
 import { machineStateUnavailable, readMachineState } from "../surfaces/machine-state.ts";
-import { builtPage, declaredScripts, entryPage, hasWebFloorConfig, refuseText, webUiEvidence } from "./init-shared.ts";
+import { builtPage, declaredScripts, declaredStorageState, entryPage, hasWebFloorConfig, jsonDeclaresReachableBase, refuseText, WEB_FLOOR_SCRIPTS, webUiEvidence } from "./init-shared.ts";
 import { FLOOR_HOOKS } from "../floor/hooks.ts";
 import { VERSION, compareVersions } from "../version.ts";
 import { runChain } from "../chain/mod.ts";
@@ -441,41 +441,6 @@ function checkArch(root: string | null): CheckResult {
   return { name: "arch", status: "warn", detail: "no layer rules — run /ai-refresh-project to propose them" };
 }
 
-/** The scripts a project can declare to measure its rendered pages, in the gate's order. */
-const WEB_FLOOR_SCRIPTS = ["a11y", "web:floor", "web-floor"];
-
-/** A project's JSON floor config, or null. A module config cannot be read without running it,
- *  and a warning is not worth executing a project's code. */
-function jsonFloorConfig(root: string): Record<string, unknown> | null {
-  try {
-    const parsed = JSON.parse(readFileSync(join(root, "web-floor.config.json"), "utf8")) as unknown;
-    return typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>) : null;
-  } catch {
-    return null;
-  }
-}
-
-/** The storage state a project's JSON floor config names, or null. */
-function declaredStorageState(root: string): string | null {
-  const value = jsonFloorConfig(root)?.["storageState"];
-  return typeof value === "string" && value !== "" ? value : null;
-}
-
-/** The hosts that name the runner itself: a server there exists only once the job starts it. */
-const LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]", "0.0.0.0"];
-
-/** Whether the JSON floor config hands the engine routes on a server the runner can reach
- *  without starting one. The engine reads the JSON name first. */
-function jsonDeclaresReachableBase(root: string): boolean {
-  const base = jsonFloorConfig(root)?.["base"];
-  if (typeof base !== "string") return false;
-  try {
-    return !LOCAL_HOSTS.includes(new URL(base).hostname);
-  } catch {
-    return false;
-  }
-}
-
 function checkWebFloor(root: string | null): CheckResult {
   // 9b. The floor switches on by detection: a tree that renders a page gets the a11y CI job
   //     and no file to write. `web-floor.config.*` is the optional override the engine reads
@@ -497,7 +462,7 @@ function checkWebFloor(root: string | null): CheckResult {
     return {
       name: "web floor",
       status: "warn",
-      detail: "web-floor.config.* declares a floor, but nothing here renders a page — the a11y job switches on by detection, so no job runs it. Add the site framework, the index.html or the built page this project really has",
+      detail: "web-floor.config.* declares a floor, but nothing here gives the job a page to open — it switches on by detection, so no job runs it. Add the site framework, the index.html, the built page, the a11y or start script, or the reachable base this project really has",
     };
   }
   const scripts = declaredScripts(root);
@@ -513,7 +478,7 @@ function checkWebFloor(root: string | null): CheckResult {
     return {
       name: "web floor",
       status: "warn",
-      detail: `a page by detection (${evidence}), but doctor cannot confirm the job has a page to measure: base is set in a module config`,
+      detail: `a page by detection (${evidence}), but doctor cannot confirm the job has a page to measure: a module config it does not run may set a base, and it sees no a11y, web:floor or web-floor script, no start script to serve the app, no built page git tracks in an output folder the job measures and no index.html entry page`,
     };
   }
   if (!canMeasure) {

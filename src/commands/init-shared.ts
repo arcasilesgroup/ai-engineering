@@ -108,7 +108,7 @@ function manifestOf(root: string): Record<string, unknown> {
 
 /** Site frameworks whose build writes static pages into one of the output folders the a11y job
  *  measures. */
-const STATIC_SITE_GENERATORS = new Set(["@11ty/eleventy", "@angular/core", "@docusaurus/core", "astro", "vitepress"]);
+const STATIC_SITE_GENERATORS = new Set(["@11ty/eleventy", "@angular/core", "@docusaurus/core", "astro"]);
 
 /** Site frameworks the a11y job measures through the app's own `start` script: the ones whose
  *  presets ship one that serves the app on the `PORT` it is given. */
@@ -120,7 +120,7 @@ const SERVER_FRAMEWORKS = new Set(["@remix-run/react", "gatsby", "next"]);
 const ENTRY_PAGES = ["index.html"];
 
 /** The folders a build leaves its pages in, in the order the a11y job looks through them. */
-const BUILD_OUTPUT_FOLDERS = ["dist", "build", "out", "public", "_site", "docs/.vitepress/dist"];
+const BUILD_OUTPUT_FOLDERS = ["dist", "build", "out", "public", "_site"];
 
 /** The output folders for this tree. `public` holds the static assets of an app, which its own
  *  build or start script puts there (Next's verification pages, Rails' error pages), so it is
@@ -158,16 +158,46 @@ export function builtPage(root: string = repoTemplateRoot()): string | null {
   return null;
 }
 
-/** A static site's own config, by names only a site uses: Hugo's modern ones and Jekyll's. */
-const STATIC_SITE_FILES = new Set(["hugo.toml", "hugo.yaml", "hugo.json", "_config.yml"]);
+/** The scripts a project declares to measure its own pages, in the gate's order. */
+export const WEB_FLOOR_SCRIPTS = ["a11y", "web:floor", "web-floor"];
 
-/** A config name a service also uses: it only names a site when the site's folders sit beside it. */
-const GENERIC_SITE_CONFIGS = new Set(["config.toml", "config.yaml", "config.json"]);
-const SITE_DIRECTORIES = new Set(["content", "_posts", "layouts", "_includes"]);
+/** The hosts that name the runner itself: a server there exists only once the job starts it. */
+const LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]", "0.0.0.0"];
+
+/** A project's JSON floor config, or null. A module config is only known by running it, which
+ *  doctor never does. */
+function jsonFloorConfig(root: string): Record<string, unknown> | null {
+  try {
+    const parsed = JSON.parse(readFileSync(join(root, "web-floor.config.json"), "utf8")) as unknown;
+    return typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The storage state the JSON floor config names, or null. */
+export function declaredStorageState(root: string): string | null {
+  const value = jsonFloorConfig(root)?.["storageState"];
+  return typeof value === "string" && value !== "" ? value : null;
+}
+
+/** Whether the JSON floor config hands the engine routes on a server the runner can reach
+ *  without starting one. */
+export function jsonDeclaresReachableBase(root: string): boolean {
+  const base = jsonFloorConfig(root)?.["base"];
+  if (typeof base !== "string") return false;
+  try {
+    return !LOCAL_HOSTS.includes(new URL(base).hostname);
+  } catch {
+    return false;
+  }
+}
 
 /** `project.has-web-ui`: the file that proves this tree renders a page, or null when it renders
  *  none. It is a fact read from the tree, never a declaration, so the rules that need a page
- *  (the a11y CI job, doctor) switch on by detection and nobody writes a file to get them.
+ *  (the a11y CI job, doctor) switch on by detection and nobody writes a file to get them. Only
+ *  a fact the job can open counts: a stack it measures, the page it measures, the script that
+ *  measures it, the `start` script that serves it, or a base the runner can reach.
  *
  *  The evidence it returns is the sentence doctor prints, which is why it is a path or a
  *  package name rather than a boolean: a detection a person cannot check is a guess. */
@@ -176,19 +206,11 @@ export function webUiEvidence(root: string = repoTemplateRoot()): string | null 
   if (framework !== undefined) return `${framework} in package.json`;
   const page = entryPage(root) ?? builtPage(root);
   if (page !== null) return page;
-  // A site's own config names where its generator writes (Hugo's `public`), and a manifest
-  // takes that folder away from the job, so the config alone measures nothing there.
-  if (existsSync(join(root, "package.json"))) return null;
-  try {
-    const entries = readdirSync(root, { withFileTypes: true });
-    const siteConfig = entries.find((entry) => STATIC_SITE_FILES.has(entry.name));
-    if (siteConfig !== undefined) return siteConfig.name;
-    const hasSiteFolder = entries.some((entry) => entry.isDirectory() && SITE_DIRECTORIES.has(entry.name));
-    const genericConfig = entries.find((entry) => GENERIC_SITE_CONFIGS.has(entry.name));
-    return hasSiteFolder && genericConfig !== undefined ? genericConfig.name : null;
-  } catch {
-    return null;
-  }
+  const scripts = declaredScripts(root);
+  const declared = scripts.find((name) => WEB_FLOOR_SCRIPTS.includes(name));
+  if (declared !== undefined) return `${declared} in package.json`;
+  if (scripts.includes("start")) return "start in package.json";
+  return jsonDeclaresReachableBase(root) ? "a reachable base in web-floor.config.json" : null;
 }
 
 /** The same fact as a yes or no, for the callers that only branch on it. */
