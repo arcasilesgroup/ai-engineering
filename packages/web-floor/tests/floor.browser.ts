@@ -410,6 +410,41 @@ describe("the optional DTCG token check", () => {
   }, 60_000);
 });
 
+describe("the committed web UI fixture", () => {
+  // The two pages a governed web repository must not be able to commit, measured through the
+  // command line with the arguments the generated CI job passes: no config file, and the
+  // palette a project declares. What is proven here is the fixture's own page, not a page the
+  // suite built in memory, which is why these bytes are committed under tests/fixtures.
+  const FIXTURE = join(import.meta.dir, "fixtures", "web-ui");
+  const measure = async (page: "sound" | "planted"): Promise<{ status: number; stdout: string; stderr: string }> => {
+    const child = Bun.spawn(
+      [process.execPath, CLI, "--dir", ".", "--tokens", join(FIXTURE, "tokens.json"), "--widths", "320", "1280"],
+      { cwd: join(FIXTURE, page), stdout: "pipe", stderr: "pipe" },
+    );
+    const [stdout, stderr, status] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ]);
+    return { status, stdout, stderr };
+  };
+
+  test("the sound page breaks nothing", async () => {
+    const run = await measure("sound");
+    expect(run.status, run.stderr).toBe(0);
+    expect(run.stdout).toContain("0 problems");
+  }, 120_000);
+
+  test("the planted page fails on the raw hex and on the unlabeled button, and nothing else", async () => {
+    const run = await measure("planted");
+    expect(run.status).toBe(1);
+    const checks = new Set(run.stdout.split("\n").flatMap((line) => /^\s+(?:warning · )?(\w[\w-]*) ·/.exec(line)?.slice(1) ?? []));
+    expect([...checks].sort()).toEqual(["axe", "tokens"]);
+    expect(run.stdout).toContain("#4b5563 is painted on the page and is not in the tokens file");
+    expect(run.stdout).toContain("button-name");
+  }, 120_000);
+});
+
 describe("the targets WCAG 2.5.8 exempts", () => {
   test("an inline-block link in a sentence is exempt", async () => {
     writeFileSync(

@@ -68,7 +68,8 @@ credentials this engine writes — so keep it out of git and never commit it.
   `channel: "chrome"` and downloads no browser, so it works on an air-gapped machine and on a
   CI image that already ships one.
 - `playwright-core` and `axe-core` as peer dependencies. In this repository both are root dev
-  dependencies; the package is not published.
+  dependencies, and the engine is published to npm as `@arcasiles/web-quality`, whose binaries
+  are `web-quality` and `web-floor`.
 
 ## Tests
 
@@ -81,9 +82,15 @@ touch target, two undersized targets with no room between them, an inline anchor
 over a small chip, low contrast (including SVG text painted with `fill`), overlapping text, a
 layout shift, an image with no alt, a broken fragment, a link to a file that is not there, an
 HTTP 404, and a colour the token file does not define — through the package's own interface
-in a real browser, plus the two WCAG 2.5.8 exemptions a clean page relies on. Each defect page is the sound page with exactly one edit, so a passing run
-proves the defect fires and that nothing else fired with it. Not part of `bun test`: that
-suite has to pass on a machine with no Chrome.
+in a real browser, plus the two WCAG 2.5.8 exemptions a clean page relies on. Each defect page
+is the sound page with exactly one edit, so a passing run proves the defect fires and that
+nothing else fired with it.
+
+Two of those pages are committed rather than built in memory: `tests/fixtures/web-ui` holds a
+sound page and the same page with a raw hex and an unlabeled button, measured through the
+command line with a tokens file and no config. That is the fixture a governed web repository
+carries, and `tests/fixtures/web-ui/README.md` says how to run both halves by hand. Not part of
+`bun test`: that suite has to pass on a machine with no Chrome.
 
 ## Licence
 

@@ -19,7 +19,7 @@ import {
 import { EXIT_STATUS_DEFAULT, isOurs, parseLock } from "../install.ts";
 import { SURFACES, machineCarrier, repoCarrier, carrierDefinition, carrierFiles, carrierPath, hookLauncher, isOnPath, surfaceEnforcement, surfaceStanding, type Surface } from "../surfaces/adapters.ts";
 import { machineStateUnavailable, readMachineState } from "../surfaces/machine-state.ts";
-import { declaredScripts, hasWebFloorConfig, looksLikeFrontend, refuseText } from "./init-shared.ts";
+import { declaredScripts, hasWebFloorConfig, refuseText, webUiEvidence } from "./init-shared.ts";
 import { FLOOR_HOOKS } from "../floor/hooks.ts";
 import { VERSION, compareVersions } from "../version.ts";
 import { runChain } from "../chain/mod.ts";
@@ -458,34 +458,36 @@ function declaredStorageState(root: string): string | null {
 }
 
 function checkWebFloor(root: string | null): CheckResult {
-  // 9b. The floor is opt-in through the project's own config, and the CI job runs the same
-  //     command. A config with nothing that can run it is a warning, never a green row, and
-  //     the session cookies it points at must never be committed.
+  // 9b. The floor switches on by detection: a tree that renders a page gets the a11y CI job
+  //     and no file to write. `web-floor.config.*` is the optional override the engine reads
+  //     by itself (routes, widths, storage state), and the session cookies it points at must
+  //     never be committed.
   if (!root) return { name: "web floor", status: "ok", detail: "no repo" };
-  if (hasWebFloorConfig(root)) {
-    const storageState = declaredStorageState(root);
-    if (storageState !== null && trackedByGit(root, storageState)) {
-      return {
-        name: "web floor",
-        status: "warn",
-        detail: `the storage state ${storageState} is tracked by git — it holds session cookies; gitignore it and never commit it`,
-      };
-    }
-    const declared = declaredScripts(root).find((name) => WEB_FLOOR_SCRIPTS.includes(name));
-    if (declared === undefined) {
-      return {
-        name: "web floor",
-        status: "warn",
-        detail: "web-floor.config.* exists but no a11y, web:floor or web-floor script runs it — add the script that measures the built pages",
-      };
-    }
-    return { name: "web floor", status: "ok", detail: `opted in with web-floor.config.* and ${declared}` };
+  const evidence = webUiEvidence(root);
+  const hasConfig = hasWebFloorConfig(root);
+  if (evidence === null) {
+    if (!hasConfig) return { name: "web floor", status: "ok", detail: "no page to measure — the floor arrives with a web UI" };
+    return {
+      name: "web floor",
+      status: "warn",
+      detail: "web-floor.config.* declares a floor, but nothing here renders a page — the a11y job switches on by detection, so no job runs it. Add the rendering dependency or the index.html this project really has",
+    };
   }
-  if (!looksLikeFrontend(root)) return { name: "web floor", status: "ok", detail: "no frontend yet — the floor arrives with a page" };
+  const declared = declaredScripts(root).find((name) => WEB_FLOOR_SCRIPTS.includes(name));
+  const storageState = hasConfig ? declaredStorageState(root) : null;
+  if (storageState !== null && trackedByGit(root, storageState)) {
+    return {
+      name: "web floor",
+      status: "warn",
+      detail: `the storage state ${storageState} is tracked by git — it holds session cookies; gitignore it and never commit it`,
+    };
+  }
+  const runs = declared === undefined ? "the published engine" : declared;
+  const override = hasConfig ? ", with web-floor.config.* as the override" : "";
   return {
     name: "web floor",
-    status: "warn",
-    detail: "a frontend project declares no web-floor.config.* — add one to opt into the floor and its CI job",
+    status: "ok",
+    detail: `a page by detection (${evidence}) — the a11y CI job runs ${runs}${override}`,
   };
 }
 

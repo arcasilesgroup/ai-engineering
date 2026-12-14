@@ -105,8 +105,9 @@ function manifestOf(root: string): Record<string, unknown> {
   }
 }
 
-/** The packages that put a page in a browser: UI frameworks and static-site generators. */
-const FRONTEND_PACKAGES = new Set([
+/** The packages that put a page in a browser: UI frameworks, static-site generators and the
+ *  two build tools that render one. */
+const RENDERING_PACKAGES = new Set([
   "@11ty/eleventy",
   "@angular/core",
   "@builder.io/qwik",
@@ -123,9 +124,14 @@ const FRONTEND_PACKAGES = new Set([
   "react-dom",
   "solid-js",
   "svelte",
+  "vite",
   "vitepress",
   "vue",
 ]);
+
+/** An `index.html` is a page wherever a site keeps its entry: the root of a plain static site,
+ *  and the folder a framework reads its document from. */
+const ENTRY_PAGES = ["index.html", "public/index.html", "src/index.html", "static/index.html", "app/index.html"];
 
 /** A static site's own config, by names only a site uses: Hugo's modern ones and Jekyll's. */
 const STATIC_SITE_FILES = new Set(["hugo.toml", "hugo.yaml", "hugo.json", "_config.yml"]);
@@ -134,24 +140,38 @@ const STATIC_SITE_FILES = new Set(["hugo.toml", "hugo.yaml", "hugo.json", "_conf
 const GENERIC_SITE_CONFIGS = new Set(["config.toml", "config.yaml", "config.json"]);
 const SITE_DIRECTORIES = new Set(["content", "_posts", "layouts", "_includes"]);
 
-/** A project that publishes pages: a rendering stack in its manifest, or a static site's own
- *  config. A hint for doctor only; the CI gate is selected by `hasWebFloorConfig` alone. */
-export function looksLikeFrontend(root: string = repoTemplateRoot()): boolean {
+/** `project.has-web-ui`: the file that proves this tree renders a page, or null when it renders
+ *  none. It is a fact read from the tree, never a declaration, so the rules that need a page
+ *  (the a11y CI job, doctor) switch on by detection and nobody writes a file to get them.
+ *
+ *  The evidence it returns is the sentence doctor prints, which is why it is a path or a
+ *  package name rather than a boolean: a detection a person cannot check is a guess. */
+export function webUiEvidence(root: string = repoTemplateRoot()): string | null {
   const manifest = manifestOf(root);
   const declared = ["dependencies", "devDependencies"].flatMap((field) => Object.keys(objectAt(manifest[field])));
-  if (declared.some((name) => FRONTEND_PACKAGES.has(name))) return true;
+  const rendering = declared.find((name) => RENDERING_PACKAGES.has(name));
+  if (rendering !== undefined) return `${rendering} in package.json`;
+  const entryPage = ENTRY_PAGES.find((path) => existsSync(join(root, path)));
+  if (entryPage !== undefined) return entryPage;
   try {
     const entries = readdirSync(root, { withFileTypes: true });
-    if (entries.some((entry) => STATIC_SITE_FILES.has(entry.name))) return true;
+    const siteConfig = entries.find((entry) => STATIC_SITE_FILES.has(entry.name));
+    if (siteConfig !== undefined) return siteConfig.name;
     const hasSiteFolder = entries.some((entry) => entry.isDirectory() && SITE_DIRECTORIES.has(entry.name));
-    return hasSiteFolder && entries.some((entry) => GENERIC_SITE_CONFIGS.has(entry.name));
+    const genericConfig = entries.find((entry) => GENERIC_SITE_CONFIGS.has(entry.name));
+    return hasSiteFolder && genericConfig !== undefined ? genericConfig.name : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
+/** The same fact as a yes or no, for the callers that only branch on it. */
+export function hasWebUi(root: string = repoTemplateRoot()): boolean {
+  return webUiEvidence(root) !== null;
+}
+
 /** The names the engine loads (packages/web-floor/src/config.ts), and nothing else: an
- *  example file or an extension it cannot import is not an opt-in. */
+ *  example file or an extension it cannot import is not a config. */
 const FLOOR_CONFIG_NAMES = new Set([
   "web-floor.config.json",
   "web-floor.config.js",
@@ -159,8 +179,9 @@ const FLOOR_CONFIG_NAMES = new Set([
   "web-floor.config.ts",
 ]);
 
-/** The explicit opt-in: the file that declares the base URL, the routes and the widths the
- *  floor measures. */
+/** The optional override: a floor config declares the base URL, the routes and the widths the
+ *  floor measures, and the engine reads it on its own. It selects nothing any more — a project
+ *  without one is still measured — so no repository has to write a file to be governed. */
 export function hasWebFloorConfig(root: string = repoTemplateRoot()): boolean {
   try {
     return readdirSync(root).some((name) => FLOOR_CONFIG_NAMES.has(name));
@@ -332,15 +353,15 @@ const STEP_INDENT = "          ";
 const SWIFTPM_STEP_LINE = { build: `${STEP_INDENT}swift build\n`, test: `${STEP_INDENT}swift test\n` };
 
 /** A section the project's own facts select: the macOS Swift job only a Swift tree builds
- *  (with XcodeGen only where `project.yml` generates the project), the a11y job only a
- *  project that opted in with a floor config. Every other project's gate stays
- *  byte-for-byte what it always was. */
+ *  (with XcodeGen only where `project.yml` generates the project), the a11y job every tree
+ *  that renders a page (`project.has-web-ui`). Detection decides, so a web project gets the
+ *  job with no file to write; every other project's gate stays byte-for-byte what it was. */
 function ciGate(templateName: string, root: string): string {
   const swift = swiftBuildOf(root);
   const optionalSections = [
     { name: "swift", isWanted: swift !== undefined },
     { name: "xcodegen", isWanted: swift?.isXcodeGen === true },
-    { name: "a11y", isWanted: hasWebFloorConfig(root) },
+    { name: "a11y", isWanted: hasWebUi(root) },
   ];
   const gate = optionalSections.reduce(
     (text, section) => generatedSection(text, section.name, section.isWanted),

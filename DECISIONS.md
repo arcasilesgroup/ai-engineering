@@ -414,3 +414,26 @@ FILEMAP.md asked to be updated whenever files are added, moved or removed, and t
 
 - **Complete the list by hand:** it drifts again on the next file, which is the failure this decision answers. Rejected.
 - **Keep only folders:** loses the per-file detail that made the map worth reading. Rejected.
+
+## D-019: A rule switches on by a fact read from the tree, not by a file to write
+
+Status: Accepted · Date: 2026-12-14
+
+### Context
+
+The `a11y` job needed a `web-floor.config.*` before `ai-eng init` would write it, and no repository ever wrote one, so no repository was measured. A switch nobody flips is not an opt-in; it is an absence nobody reports.
+
+### Decision
+
+`project.has-web-ui` — a rendering dependency, an `index.html` at a web root, or a static site's own config — selects the job, and `webUiEvidence` returns the file that proves it so doctor can print it. A floor config stays as an optional override of what the run measures, never as the switch. A project with no script, no config and no built page fails the job with the gap named.
+
+### Consequences
+
+- A web project receives the job on its next `ai-eng update`, and a project that renders nothing keeps its gate byte for byte.
+- `ai-eng doctor` reads the same function the gate does, so the two cannot disagree about a tree.
+- A stack detection misses is measured by nobody; the fix belongs in the detector, not in a repository's config.
+
+### Alternatives considered
+
+- **Keep the config as the opt-in and write one from `ai-eng init`:** a generated file that only repeats what the tree already says, and one that can drift from it. Rejected.
+- **Detect at CI time from the runner instead of in the template:** the gate would carry a rule that the binary cannot explain or doctor check. Rejected.

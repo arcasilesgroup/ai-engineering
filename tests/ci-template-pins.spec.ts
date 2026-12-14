@@ -151,26 +151,36 @@ describe("the version bump rewrites the template pins", () => {
   });
 });
 
-// The a11y job is opt-in through the project's own floor config. The bytes in
-// tests/fixtures/ci are the gate ai-eng has already installed in every repository that did
-// not opt in: update must never move them, so they are the contract here.
+// Accessibility is switched on by detection: a tree that renders a page receives the a11y
+// job with no file to write, and a tree that renders none keeps the bytes ai-eng has already
+// installed in every repository. `web-floor.config.*` is an override the engine reads, not a
+// switch, so it changes nothing about which projects are measured.
 type Provider = "github-actions" | "azure-pipelines";
 const BASE_GATES: Readonly<Record<Provider, string>> = {
   "github-actions": resolve(ROOT, "tests/fixtures/ci/non-frontend-ci.yml"),
   "azure-pipelines": resolve(ROOT, "tests/fixtures/ci/non-frontend-azure-pipelines.yml"),
 };
 
-function project(manifest: Record<string, unknown> | null): string {
+function project(manifest: Record<string, unknown> | null, files: Record<string, string> = {}): string {
   const root = mkdtempSync(join(tmpdir(), "a11y-gate-"));
   scratchRoots.push(root);
   if (manifest !== null) writeFileSync(join(root, "package.json"), JSON.stringify(manifest));
+  for (const [path, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), content);
+  }
   return root;
 }
 
-function optedIn(manifest: Record<string, unknown> | null = null, name = "web-floor.config.json"): string {
-  const root = project(manifest);
+/** A project that opted in with a floor config and nothing else. */
+function withFloorConfig(root: string, name = "web-floor.config.json"): string {
   writeFileSync(join(root, name), JSON.stringify({ base: "http://127.0.0.1:4399/", routes: ["/"] }));
   return root;
+}
+
+/** A project detection sees as a web UI, whatever else it declares: the job is there to run. */
+function webProject(manifest: Record<string, unknown> = {}, files: Record<string, string> = {}): string {
+  return project({ dependencies: { react: "19.0.0" }, ...manifest }, files);
 }
 
 function gateOf(provider: Provider, root: string): string {
@@ -198,13 +208,13 @@ function actionRefs(provider: Provider, gate: string): string[] {
   return parsedJobs(provider, gate).flatMap((job) => (job.steps ?? []).flatMap((step) => (step.uses === undefined ? [] : [step.uses])));
 }
 
-describe("the a11y job is generated only for a project that opted in", () => {
+describe("the a11y job switches on by detection, with no config file", () => {
   for (const provider of ["github-actions", "azure-pipelines"] as const) {
     const base = readFileSync(BASE_GATES[provider], "utf8");
     const withoutJob = jobsOf(provider, base);
 
-    test(`${provider}: web-floor.config.* adds one job, pinned like the rest`, () => {
-      const gate = gateOf(provider, optedIn({ dependencies: { react: "19.0.0" } }));
+    test(`${provider}: a rendering dependency adds one job, pinned like the rest`, () => {
+      const gate = gateOf(provider, project({ dependencies: { react: "19.0.0" } }));
       expect(jobsOf(provider, gate)).toEqual([...withoutJob, "a11y"]);
       const refs = actionRefs(provider, gate);
       // Azure uses no `uses:` at all: its steps are bash and a checkout shorthand.
@@ -212,27 +222,37 @@ describe("the a11y job is generated only for a project that opted in", () => {
       expect(refs.filter((ref) => !/@[0-9a-f]{40}/.test(ref))).toEqual([]);
     });
 
-    test(`${provider}: a project that did not opt in keeps the bytes already installed`, () => {
-      expect(withoutPinValue(gateOf(provider, project(null)))).toBe(withoutPinValue(base));
+    test(`${provider}: a build tool that renders a page is a rendering dependency too`, () => {
+      expect(jobsOf(provider, gateOf(provider, project({ devDependencies: { vite: "7.1.0" } })))).toContain("a11y");
     });
 
-    test(`${provider}: a rendering stack alone does not select the job`, () => {
-      const gate = gateOf(provider, project({ dependencies: { "@docusaurus/core": "3.7.0" } }));
-      expect(jobsOf(provider, gate)).toEqual(withoutJob);
+    test(`${provider}: an index.html at a web root is a page, without a manifest`, () => {
+      expect(jobsOf(provider, gateOf(provider, project(null, { "index.html": "<!doctype html>" })))).toContain("a11y");
+      expect(jobsOf(provider, gateOf(provider, project(null, { "src/index.html": "<!doctype html>" })))).toContain("a11y");
+    });
+
+    test(`${provider}: a project that renders no page keeps the bytes already installed`, () => {
+      expect(withoutPinValue(gateOf(provider, project(null)))).toBe(withoutPinValue(base));
+      expect(
+        withoutPinValue(gateOf(provider, project({ dependencies: { express: "4.21.2" }, scripts: { test: "node test.js" } }))),
+      ).toBe(withoutPinValue(base));
     });
   }
 
-  test("a .ts config opts in too", () => {
-    const root = optedIn(null, "web-floor.config.ts");
-    expect(jobsOf("github-actions", gateOf("github-actions", root))).toContain("a11y");
+  test("a floor config on its own selects nothing: detection decides, the config overrides", () => {
+    for (const provider of ["github-actions", "azure-pipelines"] as const) {
+      const withoutJob = jobsOf(provider, readFileSync(BASE_GATES[provider], "utf8"));
+      expect(jobsOf(provider, gateOf(provider, withFloorConfig(project(null))))).toEqual(withoutJob);
+      // …and it cannot take the job away from a project that does render.
+      const webProject = withFloorConfig(project({ dependencies: { next: "16.4.2" } }));
+      expect(jobsOf(provider, gateOf(provider, webProject))).toContain("a11y");
+    }
   });
 
-  test("only the names the engine can load opt in", () => {
-    for (const name of ["web-floor.config.json.example", "web-floor.config.mts", "web-floor.config.cjs"]) {
-      const root = project({ dependencies: { react: "19.0.0" } });
-      writeFileSync(join(root, name), "{}");
-      expect(jobsOf("github-actions", gateOf("github-actions", root)), name).not.toContain("a11y");
-    }
+  test("a .ts config is an override too, and only the names the engine loads count", () => {
+    const root = project({ dependencies: { react: "19.0.0" } });
+    writeFileSync(join(root, "web-floor.config.ts"), "export default {};\n");
+    expect(jobsOf("github-actions", gateOf("github-actions", root))).toContain("a11y");
   });
 });
 
@@ -272,18 +292,33 @@ function runFloorStep(
 
 describe("the generated floor step runs something, or fails naming the gap", () => {
   for (const provider of ["github-actions", "azure-pipelines"] as const) {
-    test(`${provider}: the project's own script runs the floor`, () => {
-      const run = runFloorStep(provider, optedIn({ scripts: { "web:floor": "echo ran-the-floor" } }));
+    test(`${provider}: the project's own script runs the floor and nothing is fetched`, () => {
+      const run = runFloorStep(provider, webProject({ scripts: { "web:floor": "echo ran-the-floor" } }));
       expect(run.status, run.stderr).toBe(0);
       expect(run.stdout).toContain("ran-the-floor");
       expect(run.bunx).toBe("");
     });
 
-    test(`${provider}: a project with no script fails loudly, without fetching a package`, () => {
-      const run = runFloorStep(provider, optedIn({ name: "site" }));
+    test(`${provider}: no script, no config and no built page fails loudly, naming what is missing`, () => {
+      const run = runFloorStep(provider, webProject({ name: "site" }));
       expect(run.status).toBe(1);
-      expect(run.stderr).toContain("no a11y, web:floor or web-floor script is declared");
+      expect(run.stderr).toContain("nothing to measure");
+      expect(run.stderr).toContain("dist build out public _site");
       expect(run.bunx).toBe("");
+    });
+
+    test(`${provider}: a built page is measured by the published engine, config-free`, () => {
+      const run = runFloorStep(provider, webProject({ name: "site" }, { "dist/index.html": "<!doctype html>" }));
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.bunx).toContain("@arcasiles/web-quality@1.0.0");
+      expect(run.bunx).toContain("--dir dist");
+    });
+
+    test(`${provider}: a floor config hands the engine its own routes, and no --dir overrides them`, () => {
+      const run = runFloorStep(provider, withFloorConfig(webProject({ name: "site" })));
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.bunx).toContain("@arcasiles/web-quality@1.0.0");
+      expect(run.bunx).not.toContain("--dir");
     });
   }
 });

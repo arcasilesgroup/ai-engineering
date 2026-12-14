@@ -165,6 +165,9 @@ jobs:
           ./trivy fs --scanners vuln,misconfig --severity HIGH,CRITICAL --exit-code 1 --quiet .
 # ai-eng:a11y-start
 
+  # Accessibility, switched on by detection: a tree with a rendering dependency or an
+  # `index.html` gets this job, and writes no file to get it. `web-floor.config.*`, when one
+  # exists, is an override the engine reads by itself — never a switch.
   a11y:
     runs-on: ubuntu-latest
     steps:
@@ -177,19 +180,41 @@ jobs:
           elif [ -f package.json ]; then echo "package.json without a bun lockfile — install with your own package manager step"
           else echo "no package.json — the project brings its own runtime"; fi
       # Chrome is preinstalled on ubuntu-latest, and the floor downloads no browser of its own.
-      # An opted-in project declares the script that measures it; with none declared this
-      # step fails, naming the script that is missing. Nothing to run is never a green job.
-      - name: The web floor — the project's own script
+      # The project's own script wins when it declares one. With none, the published engine
+      # measures the pages the build produced or the routes `web-floor.config.*` declares; with
+      # neither a script nor a page, the job fails and names the gap, because nothing to run is
+      # never a green job.
+      - name: The web floor — the project's own script, or the published engine
         run: |
           set -euo pipefail
           declared=""
           if [ -f package.json ]; then
             declared="$(bun -e 'const scripts = require("./package.json").scripts ?? {}; process.stdout.write(["a11y", "web:floor", "web-floor"].find((name) => scripts[name]) ?? "")')"
           fi
-          if [ -z "$declared" ]; then
-            echo "web-floor: no a11y, web:floor or web-floor script is declared — add the script that measures the built pages" >&2
+          if [ -n "$declared" ]; then
+            echo "→ bun run $declared"
+            bun run "$declared"
+            exit 0
+          fi
+          if [ -f package.json ]; then bun run --if-present build; fi
+          engine="@arcasiles/web-quality@1.0.0"
+          config=""
+          for name in web-floor.config.json web-floor.config.js web-floor.config.mjs web-floor.config.ts; do
+            if [ -f "$name" ]; then config="$name"; fi
+          done
+          if [ -n "$config" ]; then
+            echo "→ bunx --bun $engine — base URL, routes and widths from $config"
+            exec bunx --bun "$engine"
+          fi
+          candidates="dist build out public _site"
+          folder=""
+          for candidate in $candidates; do
+            if [ -d "$candidate" ] && [ -n "$(find "$candidate" -name '*.html' -print -quit)" ]; then folder="$candidate"; break; fi
+          done
+          if [ -z "$folder" ]; then
+            echo "web-quality: nothing to measure — no a11y, web:floor or web-floor script is declared, no web-floor.config.* names the routes, and the build left no .html page in any of: $candidates. Declare the script that measures the built pages." >&2
             exit 1
           fi
-          echo "→ bun run $declared"
-          bun run "$declared"
+          echo "→ bunx --bun $engine --dir $folder"
+          exec bunx --bun "$engine" --dir "$folder"
 # ai-eng:a11y-end
