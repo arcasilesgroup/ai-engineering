@@ -3,7 +3,7 @@
 // These cases pin what makes it a gate again: it measures the right clock, the budget
 // arithmetic is nearest-rank p95, and it actually rejects work it must reject.
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -25,8 +25,8 @@ afterAll(() => {
   for (const directory of staging.splice(0)) rmSync(directory, { recursive: true, force: true });
 });
 
-function runBench(args: string[]) {
-  const done = Bun.spawnSync({ cmd: [process.execPath, BENCH, ...args], cwd: ROOT, stdout: "pipe", stderr: "pipe" });
+function runBench(args: string[], env: Record<string, string | undefined> = process.env) {
+  const done = Bun.spawnSync({ cmd: [process.execPath, BENCH, ...args], cwd: ROOT, env, stdout: "pipe", stderr: "pipe" });
   return { status: done.exitCode, stdout: done.stdout.toString(), stderr: done.stderr.toString() };
 }
 
@@ -108,6 +108,23 @@ describe("the in-process gate", () => {
     expect(result.status).toBe(2);
     expect(result.stderr).toContain("--plant-delay-ms takes a positive number");
   }, 60_000);
+
+  test("keeps AI_ENG_HOME outside the scratch repo so the real home directory is never written", () => {
+    const fakeHome = mkdtempSync(join(realpathSync(tmpdir()), "ai-eng-bench-home-"));
+    staging.push(fakeHome);
+    const canonicalTmp = realpathSync(tmpdir());
+    const result = runBench([], {
+      ...process.env,
+      HOME: fakeHome,
+      USERPROFILE: fakeHome,
+      TMPDIR: canonicalTmp,
+      TEMP: canonicalTmp,
+      TMP: canonicalTmp,
+    });
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(0);
+    expect(existsSync(join(fakeHome, ".ai-engineering"))).toBe(false);
+  }, 60_000);
 });
 
 describe.skipIf(IS_WINDOWS)("the installed hook line's gate", () => {
@@ -156,6 +173,31 @@ describe.skipIf(IS_WINDOWS)("the installed hook line's gate", () => {
       expect(result.stdout).toContain(`(${installedBudget}): within`);
       expect(result.stderr).toContain("exited 1");
     }
+  }, 60_000);
+
+  test("runs the binary with AI_ENG_HOME as a sibling outside the governed scratch repo", () => {
+    const directory = mkdtempSync(join(realpathSync(tmpdir()), "ai-eng-bench-isolation-"));
+    staging.push(directory);
+    const probe = join(directory, "ai-eng");
+    writeFileSync(
+      probe,
+      [
+        "#!/usr/bin/env perl",
+        "use Cwd qw(getcwd abs_path);",
+        "my $cwd = abs_path(getcwd());",
+        "my $home = $ENV{AI_ENG_HOME} // '';",
+        "die 'missing config.toml in cwd' unless -f \"$cwd/.ai-engineering/config.toml\";",
+        "die 'missing AI_ENG_HOME' if $home eq '';",
+        "die \"AI_ENG_HOME ($home) is inside repo ($cwd)\" if $home eq $cwd || index($home, \"$cwd/\") == 0;",
+        "exit 0;",
+        "",
+      ].join("\n"),
+    );
+    chmodSync(probe, 0o755);
+
+    const result = runBench(["--binary", probe]);
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(0);
   }, 60_000);
 
   test("the plant is refused beside --binary, and --overhead-only requires --binary", () => {

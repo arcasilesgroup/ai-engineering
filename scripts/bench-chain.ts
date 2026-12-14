@@ -17,7 +17,7 @@
 //   bun run bench --plant-delay-ms 20                 burns 20 ms of CPU inside the measured region, which
 //                                                     is how the gate proves it can fail: a budget nobody
 //                                                     has watched reject anything is not a gate
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -83,24 +83,27 @@ function payloadFor(index: number): string {
   });
 }
 
-/** A governed scratch repository with the machine home redirected: the loop guard keeps
- *  session state there, and a bench must never write the real one. */
-function governedScratch(): { scratch: string; home: string } {
-  const scratch = mkdtempSync(join(tmpdir(), "ai-eng-bench-"));
-  mkdirSync(join(scratch, ".ai-engineering"), { recursive: true });
-  writeFileSync(join(scratch, ".ai-engineering", "config.toml"), '[surfaces]\nenabled = ["claude-code"]\n');
-  return { scratch, home: join(scratch, "home") };
+/** A governed scratch repository with the machine home as a sibling outside the repo:
+ *  src/env.ts rejects AI_ENG_HOME inside repoRoot() and falls back to ~/.ai-engineering,
+ *  so placing repo and home side by side under a canonical temp dir keeps every run isolated. */
+function governedScratch(): { scratch: string; repo: string; home: string } {
+  const scratch = mkdtempSync(join(realpathSync(tmpdir()), "ai-eng-bench-"));
+  const repo = join(scratch, "repo");
+  const home = join(scratch, "home");
+  mkdirSync(join(repo, ".ai-engineering"), { recursive: true });
+  writeFileSync(join(repo, ".ai-engineering", "config.toml"), '[surfaces]\nenabled = ["claude-code"]\n');
+  return { scratch, repo, home };
 }
 
 /** The chain called in process: the guards' cost with no process start and no host in the way. */
 export function measureInProcess(plantMs: number): Timings {
-  const { scratch, home } = governedScratch();
+  const { scratch, repo, home } = governedScratch();
   const homeBefore = process.env.AI_ENG_HOME;
   const cwdBefore = process.cwd();
   const measurement: Timings = { cpuMs: [], wallMs: [] };
   try {
     process.env.AI_ENG_HOME = home;
-    process.chdir(scratch);
+    process.chdir(repo);
 
     for (let index = 0; index < SAMPLE_COUNT; index++) {
       const before = process.cpuUsage();
@@ -128,7 +131,7 @@ type BinaryTimings = { hook: Timings; bare: Timings; failure: string | null };
  *  non-zero never completed its work, and its cost would only flatter the gate: the first
  *  one is returned as a failure. */
 export function measureBinary(binary: string): BinaryTimings {
-  const { scratch, home } = governedScratch();
+  const { scratch, repo, home } = governedScratch();
   const measurement: BinaryTimings = {
     hook: { cpuMs: [], wallMs: [] },
     bare: { cpuMs: [], wallMs: [] },
@@ -140,7 +143,7 @@ export function measureBinary(binary: string): BinaryTimings {
       const bareStart = performance.now();
       const bareRun = Bun.spawnSync({
         cmd: [binary, "--version"],
-        cwd: scratch,
+        cwd: repo,
         env,
         stdout: "pipe",
         stderr: "pipe",
@@ -154,7 +157,7 @@ export function measureBinary(binary: string): BinaryTimings {
       const hookStart = performance.now();
       const hookRun = Bun.spawnSync({
         cmd: [binary, "chain", "PreToolUse"],
-        cwd: scratch,
+        cwd: repo,
         stdin: Buffer.from(payloadFor(index)),
         env,
         stdout: "pipe",
