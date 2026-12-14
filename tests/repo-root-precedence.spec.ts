@@ -337,6 +337,42 @@ describe("a session cannot turn a declared folder below the governed root into i
   });
 });
 
+describe("a nested governed repository still cannot write an ancestor's guard state", () => {
+  const shell = (command: string, cwd: string, root: string | null) =>
+    runSelfProtect({ tool_name: "Bash", tool_input: { command }, cwd }, root);
+
+  function nestedCheckout(): { host: string; inner: string } {
+    const tree = tempTree("ai-eng-root-ancestor-");
+    const host = governedRepo(tree, "host", ["cursor"]);
+    const inner = governedRepo(join(host, "packages"), "inner-app", ["claude-code"]);
+    return { host, inner };
+  }
+
+  test.each([
+    ["the host's receipts", "rm -rf ../../.ai-engineering/receipts"],
+    ["the host's stop counter", "rm -rf ../../.ai-engineering/cache/checkpoint-stop"],
+    ["the host's lease file", "rm -rf ../../.git/ai-eng/lease.json"],
+  ])("denies a command that removes %s", (_label, command) => {
+    const { inner } = nestedCheckout();
+    expect(shell(command, inner, inner)?.deny).toBe(true);
+  });
+
+  test.each([
+    ["the host's receipts", [".ai-engineering", "receipts", "run.jsonl"]],
+    ["the host's lease file", [".git", "ai-eng", "lease.json"]],
+    ["the host's stop counter", [".ai-engineering", "cache", "checkpoint-stop"]],
+  ])("denies the edit tool writing %s", (_label, segments) => {
+    const { host, inner } = nestedCheckout();
+    const write = { tool_name: "Write", tool_input: { file_path: join(host, ...segments), content: "x\n" } };
+    expect(runSelfProtect(write, inner)?.deny).toBe(true);
+  });
+
+  test("allows an ordinary write beside the host's guard state", () => {
+    const { inner } = nestedCheckout();
+    expect(shell("touch ../../README.md", inner, inner)).toBeUndefined();
+  });
+});
+
 describe("AI_ENG_HOME is refused anywhere inside the checkout around the call", () => {
   test("a nested governed repository cannot point the machine home into its host's checkout", () => {
     // realpath: process.cwd() answers the resolved path, and the bound is compared with it.
