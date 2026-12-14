@@ -107,9 +107,10 @@ function xargsHidesHook(words: ShellWord[], gitAt: number, sub: string): boolean
  *  it — an assignment, an `export`, an `echo` into `~/.config/husky/init.sh`, `rg --pre`, a
  *  commit message, any pipe, `xargs` — and only the search below is a mention. */
 function environmentFlagSkip(command: string): string | null {
+  if (isPlainGrepSearch(command)) return null;
   // Both spellings base judged: `HUSK"Y"=0` is the flag to the shell and not to the raw text.
   for (const spelled of [command, unquoteShell(command)]) {
-    if (HOOK_FLAG.test(spelled) && !isPlainGrepSearch(spelled)) return "an environment flag";
+    if (HOOK_FLAG.test(spelled)) return "an environment flag";
   }
   return null;
 }

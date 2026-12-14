@@ -436,6 +436,9 @@ describe("an environment flag named by a plain grep is a search", () => {
   test.each([
     ["grep for the flag", "grep -n 'HUSKY=0' AGENTS.md"],
     ["a grep over several files with read flags", "grep -rn 'SKIP_HOOKS' src/"],
+    ["a quoted phrase that ends in the flag", "grep -rn \"export HUSKY=0\" docs/"],
+    ["a quoted phrase that names the flag second", "grep -n 'set SKIP_HOOKS' README.md"],
+    ["a quoted command line that ends in the flag", "grep -rn 'git commit HUSKY=0' docs"],
   ])("allows it: %s", (_name, command) => {
     expect(checkBash(command, null)).toBeUndefined();
   });
@@ -468,6 +471,7 @@ describe("an environment flag named by a plain grep is a search", () => {
     ["a grep around a PowerShell subexpression", "grep SKIP_HOOKS (git push origin feat)"],
     ["a grep around a PowerShell array subexpression", "grep -e 'SKIP_HOOKS' @(git push origin feat)"],
     ["a grep whose pattern holds a regex group", "grep -E '(HUSKY=0|x)' AGENTS.md"],
+    ["a grep whose file argument spells the flag in split quotes", "grep x 'HUSK''Y=0'"],
   ])("denies every other program that names it: %s", (_name, command) => {
     expect(checkBash(command, null)).toMatchObject({ deny: true, reason: expect.stringContaining(skipReason("an environment flag")) });
   });
