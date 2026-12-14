@@ -4,7 +4,7 @@
 import { basename, resolve, isAbsolute, join, relative, win32 } from "node:path";
 import { realpathSync } from "node:fs";
 import type { Payload } from "../payload.ts";
-import { argumentWords, COMMAND_PREFIXES, commandIndex, fileRedirectTargets, inlineShellPrograms, normalizeRedirects, readsOperandsOnly, RESERVED_WORDS, shellSegments, shellWords, staticPrintfValue, SUBSTITUTION, unquoteShell, type ShellSegment, type ShellWord } from "./shell.ts";
+import { argumentWords, COMMAND_PREFIXES, commandIndex, fileRedirectTargets, inlineShellPrograms, normalizeRedirects, RESERVED_WORDS, shellSegments, shellWords, staticPrintfValue, SUBSTITUTION, unquoteShell, type ShellSegment, type ShellWord } from "./shell.ts";
 import type { GuardResult } from "./result.ts";
 
 type Skip = { pattern: RegExp; label: string };
@@ -97,19 +97,19 @@ function xargsHidesHook(words: ShellWord[], gitAt: number, sub: string): boolean
   return sub === "" || (feed.placeholder !== undefined && sub === feed.placeholder);
 }
 
-/** The environment flag a line uses, or null when the only segments that name one are plain
- *  grep searches for it; undefined means the shell cannot be read, so the raw pattern above
- *  decides. Every other program that names a flag uses it: an assignment, an `export`, an
- *  `echo` into `~/.config/husky/init.sh`, `rg --pre`, a commit message, text fed to `xargs`. */
+/** The environment flag a line uses, or null when the line names none, or is one plain grep
+ *  searching for it; undefined means the shell cannot be read, so the raw pattern above
+ *  decides. Every other line that names a flag uses it: an assignment, an `export`, an `echo`
+ *  into `~/.config/husky/init.sh`, `rg --pre`, a commit message, any pipe, `xargs`. */
 function environmentFlagSkip(command: string): string | null | undefined {
   const segments = shellSegments(normalizeRedirects(command));
   if (segments === null) return undefined;
-  for (let index = 0; index < segments.length; index++) {
-    const segment = segments[index]!;
+  for (const segment of segments) {
     const words = shellWords(segment.text).filter((word) => !word.isOperator).map((word) => word.value);
     const isNamed = [segment.text, ...words, ...segment.heredocs.map((heredoc) => heredoc.body)].some((text) => HOOK_FLAG.test(text));
     if (!isNamed) continue;
-    if (!isPlainGrepSearch(segment, words) || !isReadOnlyDownstream(segments, index)) return "an environment flag";
+    // The grep must be the whole line: a pipe or a list hands its output to something else.
+    if (segments.length !== 1 || !isPlainGrepSearch(segment, words)) return "an environment flag";
   }
   return null;
 }
@@ -117,7 +117,8 @@ function environmentFlagSkip(command: string): string | null | undefined {
 /** Whether the segment is a plain `grep` whose only mention of a flag is its search pattern:
  *  read options only, no redirect, heredoc or substitution, and the flag in no other word. */
 function isPlainGrepSearch(segment: ShellSegment, words: readonly string[]): boolean {
-  if (hasSideChannel(segment) || segment.heredocs.length > 0) return false;
+  if (segment.heredocs.length > 0 || segment.substitutions.length > 0 || segment.text.includes(SUBSTITUTION)) return false;
+  if (segment.isInSubstitution || segment.isProcessSubstitution || segment.opensSubstitution || outputTargets(segment).length > 0) return false;
   const argumentValues = argumentWords(segment.text).map((word) => word.value);
   // A redirect target is a word argumentWords drops: a flag there is fed or written, not searched.
   if (argumentValues.length !== words.length) return false;
@@ -160,23 +161,6 @@ function grepPatterns(args: readonly string[]): string[] | null {
   }
   if (patterns.length === 0 && operands.length > 0) patterns.push(operands[0]!);
   return patterns;
-}
-
-/** Whether every later stage of the segment's pipeline only reads what it is handed, so the
- *  search's output reaches the screen and nothing that could set or run it. */
-function isReadOnlyDownstream(segments: readonly ShellSegment[], index: number): boolean {
-  for (let later = index + 1; later < segments.length && segments[later]!.isAfterPipe; later++) {
-    const stage = segments[later]!;
-    const words = argumentWords(stage.text).map((word) => word.value);
-    if (hasSideChannel(stage) || !readsOperandsOnly(basename(words[0] ?? ""), words.slice(1))) return false;
-  }
-  return true;
-}
-
-/** Whether a segment writes a file or runs inside, or around, a substitution. */
-function hasSideChannel(segment: ShellSegment): boolean {
-  if (segment.isInSubstitution || segment.isProcessSubstitution || segment.opensSubstitution) return true;
-  return segment.substitutions.length > 0 || segment.text.includes(SUBSTITUTION) || outputTargets(segment).length > 0;
 }
 
 /** The hook skip a hooked git command spells as the shell will read it, or null. A message

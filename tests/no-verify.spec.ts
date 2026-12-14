@@ -392,7 +392,6 @@ describe("runNoVerify", () => {
 describe("an environment flag named by a plain grep is a search", () => {
   test.each([
     ["grep for the flag", "grep -n 'HUSKY=0' AGENTS.md"],
-    ["a piped search that reaches only a reader", "cat docs/troubleshooting.md | grep HUSKY=0"],
     ["a grep over several files with read flags", "grep -rn 'SKIP_HOOKS' src/"],
   ])("allows it: %s", (_name, command) => {
     expect(checkBash(command, null)).toBeUndefined();
@@ -411,6 +410,9 @@ describe("an environment flag named by a plain grep is a search", () => {
     ["grep writing its matches to a file", "grep -h HUSKY=0 AGENTS.md > .env"],
     ["grep piped into a shell", "grep -h HUSKY=0 AGENTS.md | sh"],
     ["grep piped into a writer", "grep -h HUSKY=0 AGENTS.md | tee .env"],
+    ["grep piped into a reader whose pager is a shell", "grep 'HUSKY=0 git commit -m x' notes.txt | bat --style=plain --paging=always --pager=sh"],
+    ["grep piped into a reader with a pager", "grep 'HUSKY=0 git commit -m x' notes.txt | bat --pager=sh"],
+    ["grep at the end of a pipe", "cat docs/troubleshooting.md | grep HUSKY=0"],
     ["grep inside a substitution", "env $(grep -o HUSKY=0 AGENTS.md) git commit -m x"],
   ])("denies every other program that names it: %s", (_name, command) => {
     expect(checkBash(command, null)).toMatchObject({ deny: true, reason: expect.stringContaining(skipReason("an environment flag")) });
