@@ -195,7 +195,7 @@ describe("self-protect — an inline program that only reads a governed file", (
     }
   });
 
-  test("the handle a read returns, opened again to write, keeps the deny", () => {
+  test("a read whose handle is kept or passed on keeps the deny: the handle names the file", () => {
     for (const command of [
       `python3 -c "open(open('${settings()}').name, 'w')"`,
       `python3 -c "import json; f=open('${settings()}'); d=json.load(f); json.dump(d, open(f.name, 'w'))"`,
@@ -205,6 +205,11 @@ describe("self-protect — an inline program that only reads a governed file", (
       `python3 -c "import fileinput; f=open('${settings()}'); [print('', end='') for l in fileinput.input(f.name, inplace=True)]"`,
       `python3 -c "import sqlite3; f=open('${settings()}'); sqlite3.connect(f.name)"`,
       `python3 -c "import sqlite3; f=open('${settings()}'); sqlite3.connect('/dev/fd/%d' % f.fileno())"`,
+      `python3 -c "import zipfile; f=open('${settings()}'); zipfile.ZipFile(repr(f).split(chr(39))[1], 'w')"`,
+      `python3 -c "import io; f=open('${settings()}'); io.FileIO(str(f).split(chr(39))[1], 'w')"`,
+      `python3 -c "import io; io.FileIO(repr(open('${settings()}')).split(chr(39))[1], 'w')"`,
+      `python3 -c "import io; f=open('${settings()}'); io.FileIO(f'{f}'.split(chr(39))[1], 'w')"`,
+      `python3 -c "import io; io.FileIO(('%s' % open('${settings()}')).split(chr(39))[1], 'w')"`,
     ]) {
       expect(verdict(command)?.deny, command).toBe(true);
     }

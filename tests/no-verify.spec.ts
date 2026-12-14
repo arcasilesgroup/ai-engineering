@@ -420,6 +420,8 @@ describe("an environment flag is judged by where it stands", () => {
     ["a here-string fed through xargs to env", "cat <<< HUSKY=0 | xargs -I{} env {} git commit -m x"],
     ["a search whose output becomes the environment", "env $(grep -o HUSKY=0 AGENTS.md) git commit -m x"],
     ["a search with the flag in its own environment", "HUSKY=0 grep -n x AGENTS.md"],
+    ["git grep running a pager command", "git grep -O'env HUSKY=0 git commit -m x' HUSKY"],
+    ["git grep running a long-form pager command", "git grep --open-files-in-pager='env HUSKY=0 git push' x"],
     ["inside an inline shell program", "bash -c 'HUSKY=0 git commit -m x'"],
     ["a quoted assignment", "'HUSKY=0' git commit -m x"],
   ])("denies the flag where the shell sets it: %s", (_name, command) => {

@@ -22,7 +22,7 @@ const HOOK_FLAG = /\bHUSKY\s*=\s*['"]?0\b|\bPRE_COMMIT_ALLOW_NO_VERIFY\b|\bSKIP_
 const FLAG_SEARCHERS = new Set(["grep", "egrep", "fgrep", "rg"]);
 
 /** The git subcommands that may name a flag: a search of history, or a commit message. */
-const FLAG_NAMING_GIT_SUBCOMMANDS = new Set(["log", "grep", "commit"]);
+const FLAG_NAMING_GIT_SUBCOMMANDS = new Set(["log", "commit"]);
 
 const GIT_CONFIG_ENV_ASSIGN = /^(?:\$env:)?GIT_CONFIG(?:_(?:COUNT|KEY_\d+|VALUE_\d+|PARAMETERS|GLOBAL|SYSTEM))?=/i;
 const GIT_CONFIG_ENV_NAME = /^GIT_CONFIG(?:_(?:COUNT|KEY_\d+|VALUE_\d+|PARAMETERS|GLOBAL|SYSTEM))?$/;

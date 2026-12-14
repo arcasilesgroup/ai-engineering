@@ -173,9 +173,13 @@ const ANY_OPEN_CALL = /\bopen\s*\(/g;
 /** Python's read modes: `r`, `b` and `t` may appear, alone or together. */
 const READ_MODE = /^[rbt]+$/;
 
-/** Ways a program gets back the file behind a handle it opened (`f.name`, `f.fileno()`,
- *  `/dev/fd/3`), and so can hand the path it read to any writer at all. */
-const HANDLE_REFERENCE = /\bname\b|fileno|\/fd\/|getattr/;
+/** A handle read for its content the moment it opens: `open(p).read()`, `.readline()`,
+ *  `.readlines()`. */
+const CONTENT_READ_AFTER = /^\s*\.read(?:line|lines)?\s*\(/;
+
+/** A handle that is the whole argument of `json.load(…)`, which reads its content and no more. */
+const JSON_LOAD_BEFORE = /\bjson\s*\.\s*load\s*\(\s*$/;
+const JSON_LOAD_AFTER = /^\s*\)/;
 
 /** The interpreters whose bare `open` only opens a file. Ruby's and Perl's run a command
  *  when the name starts with `|`, so a literal handed to theirs is never a plain read. */
@@ -185,12 +189,13 @@ const PYTHONS = new Set(["python", "python3"]);
  *  reads a governed file names it in the code it runs; it does not write it. Blanking keeps
  *  every other character where it stood, so the same path named anywhere else — assigned to
  *  a variable, handed to `np.save`, opened a second time with `w` — is still there to deny. A
- *  program that writes in any other way, opens anything but a literal path for reading, or
- *  asks a handle for the file behind it keeps all of its text: only a read whose handle is
- *  consumed for its content (`json.load(open(p))`, `open(p).read()`) is excused. */
+ *  program that writes in any other way, or opens anything but a literal path whose handle
+ *  is consumed for its content (`json.load(open(p))`, `open(p).read()`), keeps all of its
+ *  text: a handle that is kept or passed on (`f = open(p)`, `repr(open(p))`) still names
+ *  the file, and any writer can take the path back from it. */
 function withoutReadLiterals(text: string): string {
   if (INLINE_WRITE_CALL.test(text)) return text;
-  const reads = [...text.matchAll(OPEN_CALL)].filter((call) => READ_MODE.test(call[4] ?? "r") && !/^[|-]/.test(call[2] ?? ""));
+  const reads = [...text.matchAll(OPEN_CALL)].filter((call) => READ_MODE.test(call[4] ?? "r") && !/^[|-]/.test(call[2] ?? "") && isConsumedForContent(text, call));
   if (reads.length !== (text.match(ANY_OPEN_CALL) ?? []).length) return text;
   let blanked = text;
   for (const call of reads) {
@@ -198,7 +203,14 @@ function withoutReadLiterals(text: string): string {
     const start = (call.index ?? 0) + call[0].indexOf(literal);
     blanked = `${blanked.slice(0, start)}${" ".repeat(literal.length)}${blanked.slice(start + literal.length)}`;
   }
-  return HANDLE_REFERENCE.test(blanked) ? text : blanked;
+  return blanked;
+}
+
+/** Whether the handle this `open(…)` call returns is read for its content and dropped. */
+function isConsumedForContent(text: string, call: RegExpMatchArray): boolean {
+  const start = call.index ?? 0;
+  const after = text.slice(start + call[0].length);
+  return CONTENT_READ_AFTER.test(after) || (JSON_LOAD_BEFORE.test(text.slice(0, start)) && JSON_LOAD_AFTER.test(after));
 }
 
 const GIT_READERS = new Set(["diff", "log", "show", "status", "blame", "ls-files", "cat-file", "grep", "check-ignore", "rev-parse", "shortlog", "describe"]);
