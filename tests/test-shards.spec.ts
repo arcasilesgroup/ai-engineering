@@ -62,7 +62,7 @@ describe("test shards", () => {
   });
 
   test("the CLI emits ./-prefixed POSIX paths bun test matches as exact files", () => {
-    const result = Bun.spawnSync(["bun", join(ROOT, "scripts", "test-shard.ts"), "1"], {
+    const result = Bun.spawnSync([process.execPath, join(ROOT, "scripts", "test-shard.ts"), "1", String(SHARD_COUNT)], {
       cwd: ROOT,
       stdout: "pipe",
       stderr: "pipe",
