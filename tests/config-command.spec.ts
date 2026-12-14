@@ -387,7 +387,7 @@ describe("ai-eng config · the CI provider", () => {
   /** A repo init left on GitHub Actions: the workflow on disk, and the lock that records it. */
   function githubRepo(config = SOURCE): string {
     const { repo } = governedRepo(config);
-    const [gate] = ciEntries("github-actions");
+    const [gate] = ciEntries("github-actions", repo);
     mkdirSync(join(repo, ".github", "workflows"), { recursive: true });
     writeFileSync(join(repo, gate!.path), gate!.ours);
     writeFileSync(join(repo, ".ai-engineering", "ai-eng.lock"), lockText(buildLock([gate!], VERSION)));
@@ -398,7 +398,7 @@ describe("ai-eng config · the CI provider", () => {
     const repo = githubRepo();
     const { result: code, out } = await runConfig(repo, { ci: "azure-pipelines" });
     expect(code).toBe(0);
-    expect(readFileSync(join(repo, AZURE), "utf8")).toBe(ciEntries("azure-pipelines")[0]!.ours);
+    expect(readFileSync(join(repo, AZURE), "utf8")).toBe(ciEntries("azure-pipelines", repo)[0]!.ours);
     // The workflow was all .github held: no empty folders are left behind.
     expect(existsSync(join(repo, ".github"))).toBe(false);
     expect(out).toContain(".github/workflows/ removed (empty)");

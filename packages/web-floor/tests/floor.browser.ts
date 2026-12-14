@@ -14,7 +14,7 @@
 // machine that has none. `bun run web-floor:test` runs it, and CI runs that.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -408,6 +408,51 @@ describe("the optional DTCG token check", () => {
     });
     expect(covered.findings).toEqual([]);
   }, 60_000);
+});
+
+describe("the committed web UI fixture", () => {
+  // Each page is a whole project tree — an index.html and its tokens.json, no config file —
+  // measured from its own root the way the generated CI job measures it there: a copy of the
+  // tree as `--dir`, and the root tokens file as `--tokens`, which
+  // tests/ci-template-pins.spec.ts reads off the job itself. What is proven here is the
+  // fixture's own page, not a page the suite built in memory, which is why these bytes are
+  // committed under tests/fixtures.
+  const FIXTURE = join(import.meta.dir, "fixtures", "web-ui");
+  const measure = async (page: "sound" | "planted"): Promise<{ status: number; stdout: string; stderr: string }> => {
+    const tree = join(FIXTURE, page);
+    const copy = mkdtempSync(join(tmpdir(), "web-floor-fixture-"));
+    cpSync(tree, copy, { recursive: true });
+    try {
+      const child = Bun.spawn([process.execPath, CLI, "--dir", copy, "--tokens", "tokens.json"], {
+        cwd: tree,
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      const [stdout, stderr, status] = await Promise.all([
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+        child.exited,
+      ]);
+      return { status, stdout, stderr };
+    } finally {
+      rmSync(copy, { recursive: true, force: true });
+    }
+  };
+
+  test("the sound page breaks nothing", async () => {
+    const run = await measure("sound");
+    expect(run.status, run.stderr).toBe(0);
+    expect(run.stdout).toContain("0 problems");
+  }, 120_000);
+
+  test("the planted page fails on the raw hex and on the unlabeled button, and nothing else", async () => {
+    const run = await measure("planted");
+    expect(run.status).toBe(1);
+    const checks = new Set(run.stdout.split("\n").flatMap((line) => /^\s+(?:warning · )?(\w[\w-]*) ·/.exec(line)?.slice(1) ?? []));
+    expect([...checks].sort()).toEqual(["axe", "tokens"]);
+    expect(run.stdout).toContain("#4b5563 is painted on the page and is not in the tokens file");
+    expect(run.stdout).toContain("button-name");
+  }, 120_000);
 });
 
 describe("the targets WCAG 2.5.8 exempts", () => {

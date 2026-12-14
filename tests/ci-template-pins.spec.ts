@@ -1,9 +1,17 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
-import { ciEntries } from "../src/commands/init-shared.ts";
+import {
+  gateOf,
+  parsedJobs,
+  runDependenciesStep,
+  runFloorStep as runFloorStepIn,
+  SERVED_APP,
+  type FloorStepRun,
+  type Provider,
+} from "./fixtures/a11y-floor-step.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const TEMPLATE = resolve(ROOT, "templates/ci.yml.tpl");
@@ -151,39 +159,48 @@ describe("the version bump rewrites the template pins", () => {
   });
 });
 
-// The a11y job is opt-in through the project's own floor config. The bytes in
-// tests/fixtures/ci are the gate ai-eng has already installed in every repository that did
-// not opt in: update must never move them, so they are the contract here.
-type Provider = "github-actions" | "azure-pipelines";
+// Accessibility is switched on by detection: a tree that renders a page receives the a11y
+// job with no file to write, and a tree that renders none keeps the bytes ai-eng has already
+// installed in every repository. `web-floor.config.*` is an override the engine reads, not a
+// switch, so it changes nothing about which projects are measured.
 const BASE_GATES: Readonly<Record<Provider, string>> = {
   "github-actions": resolve(ROOT, "tests/fixtures/ci/non-frontend-ci.yml"),
   "azure-pipelines": resolve(ROOT, "tests/fixtures/ci/non-frontend-azure-pipelines.yml"),
 };
 
-function project(manifest: Record<string, unknown> | null): string {
+function project(manifest: Record<string, unknown> | null, files: Record<string, string> = {}): string {
   const root = mkdtempSync(join(tmpdir(), "a11y-gate-"));
   scratchRoots.push(root);
   if (manifest !== null) writeFileSync(join(root, "package.json"), JSON.stringify(manifest));
+  for (const [path, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), content);
+  }
   return root;
 }
 
-function optedIn(manifest: Record<string, unknown> | null = null, name = "web-floor.config.json"): string {
-  const root = project(manifest);
-  writeFileSync(join(root, name), JSON.stringify({ base: "http://127.0.0.1:4399/", routes: ["/"] }));
+/** A floor config whose routes live on a server the runner can reach. */
+function withFloorConfig(root: string): string {
+  writeFileSync(join(root, "web-floor.config.json"), JSON.stringify({ base: "https://staging.example.com/", routes: ["/"] }));
   return root;
 }
 
-function gateOf(provider: Provider, root: string): string {
-  return ciEntries(provider, root)[0]?.ours ?? "";
+/** A project detection sees as a web UI, whatever else it declares: the job is there to run. */
+function webProject(manifest: Record<string, unknown> = {}, files: Record<string, string> = {}): string {
+  return project({ dependencies: { next: "16.4.2" }, ...manifest }, files);
 }
 
-type GateStep = { name?: string; displayName?: string; uses?: string; run?: string; bash?: string };
-type GateJob = { steps?: GateStep[] };
+/** The tree as git sees it: every file it does not ignore is staged. */
+function tracked(root: string): string {
+  for (const args of [["init", "-q"], ["add", "-A"]]) {
+    const git = spawnSync("git", ["-C", root, ...args], { encoding: "utf8" });
+    if (git.status !== 0) throw new Error(`git ${args[0]} failed: ${git.stderr}`);
+  }
+  return root;
+}
 
-function parsedJobs(provider: Provider, gate: string): GateJob[] {
-  const parsed = Bun.YAML.parse(gate) as { jobs?: Record<string, GateJob> | GateJob[] };
-  const jobs = parsed.jobs ?? {};
-  return Array.isArray(jobs) ? jobs : Object.values(jobs);
+function runFloorStep(provider: Provider, root: string): FloorStepRun {
+  return runFloorStepIn(provider, root, scratchRoots);
 }
 
 /** The jobs a YAML gate declares, through a parser rather than a search of its text. */
@@ -195,16 +212,16 @@ function jobsOf(provider: Provider, gate: string): string[] {
 
 /** Every `uses:` the gate really declares, read from its parsed steps. */
 function actionRefs(provider: Provider, gate: string): string[] {
-  return parsedJobs(provider, gate).flatMap((job) => (job.steps ?? []).flatMap((step) => (step.uses === undefined ? [] : [step.uses])));
+  return parsedJobs(gate).flatMap((job) => (job.steps ?? []).flatMap((step) => (step.uses === undefined ? [] : [step.uses])));
 }
 
-describe("the a11y job is generated only for a project that opted in", () => {
+describe("the a11y job switches on by detection, with no config file", () => {
   for (const provider of ["github-actions", "azure-pipelines"] as const) {
     const base = readFileSync(BASE_GATES[provider], "utf8");
     const withoutJob = jobsOf(provider, base);
 
-    test(`${provider}: web-floor.config.* adds one job, pinned like the rest`, () => {
-      const gate = gateOf(provider, optedIn({ dependencies: { react: "19.0.0" } }));
+    test(`${provider}: a site framework adds one job, pinned like the rest`, () => {
+      const gate = gateOf(provider, project({ dependencies: { next: "16.4.2" }, scripts: { start: "next start" } }));
       expect(jobsOf(provider, gate)).toEqual([...withoutJob, "a11y"]);
       const refs = actionRefs(provider, gate);
       // Azure uses no `uses:` at all: its steps are bash and a checkout shorthand.
@@ -212,78 +229,326 @@ describe("the a11y job is generated only for a project that opted in", () => {
       expect(refs.filter((ref) => !/@[0-9a-f]{40}/.test(ref))).toEqual([]);
     });
 
-    test(`${provider}: a project that did not opt in keeps the bytes already installed`, () => {
-      expect(withoutPinValue(gateOf(provider, project(null)))).toBe(withoutPinValue(base));
+    test(`${provider}: a vite app is detected by its index.html entry, and a vite library is not`, () => {
+      const app = project({ devDependencies: { vite: "7.1.0" }, scripts: { build: "vite build" } }, { "index.html": "<!doctype html>" });
+      expect(jobsOf(provider, gateOf(provider, app))).toContain("a11y");
+      const library = project({ devDependencies: { vite: "7.1.0" }, scripts: { build: "vite build --lib" } });
+      expect(jobsOf(provider, gateOf(provider, library))).toEqual(withoutJob);
     });
 
-    test(`${provider}: a rendering stack alone does not select the job`, () => {
-      const gate = gateOf(provider, project({ dependencies: { "@docusaurus/core": "3.7.0" } }));
-      expect(jobsOf(provider, gate)).toEqual(withoutJob);
+    test(`${provider}: a UI library is no page on its own: an Ink CLI and a component library get no job`, () => {
+      const inkCli = project({ bin: { greet: "dist/cli.js" }, dependencies: { ink: "6.3.1", react: "19.0.0" }, scripts: { build: "tsc" } });
+      expect(jobsOf(provider, gateOf(provider, inkCli))).toEqual(withoutJob);
+      const componentLibrary = project(
+        { devDependencies: { react: "19.0.0", "react-dom": "19.0.0", vue: "3.5.22" }, scripts: { build: "tsc" } },
+        { "dist/index.js": "export {};\n" },
+      );
+      expect(jobsOf(provider, gateOf(provider, componentLibrary))).toEqual(withoutJob);
+    });
+
+    test(`${provider}: a built page git tracks is a web UI, and one git ignores decides nothing`, () => {
+      const files = { "dist/assets/index.html": "<!doctype html>" };
+      const committed = tracked(project({ dependencies: { react: "19.0.0", "react-dom": "19.0.0" } }, files));
+      expect(jobsOf(provider, gateOf(provider, committed))).toContain("a11y");
+      const ignored = tracked(project({ dependencies: { react: "19.0.0" } }, { ...files, ".gitignore": "dist/\n" }));
+      expect(jobsOf(provider, gateOf(provider, ignored))).toEqual(withoutJob);
+    });
+
+    test(`${provider}: public is build output only for a tree with no package.json`, () => {
+      const railsAssets = tracked(
+        project(
+          { scripts: { test: "node test.js" } },
+          { Gemfile: "source 'https://rubygems.org'\n", "public/404.html": "<!doctype html>" },
+        ),
+      );
+      expect(jobsOf(provider, gateOf(provider, railsAssets))).toEqual(withoutJob);
+      const rails = tracked(
+        project(
+          { scripts: { build: "esbuild app/javascript/application.js --bundle --outdir=app/assets/builds" } },
+          { Gemfile: "source 'https://rubygems.org'\n", "public/404.html": "<!doctype html>" },
+        ),
+      );
+      expect(jobsOf(provider, gateOf(provider, rails))).toEqual(withoutJob);
+      const appPage = tracked(project({ scripts: { build: "echo built" } }, { "public/index.html": "<!doctype html>" }));
+      expect(jobsOf(provider, gateOf(provider, appPage))).toEqual(withoutJob);
+      const hugoBuilt = tracked(project(null, { "public/posts/first.html": "<!doctype html>" }));
+      expect(jobsOf(provider, gateOf(provider, hugoBuilt))).toContain("a11y");
+    });
+
+    test(`${provider}: an index.html at the root is a page, and a framework template is not`, () => {
+      expect(jobsOf(provider, gateOf(provider, project(null, { "index.html": "<!doctype html>" })))).toContain("a11y");
+      expect(jobsOf(provider, gateOf(provider, project(null, { "src/index.html": "<!doctype html>" })))).toEqual(withoutJob);
+      expect(jobsOf(provider, gateOf(provider, project(null, { "static/index.html": "<!doctype html>" })))).toEqual(withoutJob);
+    });
+
+    test(`${provider}: a script the job runs is a page it can open, and no manifest is no site`, () => {
+      expect(jobsOf(provider, gateOf(provider, project({ scripts: { "web:floor": "web-floor --dir docs" } })))).toContain("a11y");
+      expect(jobsOf(provider, gateOf(provider, project({ dependencies: { express: "4.21.2" }, scripts: { start: "node server.js" } })))).toEqual(withoutJob);
+      expect(jobsOf(provider, gateOf(provider, project({ scripts: { start: "node server.js" } }, { "index.html": "<!doctype html>" })))).toContain("a11y");
+      expect(jobsOf(provider, gateOf(provider, project({ dependencies: { next: "16.4.2" }, scripts: { start: "next start" } })))).toContain("a11y");
+      for (const config of ["hugo.toml", "_config.yml"]) {
+        const site = project(null, { [config]: "baseURL = '/'" + "\n", "content/posts/first.md": "# first" + "\n" });
+        expect(jobsOf(provider, gateOf(provider, site)), config).toEqual(withoutJob);
+      }
+      const generic = project(null, { "config.toml": "baseURL = '/'" + "\n", "content/posts/first.md": "# first" + "\n" });
+      expect(jobsOf(provider, gateOf(provider, generic))).toEqual(withoutJob);
+    });
+
+    test(`${provider}: a framework with no page the job can open gets no job`, () => {
+      const nextApp = project({ dependencies: { next: "16.4.2" }, scripts: { dev: "next dev", build: "next build", lint: "next lint" } });
+      expect(jobsOf(provider, gateOf(provider, nextApp))).toEqual(withoutJob);
+      const nextEntry = project({ dependencies: { next: "16.4.2" } }, { "index.html": "<!doctype html>" });
+      expect(jobsOf(provider, gateOf(provider, nextEntry))).toEqual(withoutJob);
+      const generator = project({ devDependencies: { astro: "5.0.0" }, scripts: { dev: "astro dev" } });
+      expect(jobsOf(provider, gateOf(provider, generator))).toEqual(withoutJob);
+      const buildingGenerator = project({ devDependencies: { astro: "5.0.0" }, scripts: { build: "astro build" } });
+      expect(jobsOf(provider, gateOf(provider, buildingGenerator))).toContain("a11y");
+    });
+
+    test(`${provider}: a stack the job cannot measure is not detected`, () => {
+      for (const preset of [
+        { nuxt: "4.0.0" },
+        { "@sveltejs/kit": "2.8.0" },
+        { "@builder.io/qwik": "1.9.0" },
+        { vitepress: "1.6.4" },
+      ]) {
+        const tree = project({ dependencies: preset, scripts: { build: "echo built" } }, { "src/routes/index.svelte": "<h1>hi</h1>" });
+        expect(jobsOf(provider, gateOf(provider, tree)), JSON.stringify(preset)).toEqual(withoutJob);
+      }
+      // A Hugo tree that carries a manifest builds into public, which the job never searches there.
+      const hugoWithManifest = project(
+        { devDependencies: { tailwindcss: "4.1.0" }, scripts: { build: "tailwindcss -i in.css -o out.css" } },
+        { "hugo.toml": "baseURL = '/'" + "\n", "content/posts/first.md": "# first" + "\n" },
+      );
+      expect(jobsOf(provider, gateOf(provider, hugoWithManifest))).toEqual(withoutJob);
+      // A committed page in an output folder the job still searches is measured.
+      const hugoBuilt = tracked(
+        project(
+          { devDependencies: { tailwindcss: "4.1.0" }, scripts: { build: "tailwindcss -i in.css -o out.css" } },
+          { "hugo.toml": "baseURL = '/'" + "\n", "_site/about/index.html": "<!doctype html>" },
+        ),
+      );
+      expect(jobsOf(provider, gateOf(provider, hugoBuilt))).toContain("a11y");
+    });
+
+    test(`${provider}: a project that renders no page keeps the bytes already installed`, () => {
+      expect(withoutPinValue(gateOf(provider, project(null)))).toBe(withoutPinValue(base));
+      expect(
+        withoutPinValue(gateOf(provider, project({ dependencies: { express: "4.21.2" }, scripts: { test: "node test.js" } }))),
+      ).toBe(withoutPinValue(base));
     });
   }
 
-  test("a .ts config opts in too", () => {
-    const root = optedIn(null, "web-floor.config.ts");
-    expect(jobsOf("github-actions", gateOf("github-actions", root))).toContain("a11y");
-  });
-
-  test("only the names the engine can load opt in", () => {
-    for (const name of ["web-floor.config.json.example", "web-floor.config.mts", "web-floor.config.cjs"]) {
-      const root = project({ dependencies: { react: "19.0.0" } });
-      writeFileSync(join(root, name), "{}");
-      expect(jobsOf("github-actions", gateOf("github-actions", root)), name).not.toContain("a11y");
+  test("a floor config is the switch only for a base the runner can reach, and a module config counts", () => {
+    for (const provider of ["github-actions", "azure-pipelines"] as const) {
+      const withoutJob = jobsOf(provider, readFileSync(BASE_GATES[provider], "utf8"));
+      expect(jobsOf(provider, gateOf(provider, withFloorConfig(project(null))))).toContain("a11y");
+      const unopenable = project(null, { "web-floor.config.json": JSON.stringify({ base: "http://127.0.0.1:4399/" }) });
+      expect(jobsOf(provider, gateOf(provider, unopenable))).toEqual(withoutJob);
+      const widthsOnly = project(null, { "web-floor.config.json": JSON.stringify({ widths: [320, 1280] }) });
+      expect(jobsOf(provider, gateOf(provider, widthsOnly))).toEqual(withoutJob);
+      for (const name of ["web-floor.config.js", "web-floor.config.mjs", "web-floor.config.ts"]) {
+        const moduleConfig = project(null, { [name]: 'export default { base: "https://staging.example.com/", routes: ["/"] };\n' });
+        expect(jobsOf(provider, gateOf(provider, moduleConfig)), name).toContain("a11y");
+      }
+      const webProject = withFloorConfig(project({ dependencies: { next: "16.4.2" } }));
+      expect(jobsOf(provider, gateOf(provider, webProject))).toContain("a11y");
     }
   });
 });
 
-/** The floor step a generated gate runs, exactly as the gate declares it. */
-function floorCommand(provider: Provider, gate: string): string {
-  const steps = parsedJobs(provider, gate).flatMap((job) => job.steps ?? []);
-  const step = steps.find((candidate) => `${candidate.name ?? ""}${candidate.displayName ?? ""}`.includes("web floor"));
-  if (step === undefined) throw new Error("the gate declares no floor step");
-  return step.run ?? step.bash ?? "";
-}
-
-/** Run the gate's own floor step with a stand-in for `bunx`, so a registry fetch would show. */
-function runFloorStep(
-  provider: Provider,
-  root: string,
-): { status: number | null; stdout: string; stderr: string; bunx: string } {
-  const stub = mkdtempSync(join(tmpdir(), "a11y-bunx-"));
-  scratchRoots.push(stub);
-  const log = join(stub, "bunx.log");
-  writeFileSync(join(stub, "bunx"), `#!/bin/sh\nprintf '%s\\n' "$*" >> "${log}"\nexit 0\n`);
-  chmodSync(join(stub, "bunx"), 0o755);
-  const result = spawnSync("bash", ["-c", floorCommand(provider, gateOf(provider, root))], {
-    cwd: root,
-    encoding: "utf8",
-    env: {
-      ...process.env,
-      PATH: `${stub}${delimiter}${dirname(process.execPath)}${delimiter}${process.env.PATH ?? ""}`,
-    },
-  });
-  return {
-    status: result.status,
-    stdout: result.stdout ?? "",
-    stderr: result.stderr ?? "",
-    bunx: existsSync(log) ? readFileSync(log, "utf8") : "",
-  };
-}
+/** The planted page packages/web-floor/tests/floor.browser.ts measures in a real browser. */
+const WEB_UI_FIXTURE = resolve(ROOT, "packages/web-floor/tests/fixtures/web-ui/planted");
 
 describe("the generated floor step runs something, or fails naming the gap", () => {
   for (const provider of ["github-actions", "azure-pipelines"] as const) {
-    test(`${provider}: the project's own script runs the floor`, () => {
-      const run = runFloorStep(provider, optedIn({ scripts: { "web:floor": "echo ran-the-floor" } }));
+    test(`${provider}: the project's own script runs the floor and nothing is fetched`, () => {
+      const run = runFloorStep(provider, webProject({ scripts: { "web:floor": "echo ran-the-floor" } }));
       expect(run.status, run.stderr).toBe(0);
       expect(run.stdout).toContain("ran-the-floor");
       expect(run.bunx).toBe("");
     });
 
-    test(`${provider}: a project with no script fails loudly, without fetching a package`, () => {
-      const run = runFloorStep(provider, optedIn({ name: "site" }));
+    test(`${provider}: no script, no config and no built page fails loudly, naming what is missing`, () => {
+      const run = runFloorStep(provider, project(null, { "web-floor.config.ts": "export default { widths: [320, 1280] };\n" }));
       expect(run.status).toBe(1);
-      expect(run.stderr).toContain("no a11y, web:floor or web-floor script is declared");
+      expect(run.stderr).toContain("nothing to measure");
+      expect(run.stderr).toContain("dist build out public _site");
       expect(run.bunx).toBe("");
+    });
+
+    test(`${provider}: a built page is measured by the published engine, config-free`, () => {
+      const run = runFloorStep(provider, tracked(webProject({ name: "site" }, { "dist/index.html": "<!doctype html>" })));
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.bunx).toContain("@arcasiles/web-quality@1.0.0");
+      expect(run.bunx).toContain("--dir dist");
+    });
+
+    test(`${provider}: with no start script the build output is what the job measures`, () => {
+      const docs = project(
+        { devDependencies: { astro: "5.0.0" }, scripts: { build: "echo built" } },
+        { "dist/index.html": "<!doctype html>" },
+      );
+      const run = runFloorStep(provider, docs);
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.bunx).toBe("--bun @arcasiles/web-quality@1.0.0 --dir dist\n");
+      expect(run.served).toBe("");
+    });
+
+    test(`${provider}: a config base wins over everything the tree could measure`, () => {
+      const root = webProject({ scripts: { build: "echo built", start: "bun server.ts" } }, { ...SERVED_APP, "dist/index.html": "<!doctype html>" });
+      writeFileSync(join(root, "web-floor.config.json"), JSON.stringify({ base: "https://staging.example.com/", routes: ["/"] }));
+      const run = runFloorStep(provider, root);
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.bunx).toBe("--bun @arcasiles/web-quality@1.0.0\n");
+      expect(run.served).toBe("");
+    });
+
+    test(`${provider}: a start script wins over the root index.html and the build output`, () => {
+      const root = webProject(
+        { scripts: { build: "echo built", start: "bun server.ts" } },
+        { ...SERVED_APP, "index.html": "<!doctype html>", "dist/index.html": "<!doctype html>" },
+      );
+      const run = runFloorStep(provider, root);
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.bunx).toBe("--bun @arcasiles/web-quality@1.0.0 --base http://127.0.0.1:4399/\n");
+      expect(run.served).toContain("served by start");
+    });
+
+    test(`${provider}: a server-rendered app is served by its start script, measured, and stopped`, () => {
+      const run = runFloorStep(provider, webProject({ scripts: { start: "bun server.ts" } }, SERVED_APP));
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.bunx).toBe("--bun @arcasiles/web-quality@1.0.0 --base http://127.0.0.1:4399/\n");
+      expect(run.served).toContain("served by start");
+      expect(spawnSync("curl", ["-s", "-o", "/dev/null", "http://127.0.0.1:4399/"]).status).not.toBe(0);
+    });
+
+    test(`${provider}: an app with a start script is served, not measured from the assets in public`, () => {
+      const files = { ...SERVED_APP, "public/google1234abcd.html": "google-site-verification: google1234abcd.html" };
+      const run = runFloorStep(provider, tracked(webProject({ scripts: { build: "echo built", start: "bun server.ts" } }, files)));
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.bunx).toBe("--bun @arcasiles/web-quality@1.0.0 --base http://127.0.0.1:4399/\n");
+      expect(run.served).toContain("served by start");
+    });
+
+    test(`${provider}: dependencies install with the package manager the lockfile names`, () => {
+      const lockfiles: Array<[string, string, string]> = [
+        ["package-lock.json", "{}\n", "npm ci\n"],
+        ["bun.lock", "{}\n", "bun install --frozen-lockfile\n"],
+        ["pnpm-lock.yaml", "{}\n", "corepack pnpm install --frozen-lockfile\n"],
+        ["yarn.lock", "# yarn lockfile v1\n\n", "corepack yarn install --frozen-lockfile\n"],
+        ["yarn.lock", '# This file is generated by running "yarn install" inside your project.\n__metadata:\n', "corepack yarn install --immutable\n"],
+      ];
+      for (const [lockfile, content, installed] of lockfiles) {
+        const nextApp = webProject({ scripts: { build: "next build", start: "next start" } }, { [lockfile]: content });
+        expect(runDependenciesStep(provider, nextApp, scratchRoots)).toBe(installed);
+      }
+    });
+
+    test(`${provider}: a start script that never answers fails the job, naming the script`, () => {
+      const run = runFloorStep(provider, webProject({ scripts: { start: "exit 3" } }));
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain("bun run start");
+      expect(run.bunx).toBe("");
+    });
+
+    test(`${provider}: a start script that does not answer fails, naming the fix, and runs once`, () => {
+      const root = webProject(
+        { scripts: { start: "echo ran >> starts.log; exit 3" } },
+        { "index.html": "<!doctype html>", "dist/index.html": "<!doctype html>" },
+      );
+      const run = runFloorStep(provider, root);
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain("bun run start");
+      expect(run.stderr).toContain("Make the start script honour PORT");
+      expect(run.stderr).toContain("web-floor.config");
+      expect(run.bunx).toBe("");
+      expect(run.pages).toEqual([]);
+      expect(readFileSync(join(root, "starts.log"), "utf8").trim().split("\n")).toEqual(["ran"]);
+    });
+
+    test(`${provider}: a config whose base is a local server is served by the start script first`, () => {
+      const root = webProject({ scripts: { start: "bun server.ts" } }, SERVED_APP);
+      writeFileSync(join(root, "web-floor.config.json"), JSON.stringify({ base: "http://127.0.0.1:4398/", routes: ["/"] }));
+      const run = runFloorStep(provider, root);
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.bunx).toBe("--bun @arcasiles/web-quality@1.0.0\n");
+      expect(run.stdout).toContain("http://127.0.0.1:4398/");
+    });
+
+    test(`${provider}: a plain static site is measured from a copy of the folder of its index.html`, () => {
+      const run = runFloorStep(provider, project(null, { "index.html": "<!doctype html>", "about/index.html": "<!doctype html>" }));
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.bunx).toBe("--bun @arcasiles/web-quality@1.0.0 --dir <copy>\n");
+      expect(run.pages).toEqual(["./about/index.html", "./index.html"]);
+    });
+
+    test(`${provider}: the copy leaves out installed dependencies and test reports`, () => {
+      const root = project(
+        { devDependencies: { "@playwright/test": "1.57.0" } },
+        {
+          "index.html": "<!doctype html>",
+          "bun.lock": "{}\n",
+          "node_modules/playwright-core/lib/vite/htmlReport/index.html": "<!doctype html>",
+          "playwright-report/index.html": "<!doctype html>",
+          "coverage/lcov-report/index.html": "<!doctype html>",
+        },
+      );
+      const run = runFloorStep(provider, root);
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.bunx).toBe("--bun @arcasiles/web-quality@1.0.0 --dir <copy>\n");
+      expect(run.pages).toEqual(["./index.html"]);
+    });
+
+    test(`${provider}: only a palette the engine can read is passed as the tokens file`, () => {
+      const notPalettes: Array<[string, unknown]> = [
+        ["a Style Dictionary export", { color: { ink: { value: "#111111", type: "color" } } }],
+        ["a colour space the engine refuses", { ink: { $value: { colorSpace: "oklch", components: [0.6, 0.1, 20] } } }],
+        ["a hex it cannot parse", { ink: { $value: { hex: "rebeccapurple" } } }],
+        ["components that are not numbers", { ink: { $value: { colorSpace: "srgb", components: ["a", "b", "c"] } } }],
+      ];
+      for (const [name, tokens] of notPalettes) {
+        const run = runFloorStep(provider, project(null, { "index.html": "<!doctype html>", "tokens.json": JSON.stringify(tokens) }));
+        expect(run.status, `${name}: ${run.stderr}`).toBe(0);
+        expect(run.bunx, name).toBe("--bun @arcasiles/web-quality@1.0.0 --dir <copy>\n");
+      }
+
+      const srgb = { ink: { $value: { colorSpace: "srgb", components: [0.1, 0.1, 0.1] } } };
+      const run = runFloorStep(provider, project(null, { "index.html": "<!doctype html>", "tokens.json": JSON.stringify(srgb) }));
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.bunx).toBe("--bun @arcasiles/web-quality@1.0.0 --dir <copy> --tokens tokens.json\n");
+    });
+
+    test(`${provider}: a config that declares a base URL hands the engine its own routes`, () => {
+      const run = runFloorStep(provider, withFloorConfig(webProject({ name: "site" }, { "dist/index.html": "<!doctype html>" })));
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.bunx).toBe("--bun @arcasiles/web-quality@1.0.0\n");
+    });
+
+    test(`${provider}: a config without a base URL still measures the built pages`, () => {
+      const root = tracked(webProject({ name: "site" }, { "dist/index.html": "<!doctype html>" }));
+      writeFileSync(join(root, "web-floor.config.json"), JSON.stringify({ storageState: ".auth/state.json" }));
+      const run = runFloorStep(provider, root);
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.bunx).toBe("--bun @arcasiles/web-quality@1.0.0 --dir dist\n");
+    });
+
+    test(`${provider}: a .ts config is read, and a name the engine cannot load is not`, () => {
+      const config = 'export default { base: "https://staging.example.com/" };\n';
+      const readable = webProject({ name: "site" }, { "dist/index.html": "<!doctype html>", "web-floor.config.ts": config });
+      expect(runFloorStep(provider, readable).bunx).toBe("--bun @arcasiles/web-quality@1.0.0\n");
+      const unloadable = tracked(webProject({ name: "site" }, { "dist/index.html": "<!doctype html>", "web-floor.config.mts": config }));
+      expect(runFloorStep(provider, unloadable).bunx).toBe("--bun @arcasiles/web-quality@1.0.0 --dir dist\n");
+    });
+
+    test(`${provider}: the committed web UI fixture is measured with its tokens file`, () => {
+      const root = mkdtempSync(join(tmpdir(), "a11y-fixture-"));
+      scratchRoots.push(root);
+      cpSync(WEB_UI_FIXTURE, root, { recursive: true });
+      const run = runFloorStep(provider, root);
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.bunx).toBe("--bun @arcasiles/web-quality@1.0.0 --dir <copy> --tokens tokens.json\n");
+      expect(run.pages).toEqual(["./index.html"]);
     });
   }
 });

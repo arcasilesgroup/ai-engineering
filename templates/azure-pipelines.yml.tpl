@@ -125,6 +125,9 @@ jobs:
         displayName: trivy (version + sha256)
 # ai-eng:a11y-start
 
+  # Accessibility, switched on by detection: a tree with a site framework, an `index.html` or
+  # a built page gets this job, and writes no file to get it. `web-floor.config.*`, when one
+  # exists, is an override the engine reads by itself — never a switch.
   - job: a11y
     pool:
       vmImage: ubuntu-latest
@@ -138,23 +141,124 @@ jobs:
       - bash: |
           set -euo pipefail
           if [ -f bun.lock ] || [ -f bun.lockb ]; then bun install --frozen-lockfile
-          elif [ -f package.json ]; then echo "package.json without a bun lockfile — install with your own package manager step"
+          elif [ -f package-lock.json ]; then npm ci
+          elif [ -f pnpm-lock.yaml ]; then corepack pnpm install --frozen-lockfile
+          elif [ -f yarn.lock ]; then
+            if [ "$(head -n 1 yarn.lock)" = "# yarn lockfile v1" ]; then corepack yarn install --frozen-lockfile
+            else corepack yarn install --immutable; fi
+          elif [ -f package.json ]; then echo "package.json without a lockfile — the job builds and starts the app without installing"
           else echo "no package.json — the project brings its own runtime"; fi
         displayName: Dependencies (only when the project is a JavaScript one)
       # Chrome is preinstalled on ubuntu-latest, and the floor downloads no browser of its own.
-      # An opted-in project declares the script that measures it; with none declared this
-      # step fails, naming the script that is missing. Nothing to run is never a green job.
+      # The project's own script wins when it declares one. With none, the published engine
+      # measures, in this order: the routes of a `web-floor.config.*` whose `base` is a server
+      # the runner can reach; the app its `start` script serves — on the port a local `base`
+      # names or on a port of its own, started once, and a script that never answers fails the
+      # job naming the fix instead of falling back to a static page; only with no `start`
+      # script, the static pages the build left (`public` only for a tree with no
+      # `package.json`, as Hugo builds it: an app keeps static assets there); or a copy of the
+      # tree that holds the root `index.html`, with its dependency and report folders left out.
+      # A root `tokens.json` or `*.tokens.json` that declares DTCG colours is
+      # passed as `--tokens`, so a raw hex fails the run. With nothing to measure the job fails
+      # and names the gap, because nothing to run is never a green job.
       - bash: |
           set -euo pipefail
           declared=""
+          start=""
           if [ -f package.json ]; then
             declared="$(bun -e 'const scripts = require("./package.json").scripts ?? {}; process.stdout.write(["a11y", "web:floor", "web-floor"].find((name) => scripts[name]) ?? "")')"
+            start="$(bun -e 'process.stdout.write(require("./package.json").scripts?.start ? "start" : "")')"
           fi
-          if [ -z "$declared" ]; then
-            echo "web-floor: no a11y, web:floor or web-floor script is declared — add the script that measures the built pages" >&2
+          if [ -n "$declared" ]; then
+            echo "→ bun run $declared"
+            bun run "$declared"
+            exit 0
+          fi
+          if [ -f package.json ]; then bun run --if-present build; fi
+          engine="@arcasiles/web-quality@1.0.0"
+          tokens=""
+          for name in tokens.json *.tokens.json; do
+            if [ -f "$name" ] && TOKENS="$name" bun -e '
+              const isHex = (value) => typeof value === "string" && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(value);
+              const isComponents = (value) => typeof value === "object" && value !== null && Array.isArray(value.components) && value.components.length >= 3 && value.components.every((part) => typeof part === "number");
+              const normalises = (value) => typeof value === "string" ? isHex(value) : typeof value === "object" && value !== null && (isHex(value.hex) || isComponents(value));
+              const reads = (value) => typeof value !== "object" || value === null || isHex(value.hex) || value.colorSpace === undefined || value.colorSpace === "srgb";
+              const tree = (() => { try { return JSON.parse(require("node:fs").readFileSync(process.env.TOKENS, "utf8")); } catch { return null; } })();
+              const found = { colour: false, refused: false };
+              const scan = (node) => {
+                if (typeof node !== "object" || node === null) return;
+                for (const [key, child] of Object.entries(node)) {
+                  // \u0024 is the dollar sign: spelled out, shellcheck reads no shell variable in these quotes.
+                  if (key !== "\u0024value") { scan(child); continue; }
+                  if (!normalises(child)) continue;
+                  if (reads(child)) found.colour = true; else found.refused = true;
+                }
+              };
+              scan(tree);
+              process.exit(found.colour && !found.refused ? 0 : 1);
+            '; then tokens="$name"; break; fi
+          done
+          serve_and_measure() {
+            port="$1"
+            shift
+            url="http://127.0.0.1:$port/"
+            server_log="$(mktemp)"
+            set -m
+            PORT="$port" bun run start >"$server_log" 2>&1 &
+            server=$!
+            set +m
+            is_ready=""
+            for _ in $(seq 1 120); do
+              if curl -s -o /dev/null "$url"; then is_ready=1; break; fi
+              if ! kill -0 "$server" 2>/dev/null; then break; fi
+              sleep 1
+            done
+            if [ -z "$is_ready" ]; then
+              echo "web-quality: the start script (bun run start, with PORT=$port) did not answer on $url within 120 seconds. Make the start script honour PORT, or declare the base URL in web-floor.config.*. Its last output:" >&2
+              tail -n 40 "$server_log" >&2
+              kill -- "-$server" 2>/dev/null || kill "$server" 2>/dev/null || true
+              exit 1
+            fi
+            echo "→ bunx --bun $engine $* — the app bun run start serves on $url"
+            status=0
+            bunx --bun "$engine" "$@" || status=$?
+            kill -- "-$server" 2>/dev/null || kill "$server" 2>/dev/null || true
+            exit "$status"
+          }
+          config=""
+          for name in web-floor.config.json web-floor.config.js web-floor.config.mjs web-floor.config.ts; do
+            if [ -f "$name" ]; then config="$name"; break; fi
+          done
+          config_base=""
+          if [ -n "$config" ]; then
+            config_base="$(FLOOR_CONFIG="$config" bun -e 'const { default: config } = await import(require("node:path").resolve(process.env.FLOOR_CONFIG)); if (typeof config?.base === "string") { const url = new URL(config.base); const isLocal = ["localhost", "127.0.0.1", "[::1]", "0.0.0.0"].includes(url.hostname); process.stdout.write(isLocal ? url.port || (url.protocol === "https:" ? "443" : "80") : "remote"); }')"
+          fi
+          if [ "$config_base" = "remote" ]; then
+            echo "→ bunx --bun $engine — the routes $config declares"
+            exec bunx --bun "$engine" ${tokens:+--tokens "$tokens"}
+          fi
+          if [ -n "$config_base" ] && [ -n "$start" ]; then
+            serve_and_measure "$config_base" ${tokens:+--tokens "$tokens"}
+          fi
+          if [ -n "$start" ]; then
+            serve_and_measure 4399 --base "http://127.0.0.1:4399/" ${tokens:+--tokens "$tokens"}
+          fi
+          candidates="dist build out _site"
+          if [ ! -f package.json ]; then candidates="dist build out public _site"; fi
+          folder=""
+          for candidate in $candidates; do
+            if [ -d "$candidate" ] && [ -n "$(find "$candidate" -name '*.html' -print -quit)" ]; then folder="$candidate"; break; fi
+          done
+          if [ -z "$folder" ] && [ -f index.html ]; then
+            folder="$(mktemp -d)"
+            tar -C . --exclude=node_modules --exclude=bower_components --exclude=.git --exclude=coverage --exclude=playwright-report --exclude=test-results -cf - . | tar -C "$folder" -xf -
+            echo "→ index.html and the files beside it, without the dependency and report folders, copied to $folder"
+          fi
+          if [ -z "$folder" ]; then
+            echo "web-quality: nothing to measure — no a11y, web:floor or web-floor script is declared, no start script serves the app, no web-floor.config.* declares a base URL, the build left no .html page in any of: $candidates, and there is no index.html entry page. Declare the script that measures the pages, or the start script that serves them." >&2
             exit 1
           fi
-          echo "→ bun run $declared"
-          bun run "$declared"
-        displayName: The web floor — the project's own script
+          echo "→ bunx --bun $engine --dir $folder${tokens:+ --tokens $tokens}"
+          exec bunx --bun "$engine" --dir "$folder" ${tokens:+--tokens "$tokens"}
+        displayName: The web floor — the project's own script, or the published engine
 # ai-eng:a11y-end
