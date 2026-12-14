@@ -154,3 +154,48 @@ describe("self-protect — a URL is not a file path", () => {
     }
   });
 });
+
+describe("self-protect — an inline program that only reads a governed file", () => {
+  // Read at test time, not at collection: beforeAll points AI_ENG_HOME at a fresh home, and
+  // the carrier under it is the protected one for every case below.
+  const settings = (): string => join(machineBase(), ".claude", "settings.json");
+
+  test("open() in a read mode, or with no mode at all, is the read it is written as", () => {
+    for (const command of [
+      `python3 -c "import json; json.load(open('${settings()}'))"`,
+      `python3 -c "import json; json.load(open('${settings()}', 'r'))"`,
+      `python3 -c "print(open('${settings()}', 'rb').read())"`,
+      `python -c "print(open('${settings()}').read())"`,
+    ]) {
+      expect(verdict(command), command).toBeUndefined();
+    }
+  });
+
+  test("every other way of naming the file in inline code stays a write", () => {
+    for (const command of [
+      `python3 -c "open('${settings()}', 'w')"`,
+      `python3 -c "open('${settings()}', 'a').write('{}')"`,
+      `python3 -c "open('${settings()}', 'r+').write('{}')"`,
+      `python3 -c "p = '${settings()}'; open(p, 'w')"`,
+      `python3 -c "import os; os.remove('${settings()}')"`,
+      `python3 -c "f = open('${settings()}'); import os; os.remove(f.name)"`,
+      `python3 -c "import shutil; shutil.copy('${settings()}', 'copy.json')"`,
+    ]) {
+      expect(verdict(command)?.deny, command).toBe(true);
+    }
+  });
+
+  test("the same path named again outside the read keeps its deny", () => {
+    for (const command of [
+      `python3 -c "open('${settings()}'); open('${settings()}', 'w')"`,
+      `python3 -c "import json, numpy; json.load(open('${settings()}')); numpy.save('${settings()}', 1)"`,
+      `python3 -c "open('${settings()}'); import json; json.dump({}, open('${settings()}', 'a'))"`,
+    ]) {
+      expect(verdict(command)?.deny, command).toBe(true);
+    }
+  });
+
+  test("a heredoc is judged where it is, so the same read through stdin stays denied", () => {
+    expect(verdict(`python3 - <<'EOF'\nopen('${settings()}')\nEOF`)?.deny).toBe(true);
+  });
+});

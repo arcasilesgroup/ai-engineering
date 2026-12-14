@@ -10,16 +10,25 @@ import type { GuardResult } from "./result.ts";
 type Skip = { pattern: RegExp; label: string };
 
 const SKIPS: Skip[] = [
-  { pattern: /\bHUSKY=0\b|\bPRE_COMMIT_ALLOW_NO_VERIFY\b|\bSKIP_HOOKS\b/, label: "an environment flag" },
   { pattern: /\bgit\b[^|;&]*\binclude(?:if\.[^\s=]*)?\.path\b/i, label: "a git config include" },
   { pattern: /\brm\b[^|;&]*\.git\/hooks/, label: "deleting .git/hooks" },
 ];
 
+/** The three flags that switch the hooks off through a program's environment. Only an
+ *  assignment sets one: a word after the command name is that program's argument, and
+ *  `grep -n 'HUSKY=0' AGENTS.md` searches for the text rather than setting it. The raw
+ *  pattern below is the fallback for a line whose shell cannot be read. */
+const HOOK_FLAG_ASSIGNMENT = /^(?:\$env:)?(?:HUSKY=0|SKIP_HOOKS=|PRE_COMMIT_ALLOW_NO_VERIFY=)/i;
+
+/** Commands that turn their arguments into environment entries rather than reading them. */
+const ASSIGNMENT_COMMANDS = new Set(["export", "declare", "typeset", "local", "readonly"]);
+
 const GIT_CONFIG_ENV_ASSIGN = /^(?:\$env:)?GIT_CONFIG(?:_(?:COUNT|KEY_\d+|VALUE_\d+|PARAMETERS|GLOBAL|SYSTEM))?=/i;
 const GIT_CONFIG_ENV_NAME = /^GIT_CONFIG(?:_(?:COUNT|KEY_\d+|VALUE_\d+|PARAMETERS|GLOBAL|SYSTEM))?$/;
 
-/** Read only when the shell grammar cannot be: the token check below is the precise one. */
+/** Read only when the shell grammar cannot be: the token checks below are the precise ones. */
 const RAW_SKIPS: Skip[] = [
+  { pattern: /\bHUSKY=0\b|\bPRE_COMMIT_ALLOW_NO_VERIFY\b|\bSKIP_HOOKS\b/, label: "an environment flag" },
   // git accepts any unique prefix of a long option: `--no-veri` is `--no-verify`.
   { pattern: /\bgit\b[^|;&]*\b(commit|push|merge|rebase|am|pull)\b[^|;&]*--no-veri/, label: "--no-verify" },
   { pattern: /\bgit\b[^|;&]*\bcommit\b[^|;&]*(?<![\w-])-[a-zA-Z]*n/, label: "git commit -n" },
@@ -85,6 +94,29 @@ function xargsHidesHook(words: ShellWord[], gitAt: number, sub: string): boolean
   const feed = xargsFeed(words, gitAt);
   if (!feed.invokes) return false;
   return sub === "" || (feed.placeholder !== undefined && sub === feed.placeholder);
+}
+
+/** The hook-skipping flag this line assigns in a program's environment, or null. Null means
+ *  no assignment in the environment position; undefined means the shell cannot be read, so
+ *  the raw pattern above decides. A bare `HUSKY=0` segment sets it for the shell too. */
+function environmentFlagSkip(command: string): string | null | undefined {
+  const segments = shellSegments(normalizeRedirects(command));
+  if (segments === null) return undefined;
+  for (const segment of segments) {
+    const words = argumentWords(segment.text).map((word) => word.value);
+    // commandIndex steps over assignments, reserved words and prefixes (`env HUSKY=0 git…`),
+    // so every word before the program it names stands in that program's environment.
+    const commandAt = commandIndex(words);
+    if (ASSIGNMENT_COMMANDS.has(basename(words[commandAt] ?? "").toLowerCase())) {
+      if (words.some((word) => HOOK_FLAG_ASSIGNMENT.test(word))) return "an environment flag";
+      continue;
+    }
+    // A segment with no program of its own is a bare assignment (`HUSKY=0`), and PowerShell
+    // spells its assignment in command position, where the reader looks for a program.
+    const leading = words.slice(0, commandAt + 1);
+    if (leading.some((word) => HOOK_FLAG_ASSIGNMENT.test(word))) return "an environment flag";
+  }
+  return null;
 }
 
 /** The hook skip a hooked git command spells as the shell will read it, or null. A message
@@ -262,8 +294,11 @@ export function checkBash(rawCommand: string, repoRoot: string | null, depth = 0
   if (depth > 3) return skipDenial("a shell command nested too deep to read");
   const tokenSkip = gitHookSkip(rawCommand);
   if (tokenSkip) return skipDenial(tokenSkip);
+  const flagSkip = environmentFlagSkip(rawCommand);
+  if (flagSkip) return skipDenial(flagSkip);
   // `--no-ver''ify` and `\-\-no-verify` are `--no-verify` to the shell; judge both forms.
-  const skips = tokenSkip === undefined ? [...SKIPS, ...RAW_SKIPS] : SKIPS;
+  // An unreadable line keeps the raw patterns, the environment flag among them.
+  const skips = tokenSkip === undefined || flagSkip === undefined ? [...SKIPS, ...RAW_SKIPS] : SKIPS;
   for (const command of [rawCommand, unquoteShell(rawCommand)]) {
     const denied = checkBashForm(command, repoRoot, skips);
     if (denied) return denied;

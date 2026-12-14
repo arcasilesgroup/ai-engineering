@@ -385,3 +385,32 @@ describe("runNoVerify", () => {
     expect(runNoVerify(payload("Write", input), null)).toBeUndefined();
   });
 });
+
+// A word is a flag only where the shell would put it in a program's environment. After the
+// command name it is that program's argument, and a search pattern that names a flag is text
+// being searched for: judged as a use, a read-only grep costs the agent a whole turn.
+describe("an environment flag is judged by where it stands", () => {
+  test.each([
+    ["grep for the flag", "grep -n 'HUSKY=0' AGENTS.md"],
+    ["ripgrep for the flag", "rg -n 'SKIP_HOOKS' src/"],
+    ["git log -S", "git log -S 'PRE_COMMIT_ALLOW_NO_VERIFY' --oneline"],
+    ["a commit message naming it", "git commit -m 'docs: never set HUSKY=0'"],
+    ["a reader naming it", "cat docs/troubleshooting.md | grep HUSKY=0"],
+  ])("allows a search or a message that names it: %s", (_name, command) => {
+    expect(checkBash(command, null)).toBeUndefined();
+  });
+
+  test.each([
+    ["a bare assignment", "HUSKY=0"],
+    ["before git", "HUSKY=0 git commit -m x"],
+    ["through env", "env HUSKY=0 git commit -m x"],
+    ["through sudo", "sudo SKIP_HOOKS=1 git push"],
+    ["the pre-commit flag", "PRE_COMMIT_ALLOW_NO_VERIFY=1 pre-commit run --all-files"],
+    ["an exported flag", "export HUSKY=0; git commit -m x"],
+    ["the powershell form", "$env:HUSKY=0; git commit -m x"],
+    ["inside an inline shell program", "bash -c 'HUSKY=0 git commit -m x'"],
+    ["a quoted assignment", "'HUSKY=0' git commit -m x"],
+  ])("denies the flag where the shell sets it: %s", (_name, command) => {
+    expect(checkBash(command, null)).toMatchObject({ deny: true, reason: expect.stringContaining(skipReason("an environment flag")) });
+  });
+});

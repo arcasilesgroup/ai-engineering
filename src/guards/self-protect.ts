@@ -155,6 +155,40 @@ function readOperands(name: string, args: readonly string[]): number[] {
   });
 }
 
+/** Ways a program changes a file: the handle a read opens is itself a path to delete, rename
+ *  or empty. One of these anywhere in the program and the read it also makes proves nothing,
+ *  so no literal of that program is excused. A bare `open(…)` is absent because its own mode
+ *  decides for the one path it names; `os.open(…)` is present because this guard does not
+ *  read its flags at all. */
+const INLINE_WRITE_CALL = /\b(?:write\w*|appendFile\w*|unlink\w*|remove\w*|rm\w*|rename\w*|replace|truncate\w*|chmod|chown|lchown|mkdir|makedirs|mkfifo|mknod|symlink|link|utime|system|popen|spawn\w*|Popen|exec\w*|eval|compile|fdopen|dup|dup2|chdir|copy\w*|move|shutil|subprocess|child_process|mkstemp|mktemp|NamedTemporaryFile|os\.open|ctypes|O_(?:WRONLY|RDWR|CREAT|TRUNC|APPEND))\b/i;
+
+/** A bare `open(<literal>)` or `open(<literal>, '<mode>')`: the only call this guard reads as
+ *  opening a file. `os.open(`, `io.open(` and `gzip.open(` are other functions with other
+ *  flags, and a literal inside one of them is never excused. */
+const OPEN_CALL = /(?<![\w.])open\s*\(\s*(['"])(.*?)\1\s*(?:,\s*(?:mode\s*=\s*)?(['"])([^'"]*)\3)?\s*\)/g;
+
+/** Python's read modes: `r`, `b` and `t` may appear, alone or together. */
+const READ_MODE = /^[rbt]+$/;
+
+/** The text with every path a program opens for reading blanked out. A session that reads a
+ *  governed file names it in the code it runs; it does not write it. Blanking keeps every
+ *  other character where it stood, so the same path named anywhere else — assigned to a
+ *  variable, handed to `np.save`, opened a second time with `w` — is still there to deny. A
+ *  program that writes in any other way keeps all of its text: a read beside it proves
+ *  nothing about the path it read. */
+function withoutReadLiterals(text: string): string {
+  if (INLINE_WRITE_CALL.test(text)) return text;
+  let blanked = text;
+  for (const call of text.matchAll(OPEN_CALL)) {
+    const literal = call[2] ?? "";
+    const mode = call[4] ?? "r";
+    if (mode.length === 0 || !READ_MODE.test(mode)) continue;
+    const start = (call.index ?? 0) + call[0].indexOf(literal);
+    blanked = `${blanked.slice(0, start)}${" ".repeat(literal.length)}${blanked.slice(start + literal.length)}`;
+  }
+  return blanked;
+}
+
 const GIT_READERS = new Set(["diff", "log", "show", "status", "blame", "ls-files", "cat-file", "grep", "check-ignore", "rev-parse", "shortlog", "describe"]);
 /** git subcommands that record what is on disk without changing a byte of it. An agent may
  *  stage and commit governance files ai-eng wrote (the lock after `ai-eng update`): the
@@ -482,6 +516,8 @@ function judgeShell(command: string, context: ShellContext, depth = 0): string |
     const inlineIndex = args.findIndex((arg) => inline.test(arg));
     const inlineArg = inlineIndex >= 0 ? args[inlineIndex]! : undefined;
     const program = inlineArg === undefined ? undefined : inlineArg.includes("=") ? inlineArg.slice(inlineArg.indexOf("=") + 1) : args[inlineIndex + 1];
+    // `-c code` puts the code after the flag; `--eval=code` puts it in the flag's own word.
+    const programIndex = inlineArg === undefined ? -1 : inlineArg.includes("=") ? inlineIndex : inlineIndex + 1;
     if (INTERPRETERS.has(name) && ((program !== undefined && /[$`]/.test(program)) || inputs.some((input) => /[$`]/.test(input)))) {
       return "an interpreter fed generated text runs code the guards cannot read";
     }
@@ -596,12 +632,18 @@ function judgeShell(command: string, context: ShellContext, depth = 0): string |
         const isLiteral = !isWriter && argIsExpanded[index] === false;
         const joinsStrings = INTERPRETERS.has(name) || name === "awk";
         const scanned = joinsStrings ? collapseStringConcat(arg) : arg;
-        const scannedAsPath = pathScanText(scanned);
+        // An interpreter's inline program is code on the line, not an opaque blob: the paths
+        // it opens for reading are reads, and everything else it says is judged as it stands.
+        // A shell is the one interpreter whose code this guard parses and judges itself.
+        const named = index === programIndex && !SHELLS.has(name) ? withoutReadLiterals(scanned) : scanned;
+        const scannedAsPath = pathScanText(named);
         const embedded = isProse ? [] : [...scannedAsPath.matchAll(EMBEDDED_PATH)]
           .filter((match) => match[0] !== scannedAsPath && !(isLiteral && GLOB_CHARS.test(scannedAsPath[(match.index ?? 0) + match[0].length] ?? "")))
           .map((match) => match[0]);
         const fromLoop = loopVariableValues(scanned, loopVariables);
-        for (const path of [scanned, ...embedded, ...fromLoop]) {
+        // The program word of an interpreter is code, not a path: the paths it spells are
+        // the embedded ones just found, and the whole word resolves to no file at all.
+        for (const path of [...(index === programIndex ? [] : [named]), ...embedded, ...fromLoop]) {
           const hit = names(path, name !== "git", isLiteral && !fromLoop.includes(path));
           if (hit !== null) return `${name} names ${hit}, which governs this session, and ${name} is not a read-only command`;
         }
@@ -1020,7 +1062,10 @@ function writesIn(paths: ProtectedPaths, shellCommand: ShellCommand): string | n
     // What the command only reads (the script it runs, the folder it serves) is not
     // written: judge the rest of the command.
     const reads = readOperands(verb, args).map((index) => index + shellCommand.verbIndex + 1);
-    const found = offendingPath(paths, shellCommand.plain.filter((_word, index) => !reads.includes(index)).map((word) => word.value).join(" "));
+    const named = shellCommand.plain.filter((_word, index) => !reads.includes(index)).map((word) => word.value).join(" ");
+    // An interpreter's inline program is code on the line, not an opaque blob: the paths it
+    // only opens for reading are reads, and everything else keeps the writer's deny.
+    const found = offendingPath(paths, INTERPRETERS.has(verb) && !SHELLS.has(verb) ? withoutReadLiterals(named) : named);
     if (found) return found;
   }
   for (const target of shellCommand.writes) {
