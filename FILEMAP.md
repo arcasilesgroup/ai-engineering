@@ -135,6 +135,7 @@ tsconfig.json                  Type checked paths: src, tests, scripts and packa
 .gitattributes                 Keeps LF line endings on every checkout, Windows included
 .gitignore                     What git must never ship: build output, installs, local state
 .gitleaksrc.toml               The secret scan's rules: what gitleaks lets through
+.gitleaksignore                Fixture secrets the scan may skip, one fingerprint each, never a path or a rule
 .no-mistakes.yaml              Settings for the no-mistakes gate this repo runs on its own changes
 .snyk                          Snyk's two named code exclusions: the offline eval scorer and src/chain/mod.ts
 bunfig.toml                    Bun's runtime settings for this repo's scripts and tests
@@ -244,6 +245,7 @@ tests/
   shell-guard-contract.spec.ts       The shared shell reader: segments, quoting, redirects and substitutions
   guards-contract.spec.ts      Exact verdicts of the smaller guards and the override switch
   floor-contract.spec.ts       Uninstall's git-template restore and pre-push through the hook entry
+  gitleaks-fixtures.spec.ts    Fixture secrets are skipped by fingerprint; a key outside that list still fails
   findings-check.spec.ts       Both-sided signal checks, counter invariants, round selection and Git-fact contracts
   receipts-retention.spec.ts   Daily, batched receipt retention triggered by the chain
   adversarial/                 Attack payloads the chain must refuse, per surface

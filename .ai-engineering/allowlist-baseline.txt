@@ -1,1 +1,9 @@
+ignore:tests/spoken-secret.spec.ts:stripe-access-token:17
+ignore:tests/spoken-secret.spec.ts:generic-api-key:19
+ignore:tests/spoken-secret.spec.ts:generic-api-key:35
+ignore:tests/spoken-secret.spec.ts:generic-api-key:59
+ignore:tests/spoken-secret.spec.ts:generic-api-key:77
+ignore:tests/spoken-secret.spec.ts:generic-api-key:105
+ignore:tests/spoken-secret.spec.ts:generic-api-key:161
+ignore:tests/hardening.spec.ts:generic-api-key:889
 path:tests/spoken-secret.spec.ts
