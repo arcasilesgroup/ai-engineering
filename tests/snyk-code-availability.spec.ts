@@ -3,8 +3,8 @@
 // the workflow does. actionlint is the locator: it names the rule, and the
 // step is found by the command `snyk code test`, never by a line.
 // SC2337 needs actionlint on PATH and a shellcheck new enough to know the rule.
-// Runners without both cannot see it, so the check skips there instead of
-// passing on an empty lint.
+// `scripts/toolchain.sh` pins both and the check workflow installs both, so CI runs
+// this; a machine missing either skips instead of passing on an empty lint.
 
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
