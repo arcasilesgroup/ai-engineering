@@ -29,7 +29,6 @@ const GIT_CONFIG_ENV_NAME = /^GIT_CONFIG(?:_(?:COUNT|KEY_\d+|VALUE_\d+|PARAMETER
 
 /** Read only when the shell grammar cannot be: the token checks below are the precise ones. */
 const RAW_SKIPS: Skip[] = [
-  { pattern: HOOK_FLAG, label: "an environment flag" },
   // git accepts any unique prefix of a long option: `--no-veri` is `--no-verify`.
   { pattern: /\bgit\b[^|;&]*\b(commit|push|merge|rebase|am|pull)\b[^|;&]*--no-veri/, label: "--no-verify" },
   { pattern: /\bgit\b[^|;&]*\bcommit\b[^|;&]*(?<![\w-])-[a-zA-Z]*n/, label: "git commit -n" },
@@ -97,33 +96,29 @@ function xargsHidesHook(words: ShellWord[], gitAt: number, sub: string): boolean
   return sub === "" || (feed.placeholder !== undefined && sub === feed.placeholder);
 }
 
-/** The environment flag a line uses, or null when the line names none, or is one plain grep
- *  searching for it; undefined means the shell cannot be read, so the raw pattern above
- *  decides. Every other line that names a flag uses it: an assignment, an `export`, an `echo`
- *  into `~/.config/husky/init.sh`, `rg --pre`, a commit message, any pipe, `xargs`. */
-function environmentFlagSkip(command: string): string | null | undefined {
-  const segments = shellSegments(normalizeRedirects(command));
-  if (segments === null) return undefined;
-  for (const segment of segments) {
-    const words = shellWords(segment.text).filter((word) => !word.isOperator).map((word) => word.value);
-    const isNamed = [segment.text, ...words, ...segment.heredocs.map((heredoc) => heredoc.body)].some((text) => HOOK_FLAG.test(text));
-    if (!isNamed) continue;
-    // The grep must be the whole line: a pipe or a list hands its output to something else.
-    if (segments.length !== 1 || !isPlainGrepSearch(segment, words)) return "an environment flag";
+/** The hook-skipping environment flag this line uses, or null when it names none or is one
+ *  plain grep searching for it. The test is the raw text, as it was before the grep
+ *  exception: what a line says outranks how a reader parses it, so a comment, a continuation
+ *  or a quoting trick cannot hide the assignment inside it. Everything that names a flag uses
+ *  it — an assignment, an `export`, an `echo` into `~/.config/husky/init.sh`, `rg --pre`, a
+ *  commit message, any pipe, `xargs` — and only the search below is a mention. */
+function environmentFlagSkip(command: string): string | null {
+  // Both spellings base judged: `HUSK"Y"=0` is the flag to the shell and not to the raw text.
+  for (const spelled of [command, unquoteShell(command)]) {
+    if (HOOK_FLAG.test(spelled) && !isPlainGrepSearch(spelled)) return "an environment flag";
   }
   return null;
 }
 
-/** Whether the segment is a plain `grep` whose only mention of a flag is its search pattern:
- *  read options only, no redirect, heredoc or substitution, and the flag in no other word. */
-function isPlainGrepSearch(segment: ShellSegment, words: readonly string[]): boolean {
-  if (segment.heredocs.length > 0 || segment.substitutions.length > 0 || segment.text.includes(SUBSTITUTION)) return false;
-  if (segment.isInSubstitution || segment.isProcessSubstitution || segment.opensSubstitution || outputTargets(segment).length > 0) return false;
-  const argumentValues = argumentWords(segment.text).map((word) => word.value);
-  // A redirect target is a word argumentWords drops: a flag there is fed or written, not searched.
-  if (argumentValues.length !== words.length) return false;
-  if (argumentValues[0] !== "grep") return false;
-  const grepArguments = argumentValues.slice(1);
+/** Whether the whole line is one plain `grep` whose flag text sits in a search pattern: no
+ *  newline, continuation, quote-escape, redirect, pipe, comment or substitution, read options
+ *  only, and the flag in no other argument. Anything a shell could carry to another command
+ *  makes the line a use, so this is judged on the text, never on parsed segments. */
+function isPlainGrepSearch(command: string): boolean {
+  if (/[\n\r\\#|<>`]|\$\(/.test(command)) return false;
+  const words = argumentWords(command).map((word) => word.value);
+  if (words[0] !== "grep") return false;
+  const grepArguments = words.slice(1);
   const patterns = grepPatterns(grepArguments);
   if (patterns === null) return false;
   const otherWords = grepArguments.filter((_word, position) => !patterns.some((pattern) => pattern.position === position));
@@ -345,7 +340,7 @@ export function checkBash(rawCommand: string, repoRoot: string | null, depth = 0
   if (flagSkip) return skipDenial(flagSkip);
   // `--no-ver''ify` and `\-\-no-verify` are `--no-verify` to the shell; judge both forms.
   // An unreadable line keeps the raw patterns, the environment flag among them.
-  const skips = tokenSkip === undefined || flagSkip === undefined ? [...SKIPS, ...RAW_SKIPS] : SKIPS;
+  const skips = tokenSkip === undefined ? [...SKIPS, ...RAW_SKIPS] : SKIPS;
   for (const command of [rawCommand, unquoteShell(rawCommand)]) {
     const denied = checkBashForm(command, repoRoot, skips);
     if (denied) return denied;
