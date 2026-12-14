@@ -447,7 +447,7 @@ function checkWebFloor(root: string | null): CheckResult {
   //     by itself (routes, widths, storage state), and the session cookies it points at must
   //     never be committed.
   if (!root) return { name: "web floor", status: "ok", detail: "no repo" };
-  const { evidence, floorScript, moduleConfig, canOpen } = webFloorStanding(root);
+  const { evidence, floorScript, moduleConfig, canOpen, source, configBase } = webFloorStanding(root);
   const hasConfig = hasWebFloorConfig(root);
   const storageState = hasConfig ? declaredStorageState(root) : null;
   if (storageState !== null && trackedByGit(root, storageState)) {
@@ -480,11 +480,12 @@ function checkWebFloor(root: string | null): CheckResult {
     };
   }
   const runs = floorScript ?? "the published engine";
-  const override = hasConfig ? ", with web-floor.config.* as the override" : "";
+  const measures = source === null ? "" : `, measuring ${source}`;
+  const override = hasConfig && !configBase ? ", with web-floor.config.* as the override" : "";
   return {
     name: "web floor",
     status: "ok",
-    detail: `a page by detection (${evidence}) — the a11y CI job runs ${runs}${override}`,
+    detail: `a page by detection (${evidence}) — the a11y CI job runs ${runs}${measures}${override}`,
   };
 }
 

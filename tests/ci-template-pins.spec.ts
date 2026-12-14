@@ -297,6 +297,8 @@ describe("the a11y job switches on by detection, with no config file", () => {
     test(`${provider}: a framework with no page the job can open gets no job`, () => {
       const nextApp = project({ dependencies: { next: "16.4.2" }, scripts: { dev: "next dev", build: "next build", lint: "next lint" } });
       expect(jobsOf(provider, gateOf(provider, nextApp))).toEqual(withoutJob);
+      const nextEntry = project({ dependencies: { next: "16.4.2" } }, { "index.html": "<!doctype html>" });
+      expect(jobsOf(provider, gateOf(provider, nextEntry))).toEqual(withoutJob);
       const generator = project({ devDependencies: { astro: "5.0.0" }, scripts: { dev: "astro dev" } });
       expect(jobsOf(provider, gateOf(provider, generator))).toEqual(withoutJob);
       const buildingGenerator = project({ devDependencies: { astro: "5.0.0" }, scripts: { build: "astro build" } });
@@ -382,14 +384,35 @@ describe("the generated floor step runs something, or fails naming the gap", () 
       expect(run.bunx).toContain("--dir dist");
     });
 
-    test(`${provider}: a generator whose build writes pages is measured from them, not served`, () => {
+    test(`${provider}: with no start script the build output is what the job measures`, () => {
       const docs = project(
-        { devDependencies: { "@docusaurus/core": "3.9.0" }, scripts: { build: "echo built", start: "docusaurus start" } },
-        { "build/index.html": "<!doctype html>" },
+        { devDependencies: { astro: "5.0.0" }, scripts: { build: "echo built" } },
+        { "dist/index.html": "<!doctype html>" },
       );
       const run = runFloorStep(provider, docs);
       expect(run.status, run.stderr).toBe(0);
-      expect(run.bunx).toBe("--bun @arcasiles/web-quality@1.0.0 --dir build\n");
+      expect(run.bunx).toBe("--bun @arcasiles/web-quality@1.0.0 --dir dist\n");
+      expect(run.served).toBe("");
+    });
+
+    test(`${provider}: a config base wins over everything the tree could measure`, () => {
+      const root = webProject({ scripts: { build: "echo built", start: "bun server.ts" } }, { ...SERVED_APP, "dist/index.html": "<!doctype html>" });
+      writeFileSync(join(root, "web-floor.config.json"), JSON.stringify({ base: "https://staging.example.com/", routes: ["/"] }));
+      const run = runFloorStep(provider, root);
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.bunx).toBe("--bun @arcasiles/web-quality@1.0.0\n");
+      expect(run.served).toBe("");
+    });
+
+    test(`${provider}: a start script wins over the root index.html and the build output`, () => {
+      const root = webProject(
+        { scripts: { build: "echo built", start: "bun server.ts" } },
+        { ...SERVED_APP, "index.html": "<!doctype html>", "dist/index.html": "<!doctype html>" },
+      );
+      const run = runFloorStep(provider, root);
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.bunx).toBe("--bun @arcasiles/web-quality@1.0.0 --base http://127.0.0.1:4399/\n");
+      expect(run.served).toContain("served by start");
     });
 
     test(`${provider}: a server-rendered app is served by its start script, measured, and stopped`, () => {
@@ -429,12 +452,19 @@ describe("the generated floor step runs something, or fails naming the gap", () 
       expect(run.bunx).toBe("");
     });
 
-    test(`${provider}: a start script that does not answer falls back to the root index.html`, () => {
-      const run = runFloorStep(provider, webProject({ scripts: { start: "exit 3" } }, { "index.html": "<!doctype html>" }));
-      expect(run.status, run.stderr).toBe(0);
+    test(`${provider}: a start script that does not answer fails, naming the fix, and runs once`, () => {
+      const root = webProject(
+        { scripts: { start: "echo ran >> starts.log; exit 3" } },
+        { "index.html": "<!doctype html>", "dist/index.html": "<!doctype html>" },
+      );
+      const run = runFloorStep(provider, root);
+      expect(run.status).toBe(1);
       expect(run.stderr).toContain("bun run start");
-      expect(run.bunx).toBe("--bun @arcasiles/web-quality@1.0.0 --dir <copy>\n");
-      expect(run.pages).toEqual(["./index.html"]);
+      expect(run.stderr).toContain("Make the start script honour PORT");
+      expect(run.stderr).toContain("web-floor.config");
+      expect(run.bunx).toBe("");
+      expect(run.pages).toEqual([]);
+      expect(readFileSync(join(root, "starts.log"), "utf8").trim().split("\n")).toEqual(["ran"]);
     });
 
     test(`${provider}: a config whose base is a local server is served by the start script first`, () => {

@@ -152,13 +152,13 @@ jobs:
       # Chrome is preinstalled on ubuntu-latest, and the floor downloads no browser of its own.
       # The project's own script wins when it declares one. With none, the published engine
       # measures, in this order: the routes of a `web-floor.config.*` whose `base` is a server
-      # the runner can reach; the app its `start` script serves, on the port of a local `base`;
-      # the static pages the build left (`public` only for a tree with no `package.json`, as
-      # Hugo builds it: an app keeps static assets there); the app the `start` script serves on
-      # a port of its own, for a stack whose build leaves no page there; or a copy of the tree
-      # that holds the root `index.html`, with its dependency and report folders left out — the
-      # page a start script that never answers falls back to. A
-      # root `tokens.json` or `*.tokens.json` that declares DTCG colours is
+      # the runner can reach; the app its `start` script serves — on the port a local `base`
+      # names or on a port of its own, started once, and a script that never answers fails the
+      # job naming the fix instead of falling back to a static page; only with no `start`
+      # script, the static pages the build left (`public` only for a tree with no
+      # `package.json`, as Hugo builds it: an app keeps static assets there); or a copy of the
+      # tree that holds the root `index.html`, with its dependency and report folders left out.
+      # A root `tokens.json` or `*.tokens.json` that declares DTCG colours is
       # passed as `--tokens`, so a raw hex fails the run. With nothing to measure the job fails
       # and names the gap, because nothing to run is never a green job.
       - bash: |
@@ -213,10 +213,10 @@ jobs:
               sleep 1
             done
             if [ -z "$is_ready" ]; then
-              echo "web-quality: the start script (bun run start, with PORT=$port) did not answer on $url within 120 seconds. Its last output:" >&2
+              echo "web-quality: the start script (bun run start, with PORT=$port) did not answer on $url within 120 seconds. Make the start script honour PORT, or declare the base URL in web-floor.config.*. Its last output:" >&2
               tail -n 40 "$server_log" >&2
               kill -- "-$server" 2>/dev/null || kill "$server" 2>/dev/null || true
-              return 1
+              exit 1
             fi
             echo "→ bunx --bun $engine $* — the app bun run start serves on $url"
             status=0
@@ -237,7 +237,10 @@ jobs:
             exec bunx --bun "$engine" ${tokens:+--tokens "$tokens"}
           fi
           if [ -n "$config_base" ] && [ -n "$start" ]; then
-            serve_and_measure "$config_base" ${tokens:+--tokens "$tokens"} || [ -f index.html ] || exit 1
+            serve_and_measure "$config_base" ${tokens:+--tokens "$tokens"}
+          fi
+          if [ -n "$start" ]; then
+            serve_and_measure 4399 --base "http://127.0.0.1:4399/" ${tokens:+--tokens "$tokens"}
           fi
           candidates="dist build out _site"
           if [ ! -f package.json ]; then candidates="dist build out public _site"; fi
@@ -245,9 +248,6 @@ jobs:
           for candidate in $candidates; do
             if [ -d "$candidate" ] && [ -n "$(find "$candidate" -name '*.html' -print -quit)" ]; then folder="$candidate"; break; fi
           done
-          if [ -z "$folder" ] && [ -n "$start" ]; then
-            serve_and_measure 4399 --base "http://127.0.0.1:4399/" ${tokens:+--tokens "$tokens"} || [ -f index.html ] || exit 1
-          fi
           if [ -z "$folder" ] && [ -f index.html ]; then
             folder="$(mktemp -d)"
             tar -C . --exclude=node_modules --exclude=bower_components --exclude=.git --exclude=coverage --exclude=playwright-report --exclude=test-results -cf - . | tar -C "$folder" -xf -

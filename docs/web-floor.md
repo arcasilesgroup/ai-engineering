@@ -78,19 +78,19 @@ One step, three outcomes, and the project's own script always wins:
      config's routes win where it names one;
    - the same routes when the `base` is local (`localhost`, `127.0.0.1`), once the project's
      `start` script serves the app on that port;
-   - otherwise every page the build left in `dist`, `build`, `out` or `_site` — and in
-     `public` when the project has no `package.json` — passed as `--dir`, and a config without
-     a `base` still applies its widths and storage state. The build's own pages are what the
-     floor wants, so a generator that writes them there (`astro`, `docusaurus`, `angular`,
-     `eleventy`) is measured from them;
    - otherwise the app the `start` script serves, whenever the project declares one: a
-     server-rendered app whose build writes no page there (`next start`, `remix-serve`) is
-     started in the background with `PORT=4399`, measured with `--base
-     http://127.0.0.1:4399/` once it answers, and stopped. When the tree also holds a root
-     `index.html`, a start script that does not answer within 120 seconds falls back to that
-     page; with no entry page it fails the job, naming the script and showing its last output;
+     server-rendered app whose build writes no page where the job looks (`next start`,
+     `remix-serve`) is started in the background with `PORT=4399`, measured with `--base
+     http://127.0.0.1:4399/` once it answers, and stopped. The script runs once, and one that
+     does not answer within 120 seconds fails the job with its last output and the fix to make
+     — make the script honour `PORT`, or declare the base URL in `web-floor.config.*`. It
+     never falls back to a static page, so a green run always measured the app;
+   - only with no `start` script, every page the build left in `dist`, `build`, `out` or
+     `_site` — and in `public` when the project has no `package.json` — passed as `--dir`, and
+     a config without a `base` still applies its widths and storage state;
    - otherwise a copy of the tree that holds the root `index.html`, so a plain static site with
-     only a root `index.html` is measured too. The copy leaves out `node_modules`,
+     only a root `index.html` is measured too; a framework's or a bundler's `index.html` is its
+     source, never the page the job opens. The copy leaves out `node_modules`,
      `bower_components`, `.git`, `coverage`, `playwright-report` and `test-results`, because
      the engine measures every `.html` below its `--dir` and an installed tool's own report
      pages are not the site.
@@ -113,15 +113,19 @@ Chrome is preinstalled on `ubuntu-latest`, and the floor downloads no browser of
 
 `ai-eng doctor` reads the same facts the gate was decided from, once, and answers two
 questions: what evidence a person can check, and whether the `a11y` job for this tree has a page
-it can open. A page it can open is any one of these: a declared `a11y`, `web:floor` or
-`web-floor` script; a `start` script alongside a framework or a page, which the job serves; a
-built page git tracks in `dist`, `build`, `out` or `_site`; a root `index.html`; a base URL in
-`web-floor.config.json` the runner can reach; or a site generator whose own `build` script
-writes the pages into one of those folders. Two cases are warnings. A floor config in a tree
-that renders nothing, because detection is what selects the job and no job would run that file
-once it is a `web-floor.config.json` that names no reachable base. And a detected tree whose
-page doctor cannot confirm: a server framework the job serves through a `start` script that is
-not there.
+it can open — and from where. A page it can open is any one of these: a declared `a11y`,
+`web:floor` or `web-floor` script; a `start` script alongside a framework or a page, which the
+job serves; a base URL in `web-floor.config.json` the runner can reach; a built page git tracks
+in `dist`, `build`, `out` or `_site`; a root `index.html` in a tree with no framework; or a site
+generator whose own `build` script writes the pages into one of those folders. The green row
+names both the evidence and the source, in the same order the job decides it — the routes a
+config declares, or the app the `start` script serves, or the pages the build leaves, or the
+root `index.html`. Two cases are warnings. A floor config in a tree that renders nothing,
+because detection is what selects the job and no job would run that file once it is a
+`web-floor.config.json` that names no reachable base. And a detected tree whose page doctor
+cannot confirm: a server framework the job serves through a `start` script that is not there,
+or a root `index.html` that only a framework or a bundler owns.
+
 Doctor never runs project code, so a tree whose only floor config is a module (`.ts`, `.js` or
 `.mjs`) still gets its job, and doctor warns that it cannot confirm the page — "cannot confirm
 the job has a page to measure: a module config it does not run may set a base" — while a

@@ -129,15 +129,23 @@ function buildOutputFoldersOf(root: string): string[] {
   return existsSync(join(root, "package.json")) ? BUILD_OUTPUT_FOLDERS.filter((folder) => folder !== "public") : BUILD_OUTPUT_FOLDERS;
 }
 
-/** The site frameworks this tree's manifest declares. A UI library (react, vue, svelte, lit…)
- *  or a bundler (vite) is no evidence on its own — CLIs, component libraries and library-mode
- *  builds carry them too — so those trees are detected by the entry page or the built page they
- *  really have. */
-function siteFrameworksOf(root: string): string[] {
+/** The packages this tree's manifest declares, in both dependency fields. */
+function declaredDependencies(root: string): string[] {
   const manifest = manifestOf(root);
-  const declared = ["dependencies", "devDependencies"].flatMap((field) => Object.keys(objectAt(manifest[field])));
+  return ["dependencies", "devDependencies"].flatMap((field) => Object.keys(objectAt(manifest[field])));
+}
+
+/** The site frameworks among the packages this tree declares. A UI library (react, vue, svelte,
+ *  lit…) or a bundler (vite) is no evidence on its own — CLIs, component libraries and
+ *  library-mode builds carry them too — so those trees are detected by the entry page or the
+ *  built page they really have. */
+function siteFrameworksOf(declared: readonly string[]): string[] {
   return declared.filter((name) => STATIC_SITE_GENERATORS.has(name) || SERVER_FRAMEWORKS.has(name));
 }
+
+/** Bundlers that compile a root `index.html` into build output: that entry is their source, not
+ *  the page the job measures. */
+const BUNDLERS = new Set(["vite"]);
 
 /** The entry page this tree keeps, or null. */
 export function entryPage(root: string = repoTemplateRoot()): string | null {
@@ -205,9 +213,9 @@ function jsonDeclaresReachableBase(root: string): boolean {
 }
 
 /** What the generated job finds in this tree, read once: the evidence that a person can check,
- *  the script the job runs, the config doctor cannot read, and whether the job has a page to
- *  open at all. `hasWebUi` selects the job by this evidence, and doctor reports whether the job
- *  it selected can open a page — one reading, so the two cannot disagree about a tree. */
+ *  the script the job runs, the config doctor cannot read, whether the job has a page to open,
+ *  and what it measures. `hasWebUi` writes the job from it and doctor reports from it, so the
+ *  two cannot disagree about a tree. */
 type WebFloorStanding = {
   /** The fact that proves this tree has a page, or null when it proves none. */
   readonly evidence: string | null;
@@ -217,6 +225,10 @@ type WebFloorStanding = {
   readonly moduleConfig: string | null;
   /** Whether the job a detected tree gets has a page it can open. */
   readonly canOpen: boolean;
+  /** What the job measures, as doctor names it, or null when doctor cannot say. */
+  readonly source: string | null;
+  /** A `web-floor.config.json` base the runner can reach: the job measures what it names. */
+  readonly configBase: boolean;
 };
 
 /** A site generator whose own `build` script writes the pages into a folder the job searches. */
@@ -224,32 +236,52 @@ function generatorBuildsPages(framework: string | undefined, scripts: readonly s
   return framework !== undefined && STATIC_SITE_GENERATORS.has(framework) && scripts.includes("build");
 }
 
+/** The source the job measures, in the order the generated step decides it: a config base the
+ *  runner can reach, the app the `start` script serves, the pages the build leaves where the job
+ *  looks, then the root `index.html` of a plain static site. */
 export function webFloorStanding(root: string = repoTemplateRoot()): WebFloorStanding {
-  const framework = siteFrameworksOf(root)[0];
+  const declared = declaredDependencies(root);
+  const framework = siteFrameworksOf(declared)[0];
   const scripts = declaredScripts(root);
   const floorScript = scripts.find((name) => WEB_FLOOR_SCRIPTS.includes(name)) ?? null;
-  const page = entryPage(root) ?? builtPage(root);
-  const reachableBase = jsonDeclaresReachableBase(root);
   const moduleConfig = moduleFloorConfig(root);
-  const hasUi = framework !== undefined || page !== null;
-  const serves = scripts.includes("start") && hasUi;
+  const configBase = jsonDeclaresReachableBase(root);
+  const page = entryPage(root);
+  const built = builtPage(root);
+  const hasFramework = framework !== undefined;
+  const hasStart = scripts.includes("start");
+  const hasBuild = scripts.includes("build");
+  const hasUi = hasFramework || page !== null || built !== null;
+  const serves = hasStart && hasUi;
+  const entryIsSite = page !== null && !hasFramework && !declared.some((name) => BUNDLERS.has(name));
+  const buildWritesPages = generatorBuildsPages(framework, scripts) || (page !== null && hasBuild && !hasFramework);
   const evidence =
-    framework !== undefined
+    hasFramework
       ? `${framework} in package.json`
-      : page !== null
-        ? page
-        : floorScript !== null
-          ? `${floorScript} in package.json`
-          : reachableBase
-            ? "a reachable base in web-floor.config.json"
-            : moduleConfig;
+      : built !== null
+        ? built
+        : page !== null
+          ? page
+          : floorScript !== null
+            ? `${floorScript} in package.json`
+            : configBase
+              ? "a reachable base in web-floor.config.json"
+              : moduleConfig;
   const canOpen =
-    floorScript !== null ||
-    reachableBase ||
-    serves ||
-    page !== null ||
-    generatorBuildsPages(framework, scripts);
-  return { evidence, floorScript, moduleConfig, canOpen };
+    floorScript !== null || configBase || serves || (!hasStart && (built !== null || buildWritesPages || entryIsSite));
+  const source =
+    !canOpen || floorScript !== null
+      ? null
+      : configBase
+        ? "the routes `web-floor.config.json` declares"
+        : serves
+          ? "the app its `start` script serves"
+          : buildWritesPages
+            ? "the pages its build writes where the job looks"
+            : built !== null
+              ? "the built pages git tracks"
+              : "the root `index.html`";
+  return { evidence, floorScript, moduleConfig, canOpen, source, configBase };
 }
 
 /** Whether the generated job is worth writing: it has a page it can open, or a floor config
