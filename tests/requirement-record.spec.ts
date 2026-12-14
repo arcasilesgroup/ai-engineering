@@ -66,6 +66,9 @@ test("[REQ-CONF-002] a requirement record has the fields section 26.3 names", ()
     requirementIssues({ ...SAMPLE_REQUIREMENT, source: { sections: ["7.2"], decisions: [], tests: [] } }, 0),
   ).toEqual([]);
   expect(
+    requirementIssues({ ...SAMPLE_REQUIREMENT, source: { ...SAMPLE_REQUIREMENT.source, decisions: ["not-a-decision"] } }, 0),
+  ).toEqual(["requirements[0].source.decisions must be decision ids"]);
+  expect(
     requirementIssues({ ...SAMPLE_REQUIREMENT, source: { ...SAMPLE_REQUIREMENT.source, notes: "not in the source" } }, 0)
       .length,
   ).toBeGreaterThan(0);

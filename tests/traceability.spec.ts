@@ -3,8 +3,16 @@ import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
+import { checkMain } from "../src/commands/check.ts";
+import {
+  citedRequirementIds,
+  loadRequirements,
+  traceabilityReport,
+  type RequirementLevel,
+  type RequirementRecord,
+} from "../src/commands/traceability.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "src", "cli.ts");
@@ -35,13 +43,7 @@ function eng(cwd: string, args: string[]): { status: number | null; stdout: stri
 }
 
 function writeFixture(requirements: unknown, spec: string): string {
-  const root = mkdtempSync(join(tmpdir(), "ai-eng-trace-"));
-  writeFileSync(join(root, ".git"), "");
-  mkdirSync(join(root, "spec"));
-  mkdirSync(join(root, "tests"));
-  writeFileSync(join(root, "spec", "requirements.json"), `${JSON.stringify({ requirements }, null, 2)}\n`);
-  writeFileSync(join(root, "tests", "sample.spec.ts"), spec);
-  return root;
+  return checkout({ "spec/requirements.json": recordFile(requirements), "tests/sample.spec.ts": spec });
 }
 
 /** Runs the check on a fixture whose expected outcome is written by hand from design 26.3. */
@@ -240,5 +242,184 @@ describe("conformance.traceability", () => {
     expect(run.status).toBe(2);
     expect(run.stderr).toContain("statement");
     expect(run.stdout).toBe("");
+  });
+});
+
+// The same check called in process. The suite above proves the CLI wiring end to end;
+// these cases prove the module's own decisions, and an in-process call is what the
+// coverage report can see at all.
+
+function record(id: string, level: RequirementLevel = "blocking"): RequirementRecord {
+  return {
+    id,
+    statement: "AI Engineering asks no model.",
+    level,
+    source: { sections: ["26.3"], decisions: [], tests: [] },
+    checked_by: [],
+    applies_to: ["ai-engineering"],
+    since: "6.0.0",
+  };
+}
+
+function checkout(files: Record<string, string>): string {
+  const root = mkdtempSync(join(tmpdir(), "ai-eng-trace-in-process-"));
+  writeFileSync(join(root, ".git"), "");
+  for (const [path, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), content);
+  }
+  return root;
+}
+
+function recordFile(requirements: unknown): string {
+  return `${JSON.stringify({ requirements }, null, 2)}\n`;
+}
+
+function inProcess(
+  cwd: string,
+  args: readonly string[],
+  json: boolean,
+): { status: number; stdout: string; stderr: string } {
+  const out: string[] = [];
+  const err: string[] = [];
+  const writeOut = process.stdout.write.bind(process.stdout);
+  const writeErr = process.stderr.write.bind(process.stderr);
+  const previousCwd = process.cwd();
+  process.stdout.write = ((chunk: unknown) => (out.push(String(chunk)), true)) as typeof process.stdout.write;
+  process.stderr.write = ((chunk: unknown) => (err.push(String(chunk)), true)) as typeof process.stderr.write;
+  try {
+    process.chdir(cwd);
+    return { status: checkMain(args, { json }), stdout: out.join(""), stderr: err.join("") };
+  } finally {
+    process.chdir(previousCwd);
+    process.stdout.write = writeOut;
+    process.stderr.write = writeErr;
+  }
+}
+
+describe("checkMain, called in process", () => {
+  test("the human report counts the records and names each untested blocking requirement", () => {
+    const root = checkout({
+      "spec/requirements.json": recordFile([BLOCKING]),
+      "tests/sample.spec.ts": 'test("covers something else", () => {});\n',
+    });
+    const run = inProcess(root, ["run", "conformance.traceability"], false);
+    rmSync(root, { recursive: true, force: true });
+    expect(run.stderr).toBe("");
+    expect(run.stdout).toBe("1 requirements, 0 blocking tested, 1 blocking untested\nREQ-FIXTURE-001\n");
+    expect(run.status).toBe(1);
+  });
+
+  test("--json prints the report of design 26.3 and exits 0 when every blocking requirement is cited", () => {
+    const root = checkout({
+      "spec/requirements.json": recordFile([BLOCKING]),
+      "tests/sample.spec.ts": 'test("[REQ-FIXTURE-001] asks no model", () => {});\n',
+    });
+    const run = inProcess(root, ["run", "conformance.traceability"], true);
+    rmSync(root, { recursive: true, force: true });
+    expect(JSON.parse(run.stdout)).toEqual({
+      check: "conformance.traceability",
+      requirement_count: 1,
+      blocking_count: 1,
+      tested_count: 1,
+      untested: [],
+      outcome: "pass",
+    });
+    expect(run.stderr).toBe("");
+    expect(run.status).toBe(0);
+  });
+
+  test("a missing check id prints the usage of the check verb and exits 2", () => {
+    const run = inProcess(ROOT, ["run"], false);
+    expect(run.stdout).toBe("");
+    expect(run.stderr).toContain("ai-eng check run");
+    expect(run.status).toBe(2);
+  });
+
+  test("a check id the CLI does not register exits 2 without reading the record file", () => {
+    const run = inProcess(ROOT, ["run", "conformance.missing"], false);
+    expect(run.stdout).toBe("");
+    expect(run.stderr).toContain("unknown check: conformance.missing");
+    expect(run.status).toBe(2);
+  });
+
+  test("a record the schema refuses prints each issue and exits 2", () => {
+    const root = checkout({
+      "spec/requirements.json": recordFile([{ ...BLOCKING, since: "6.0" }]),
+      "tests/sample.spec.ts": "",
+    });
+    const run = inProcess(root, ["run", "conformance.traceability"], true);
+    rmSync(root, { recursive: true, force: true });
+    expect(run.stdout).toBe("");
+    expect(run.stderr).toContain("requirements[0].since must be a major.minor.patch version");
+    expect(run.status).toBe(2);
+  });
+});
+
+describe("the requirement file and the citation scan, called in process", () => {
+  test("a file the loader cannot use is refused by name, with no records", () => {
+    const cases: readonly [Record<string, string>, string][] = [
+      [{}, "spec/requirements.json is missing"],
+      [{ "spec/requirements.json": "{ not json" }, "spec/requirements.json is not JSON"],
+      [
+        { "spec/requirements.json": '{"requirements": [], "extra": []}' },
+        "spec/requirements.json must be an object with a requirements list",
+      ],
+      [{ "spec/requirements.json": '{"requirements": {}}' }, "spec/requirements.json requirements must be a list"],
+    ];
+    for (const [files, issue] of cases) {
+      const root = checkout(files);
+      expect(loadRequirements(root)).toEqual({ requirements: [], issues: [issue] });
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("a repeated id is refused by position and the repeat is not loaded", () => {
+    const root = checkout({ "spec/requirements.json": recordFile([BLOCKING, BLOCKING]) });
+    const loaded = loadRequirements(root);
+    rmSync(root, { recursive: true, force: true });
+    expect(loaded.issues).toEqual(["requirements[1].id repeats REQ-FIXTURE-001"]);
+  });
+
+  test("only a test title in a .spec.ts file under tests/, at any depth, cites a requirement", () => {
+    const root = checkout({
+      "tests/one.spec.ts": [
+        'test("[REQ-ONE-001] top level", () => {});',
+        "/*",
+        'test("[REQ-BLOCKED-006] commented out", () => {});',
+        "*/",
+        "",
+      ].join("\n"),
+      "tests/nested/two.spec.ts": [
+        'it("[REQ-TWO-002] nested", () => {});',
+        'const seen = /x/.test("[REQ-MEMBER-003]");',
+        "",
+      ].join("\n"),
+      "tests/notes.md": 'test("[REQ-NOT-A-SPEC-004] prose", () => {});\n',
+      "spec/elsewhere.spec.ts": 'test("[REQ-OUTSIDE-005] not under tests", () => {});\n',
+    });
+    expect([...citedRequirementIds(root)].sort()).toEqual(["REQ-ONE-001", "REQ-TWO-002"]);
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test("a checkout with no tests directory cites nothing", () => {
+    const root = checkout({ "spec/requirements.json": recordFile([BLOCKING]) });
+    expect(citedRequirementIds(root).size).toBe(0);
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test("only blocking records can leave the report failing; advisory and unverified ones never do", () => {
+    const report = traceabilityReport(
+      [record("REQ-ONE-001"), record("REQ-TWO-002", "advisory"), record("REQ-THREE-003", "unverified")],
+      new Set(["REQ-TWO-002"]),
+    );
+    expect(report).toEqual({
+      check: "conformance.traceability",
+      requirement_count: 3,
+      blocking_count: 1,
+      tested_count: 0,
+      untested: ["REQ-ONE-001"],
+      outcome: "fail",
+    });
   });
 });
