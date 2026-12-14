@@ -134,7 +134,7 @@ package.json                   Version, scripts, the two runtime dependencies, p
 tsconfig.json                  Type checked paths: src, tests, scripts and packages
 .gitattributes                 Keeps LF line endings on every checkout, Windows included
 .gitignore                     What git must never ship: build output, installs, local state
-.gitleaksrc.toml               The secret scan's rules: what gitleaks lets through
+.gitleaksrc.toml               The secret scan's config: gitleaks' default rules, loaded on purpose, no path exempted
 .gitleaksignore                Fixture secrets the scan may skip, one fingerprint each, never a path or a rule
 .no-mistakes.yaml              Settings for the no-mistakes gate this repo runs on its own changes
 .snyk                          Snyk's two named code exclusions: the offline eval scorer and src/chain/mod.ts

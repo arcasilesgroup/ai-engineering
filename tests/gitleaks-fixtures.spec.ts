@@ -139,6 +139,26 @@ describe.skipIf(gitleaksBin === null)("gitleaks fixture fingerprints, through th
     expect(stagePlantedKey(root)).toEqual({ ok: true, lines: [] });
   });
 
+  test("a key planted inside a fixture file fails every gate: no path exemption hides the file", () => {
+    if (gitleaksBin === null) return;
+    const fixtureFile = "tests/spoken-secret.spec.ts";
+    const plantedLineNumber = readFileSync(join(REPO, fixtureFile), "utf8").split("\n").length;
+    const plantedFingerprint = `${fixtureFile}:generic-api-key:${plantedLineNumber}`;
+    expect(ignoreEntries()).not.toContain(plantedFingerprint);
+
+    const scanRoot = plantedFixtureRepo();
+    copyFromRepo(scanRoot, ALLOWLIST_FILES);
+    appendFileSync(join(scanRoot, fixtureFile), PLANTED_LINE);
+    expect(scanDir(gitleaksBin, scanRoot, ["-c", ".gitleaksrc.toml"])).toEqual({ status: 1, fingerprints: [plantedFingerprint] });
+
+    const commitRoot = committedAllowlistRepo();
+    appendFileSync(join(commitRoot, fixtureFile), PLANTED_LINE);
+    git(commitRoot, ["add", ...FIXTURE_FILES]);
+    const planted = preCommit(commitRoot);
+    expect(planted.ok).toBe(false);
+    expect(planted.lines[0]).toBe("gitleaks: secret in the staged files → BLOCKED.");
+  });
+
   test("the pre-commit floor ignores a fingerprint that is only in the unreviewed working-tree .gitleaksignore", () => {
     const root = committedAllowlistRepo();
     appendFileSync(join(root, ".gitleaksignore"), `${PLANTED_FINGERPRINT}\n`);

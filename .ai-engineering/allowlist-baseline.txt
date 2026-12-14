@@ -6,4 +6,3 @@ ignore:tests/spoken-secret.spec.ts:generic-api-key:77
 ignore:tests/spoken-secret.spec.ts:generic-api-key:105
 ignore:tests/spoken-secret.spec.ts:generic-api-key:161
 ignore:41e000d136a92f4540454476f3f0ba65505c7c79:tests/hardening.spec.ts:generic-api-key:368
-path:tests/spoken-secret.spec.ts
