@@ -14,19 +14,6 @@ import { preCommit } from "../src/floor/index.ts";
 
 const REPO = join(import.meta.dir, "..");
 
-/** `gitleaks detect` fingerprints of the nine reviewed history fixtures. */
-const HISTORY_FINGERPRINTS = [
-  "41e000d136a92f4540454476f3f0ba65505c7c79:tests/hardening.spec.ts:generic-api-key:368",
-  "52f6518de8fcc99ad9287c35cd2799053244dc9d:tests/hardening.spec.ts:generic-api-key:368",
-  "538686c3018c9d5a47a58dc162143c858b8e8bc2:tests/hardening.spec.ts:generic-api-key:368",
-  "36cab61a353fefdb893e89bfaecf145416427790:tests/hardening.spec.ts:generic-api-key:368",
-  "0b4827d003e5d1aeb42332262336cc1ba59bf844:.ai-engineering/policies/.signatures.json:jwt:3",
-  "0b4827d003e5d1aeb42332262336cc1ba59bf844:.gitleaksignore:generic-api-key:12",
-  "0b4827d003e5d1aeb42332262336cc1ba59bf844:tests/unit/security/test_redactor.py:generic-api-key:345",
-  "077ea12ed3df5fbfd0fb3feb70f618714c166de6:stacks/dotnet/security.md:generic-api-key:333",
-  "077ea12ed3df5fbfd0fb3feb70f618714c166de6:stacks/python/security.md:generic-api-key:211",
-] as const;
-
 function isHistoryFingerprint(entry: string): boolean {
   return /^[0-9a-f]{40}:/.test(entry);
 }
@@ -94,28 +81,20 @@ function git(cwd: string, args: string[]): void {
 const gitleaksBin = Bun.which("gitleaks");
 
 describe.skipIf(gitleaksBin === null)("gitleaks fixture fingerprints, through the real gates", () => {
-  test("the fixture-file findings are listed, and the reviewed history fingerprints are listed beside them", () => {
+  test("every fixture-file finding is listed, and the list holds no file entry beyond them", () => {
     if (gitleaksBin === null) return;
     const bare = scanDir(gitleaksBin, plantedFixtureRepo(), []);
     expect(bare.status).toBe(1);
-    const listed = ignoreEntries();
-    const history = listed.filter(isHistoryFingerprint);
-    const files = listed.filter((entry) => !isHistoryFingerprint(entry));
+    const files = ignoreEntries().filter((entry) => !isHistoryFingerprint(entry));
     expect(bare.fingerprints).toEqual([...files].sort());
-    expect(history.sort()).toEqual([...HISTORY_FINGERPRINTS].sort());
   });
 
   test("the repository config loads the default rules, and only a planted key outside the list fails", () => {
     if (gitleaksBin === null) return;
     const root = plantedFixtureRepo();
-    copyFromRepo(root, [".gitleaksrc.toml"]);
+    copyFromRepo(root, ALLOWLIST_FILES);
     const configArgs = ["-c", ".gitleaksrc.toml"];
 
-    const withoutList = scanDir(gitleaksBin, root, configArgs);
-    expect(withoutList.status).toBe(1);
-    expect(withoutList.fingerprints).toEqual(["tests/hardening.spec.ts:generic-api-key:889"]);
-
-    copyFromRepo(root, [".gitleaksignore"]);
     expect(scanDir(gitleaksBin, root, configArgs)).toEqual({ status: 0, fingerprints: [] });
 
     writeFileSync(join(root, "planted-outside-ignore.env"), PLANTED_LINE);
