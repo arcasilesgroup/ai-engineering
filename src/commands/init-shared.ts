@@ -174,8 +174,8 @@ const LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]", "0.0.0.0"];
 
 /** The floor config the engine loads first, and the modules it imports after it. Doctor can
  *  read the JSON and cannot read a module without running it. */
-const FLOOR_CONFIG_NAMES = ["web-floor.config.json", "web-floor.config.js", "web-floor.config.mjs", "web-floor.config.ts"];
-const [JSON_FLOOR_CONFIG] = FLOOR_CONFIG_NAMES;
+const JSON_FLOOR_CONFIG = "web-floor.config.json";
+const FLOOR_CONFIG_NAMES = [JSON_FLOOR_CONFIG, "web-floor.config.js", "web-floor.config.mjs", "web-floor.config.ts"];
 
 /** The floor config module the engine loads, when the tree has no JSON config it reads first. */
 function moduleFloorConfig(root: string): string | null {
