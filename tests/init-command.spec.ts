@@ -559,20 +559,22 @@ describe("init · initMain, phase 1 and phase 2", () => {
   });
 
   test("in a declared subfolder of a governed repo, --yes creates no .git and keeps the declaration", async () => {
-    const { cwd } = sandboxed();
-    const host = dirname(cwd);
-    mkdirSync(join(host, ".git"), { recursive: true });
-    mkdirSync(join(host, ".ai-engineering"), { recursive: true });
-    writeFileSync(join(host, ".ai-engineering", "config.toml"), `[surfaces]\nenabled = ["cursor"]\n`);
+    const { cwd, machine } = sandboxed();
+    mkdirSync(join(cwd, ".git"), { recursive: true });
     mkdirSync(join(cwd, ".ai-engineering"), { recursive: true });
+    writeFileSync(join(cwd, ".ai-engineering", "config.toml"), `[surfaces]\nenabled = ["cursor"]\n`);
+    const app = join(cwd, "packages", "app");
+    mkdirSync(join(app, ".ai-engineering"), { recursive: true });
     const declarationBytes = `[surfaces]\nenabled = ["claude-code"]\n`;
-    writeFileSync(join(cwd, ".ai-engineering", "config.toml"), declarationBytes);
+    writeFileSync(join(app, ".ai-engineering", "config.toml"), declarationBytes);
+    process.chdir(app);
 
     expect(await initMain({ yes: true })).toBe(0);
 
-    expect(existsSync(join(cwd, ".git"))).toBe(false);
-    expect(existsSync(join(host, ".git", "hooks", "pre-commit"))).toBe(true);
-    expect(readFileSync(join(cwd, ".ai-engineering", "config.toml"), "utf8")).toBe(declarationBytes);
+    expect(existsSync(join(app, ".git"))).toBe(false);
+    expect(repoRoot(app)).toBe(cwd);
+    expect(existsSync(join(machine, "skills"))).toBe(true);
+    expect(readFileSync(join(app, ".ai-engineering", "config.toml"), "utf8")).toBe(declarationBytes);
   });
 
   test("--yes --surface on a governed repo makes those hosts the declared set, with no question", async () => {
