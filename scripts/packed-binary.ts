@@ -51,7 +51,7 @@ export function packedExecutable(inventory: Pick<PackedInventory, "files" | "hos
 export function packedBinaryFailures(inventory: PackedInventory): string[] {
   const failures: string[] = [];
   const files = new Set(inventory.files);
-  const { binary, stamp } = packedBinaryFiles(inventory.hostTarget);
+  const { stamp } = packedBinaryFiles(inventory.hostTarget);
   const executable = packedExecutable(inventory);
 
   for (const path of inventory.files) {
@@ -63,10 +63,8 @@ export function packedBinaryFailures(inventory: PackedInventory): string[] {
     failures.push(`tarball ships no ${executable}: the package must carry the release binary of the host that packed it`);
   }
   for (const path of inventory.files) {
-    const shipped = /^prebuilt\/(.+)$/.exec(path)?.[1];
-    if (shipped === undefined || !shipped.startsWith("ai-eng-")) continue;
-    if (path === executable || path === `${binary}.exe`) continue;
-    failures.push(`tarball ships ${path} beside ${executable}: one package carries one binary, for its own host`);
+    if (!path.startsWith(`${PACKED_BINARY_DIR}/`) || path === executable || path === stamp) continue;
+    failures.push(`tarball ships ${path} beside ${executable}: ${PACKED_BINARY_DIR}/ carries one binary and its stamp, for its own host`);
   }
   if (!files.has(stamp)) {
     failures.push(`tarball ships ${executable} with no ${stamp}: bytes no stamp vouches for must not travel`);

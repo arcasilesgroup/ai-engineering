@@ -8,9 +8,10 @@
 //
 // Three shapes:
 //   bun run bench                      the chain in process, 200 calls: what the guards cost
-//   bun run bench --binary <path>      the installed command, 200 runs of
+//   bun run bench --binary <path>      the installed hook line, 200 runs of
 //                                      `<path> chain PreToolUse`: what an agent's tool call
-//                                      actually pays, start included
+//                                      actually pays, process start included. The CPU is the
+//                                      child's own, read from its rusage when it exits
 //   bun run bench --plant-delay-ms 20  burns 20 ms of CPU inside the measured region, which
 //                                      is how the gate proves it can fail: a budget nobody
 //                                      has watched reject anything is not a gate
@@ -25,14 +26,14 @@ import { runChain } from "../src/chain/mod.ts";
 export const SAMPLE_COUNT = 200;
 /** The guards' own budget (design 7.3, stage 1): every tool call. */
 export const CPU_BUDGET_MS = 10;
-/** What the chain may add to a bare process start (design 7.3, stage 1). Measured at
- *  7-8 ms on a reference Mac: the design's 2.6 ms of guards, plus the cold JIT and the
- *  receipt and cache writes a fresh process pays. 12 ms is half again — the room a change
- *  has before it must explain itself — and a planted 20 ms trips it. */
-export const HOOK_WORK_BUDGET_MS = 12;
-/** Where the design puts the whole stage-1 ceiling, printed for the reader: process start
- *  is what a machine's load moves, not the chain, so it is reported and budgeted apart. */
-export const REFERENCE_CEILING_MS = 15;
+/** The whole stage-1 ceiling (V0-05): `ai-eng chain PreToolUse` from the installed
+ *  package, process start included, 95 calls in 100. */
+export const INSTALLED_CPU_BUDGET_MS = 15;
+
+/** Windows process times advance in 15.6 ms ticks, so one call's CPU reads 0 or a whole
+ *  tick and its p95 is the tick, not the chain. There the gate reads the mean of the 200
+ *  calls, which the ticks do not bias; everywhere else it reads the p95. */
+const IS_CPU_CLOCK_COARSE = process.platform === "win32";
 
 /** Nearest-rank p95: with 200 samples, the 190th value, so a few outliers cannot decide. */
 export function nearestRankP95(samples: number[]): number {
@@ -40,14 +41,13 @@ export function nearestRankP95(samples: number[]): number {
   return sorted[Math.ceil(sorted.length * 0.95) - 1] ?? 0;
 }
 
-/** The middle value: what the binary gate reads, because a 200-sample p95 of a wall clock
- *  follows whatever else the machine is doing, and a gate that fails on a neighbour's
- *  build is the wall-clock budget this file exists to replace. */
-export function median(samples: number[]): number {
-  const sorted = [...samples].sort((a, b) => a - b);
-  const middle = Math.floor(sorted.length / 2);
-  if (sorted.length % 2 === 1) return sorted[middle] ?? 0;
-  return ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2;
+export function mean(samples: number[]): number {
+  return samples.length === 0 ? 0 : samples.reduce((total, sample) => total + sample, 0) / samples.length;
+}
+
+/** The CPU statistic this platform's clock can resolve, named for the line that prints it. */
+function cpuStatistic(samples: number[]): { name: "p95" | "mean"; value: number } {
+  return IS_CPU_CLOCK_COARSE ? { name: "mean", value: mean(samples) } : { name: "p95", value: nearestRankP95(samples) };
 }
 
 /** Whether a measured cost fits its budget, and the line that says so. */
@@ -77,18 +77,23 @@ function payloadFor(index: number): string {
   });
 }
 
-/** The chain called in process, in a governed scratch repository, with the machine home
- *  redirected: the guards' cost with no process start and no host in the way. */
-export function measureInProcess(plantMs: number): Timings {
+/** A governed scratch repository with the machine home redirected: the loop guard keeps
+ *  session state there, and a bench must never write the real one. */
+function governedScratch(): { scratch: string; home: string } {
   const scratch = mkdtempSync(join(tmpdir(), "ai-eng-bench-"));
+  mkdirSync(join(scratch, ".ai-engineering"), { recursive: true });
+  writeFileSync(join(scratch, ".ai-engineering", "config.toml"), '[surfaces]\nenabled = ["claude-code"]\n');
+  return { scratch, home: join(scratch, "home") };
+}
+
+/** The chain called in process: the guards' cost with no process start and no host in the way. */
+export function measureInProcess(plantMs: number): Timings {
+  const { scratch, home } = governedScratch();
   const homeBefore = process.env.AI_ENG_HOME;
   const cwdBefore = process.cwd();
   const measurement: Timings = { cpuMs: [], wallMs: [] };
   try {
-    mkdirSync(join(scratch, ".ai-engineering"), { recursive: true });
-    writeFileSync(join(scratch, ".ai-engineering", "config.toml"), '[surfaces]\nenabled = ["claude-code"]\n');
-    // The loop guard keeps session state in the machine home: never the real one.
-    process.env.AI_ENG_HOME = join(scratch, "home");
+    process.env.AI_ENG_HOME = home;
     process.chdir(scratch);
 
     for (let index = 0; index < SAMPLE_COUNT; index++) {
@@ -109,19 +114,15 @@ export function measureInProcess(plantMs: number): Timings {
   return measurement;
 }
 
-/** The installed command, spawned the way a host spawns a hook: 200 processes, each handed
- *  one payload on stdin, and 200 bare starts beside them for the floor the chain is
- *  charged against. Wall clock is all a parent can see of a child, so this shape gates the
- *  chain for what it adds to a process start and reports the total for the reader. */
-export function measureBinary(binary: string): { chainWallMs: number[]; startWallMs: number[] } {
-  const scratch = mkdtempSync(join(tmpdir(), "ai-eng-bench-"));
-  const chainWallMs: number[] = [];
-  const startWallMs: number[] = [];
+/** The installed hook line, spawned the way a host spawns it: 200 processes, each handed one
+ *  allowed payload on stdin. Each child's CPU comes from its own rusage, so the start it pays
+ *  is charged and the machine's other load is not. A run that exits non-zero never ran the
+ *  chain, and its cost would only flatter the gate: the first one is returned as a failure. */
+export function measureBinary(binary: string): Timings & { failure: string | null } {
+  const { scratch, home } = governedScratch();
+  const measurement: Timings & { failure: string | null } = { cpuMs: [], wallMs: [], failure: null };
   try {
-    mkdirSync(join(scratch, ".ai-engineering"), { recursive: true });
-    writeFileSync(join(scratch, ".ai-engineering", "config.toml"), '[surfaces]\nenabled = ["claude-code"]\n');
-    const env = { ...process.env, AI_ENG_HOME: join(scratch, "home") };
-
+    const env = { ...process.env, AI_ENG_HOME: home };
     for (let index = 0; index < SAMPLE_COUNT; index++) {
       const startedAt = performance.now();
       const run = Bun.spawnSync({
@@ -132,25 +133,34 @@ export function measureBinary(binary: string): { chainWallMs: number[]; startWal
         stdout: "pipe",
         stderr: "pipe",
       });
-      chainWallMs.push(performance.now() - startedAt);
-      if (run.exitCode !== 0 && index === 0) {
-        process.stderr.write(`bench: ${binary} chain PreToolUse exited ${String(run.exitCode)}: ${run.stderr.toString()}\n`);
+      measurement.wallMs.push(performance.now() - startedAt);
+      measurement.cpuMs.push(Number(run.resourceUsage.cpuTime.total) / 1000);
+      if (run.exitCode !== 0 && measurement.failure === null) {
+        measurement.failure = `run ${index + 1}: ${binary} chain PreToolUse exited ${String(run.exitCode)}: ${run.stderr.toString().trim()}`;
       }
-      const startAt = performance.now();
-      Bun.spawnSync({ cmd: [binary, "--version"], cwd: scratch, env, stdout: "pipe", stderr: "pipe" });
-      startWallMs.push(performance.now() - startAt);
     }
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
-  return { chainWallMs, startWallMs };
+  return measurement;
 }
 
-/** The one line a budget prints: what was measured, against what ceiling, and the verdict. */
-function line(label: string, measuredMs: number, budgetMs: number): { text: string; within: boolean } {
-  const { within, verdict } = budgetVerdict(measuredMs, budgetMs);
-  return { text: `${label} ${measuredMs.toFixed(2)} ms (budget ${budgetMs.toFixed(1)} ms): ${verdict}`, within };
+/** The one line a gate prints: what was measured, against what ceiling, the verdict, and the
+ *  wall clock beside it for the reader. */
+function report(label: string, measured: Timings, budgetMs: number): { text: string; within: boolean } {
+  const cpu = cpuStatistic(measured.cpuMs);
+  const { within, verdict } = budgetVerdict(cpu.value, budgetMs);
+  const text =
+    `${label} CPU ${cpu.name} ${cpu.value.toFixed(2)} ms (budget ${budgetMs.toFixed(1)} ms): ${verdict} · ` +
+    `wall p95 ${nearestRankP95(measured.wallMs).toFixed(2)} ms (reported, never asserted)`;
+  return { text, within };
 }
+
+/** Which clock the assertion reads, and why: printed under every gate so a reader of a red
+ *  build knows what moved. */
+const CLOCK_NOTE =
+  "The assertion reads CPU time because the machine's load moves the wall clock and not the CPU a call spends" +
+  (IS_CPU_CLOCK_COARSE ? "; it reads the mean here because Windows process times tick every 15.6 ms." : ".");
 
 function main(): void {
   const { values } = parseArgs({
@@ -168,38 +178,24 @@ function main(): void {
   if (binary !== undefined && plantMs > 0) {
     process.stderr.write(
       "bench: --plant-delay-ms measures the in-process shape only: to prove the binary shape,\n" +
-        "  point --binary at a wrapper that adds the delay to `chain` and passes everything on.\n",
+        "  point --binary at a wrapper that burns the delay on `chain` and passes everything on.\n",
     );
     process.exitCode = 2;
     return;
   }
 
-  const lines: string[] = [];
-  let withinAll = true;
   if (binary === undefined) {
-    const measured = measureInProcess(plantMs);
-    const cpu = line("chain CPU p95", nearestRankP95(measured.cpuMs), CPU_BUDGET_MS);
-    const wall = nearestRankP95(measured.wallMs);
-    lines.push(`${cpu.text} · wall p95 ${wall.toFixed(2)} ms (reported, never asserted), ${SAMPLE_COUNT} in-process calls`);
-    withinAll = cpu.within;
-  } else {
-    const measured = measureBinary(binary);
-    const chainP95 = nearestRankP95(measured.chainWallMs);
-    const startP95 = nearestRankP95(measured.startWallMs);
-    const chainMedian = median(measured.chainWallMs);
-    const startMedian = median(measured.startWallMs);
-    const work = line("chain over a bare start (medians)", chainMedian - startMedian, HOOK_WORK_BUDGET_MS);
-    lines.push(
-      `${work.text} · ${SAMPLE_COUNT} runs of \`${binary} chain PreToolUse\`: p95 ${chainP95.toFixed(2)} ms, ` +
-        `median ${chainMedian.toFixed(2)} ms; a bare start p95 ${startP95.toFixed(2)} ms, median ` +
-        `${startMedian.toFixed(2)} ms. The gate reads medians because a 200-sample p95 follows whatever else the ` +
-        `machine is doing; the ${REFERENCE_CEILING_MS} ms stage-1 ceiling is whole-machine and is reported, never asserted.`,
-    );
-    withinAll = work.within;
+    const gate = report("chain", measureInProcess(plantMs), CPU_BUDGET_MS);
+    process.stdout.write(`${gate.text}, ${SAMPLE_COUNT} in-process calls\n${CLOCK_NOTE}\n`);
+    process.exitCode = gate.within ? 0 : 1;
+    return;
   }
 
-  process.stdout.write(`${lines.join("\n")}\n`);
-  process.exitCode = withinAll ? 0 : 1;
+  const measured = measureBinary(binary);
+  const gate = report("installed hook", measured, INSTALLED_CPU_BUDGET_MS);
+  process.stdout.write(`${gate.text}, ${SAMPLE_COUNT} runs of \`${binary} chain PreToolUse\`\n${CLOCK_NOTE}\n`);
+  if (measured.failure !== null) process.stderr.write(`bench: ${measured.failure}\n`);
+  process.exitCode = gate.within && measured.failure === null ? 0 : 1;
 }
 
 if (import.meta.main) main();

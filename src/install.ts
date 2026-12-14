@@ -115,15 +115,21 @@ export function agyFailSoftWindows(launcher: string): string {
 
 const AGY_FAIL_SOFT_WINDOWS_ANY = /where ai-eng\.(?:cmd|exe) >nul 2>nul \|\| \( echo [^)]* 1>&2 & exit \/b 0 \) & /g;
 
+/** A POSIX hook line that calls the binary the npm package ships by its absolute path,
+ *  quoted for the shell (adapters.ts hookLauncher). The path is captured, so doctor can
+ *  tell when the package it names is gone. */
+export const PACKAGED_BINARY_CALL = /'([^'"\\]*\/prebuilt\/ai-eng-[a-z0-9-]+)' chain /g;
+
 /** A hook text with this machine's launcher taken back out: the `.cmd`/`.exe` name, the
- *  fail-closed status default, the per-OS agy guard, and the exit-status tail a Windows
- *  render adds. The same line on every OS, so the same marker, and the same hash whichever
- *  shim PATH happens to put first. */
+ *  packaged binary's path, the fail-closed status default, the per-OS agy guard, and the
+ *  exit-status tail a Windows render adds. The same line on every OS, so the same marker,
+ *  and the same hash whichever shim PATH happens to put first. */
 export function portableHookText(text: string): string {
   return text
     .replace(AGY_FAIL_SOFT_WINDOWS_ANY, AGY_FAIL_SOFT_POSIX)
     .replaceAll(EXIT_STATUS_DEFAULT, "")
     .replace(/ai-eng\.(?:cmd|exe) chain /g, "ai-eng chain ")
+    .replace(PACKAGED_BINARY_CALL, "ai-eng chain ")
     .replace(KEEP_EXIT_STATUS_TAIL, "$1");
 }
 

@@ -214,7 +214,7 @@ The exceptions are real. The Copilot adapter (CLI and VS Code) fails open on a t
 - **Under 5 ms added to a tool call, 95th percentile.** 4.00, 4.10 and 4.56 ms of CPU, 2.6 to 3.2 ms of wall clock, in three runs of 200 calls. The gate fails above 10 ms of CPU · `bun run bench`
 - **Host coverage.** <!-- host line 5 -->7 of 10 agent hosts enforced and verified; 1 enforced but unverified, 2 advisory only<!-- end of host line 5 --> · [capability matrix](docs/surface-capability-matrix.md)
 
-<sub>Measured by the maintainers on one Mac (arm64) on 2026-11-23, on top of commit <code>efc35b38</code>. Test results on our machine, not a promise about yours.</sub>
+<sub>Measured by the maintainers on one Mac (arm64): the tests on 2026-11-23, on top of commit <code>efc35b38</code>; the tool-call CPU figures on 2026-12-14, with the CPU-time bench that landed after commit <code>0a8d3924</code>. Test results on our machine, not a promise about yours.</sub>
 
 Want the figure for your repo? `ai-eng doctor` counts refusals per 1,000 real tool calls from your own receipts, and warns above 50 or on any call you mark as a false alarm. We publish the method and the test corpus. We do not publish anyone's receipts, our own included.
 
@@ -391,7 +391,7 @@ ai-eng init
 ai-eng doctor
 ```
 
-The command always starts on Bun: `bin/ai-eng.js` is a Bun script. What it runs is the compiled binary the package ships for the machine that packed it — the release packs on Linux x64 — so a governed hook pays one process start instead of a start plus the TypeScript module graph. On a machine of another target the same source runs under Bun: slower, never wrong.
+The command always starts on Bun: `bin/ai-eng.js` is a Bun script. What it runs is the compiled binary the package ships for the machine that packed it — the release packs on Linux x64 — and the hook lines `ai-eng init` writes on that machine call that binary by its path, so a governed hook pays one process start instead of a Bun start plus the TypeScript module graph. On a machine of another target the hook lines call `ai-eng` and the same source runs under Bun: slower, never wrong.
 
 `ai-eng init` asks which agents to govern, installs the skills on your machine, and writes the contract into the repository you are in. Run it again at any time; it converges. Hooks do not run in an untrusted folder, so trust the folder in your agent once. That is the one step `ai-eng` cannot do for you.
 

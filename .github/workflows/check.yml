@@ -57,14 +57,16 @@ jobs:
       # (dist/ is gitignored).
       - name: Build the binary the contract runner executes
         run: bun run build
-      # The hook's budget, as a gate and not a printout. CPU time for the chain in
-      # process, because wall clock failed the suite whenever the machine was busy; then
-      # what the installed command adds over a bare process start, which is the number a
-      # shared runner can compare without measuring its own load.
+      # The hook's budget, as a gate and not a printout, on CPU time because wall clock
+      # failed the suite whenever the machine was busy. First the chain in process, then
+      # the hook line an npm install writes: the binary the package ships, staged exactly
+      # as `prepack` stages it, process start included.
       - name: Speed gate — the chain's CPU budget
         run: bun run bench
-      - name: Speed gate — the installed command's hook cost
-        run: bun run bench --binary dist/ai-eng
+      - name: Stage the binary the npm package ships
+        run: bun scripts/pack-binary.ts
+      - name: Speed gate — the installed hook line's CPU budget
+        run: bun run bench --binary prebuilt/ai-eng-linux-x64
       # After update installs init.templateDir, any later `git init` in this job
       # (including G20's re-run of bun test) inherits floor shims that look up
       # `ai-eng` on PATH. The binary lives at dist/ai-eng — put that directory on

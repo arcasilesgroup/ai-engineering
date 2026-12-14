@@ -3,14 +3,14 @@
 // These cases pin what makes it a gate again: it measures the right clock, the budget
 // arithmetic is nearest-rank p95, and it actually rejects work it must reject.
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   budgetVerdict,
   CPU_BUDGET_MS,
-  HOOK_WORK_BUDGET_MS,
-  median,
+  INSTALLED_CPU_BUDGET_MS,
+  mean,
   nearestRankP95,
   SAMPLE_COUNT,
 } from "../scripts/bench-chain.ts";
@@ -29,21 +29,21 @@ function runBench(args: string[]) {
   return { status: done.exitCode, stdout: done.stdout.toString(), stderr: done.stderr.toString() };
 }
 
-/** A stand-in for the installed command, so the binary shape is exercised without building
- *  a 90 MB executable: it answers both `--version` and `chain <event>` and exits 0. With
- *  `delayMs` it also waits that long on the `chain` path only — the planted regression the
- *  gate has to catch, and the one place a parent can see it: between two process starts. */
-function standInBinary(prefix: string, delayMs: number): string {
+/** A stand-in for the installed hook binary, so the binary shape is exercised without
+ *  building a 90 MB executable: it answers `chain <event>` with `exitCode`. With `delayMs` it
+ *  burns that much CPU on the `chain` path first — the planted regression the gate has to
+ *  catch. A busy loop, not a sleep: the gate reads the child's CPU, and a sleep spends none. */
+function standInBinary(prefix: string, { delayMs = 0, exitCode = 0 }: { delayMs?: number; exitCode?: number } = {}): string {
   const directory = mkdtempSync(join(tmpdir(), prefix));
   staging.push(directory);
   const path = join(directory, "ai-eng");
-  mkdirSync(directory, { recursive: true });
   writeFileSync(
     path,
     [
-      "#!/bin/sh",
-      ...(delayMs === 0 ? [] : [`if [ "$1" = chain ]; then sleep ${(delayMs / 1000).toFixed(3)}; fi`]),
-      "exit 0",
+      "#!/usr/bin/env perl",
+      "use Time::HiRes qw(time);",
+      `if (($ARGV[0] // "") eq "chain") { my $until = time + ${delayMs / 1000}; 1 while time < $until; }`,
+      `exit ${exitCode};`,
       "",
     ].join("\n"),
   );
@@ -63,12 +63,13 @@ describe("the arithmetic a gate has to get right", () => {
     expect(nearestRankP95([9, 1, 5, 3, 7])).toBe(9);
   });
 
-  test("the median is the middle value, and the mean of the two middles when the count is even", () => {
-    // The binary gate reads this one: a 200-sample p95 of wall clock follows the machine's
-    // load, and a gate that fails on a neighbour's build is not a gate.
-    expect(median([5, 1, 9])).toBe(5);
-    expect(median([1, 2, 3, 4])).toBe(2.5);
-    expect(median([])).toBe(0);
+  test("the mean is what a coarse CPU clock can still resolve: ticks of 0 and 15.6 average out", () => {
+    // Windows process times tick every 15.6 ms: a 4 ms call reads 0 three times in four and
+    // 15.6 once, so its p95 is the tick while its mean is the call.
+    const ticks = Array.from({ length: SAMPLE_COUNT }, (_unused, index) => (index % 4 === 0 ? 15.6 : 0));
+    expect(nearestRankP95(ticks)).toBe(15.6);
+    expect(mean(ticks)).toBeCloseTo(3.9, 5);
+    expect(mean([])).toBe(0);
   });
 
   test("the verdict is a comparison against the budget, named in both directions", () => {
@@ -84,8 +85,9 @@ describe("the in-process gate", () => {
     expect(result.stderr).toBe("");
     expect(result.status).toBe(0);
     // The shape of the line is the contract: what was measured, against what budget.
-    expect(result.stdout).toMatch(/^chain CPU p95 \d+\.\d\d ms \(budget 10\.0 ms\): within/);
-    expect(result.stdout).toContain(`wall p95`);
+    expect(result.stdout).toMatch(/^chain CPU (?:p95|mean) \d+\.\d\d ms \(budget 10\.0 ms\): within/);
+    expect(result.stdout).toContain("wall p95");
+    expect(result.stdout).toContain("The assertion reads CPU time");
     expect(result.stdout).toContain(`${SAMPLE_COUNT} in-process calls`);
   }, 60_000);
 
@@ -103,27 +105,35 @@ describe("the in-process gate", () => {
   }, 60_000);
 });
 
-describe.skipIf(IS_WINDOWS)("the installed command's gate", () => {
-  test("charges the chain for what it adds to a bare start", () => {
-    const result = runBench(["--binary", standInBinary("ai-eng-bench-fast-", 0)]);
+describe.skipIf(IS_WINDOWS)("the installed hook line's gate", () => {
+  const budget = `budget ${INSTALLED_CPU_BUDGET_MS.toFixed(1)} ms`;
+
+  test("charges each run's own CPU, process start included, against the 15 ms ceiling", () => {
+    const result = runBench(["--binary", standInBinary("ai-eng-bench-fast-")]);
+    expect(result.stderr).toBe("");
     expect(result.status).toBe(0);
-    expect(result.stdout).toContain("chain over a bare start (medians)");
-    expect(result.stdout).toContain(`budget ${HOOK_WORK_BUDGET_MS.toFixed(1)} ms): within`);
+    expect(result.stdout).toMatch(new RegExp(`^installed hook CPU p95 \\d+\\.\\d\\d ms \\(${budget}\\): within`));
+    expect(result.stdout).toContain("wall p95");
     expect(result.stdout).toContain(`${SAMPLE_COUNT} runs of`);
-    expect(result.stdout).toContain("p95");
-    expect(result.stdout).toContain("median");
-    // The whole-machine ceiling is printed and never asserted: load moves process start.
-    expect(result.stdout).toContain("reported, never asserted");
+    expect(result.stdout).toContain("The assertion reads CPU time");
   }, 60_000);
 
-  test("fails when the chain itself gains 20 ms", () => {
-    const result = runBench(["--binary", standInBinary("ai-eng-bench-slow-", 20)]);
+  test("fails when the chain itself burns 20 ms more", () => {
+    const result = runBench(["--binary", standInBinary("ai-eng-bench-slow-", { delayMs: 20 })]);
     expect(result.status).toBe(1);
-    expect(result.stdout).toMatch(new RegExp(`budget ${HOOK_WORK_BUDGET_MS.toFixed(1)} ms\\): OVER`));
+    expect(result.stdout).toContain(`(${budget}): OVER`);
+  }, 60_000);
+
+  test("fails when the command never ran the chain, however cheap that was", () => {
+    // A binary that dies at startup costs less than one that works: its speed is no pass.
+    const result = runBench(["--binary", standInBinary("ai-eng-bench-broken-", { exitCode: 1 })]);
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain(`(${budget}): within`);
+    expect(result.stderr).toContain("chain PreToolUse exited 1");
   }, 60_000);
 
   test("the plant is refused beside --binary, where it could not reach the child", () => {
-    const result = runBench(["--binary", standInBinary("ai-eng-bench-plant-", 0), "--plant-delay-ms", "20"]);
+    const result = runBench(["--binary", standInBinary("ai-eng-bench-plant-"), "--plant-delay-ms", "20"]);
     expect(result.status).toBe(2);
     expect(result.stderr).toContain("--plant-delay-ms measures the in-process shape only");
   }, 60_000);

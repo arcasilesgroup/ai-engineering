@@ -8,8 +8,9 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { carrierFiles, hookLauncher, retireNpmPowerShellShim, withLauncher } from "../src/surfaces/adapters.ts";
 import { canonicalSurfaceId } from "../src/env.ts";
-import { mergeSharedText, stripSharedText } from "../src/install.ts";
+import { isOurs, mergeSharedText, portableHookText, stripSharedText } from "../src/install.ts";
 import { embeddedTemplate } from "../src/embed.ts";
+import { VERSION } from "../src/version.ts";
 import { envWithPath } from "./fixtures/fake-command.ts";
 
 const sandbox = mkdtempSync(join(tmpdir(), "hook-launcher-"));
@@ -63,6 +64,72 @@ describe("hookLauncher — the name a hook line calls", () => {
 
   test("on Windows with nothing on PATH yet falls back to the .cmd npm will write", () => {
     expect(hookLauncher("win32", "")).toBe("ai-eng.cmd");
+  });
+});
+
+/** An installed npm package's `prebuilt/ai-eng-<target>`, stamped with `version` the way
+ *  scripts/pack-binary.ts stages it. The executable echoes what it was asked, so a hook line
+ *  run through a shell proves which program it reached. */
+function packagedBinary(name: string, version: string | null = VERSION, directory = "prebuilt"): string {
+  const prebuilt = join(sandbox, name, "node_modules", "ai-engineering", directory);
+  mkdirSync(prebuilt, { recursive: true });
+  const binary = join(prebuilt, "ai-eng-linux-x64");
+  writeFileSync(binary, '#!/bin/sh\necho "packaged binary: $*"\n');
+  chmodSync(binary, 0o755);
+  if (version !== null) writeFileSync(join(prebuilt, "BUILD-VERSION-ai-eng-linux-x64"), `${version}\n`);
+  return binary;
+}
+
+/** The hook commands of a JSON settings template rendered for `launcher`. */
+function claudeCommands(launcher: string): string[] {
+  const settings = JSON.parse(withLauncher(embeddedTemplate("settings.claude.json.tpl"), launcher, true)) as {
+    hooks: Record<string, Array<{ hooks: Array<{ command: string }> }>>;
+  };
+  return Object.values(settings.hooks).flatMap((matchers) => matchers.flatMap((matcher) => matcher.hooks.map((hook) => hook.command)));
+}
+
+// POSIX only: a Windows path carries backslashes, and Windows hook lines keep the shim.
+describe.skipIf(process.platform === "win32")("the packaged binary — what an npm install's hook line calls (V0-05)", () => {
+  test("a stamped prebuilt binary that is this process is called by its quoted path", () => {
+    const binary = packagedBinary("npm-current");
+    expect(hookLauncher("darwin", "/usr/bin", binary)).toBe(`'${binary}'`);
+    expect(hookLauncher("linux", "/usr/bin", binary)).toBe(`'${binary}'`);
+  });
+
+  test("anything the launcher would not have run keeps the launcher", () => {
+    // Stale bytes, unknown provenance, a dist/ build, the source under Bun.
+    expect(hookLauncher("linux", "/usr/bin", packagedBinary("npm-stale", "0.0.0"))).toBe("ai-eng");
+    expect(hookLauncher("linux", "/usr/bin", packagedBinary("npm-unstamped", null))).toBe("ai-eng");
+    expect(hookLauncher("linux", "/usr/bin", packagedBinary("checkout", VERSION, "dist"))).toBe("ai-eng");
+    expect(hookLauncher("linux", "/usr/bin", process.execPath)).toBe("ai-eng");
+  });
+
+  test("a path the shell or the JSON would have to escape keeps the launcher", () => {
+    expect(hookLauncher("linux", "/usr/bin", packagedBinary("it's-mine"))).toBe("ai-eng");
+  });
+
+  test("Windows keeps its shim even beside a packaged binary", () => {
+    const npm = binDir("npm-packaged", ["ai-eng.cmd"]);
+    expect(hookLauncher("win32", npm, packagedBinary("npm-windows"))).toBe("ai-eng.cmd");
+  });
+
+  test("the rendered hook line runs the packaged binary, with no Windows status plumbing", () => {
+    const binary = packagedBinary("npm-rendered");
+    const commands = claudeCommands(hookLauncher("linux", "/usr/bin", binary));
+    expect(commands.length).toBeGreaterThan(0);
+    for (const command of commands) {
+      expect(command).not.toContain("LASTEXITCODE");
+      const run = spawnSync("sh", ["-c", command], { encoding: "utf8" });
+      expect(run.status).toBe(0);
+      expect(run.stdout).toStartWith("packaged binary: chain ");
+    }
+  });
+
+  test("the binary-path line is still ours: same marker, same definition as the plain one", () => {
+    const launcher = hookLauncher("linux", "/usr/bin", packagedBinary("npm-marker"));
+    for (const command of claudeCommands(launcher)) expect(isOurs({ type: "command", command })).toBe(true);
+    const rendered = withLauncher(embeddedTemplate("settings.agy.json.tpl"), launcher);
+    expect(portableHookText(rendered)).toBe(embeddedTemplate("settings.agy.json.tpl"));
   });
 });
 

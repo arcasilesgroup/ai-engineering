@@ -15,36 +15,29 @@
 // build`. That script also rebuilds the chain bundle the binary carries.
 //
 // Silent on success: `prepack` runs while `npm pack --json` parses stdout.
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { buildStampPath, hostTarget, targetBinaryNames } from "../bin/ai-eng.js";
 
 export const PACKED_BINARY_DIR = "prebuilt";
 
-const IS_VERBOSE = process.env["AI_ENG_PACK_VERBOSE"] === "1";
-
-export type StagedBinary = { path: string; stampPath: string; bytes: number; target: string };
-
 /** Compile the packing host's release binary into `prebuilt/`, replacing whatever a
  *  previous pack left there: one binary ships, and a second file in the folder would be
  *  a binary for another machine travelling inside this package. */
-export function stageHostBinary(): StagedBinary {
+export function stageHostBinary(): void {
   const target = hostTarget();
   if (target === null) {
     throw new Error("pack-binary: this host has no release target, so the package cannot ship a binary for it");
   }
-  note(`target=${target}`);
   rmSync(PACKED_BINARY_DIR, { recursive: true, force: true });
   mkdirSync(PACKED_BINARY_DIR, { recursive: true });
 
-  // The compile's progress lands on stdout, and `npm pack --json` parses stdout: it is
-  // forwarded only when someone asked to watch, and never mixed into the pack's answer.
-  // The build's own failures keep stderr, so a broken compile still says why.
+  // The compile's progress lands on stdout, and `npm pack --json` parses stdout, so it is
+  // dropped. The build's own failures keep stderr, so a broken compile still says why.
   const compiled = spawnSync(process.execPath, ["scripts/build.ts", "--target", `bun-${target}`], {
-    stdio: ["ignore", "pipe", "inherit"],
+    stdio: ["ignore", "ignore", "inherit"],
   });
-  if (IS_VERBOSE && compiled.stdout !== null) process.stderr.write(compiled.stdout.toString());
   if (compiled.status !== 0) {
     throw new Error(`pack-binary: the release build failed (exit ${String(compiled.status)})`);
   }
@@ -66,10 +59,8 @@ export function stageHostBinary(): StagedBinary {
   }
 
   const path = join(PACKED_BINARY_DIR, artifactName);
-  const stampPath = buildStampPath(path);
   copyFileSync(artifactPath, path);
-  copyFileSync(sourceStamp, stampPath);
-  return { path, stampPath, bytes: statSync(path).size, target };
+  copyFileSync(sourceStamp, buildStampPath(path));
 }
 
 function manifestVersion(): string {
@@ -80,12 +71,4 @@ function manifestVersion(): string {
   return manifest.version;
 }
 
-/** One line per decision when someone is watching; nothing under `npm pack`. */
-function note(line: string): void {
-  if (IS_VERBOSE) process.stderr.write(`pack-binary: ${line}\n`);
-}
-
-if (import.meta.main) {
-  const staged = stageHostBinary();
-  note(`${staged.path} (${(staged.bytes / 1024 / 1024).toFixed(1)} MB) vouched by ${staged.stampPath}`);
-}
+if (import.meta.main) stageHostBinary();

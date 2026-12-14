@@ -450,11 +450,14 @@ Every governed tool call pays the npm entry, and the npm entry was source-only: 
 
 `prepack` runs `scripts/pack-binary.ts`, which compiles the packing host's release binary with `scripts/build.ts --target bun-<target>` and stages it in `prebuilt/` beside the stamp that names the version in `package.json`; `files` ships that folder. `bin/ai-eng.js` runs `prebuilt/ai-eng-<target>` when its stamp matches the manifest, and falls back to the source under Bun otherwise — so a machine whose target is not the packed one runs slower, never wrong. `dist/` is still refused in an installed package: the tarball ships no `dist/`, so bytes there are from another build.
 
-`bun run bench` becomes a gate on CPU time over 200 calls (10 ms), with the wall clock printed and never asserted, because a wall-clock budget in the suite failed whenever the machine was busy.
+On a machine where the package carries its binary, the hook lines `ai-eng init` writes call `prebuilt/ai-eng-<target>` by its quoted path, so a governed tool call starts no Bun at all; everywhere else they call `ai-eng`, and the launcher decides.
+
+`bun run bench` becomes a gate on CPU time over 200 calls: 10 ms p95 for the chain in process, and 15 ms p95 for `ai-eng chain PreToolUse` through the installed hook line, read from each child's rusage. The wall clock is printed and never asserted, because a wall-clock budget in the suite failed whenever the machine was busy. On Windows, whose process times tick every 15.6 ms, the gate reads the mean of the 200 calls instead of the p95.
 
 ### Consequences
 
-- `ai-eng chain PreToolUse` through the installed command costs one Bun start plus the binary instead of one Bun start plus the module graph; the launch the package can still save is the second start, which belongs to the carriers (design 16.3 puts the compiled binary on PATH).
+- `ai-eng chain PreToolUse` through the installed hook line costs one compiled process instead of one Bun start plus the module graph.
+- The installed-path gate does not pass yet, and is left failing rather than tuned: 26.8, 26.9 and 31.1 ms of CPU at p95 in three runs on a Mac (arm64), against 15 ms. Starting the compiled binary alone costs 12.6 ms at the median and 15.9 ms at p95, so the ceiling is spent before the chain runs; meeting it is a change to what the binary does at start, which this decision does not make.
 - The tarball grows from under 1 MB to about 42 MB packed, 94 MB unpacked, and `scripts/packed-binary.ts` holds those as budgets a reviewer can see being raised.
 - The binary is the one directory a supply chain can swap for stale bytes, so the stamp is checked twice: by the launcher before it runs anything, and by the package gate before a release publishes.
 

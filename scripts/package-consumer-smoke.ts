@@ -18,15 +18,7 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { hostTarget } from "../bin/ai-eng.js";
-import {
-  megabytes,
-  PACKED_TARBALL_BUDGET_BYTES,
-  PACKED_UNPACKED_BUDGET_BYTES,
-  packedBinaryFailures,
-  packedBinaryFiles,
-  packedExecutable,
-  type PackedInventory,
-} from "./packed-binary.ts";
+import { packedBinaryFailures, packedBinaryFiles, type PackedInventory } from "./packed-binary.ts";
 
 type CommandResult = {
   status: number | null;
@@ -444,32 +436,10 @@ async function main(): Promise<void> {
     process.exitCode = 1;
   };
   try {
-    const { values } = parseArgs({
-      options: {
-        tarball: { type: "string" },
-        digest: { type: "string" },
-        inventory: { type: "boolean" },
-      },
-    });
-    const { tarball, digest, inventory } = values;
+    const { values } = parseArgs({ options: { tarball: { type: "string" }, digest: { type: "string" } } });
+    const { tarball, digest } = values;
     if (digest !== undefined && tarball === undefined) {
-      fail("--digest checks a tarball: usage: bun scripts/package-consumer-smoke.ts [--tarball <file.tgz> [--digest <file.sha256>]] [--inventory]");
-      return;
-    }
-    // The package's own contents and size, without installing it anywhere: the gate a
-    // change to the build or to `files` has to pass before a release is worth packing.
-    if (inventory === true) {
-      const packed = dryRunInventory();
-      const failures = packedBinaryFailures(packed);
-      if (failures.length > 0) {
-        for (const failure of failures) fail(failure);
-        return;
-      }
-      process.stdout.write(
-        `The package carries ${packedExecutable(packed)} for ai-engineering ${packed.version}: ` +
-          `${megabytes(packed.sizeBytes)} packed, ${megabytes(packed.unpackedBytes)} unpacked, ` +
-          `inside its ${megabytes(PACKED_TARBALL_BUDGET_BYTES)} and ${megabytes(PACKED_UNPACKED_BUDGET_BYTES)} budgets.\n`,
-      );
+      fail("--digest checks a tarball: usage: bun scripts/package-consumer-smoke.ts [--tarball <file.tgz> [--digest <file.sha256>]]");
       return;
     }
     const tarballSha256 = tarball === undefined ? undefined : sha256File(resolve(tarball));
@@ -499,7 +469,8 @@ async function main(): Promise<void> {
       for (const failure of failures) fail(failure);
       return;
     }
-    process.stdout.write(`Package consumer smoke passed for ai-engineering ${result.version}.\n`);  } catch (error: unknown) {
+    process.stdout.write(`Package consumer smoke passed for ai-engineering ${result.version}.\n`);
+  } catch (error: unknown) {
     process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
     process.exitCode = 1;
   }

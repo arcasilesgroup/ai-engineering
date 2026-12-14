@@ -87,7 +87,15 @@ describe("what the package gate refuses", () => {
   test("a second host's binary: one package carries one binary", () => {
     const files = [...shipped().files, "prebuilt/ai-eng-linux-x64"];
     expect(packedBinaryFailures(shipped({ files }))).toEqual([
-      "tarball ships prebuilt/ai-eng-linux-x64 beside prebuilt/ai-eng-darwin-arm64: one package carries one binary, for its own host",
+      "tarball ships prebuilt/ai-eng-linux-x64 beside prebuilt/ai-eng-darwin-arm64: prebuilt/ carries one binary and its stamp, for its own host",
+    ]);
+  });
+
+  test("a binary with no target in its name: nothing says which machine it runs on", () => {
+    const files = [...shipped().files, "prebuilt/ai-eng", "prebuilt/BUILD-VERSION-ai-eng"];
+    expect(packedBinaryFailures(shipped({ files }))).toEqual([
+      "tarball ships prebuilt/ai-eng beside prebuilt/ai-eng-darwin-arm64: prebuilt/ carries one binary and its stamp, for its own host",
+      "tarball ships prebuilt/BUILD-VERSION-ai-eng beside prebuilt/ai-eng-darwin-arm64: prebuilt/ carries one binary and its stamp, for its own host",
     ]);
   });
 

@@ -8,8 +8,10 @@
 import surfacesJson from "./surfaces.json";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, unlinkSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { basename, delimiter, dirname, join } from "node:path";
+import { buildStampPath } from "../../bin/ai-eng.js";
 import { machineBase } from "../env.ts";
+import { VERSION } from "../version.ts";
 import { AGY_FAIL_SOFT_POSIX, EXIT_STATUS_DEFAULT, KEEP_EXIT_STATUS, agyFailSoftWindows, portableHookText, sha256 } from "../install.ts";
 import {
   embeddedTemplate, embeddedChainBundle,
@@ -132,19 +134,45 @@ const CARRIER_TEMPLATES: Record<string, { main: string; chain: boolean; isExitSt
   agy: { main: "settings.agy.json.tpl", chain: false },
 };
 
-/** The launcher name a hook line must call on this machine. On Windows a bare `ai-eng`
- *  resolves, in PowerShell, to npm's `ai-eng.ps1` — and the Restricted execution policy a
- *  fresh Windows laptop ships with refuses to load it, so every hook errors and the
- *  fail-closed hosts deny every tool call. The `.exe` (bun) or `.cmd` (npm) shim beside it
- *  runs under any policy, in PowerShell, cmd and Git Bash alike. First hit in PATH order,
- *  the way the shell will resolve it; `.cmd` when nothing is on PATH yet (npm's shim). */
 /** Whether a file of exactly this name sits in a PATH directory. */
 export function isOnPath(name: string, path: string = process.env["PATH"] ?? process.env["Path"] ?? ""): boolean {
   return path.split(delimiter).filter(Boolean).some((dir) => existsSync(join(dir, name)));
 }
 
-export function hookLauncher(platform: NodeJS.Platform = process.platform, path: string = process.env["PATH"] ?? process.env["Path"] ?? ""): string {
-  if (platform !== "win32") return "ai-eng";
+/** The release binary the npm package ships, when this very process is it: the launcher
+ *  ran `prebuilt/ai-eng-<target>` because its stamp named this version, and running proves
+ *  this machine can execute it. A hook line that calls it by path skips the Bun start the
+ *  launcher costs on every tool call (V0-05). Anything else — the source under Bun, a
+ *  dist/ build, a release binary on PATH — answers null and the hook calls the launcher.
+ *  A path the hook's shell or JSON would have to escape is passed over the same way. */
+export function packagedHookBinary(execPath: string = process.execPath): string | null {
+  if (basename(dirname(execPath)) !== "prebuilt" || !/^ai-eng-[a-z0-9-]+$/.test(basename(execPath))) return null;
+  if (/['"\\]/.test(execPath)) return null;
+  try {
+    return readFileSync(buildStampPath(execPath), "utf8").trim() === VERSION ? execPath : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The launcher a hook line must call on this machine. On POSIX: the packaged binary by
+ *  its quoted path when there is one, `ai-eng` otherwise. On Windows a bare `ai-eng`
+ *  resolves, in PowerShell, to npm's `ai-eng.ps1` — and the Restricted execution policy a
+ *  fresh Windows laptop ships with refuses to load it, so every hook errors and the
+ *  fail-closed hosts deny every tool call. The `.exe` (bun) or `.cmd` (npm) shim beside it
+ *  runs under any policy, in PowerShell, cmd and Git Bash alike. First hit in PATH order,
+ *  the way the shell will resolve it; `.cmd` when nothing is on PATH yet (npm's shim).
+ *  Windows keeps the shim even beside a packaged binary: PowerShell and cmd.exe quote a
+ *  path two different ways, and the release packs on Linux. */
+export function hookLauncher(
+  platform: NodeJS.Platform = process.platform,
+  path: string = process.env["PATH"] ?? process.env["Path"] ?? "",
+  execPath: string = process.execPath,
+): string {
+  if (platform !== "win32") {
+    const binary = packagedHookBinary(execPath);
+    return binary === null ? "ai-eng" : `'${binary}'`;
+  }
   for (const dir of path.split(";").filter(Boolean)) {
     for (const name of ["ai-eng.exe", "ai-eng.cmd"]) if (existsSync(join(dir, name))) return name;
   }
@@ -183,6 +211,8 @@ export function retireNpmPowerShellShim(platform: NodeJS.Platform = process.plat
  *  reads the same text the same way: `$LASTEXITCODE` is unset there, so `exit` returns the
  *  chain's own status. */
 
+const WINDOWS_SHIM = /^ai-eng\.(?:cmd|exe)$/;
+
 /** A settings template with its hook lines calling `launcher`. Only the call is renamed:
  *  the `command -v ai-eng` / `Get-Command ai-eng` probes look for any form of it. The agy
  *  guard is the one line whose syntax the shell itself owns (`command -v` and `{ …; }` do
@@ -190,6 +220,8 @@ export function retireNpmPowerShellShim(platform: NodeJS.Platform = process.plat
  *  here too, and the guard probes the shim the call actually names. */
 export function withLauncher(template: string, launcher: string = hookLauncher(), isExitStatusRead = false): string {
   if (launcher === "ai-eng") return template;
+  // The packaged binary by path: a POSIX shell, so only the call changes.
+  if (!WINDOWS_SHIM.test(launcher)) return template.replaceAll("ai-eng chain ", `${launcher} chain `);
   const guarded = template.replaceAll(AGY_FAIL_SOFT_POSIX, agyFailSoftWindows(launcher));
   const renamed = guarded.replaceAll("ai-eng chain ", `${launcher} chain `);
   if (!isExitStatusRead) return renamed;

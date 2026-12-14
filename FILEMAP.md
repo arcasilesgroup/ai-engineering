@@ -94,7 +94,7 @@ scripts/                         Maintenance and release tooling, none of it on 
   first-install-probe.ts         The first-install judge: init every surface and run each written hook line in the host's shells
   mutation-plan.ts               The mutation campaign's budget judge: the measured ceiling, the estimate and the refusal that names both
   pack-binary.ts                 Stage this host's release binary and its stamp in prebuilt/, which `prepack` then ships
-  package-consumer-smoke.ts      Pack or take a tarball, install it in temp npm and Bun consumers, run `ai-eng --version`; --inventory judges the package alone
+  package-consumer-smoke.ts      Pack or take a tarball, install it in temp npm and Bun consumers, run `ai-eng --version`
   packed-binary.ts               What the packed tarball may carry: one binary, its stamp, and the size budgets
   proof-cli-ux.sh                Sandbox proofs for the CLI experience gates: EVIDENCE lines, exit 0 only when all hold
   proof-cli.sh                   Every human verb and lane flow end to end, against a real binary in a bare repo

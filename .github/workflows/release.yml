@@ -214,8 +214,8 @@ jobs:
       # A fixed name keeps the artifact's paths static; npm reads the package's name
       # and version from the manifest inside the tarball, not from its filename.
       # `prepack` compiles this runner's release binary into prebuilt/ first, so the
-      # tarball a consumer installs carries it — and the launch it saves is the hook's,
-      # 37 ms through the Bun launcher against 12 ms through the compiled binary.
+      # tarball a consumer installs carries it, and the hook lines `ai-eng init` writes
+      # on a machine of this target call it by path instead of starting Bun.
       - name: Pack the tarball and record its digest
         id: pack
         run: |

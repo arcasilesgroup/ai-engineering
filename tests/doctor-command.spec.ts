@@ -1358,6 +1358,28 @@ describe("doctor · surface carriers", () => {
     }
   });
 
+  // POSIX only: Windows hook lines keep the shim (adapters.ts hookLauncher).
+  test.skipIf(process.platform === "win32")("a machine carrier that calls the packaged binary is ours, and is named once that package is gone", async () => {
+    const { home } = sandbox('[surfaces]\nenabled = ["claude-code"]\n');
+    const placement = machineCarrier(SURFACES.find((surface) => surface.id === "claude-code")!)!;
+    mkdirSync(join(home, ".claude"), { recursive: true });
+    const prebuilt = join(tempDir("ai-eng-doc-npm-"), "prebuilt");
+    mkdirSync(prebuilt, { recursive: true });
+    const binary = join(prebuilt, "ai-eng-linux-x64");
+    writeFileSync(binary, "");
+    writeFileSync(carrierPath(placement), withLauncher(embeddedTemplate("settings.claude.json.tpl"), `'${binary}'`, true));
+
+    let run = await doctor();
+    expect(detail(run, "surface claude-code")).toContain("carries the ai-eng entries");
+    expect(detail(run, "surface claude-code")).not.toContain("no longer exists");
+
+    // `npm uninstall` takes the binary with it; the carrier still names it.
+    rmSync(prebuilt, { recursive: true, force: true });
+    run = await doctor();
+    expect(row(run, "surface claude-code")).toContain("▲");
+    expect(detail(run, "surface claude-code")).toContain(`calls ${binary}, which no longer exists → ai-eng update`);
+  });
+
   test("a module carrier resolves through its agent dir, drifts on other bytes and matches its own", async () => {
     const agentDir = tempDir("ai-eng-doc-agentdir-");
     process.env.PI_CODING_AGENT_DIR = agentDir;

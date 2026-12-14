@@ -6,8 +6,7 @@
 //
 //   Dev checkout (scripts/build.ts is here; it is not in the published tarball):
 //     1. dist/ai-eng-<target> or dist/ai-eng from `bun run build`;
-//     2. prebuilt/ai-eng-<target>, the binary the package ships (scripts/pack-binary.ts);
-//     3. the TypeScript source, via bun.
+//     2. the TypeScript source, via bun.
 //
 //   Published install (npm / bun add, no scripts/build.ts):
 //     1. prebuilt/ai-eng-<target>, the one directory the tarball ships a binary in;
@@ -27,7 +26,9 @@
 // in an installed package is bytes from another build, another version, or a stray
 // compile — the incident above, staged. prebuilt/ is held to the same rule and one
 // more: the file must be named this host's target, so a binary compiled for another
-// kernel is skipped instead of executed.
+// kernel is skipped instead of executed. A binary this CPU cannot execute (the packed
+// x64 build needs AVX2) dies of SIGILL before it reads anything, and the source runs
+// in its place: slower, never wrong.
 //
 // Still plain Node-compatible JS on purpose: `node bin/ai-eng.js` (or a shim
 // that picks node) must keep working by handing the source to the bun on
@@ -76,13 +77,16 @@ export function hostTarget() {
   return resolveTarget(process.platform, process.arch, musl);
 }
 
-/** Spawn one candidate binary and exit with its status. Never returns. */
+/** Spawn one candidate binary and exit with its status. Returns only when this CPU
+ *  cannot execute it (SIGILL): it died before reading stdin, so the source can still
+ *  answer the same call. */
 function runBinary(bin) {
   const run = spawnSync(bin, process.argv.slice(2), { stdio: "inherit" });
   if (run.error) {
     process.stderr.write(`ai-eng: ${bin} could not be executed: ${run.error.message}\n`);
     process.exit(1);
   }
+  if (run.signal === "SIGILL") return;
   process.exit(run.status ?? 1);
 }
 
@@ -126,27 +130,32 @@ function buildStamp(binaryPath) {
   }
 }
 
-/** A compile below `directory`, if one exists AND its own stamp says this package's
- *  version built it. `ai-eng-<target>` is what `bun run build --target` writes and what
- *  the package ships; `ai-eng` is what a plain `bun run build` writes. Windows may add
- *  `.exe` to either name. The directories differ in what vouches for them — dist/ only
- *  exists in a checkout, prebuilt/ is what the tarball ships — so each caller names
- *  exactly one, and a directory is never widened into "whatever binary is lying about". */
-function stampedBinary(root, directory, target) {
+/** The first of `names` below `directory` whose own stamp says this package's version
+ *  built it. The directories differ in what vouches for them — dist/ only exists in a
+ *  checkout, prebuilt/ is what the tarball ships — so each caller names exactly one, with
+ *  exactly the names it trusts there, and a directory is never widened into "whatever
+ *  binary is lying about". */
+function stampedBinary(root, directory, names) {
   const version = packageVersion(root);
   if (version === null) return null;
-  for (const name of [...targetBinaryNames(target), "ai-eng", "ai-eng.exe"]) {
+  for (const name of names) {
     const path = join(root, directory, name);
     if (existsSync(path) && buildStamp(path) === version) return path;
   }
   return null;
 }
 
+/** A local compile: `ai-eng-<target>` from `bun run build --target`, `ai-eng` from a plain
+ *  `bun run build`, either with the `.exe` Windows may add. */
+function devBinary(root, target) {
+  return stampedBinary(root, "dist", [...targetBinaryNames(target), "ai-eng", "ai-eng.exe"]);
+}
+
 /** The binary the npm tarball carries: `scripts/pack-binary.ts` compiles this host's
- *  target into prebuilt/ right before `npm pack`, so its name is this host's target and
+ *  target into prebuilt/ right before `npm pack`. Only this host's target name counts, so
  *  a machine with another target finds nothing here. */
 function packagedBinary(root, target) {
-  return stampedBinary(root, "prebuilt", target);
+  return stampedBinary(root, "prebuilt", targetBinaryNames(target));
 }
 
 /** The source through bun, even when this launcher itself is node (invoked as
@@ -168,7 +177,7 @@ async function main() {
   const root = packageRoot();
   const target = hostTarget();
   if (isDevCheckout(root)) {
-    const local = stampedBinary(root, "dist", target) ?? packagedBinary(root, target);
+    const local = devBinary(root, target);
     if (local) runBinary(local);
     runSource(root);
   }
