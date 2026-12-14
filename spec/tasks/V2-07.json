@@ -1,0 +1,32 @@
+{
+  "id": "V2-07",
+  "title": "The suppression guard and the machine paths",
+  "milestone": "V2",
+  "role": "implementer",
+  "why": "A suppression marker and a home-directory path have to fail the commit.",
+  "spec_ids": [
+    "REQ-SEC-001",
+    "REQ-SEC-002",
+    "REQ-SEC-003"
+  ],
+  "inputs": {
+    "sections": [
+      "10.10"
+    ],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      "the markers of every stack, the home-directory regex, the commit and CI scans"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "a planted suppression marker of each stack and a planted home-directory path each fail the commit; the 24 existing paths are gone"
+  ],
+  "depends_on": [
+    "V2-01"
+  ],
+  "done_when": "a planted suppression marker of each stack and a planted home-directory path each fail the commit; the 24 existing paths are gone"
+}

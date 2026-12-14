@@ -1,0 +1,39 @@
+{
+  "id": "V0-10",
+  "title": "V0's acceptance run",
+  "milestone": "V0",
+  "role": "verifier",
+  "why": "V0 is done only when each done-when line of section 21.6 is green and the two baseline findings of section 11.3 are gone.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "21.5",
+      "21.6"
+    ],
+    "files": [
+      "the ten tasks above"
+    ],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      "no code: one record per done-when line of 21.6, and the release notes"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "ai-eng doctor --json prints a p50 and p95 per gate class, the two baseline findings of 11.3 are gone, and the 21.6 V0 line is green"
+  ],
+  "depends_on": [
+    "V0-01",
+    "V0-02",
+    "V0-03",
+    "V0-04",
+    "V0-05",
+    "V0-06",
+    "V0-07",
+    "V0-08",
+    "V0-09"
+  ],
+  "done_when": "ai-eng doctor --json prints a p50 and p95 per gate class, the two baseline findings of 11.3 are gone, and the 21.6 V0 line is green"
+}

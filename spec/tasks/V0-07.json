@@ -1,0 +1,30 @@
+{
+  "id": "V0-07",
+  "title": "The SC2337 finding and the brand tone lint",
+  "milestone": "V0",
+  "role": "implementer",
+  "why": "actionlint fails on one workflow line, and the brand tone check does not fail the rejected example.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "11.3",
+      "13.1"
+    ],
+    "files": [
+      ".github/workflows/check.yml:228",
+      "the brand brief's rejected example"
+    ],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      "the one-line workflow fix, the regression test in the brand repository"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "actionlint exits 0, and brand_check on the rejected sentence returns FAIL"
+  ],
+  "depends_on": [],
+  "done_when": "actionlint exits 0, and brand_check on the rejected sentence returns FAIL"
+}

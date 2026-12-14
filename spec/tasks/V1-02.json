@@ -1,0 +1,31 @@
+{
+  "id": "V1-02",
+  "title": "`platform-contracts` v1",
+  "milestone": "V1",
+  "role": "implementer",
+  "why": "TypeScript and Rust have to read the same events and records, generated from one set of JSON Schemas.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "10.8",
+      "17.3"
+    ],
+    "files": [
+      "the envelope and the seven records of 17.3"
+    ],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      "JSON Schemas, the generated TypeScript package and Rust crate, the CloudEvents check"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "the TypeScript and Rust types compile from the same schemas, and a fixture event that carries subject as an object is rejected"
+  ],
+  "depends_on": [
+    "V1-01"
+  ],
+  "done_when": "the TypeScript and Rust types compile from the same schemas, and a fixture event that carries subject as an object is rejected"
+}

@@ -1,0 +1,32 @@
+{
+  "id": "V1-09",
+  "title": "`skills.lint`",
+  "milestone": "V1",
+  "role": "implementer",
+  "why": "A skill whose name or description breaks the grammar has to fail skills.lint.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "24.1",
+      "6"
+    ],
+    "files": [
+      "S6 of 24.1"
+    ],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      "SKILL.md",
+      "one check that validates every frontmatter, its name grammar and its description length"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "ai-eng check run skills.lint --json exits 1 on a fixture with a 65-character name, and 0 on the shipped skills"
+  ],
+  "depends_on": [
+    "V1-03"
+  ],
+  "done_when": "ai-eng check run skills.lint --json exits 1 on a fixture with a 65-character name, and 0 on the shipped skills"
+}

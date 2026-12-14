@@ -1,0 +1,32 @@
+{
+  "id": "V0-02",
+  "title": "Switch accessibility on by detection, with no config file",
+  "milestone": "V0",
+  "role": "implementer",
+  "why": "The accessibility job is generated only when a config file exists, which is why adoption is zero.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "8.5",
+      "13.2"
+    ],
+    "files": [
+      "templates/ci.yml.tpl:106-128",
+      "the published package"
+    ],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      "the generated `a11y` job that appears from `project.has-web-ui`"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "in arcasiles.com and in one non-Arcasiles web repository, a planted raw hex and an unlabeled button fail commit, push and CI with no web-floor.config.* present"
+  ],
+  "depends_on": [
+    "V0-01"
+  ],
+  "done_when": "in arcasiles.com and in one non-Arcasiles web repository, a planted raw hex and an unlabeled button fail commit, push and CI with no web-floor.config.* present"
+}

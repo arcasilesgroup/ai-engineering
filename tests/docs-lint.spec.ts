@@ -26,7 +26,12 @@ const DOCUMENT_EXTENSION = /\.(?:md|markdown|html|htm)$/i;
 // under 2.x), which the verb lint would flag because they are gone from ALL_VERBS — a
 // changelog is history, not living docs. Re-evaluate when CHANGELOG gains a new
 // Unreleased verb citation: remove the exclusion and see whether the failure is real.
-const VERB_SCOPE_EXCLUDED_PATHS = new Set(["CHANGELOG.md"]);
+const VERB_SCOPE_EXCLUDED_PATHS = new Set([
+  "CHANGELOG.md",
+  // The v6 design names commands later milestones add. It is the specification,
+  // not the current verb list. tests/design-lock.spec.ts owns that file.
+  "docs/v6/design.md",
+]);
 
 type Document = { path: string; content: string };
 type Link = { value: string; source: string };

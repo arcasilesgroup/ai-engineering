@@ -1,0 +1,28 @@
+{
+  "id": "V2-06",
+  "title": "The infrastructure packs",
+  "milestone": "V2",
+  "role": "implementer",
+  "why": "Each infrastructure kind needs a planted defect that fails with no cloud account and no credentials present.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "9.7"
+    ],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      "Terraform, OpenTofu, Bicep, CloudFormation and SAM, Dockerfile, Kubernetes, Helm, Kustomize, conftest"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "one planted defect per kind fails, with no cloud account and no credentials present"
+  ],
+  "depends_on": [
+    "V2-04"
+  ],
+  "done_when": "one planted defect per kind fails, with no cloud account and no credentials present"
+}

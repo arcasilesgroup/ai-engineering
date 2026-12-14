@@ -1,0 +1,33 @@
+{
+  "id": "V2-08",
+  "title": "AI Engineering's v6 shape",
+  "milestone": "V2",
+  "role": "implementer",
+  "why": "The planning workflow and the lane manager are still in the tree, and the command list is not yet the list in section 7.8.",
+  "spec_ids": [
+    "REQ-DEC-032",
+    "REQ-DEC-033"
+  ],
+  "inputs": {
+    "sections": [
+      "7.9",
+      "7.7",
+      "7.8"
+    ],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      "the deletions: planning workflow, lane manager, `ai-eng work`, `ai-eng worktree`, 3 skills merged, 6 deleted, 14 templates removed"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "git ls-files skills agents templates prints 12 skill folders, no agent and 18 templates, and ai-eng --help --json lists exactly the commands of 7.8"
+  ],
+  "depends_on": [
+    "V2-04"
+  ],
+  "done_when": "git ls-files skills agents templates prints 12 skill folders, no agent and 18 templates, and ai-eng --help --json lists exactly the commands of 7.8"
+}

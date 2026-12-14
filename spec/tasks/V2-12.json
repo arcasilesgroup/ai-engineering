@@ -1,0 +1,31 @@
+{
+  "id": "V2-12",
+  "title": "The MCP conformance test",
+  "milestone": "V2",
+  "role": "implementer",
+  "why": "The brand MCP has to negotiate capabilities over JSON-RPC, and a fixture that omits that negotiation has to fail.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "24.1",
+      "5"
+    ],
+    "files": [
+      "S5 of 24.1"
+    ],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      "a test that drives the brand MCP over JSON-RPC: initialize, capability negotiation, tools/list, tools/call, the error codes"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "the test passes against the brand MCP and fails on a fixture that omits specversion-style capability negotiation"
+  ],
+  "depends_on": [
+    "V2-11"
+  ],
+  "done_when": "the test passes against the brand MCP and fails on a fixture that omits specversion-style capability negotiation"
+}

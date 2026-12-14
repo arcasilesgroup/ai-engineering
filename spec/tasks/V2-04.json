@@ -1,0 +1,30 @@
+{
+  "id": "V2-04",
+  "title": "The wave-1 stack packs",
+  "milestone": "V2",
+  "role": "implementer",
+  "why": "Each wave-1 stack needs one planted defect that fails the push, and a clean copy that passes.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "9.2"
+    ],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      "one pack per stack: TypeScript/JavaScript, React, Svelte, .NET, Rust, YAML, Bash"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "one planted defect per stack fails the push, and a clean copy passes"
+  ],
+  "depends_on": [
+    "V2-01",
+    "V2-02",
+    "V2-03"
+  ],
+  "done_when": "one planted defect per stack fails the push, and a clean copy passes"
+}

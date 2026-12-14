@@ -1,0 +1,28 @@
+{
+  "id": "V1-01",
+  "title": "Names and binaries",
+  "milestone": "V1",
+  "role": "implementer",
+  "why": "Daily use needs one short command whose version line prints the full product name, with the long form kept as an alias.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "1.2"
+    ],
+    "files": [
+      "the products of 1.2"
+    ],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      "`aorc`, `artifacts`, `web-quality`, `ai-eng`, each answering `--version` with its full product name"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "aorc --version prints Arcasiles Agent Orchestrator <version> and agent-orchestrator --version prints the same"
+  ],
+  "depends_on": [],
+  "done_when": "aorc --version prints Arcasiles Agent Orchestrator <version> and agent-orchestrator --version prints the same"
+}

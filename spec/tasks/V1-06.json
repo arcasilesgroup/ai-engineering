@@ -1,0 +1,31 @@
+{
+  "id": "V1-06",
+  "title": "`toolchain.lock` and the verified installer",
+  "milestone": "V1",
+  "role": "implementer",
+  "why": "An installer that does not check SHA-256 will accept a tampered download.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "16",
+      "16.3"
+    ],
+    "files": [
+      "the four tiers of 16.3"
+    ],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      "the lock file, the installer, the per-version directories"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "every tool passes its SHA-256 check, a tampered download is refused by name, and the install runs offline from the bundle"
+  ],
+  "depends_on": [
+    "V1-05"
+  ],
+  "done_when": "every tool passes its SHA-256 check, a tampered download is refused by name, and the install runs offline from the bundle"
+}

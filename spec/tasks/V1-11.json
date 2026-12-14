@@ -1,0 +1,34 @@
+{
+  "id": "V1-11",
+  "title": "The traceability gate, wired",
+  "milestone": "V1",
+  "role": "implementer",
+  "why": "The traceability gate is not wired until it fails on a missing test, an unknown id and a skipped citation, and passes on the seeded set.",
+  "spec_ids": [
+    "REQ-CONF-003",
+    "REQ-DEC-037"
+  ],
+  "inputs": {
+    "sections": [
+      "26.2"
+    ],
+    "files": [
+      "V0-09"
+    ],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      "`ai-eng check run conformance.traceability`, its record schema, its CI job"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "the gate fails on a requirement with no test, on a test citing an unknown ID and on a skipped citation, and passes on the seeded set"
+  ],
+  "depends_on": [
+    "V0-09",
+    "V1-03"
+  ],
+  "done_when": "the gate fails on a requirement with no test, on a test citing an unknown ID and on a skipped citation, and passes on the seeded set"
+}

@@ -1,0 +1,30 @@
+{
+  "id": "V1-05",
+  "title": "`aorc setup` and `aorc doctor`",
+  "milestone": "V1",
+  "role": "implementer",
+  "why": "Setup asks exactly three questions, and a second run has to leave every answer unchanged.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "2.2",
+      "2.6",
+      "15.4"
+    ],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      "the three questions, the plan, the health check"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "on a clean container, aorc setup --dry-run prints the plan, aorc setup asks exactly three questions, and a second run prints unchanged for every answer"
+  ],
+  "depends_on": [
+    "V1-01"
+  ],
+  "done_when": "on a clean container, aorc setup --dry-run prints the plan, aorc setup asks exactly three questions, and a second run prints unchanged for every answer"
+}
