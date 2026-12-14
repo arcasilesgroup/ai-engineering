@@ -240,7 +240,9 @@ jobs:
           echo "snyk code test exited ${code}"
           # A plan out of tests, or a Snyk Code that is not provisioned for this org, is
           # not a vulnerability: name what was skipped and let semgrep keep its verdict.
-          if printf '%s' "$out" | grep -qiE 'test limit|increase your tests|rate.?limit|429|too many requests|authentication (error|failed)|not authori|quota|not enabled|not provisioned|unsupported'; then
+          # grep -q in a pipe races under the runner's pipefail (shellcheck SC2337).
+          # The here-string feeds the same text without a pipe.
+          if grep -qiE 'test limit|increase your tests|rate.?limit|429|too many requests|authentication (error|failed)|not authori|quota|not enabled|not provisioned|unsupported' <<< "$out"; then
             echo "::warning title=Snyk Code non-blocking::snyk code test unavailable — non-blocking; semgrep covers SAST."
             exit 0
           fi
