@@ -167,22 +167,29 @@ const INLINE_WRITE_CALL = /\b(?:write\w*|appendFile\w*|unlink\w*|remove\w*|rm\w*
  *  flags, and a literal inside one of them is never excused. */
 const OPEN_CALL = /(?<![\w.])open\s*\(\s*(['"])(.*?)\1\s*(?:,\s*(?:mode\s*=\s*)?(['"])([^'"]*)\3)?\s*\)/g;
 
+/** Every call named `open`, whatever it opens and however: `open(f.name, 'w')`, `io.open(…)`. */
+const ANY_OPEN_CALL = /\bopen\s*\(/g;
+
 /** Python's read modes: `r`, `b` and `t` may appear, alone or together. */
 const READ_MODE = /^[rbt]+$/;
 
-/** The text with every path a program opens for reading blanked out. A session that reads a
- *  governed file names it in the code it runs; it does not write it. Blanking keeps every
- *  other character where it stood, so the same path named anywhere else — assigned to a
- *  variable, handed to `np.save`, opened a second time with `w` — is still there to deny. A
- *  program that writes in any other way keeps all of its text: a read beside it proves
- *  nothing about the path it read. */
+/** The interpreters whose bare `open` only opens a file. Ruby's and Perl's run a command
+ *  when the name starts with `|`, so a literal handed to theirs is never a plain read. */
+const PYTHONS = new Set(["python", "python3"]);
+
+/** The text with every path a Python program opens for reading blanked out. A session that
+ *  reads a governed file names it in the code it runs; it does not write it. Blanking keeps
+ *  every other character where it stood, so the same path named anywhere else — assigned to
+ *  a variable, handed to `np.save`, opened a second time with `w` — is still there to deny. A
+ *  program that writes in any other way, or opens anything but a literal path for reading,
+ *  keeps all of its text: the handle a read returns names the same file to that other open. */
 function withoutReadLiterals(text: string): string {
   if (INLINE_WRITE_CALL.test(text)) return text;
+  const reads = [...text.matchAll(OPEN_CALL)].filter((call) => READ_MODE.test(call[4] ?? "r") && !/^[|-]/.test(call[2] ?? ""));
+  if (reads.length !== (text.match(ANY_OPEN_CALL) ?? []).length) return text;
   let blanked = text;
-  for (const call of text.matchAll(OPEN_CALL)) {
+  for (const call of reads) {
     const literal = call[2] ?? "";
-    const mode = call[4] ?? "r";
-    if (mode.length === 0 || !READ_MODE.test(mode)) continue;
     const start = (call.index ?? 0) + call[0].indexOf(literal);
     blanked = `${blanked.slice(0, start)}${" ".repeat(literal.length)}${blanked.slice(start + literal.length)}`;
   }
@@ -632,10 +639,9 @@ function judgeShell(command: string, context: ShellContext, depth = 0): string |
         const isLiteral = !isWriter && argIsExpanded[index] === false;
         const joinsStrings = INTERPRETERS.has(name) || name === "awk";
         const scanned = joinsStrings ? collapseStringConcat(arg) : arg;
-        // An interpreter's inline program is code on the line, not an opaque blob: the paths
-        // it opens for reading are reads, and everything else it says is judged as it stands.
-        // A shell is the one interpreter whose code this guard parses and judges itself.
-        const named = index === programIndex && !SHELLS.has(name) ? withoutReadLiterals(scanned) : scanned;
+        // A Python inline program is code on the line, not an opaque blob: the paths it opens
+        // for reading are reads, and everything else it says is judged as it stands.
+        const named = index === programIndex && PYTHONS.has(name) ? withoutReadLiterals(scanned) : scanned;
         const scannedAsPath = pathScanText(named);
         const embedded = isProse ? [] : [...scannedAsPath.matchAll(EMBEDDED_PATH)]
           .filter((match) => match[0] !== scannedAsPath && !(isLiteral && GLOB_CHARS.test(scannedAsPath[(match.index ?? 0) + match[0].length] ?? "")))
@@ -1063,9 +1069,9 @@ function writesIn(paths: ProtectedPaths, shellCommand: ShellCommand): string | n
     // written: judge the rest of the command.
     const reads = readOperands(verb, args).map((index) => index + shellCommand.verbIndex + 1);
     const named = shellCommand.plain.filter((_word, index) => !reads.includes(index)).map((word) => word.value).join(" ");
-    // An interpreter's inline program is code on the line, not an opaque blob: the paths it
-    // only opens for reading are reads, and everything else keeps the writer's deny.
-    const found = offendingPath(paths, INTERPRETERS.has(verb) && !SHELLS.has(verb) ? withoutReadLiterals(named) : named);
+    // A Python inline program is code on the line, not an opaque blob: the paths it only
+    // opens for reading are reads, and everything else keeps the writer's deny.
+    const found = offendingPath(paths, PYTHONS.has(verb) ? withoutReadLiterals(named) : named);
     if (found) return found;
   }
   for (const target of shellCommand.writes) {

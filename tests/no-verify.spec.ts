@@ -408,6 +408,10 @@ describe("an environment flag is judged by where it stands", () => {
     ["the pre-commit flag", "PRE_COMMIT_ALLOW_NO_VERIFY=1 pre-commit run --all-files"],
     ["an exported flag", "export HUSKY=0; git commit -m x"],
     ["the powershell form", "$env:HUSKY=0; git commit -m x"],
+    ["the spaced powershell form", "$env:SKIP_HOOKS = 1; git commit -m x"],
+    ["the spaced powershell form with a quoted value", "$env:PRE_COMMIT_ALLOW_NO_VERIFY = '1'; git commit -m x"],
+    ["a flag set by printf -v and exported bare", "printf -v SKIP_HOOKS 1; export SKIP_HOOKS; git push"],
+    ["a flag set by read and exported bare", "read SKIP_HOOKS <<< 1; export SKIP_HOOKS; git push"],
     ["inside an inline shell program", "bash -c 'HUSKY=0 git commit -m x'"],
     ["a quoted assignment", "'HUSKY=0' git commit -m x"],
   ])("denies the flag where the shell sets it: %s", (_name, command) => {

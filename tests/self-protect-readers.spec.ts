@@ -195,6 +195,26 @@ describe("self-protect — an inline program that only reads a governed file", (
     }
   });
 
+  test("the handle a read returns, opened again to write, keeps the deny", () => {
+    for (const command of [
+      `python3 -c "open(open('${settings()}').name, 'w')"`,
+      `python3 -c "import json; f=open('${settings()}'); d=json.load(f); json.dump(d, open(f.name, 'w'))"`,
+      `python3 -c "import io; f=open('${settings()}'); io.open(f.name, 'w')"`,
+    ]) {
+      expect(verdict(command)?.deny, command).toBe(true);
+    }
+  });
+
+  test("only Python's open is excused: Ruby's runs a command when the name starts with a pipe", () => {
+    for (const command of [
+      `ruby -e "open('|cp /dev/null ${settings()}')"`,
+      `ruby -e "open('|tee ${settings()}')"`,
+      `ruby -e "puts open('${settings()}').read"`,
+    ]) {
+      expect(verdict(command)?.deny, command).toBe(true);
+    }
+  });
+
   test("a heredoc is judged where it is, so the same read through stdin stays denied", () => {
     expect(verdict(`python3 - <<'EOF'\nopen('${settings()}')\nEOF`)?.deny).toBe(true);
   });

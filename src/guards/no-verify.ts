@@ -20,6 +20,10 @@ const SKIPS: Skip[] = [
  *  pattern below is the fallback for a line whose shell cannot be read. */
 const HOOK_FLAG_ASSIGNMENT = /^(?:\$env:)?(?:HUSKY=0|SKIP_HOOKS=|PRE_COMMIT_ALLOW_NO_VERIFY=)/i;
 
+/** A flag named bare after `export` puts a value set earlier (`read`, `printf -v`) into the
+ *  environment of every program the shell runs next. */
+const HOOK_FLAG_NAME = /^(?:HUSKY|SKIP_HOOKS|PRE_COMMIT_ALLOW_NO_VERIFY)$/i;
+
 /** Commands that turn their arguments into environment entries rather than reading them. */
 const ASSIGNMENT_COMMANDS = new Set(["export", "declare", "typeset", "local", "readonly"]);
 
@@ -103,12 +107,12 @@ function environmentFlagSkip(command: string): string | null | undefined {
   const segments = shellSegments(normalizeRedirects(command));
   if (segments === null) return undefined;
   for (const segment of segments) {
-    const words = argumentWords(segment.text).map((word) => word.value);
+    const words = joinSpacedPowerShellAssignment(argumentWords(segment.text).map((word) => word.value));
     // commandIndex steps over assignments, reserved words and prefixes (`env HUSKY=0 git…`),
     // so every word before the program it names stands in that program's environment.
     const commandAt = commandIndex(words);
     if (ASSIGNMENT_COMMANDS.has(basename(words[commandAt] ?? "").toLowerCase())) {
-      if (words.some((word) => HOOK_FLAG_ASSIGNMENT.test(word))) return "an environment flag";
+      if (words.some((word) => HOOK_FLAG_ASSIGNMENT.test(word) || HOOK_FLAG_NAME.test(word))) return "an environment flag";
       continue;
     }
     // A segment with no program of its own is a bare assignment (`HUSKY=0`), and PowerShell
@@ -117,6 +121,24 @@ function environmentFlagSkip(command: string): string | null | undefined {
     if (leading.some((word) => HOOK_FLAG_ASSIGNMENT.test(word))) return "an environment flag";
   }
   return null;
+}
+
+/** PowerShell may space its assignment: `$env:SKIP_HOOKS = 1` is three words and one
+ *  assignment, read here as the single word `$env:SKIP_HOOKS=1`. */
+function joinSpacedPowerShellAssignment(words: string[]): string[] {
+  const joined: string[] = [];
+  for (let index = 0; index < words.length; index++) {
+    const word = words[index]!;
+    const next = words[index + 1];
+    if (!/^\$env:\w+$/i.test(word) || next?.startsWith("=") !== true) {
+      joined.push(word);
+      continue;
+    }
+    const isValueApart = next === "=";
+    joined.push(`${word}=${isValueApart ? (words[index + 2] ?? "") : next.slice(1)}`);
+    index += isValueApart ? 2 : 1;
+  }
+  return joined;
 }
 
 /** The hook skip a hooked git command spells as the shell will read it, or null. A message
