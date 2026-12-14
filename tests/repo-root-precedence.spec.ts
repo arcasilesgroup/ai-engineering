@@ -310,7 +310,9 @@ describe("a nested governed root may tighten what its ancestor enforces, never r
 
   function strictHost(config = strictHostConfig): string {
     sandboxMachine();
-    const host = governedRepo(tempTree("ai-eng-chain-"), "host", ["claude-code"]);
+    // The canonical path, as git and the checkpoint reader resolve it: /private/var for
+    // /var on macOS, the long name for a Windows 8.3 short TEMP such as RUNNER~1.
+    const host = governedRepo(realpathSync.native(tempTree("ai-eng-chain-")), "host", ["claude-code"]);
     mkdirSync(join(host, ".git", "hooks"), { recursive: true });
     mkdirSync(join(host, ".ai-engineering", "receipts"), { recursive: true });
     writeFileSync(join(host, ".ai-engineering", "config.toml"), config);
@@ -484,7 +486,7 @@ describe("a nested governed root may tighten what its ancestor enforces, never r
     const host = strictHost(`[surfaces]\nenabled = ["claude-code"]\n[guards]\npolicy_mode = "7777"\n`);
     const overrides = `${attackOverrides}\n[[guard.off]]\nname = "checkpoint"\nreason = "test"\nuntil = "${UNTIL}"\n`;
     const nested = nestedGoverned(host, "vendor", "missing-marker", "", overrides);
-    const outcome = chain(realpathSync(nested), "Agent", { prompt: "[checkpoint missing#1 implement]\nDo the work." });
+    const outcome = chain(nested, "Agent", { prompt: "[checkpoint missing#1 implement]\nDo the work." });
     expect(outcome.action).toBe("deny");
     if (outcome.action === "deny") expect(outcome.by).toBe("checkpoint");
   });
@@ -526,8 +528,8 @@ describe("a nested governed root may tighten what its ancestor enforces, never r
     mkdirSync(folder, { recursive: true });
     const plan = checkpointPlanJson("feat");
     writeFileSync(join(folder, "feat.json"), plan);
-    process.chdir(_label === "omitted cwd" ? realpathSync(nested) : host);
-    const outcome = runChain({ tool_name: "Write", tool_input: { file_path: ".ai-engineering/workflow/checkpoints/feat.json", content: plan }, session_id: `nocwd-checkpoint-${_label}`, ...extraFor(realpathSync(nested)) }, "PreToolUse", { surface: "claude-code", inProcess: true });
+    process.chdir(_label === "omitted cwd" ? nested : host);
+    const outcome = runChain({ tool_name: "Write", tool_input: { file_path: ".ai-engineering/workflow/checkpoints/feat.json", content: plan }, session_id: `nocwd-checkpoint-${_label}`, ...extraFor(nested) }, "PreToolUse", { surface: "claude-code", inProcess: true });
     expect(outcome.action).toBe("allow");
   });
 
@@ -538,7 +540,7 @@ describe("a nested governed root may tighten what its ancestor enforces, never r
     const folder = join(nested, ".ai-engineering", "workflow", "checkpoints");
     mkdirSync(folder, { recursive: true });
     writeFileSync(join(folder, "feat.json"), checkpointPlanJson("feat"));
-    const outcome = chain(realpathSync(nested), "Agent", { prompt: "[checkpoint feat#1 implement]\nDo the work." });
+    const outcome = chain(nested, "Agent", { prompt: "[checkpoint feat#1 implement]\nDo the work." });
     expect(outcome.action).not.toBe("deny");
   });
 });
