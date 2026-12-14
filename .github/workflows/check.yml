@@ -95,6 +95,11 @@ jobs:
       - run: npm install -g bun@1.4.4
       - name: The scanners (version + sha256, no action, no unpinned download)
         run: sh scripts/toolchain.sh gitleaks trivy
+      # The check job has no gitleaks, so the fixture-list proofs run here, where it is.
+      - name: Fixture allow-list through the real gates
+        run: |
+          bun install --frozen-lockfile
+          bun test tests/gitleaks-fixtures.spec.ts
       - run: gitleaks detect --redact -v --no-banner -c .gitleaksrc.toml
       # --config p/ci, never `auto`: auto refuses to run with metrics off, and a
       # governance gate that phones home is not a governance gate.

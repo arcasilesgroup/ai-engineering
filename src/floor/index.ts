@@ -76,9 +76,9 @@ function decisionsBlock(cwd: string): FloorResult {
  *  the widening, and only those two travel: this gate must not become a general trust
  *  in whatever config the working tree carries (pre-push loads the full file; this one
  *  stays narrow). The default rules always apply; no HEAD file, no parse, no paths →
- *  no exception from it, which is the fail-narrow direction. The scan runs inside the
- *  scratch so findings carry repo-relative fingerprints. The argv never changes — the
- *  contract test pins `dir --redact --no-banner --exit-code 1 <dir>` byte-exact. */
+ *  no exception from it, which is the fail-narrow direction. The argv is
+ *  `dir --redact --no-banner --exit-code 1 .`, run from inside the scratch directory,
+ *  so fingerprints stay repo-relative and match HEAD's .gitleaksignore. */
 
 /** The dials of the staged exemption itself. When the staged diff touches any of them,
  *  the scan runs with NO exemption (no HEAD allowlist, no materialised

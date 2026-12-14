@@ -72,8 +72,8 @@ function git(cwd: string, args: string[]): void {
   if (result.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
 }
 
-// check.yml runs this suite before the security job installs gitleaks, so the scans
-// are skipped there; the security job's own scan runs on the same config.
+// The check job has no gitleaks and skips these scans; check.yml's security job,
+// which installs gitleaks, runs this file.
 const gitleaksBin = Bun.which("gitleaks");
 
 describe.skipIf(gitleaksBin === null)("gitleaks fixture fingerprints, through the real gates", () => {
