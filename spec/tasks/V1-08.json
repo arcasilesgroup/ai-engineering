@@ -1,0 +1,25 @@
+{
+  "id": "V1-08",
+  "title": "The name check",
+  "milestone": "V1",
+  "role": "implementer",
+  "why": "No product name ships until each register has a recorded result.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "19.2",
+      "1.2"
+    ],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [],
+    "records": []
+  },
+  "acceptance": [
+    "the page lists each register, the date read and the result, and no product ships with an empty cell"
+  ],
+  "depends_on": [],
+  "done_when": "the page lists each register, the date read and the result, and no product ships with an empty cell"
+}

@@ -1,0 +1,29 @@
+{
+  "id": "V0-08",
+  "title": "Split the Windows serial suite across four runners on pull requests",
+  "milestone": "V0",
+  "role": "implementer",
+  "why": "The Windows suite runs as one serial job, so a pull request's platforms verdict misses the ten-minute ceiling.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "7.3",
+      "21.6"
+    ],
+    "files": [
+      ".github/workflows/platforms.yml"
+    ],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      ".github/workflows/platforms.yml"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "a pull request's platforms verdict arrives in under 10 minutes, measured over 5 runs"
+  ],
+  "depends_on": [],
+  "done_when": "a pull request's platforms verdict arrives in under 10 minutes, measured over 5 runs"
+}

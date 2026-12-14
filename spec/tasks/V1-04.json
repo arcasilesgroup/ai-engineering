@@ -1,0 +1,26 @@
+{
+  "id": "V1-04",
+  "title": "`ai-eng detect` v1",
+  "milestone": "V1",
+  "role": "implementer",
+  "why": "Detection must print only facts a file proves, and must print nothing it cannot prove.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "8.3"
+    ],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [],
+    "records": []
+  },
+  "acceptance": [
+    "in a fixture per wave-1 stack, ai-eng detect --json prints each fact with the file that proves it, and prints nothing it cannot prove"
+  ],
+  "depends_on": [
+    "V1-03"
+  ],
+  "done_when": "in a fixture per wave-1 stack, ai-eng detect --json prints each fact with the file that proves it, and prints nothing it cannot prove"
+}

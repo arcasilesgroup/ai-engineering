@@ -1,0 +1,29 @@
+{
+  "id": "V2-01",
+  "title": "Warnings as errors, every wave-1 stack, and the settings guard",
+  "milestone": "V2",
+  "role": "implementer",
+  "why": "A planted warning has to stop the turn, and an edit that weakens warning settings has to be denied.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "7.5",
+      "9.3"
+    ],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      "Directory.Build.props"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "one planted warning per stack cannot end the turn, and an edit that adds NoWarn or raises --max-warnings is denied with guardrail.denied"
+  ],
+  "depends_on": [
+    "V1-04"
+  ],
+  "done_when": "one planted warning per stack cannot end the turn, and an edit that adds NoWarn or raises --max-warnings is denied with guardrail.denied"
+}

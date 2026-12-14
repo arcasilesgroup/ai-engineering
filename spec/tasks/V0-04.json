@@ -1,0 +1,29 @@
+{
+  "id": "V0-04",
+  "title": "A governed repository nested inside another resolves its own root",
+  "milestone": "V0",
+  "role": "implementer",
+  "why": "A governed repository nested inside another checkout is reported as the outer root, so its own hooks never run.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "7.3",
+      "23.3"
+    ],
+    "files": [
+      "src/env.ts"
+    ],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      "src/env.ts"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "in a fixture where a governed repository sits inside another checkout, ai-eng doctor reports the inner repository and a commit there triggers only its hooks"
+  ],
+  "depends_on": [],
+  "done_when": "in a fixture where a governed repository sits inside another checkout, ai-eng doctor reports the inner repository and a commit there triggers only its hooks"
+}

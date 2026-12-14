@@ -1,0 +1,28 @@
+{
+  "id": "V0-01",
+  "title": "Publish `@arcasiles/web-quality` 1.0.0 with provenance from its own repository",
+  "milestone": "V0",
+  "role": "implementer",
+  "why": "Web Quality is still the private unpublished package, so a bank cannot yet verify a signed 1.0.0 from the package's own release workflow.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "13.2",
+      "21.5"
+    ],
+    "files": [
+      "packages/web-floor",
+      ".github/workflows/release.yml"
+    ],
+    "commands": []
+  },
+  "outputs": {
+    "files": [],
+    "records": []
+  },
+  "acceptance": [
+    "npm audit signatures exits 0, and npm view @arcasiles/web-quality@1.0.0 dist.attestations.url names .github/workflows/release.yml at the release commit"
+  ],
+  "depends_on": [],
+  "done_when": "npm audit signatures exits 0, and npm view @arcasiles/web-quality@1.0.0 dist.attestations.url names .github/workflows/release.yml at the release commit"
+}

@@ -122,6 +122,13 @@ export const MACHINE_VERBS: readonly VerbEntry[] = [
     flags: [{ flag: "--force", helps: "on rm: also permanently delete ignored files inside the checkout" }],
     note: "A lane is one branch in its own checkout. merge lands it; rm removes the checkout, never the branch.",
   },
+  {
+    verb: "check",
+    description: "run conformance.traceability and name untested requirements",
+    usage: "ai-eng check run [--json] <check-id>",
+    flags: [{ flag: "--json", helps: "print the requirement count and the untested ids as JSON" }],
+    note: "conformance.traceability reads spec/requirements.json and the test titles that cite a requirement id. It exits 1 when a blocking requirement has no citing test, and names each one. Exit 0 means every blocking requirement is cited.",
+  },
 ];
 
 /** Every verb, in help order: the menu, the help and the refusal all read this list. */

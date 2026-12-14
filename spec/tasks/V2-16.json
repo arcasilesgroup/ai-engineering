@@ -1,0 +1,30 @@
+{
+  "id": "V2-16",
+  "title": "The organisation pack, v1",
+  "milestone": "V2",
+  "role": "implementer",
+  "why": "An organisation pack has to load, a bad signature has to be refused, and resolution has to be a cache hit.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "10.11"
+    ],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      "org.toml",
+      "org.resolved.json"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "the done-when of 10.11 runs as a script, including the bad-signature refusal and the cache hit on 20 consecutive tool calls"
+  ],
+  "depends_on": [
+    "V1-03",
+    "V1-11"
+  ],
+  "done_when": "the done-when of 10.11 runs as a script, including the bad-signature refusal and the cache hit on 20 consecutive tool calls"
+}

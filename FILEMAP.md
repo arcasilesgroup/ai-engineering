@@ -16,12 +16,14 @@ src/                             The governor: the CLI, the chain of guards, the
     mod.ts                       The dispatcher: the event-to-guards table, the verdict cache and one process per call
   cli.ts                         Raw argv and the prompts for what is missing; every human verb gets a line in --help
   commands/                      One module per CLI verb
+    check.ts                     `ai-eng check run`: one seeded check, its result, and an exit code a gate can read
     config-ci.ts                 The CI half of `ai-eng config`: the [ci].provider rewrite and the gate file swapped with it
     config.ts                    `ai-eng config`: add or remove surfaces, or switch the CI provider
     contract.ts                  `ai-eng contract suggest`: AGENTS.md lines argued by refusals that repeat across sessions, printed and never written
     doctor.ts                    `ai-eng doctor`: the check registry, a real adversarial payload and measured latency
     init-shared.ts               The install entries for one surface set, shared by init and update so the two never disagree
     init.ts                      `ai-eng init`: install the governor in this repository, asking about the machine side first
+    traceability.ts              Which blocking requirements a test title cites, and which still have none
     uninstall.ts                 `ai-eng uninstall`: two scopes, sweeping every file the lock declares ai-eng's
     update-binary.ts             The binary half of `ai-eng update`: one registry read, the install delegated to the package manager
     update.ts                    `ai-eng update`: the binary first, then the machine and this repository brought up to date
@@ -169,7 +171,13 @@ docs/
   issues-draft/                Good-first-issue drafts, written and checked, not yet opened on GitHub
   skills.md                    The build loop, its triggers and the catalogue of all 27 skills
   web-floor.md                 The web floor: what it measures, the project's config, where it runs, and what it is not
+  v6/
+    design.md                  The v6 design: the specification spec/design.lock hashes and spec/requirements.json cites
   history/                     Records, never rewritten: the early blueprint, the recap, the learnings log
+spec/
+  design.lock                  The SHA-256 of docs/v6/design.md, so conformance.drift can tell the design moved
+  requirements.json            Every requirement record: id, statement, level, design source and the check that proves it
+  tasks/                       One brief per task, <ID>.json, the task record design 25.1 defines
 .ai-engineering/
   PRD.html                     Product scope, roles, business rules
   brainstorm.html              The interview behind this feature: what was wanted, what was refused
