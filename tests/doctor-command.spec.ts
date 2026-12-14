@@ -21,7 +21,7 @@ import { carrierDefinition, carrierFiles, carrierPath, machineCarrier, SURFACES,
 import { installCanon } from "../src/surfaces/canon-install.ts";
 import * as uiModule from "../src/ui.ts";
 import { VERSION } from "../src/version.ts";
-import { runFloorStep, SERVED_APP } from "./fixtures/a11y-floor-step.ts";
+import { gateOf, runFloorStep, SERVED_APP } from "./fixtures/a11y-floor-step.ts";
 import { writeFakeCommand } from "./fixtures/fake-command.ts";
 import { restoreSandboxEnv, snapshotSandboxEnv } from "./fixtures/sandbox-env.ts";
 
@@ -967,9 +967,8 @@ describe("doctor · the web floor", () => {
 
       const { root: library } = sandbox();
       writeFileSync(join(library, "package.json"), JSON.stringify({ dependencies: { next: "16.4.2" }, scripts: { build: "echo built" } }));
-      const unmeasured = runFloorStep("github-actions", library, floorScratch);
-      expect(unmeasured.status).toBe(1);
-      expect(unmeasured.stderr).toContain("nothing to measure");
+      const jobs = (Bun.YAML.parse(gateOf("github-actions", library)) as { jobs: Record<string, unknown> }).jobs;
+      expect(Object.keys(jobs)).not.toContain("a11y");
       const run = await doctor();
       expect(row(run, "web floor")).toContain("▲");
       expect(detail(run, "web floor")).toContain("cannot confirm the job has a page to measure");

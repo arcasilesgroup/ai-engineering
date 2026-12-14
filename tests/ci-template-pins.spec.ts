@@ -221,7 +221,7 @@ describe("the a11y job switches on by detection, with no config file", () => {
     const withoutJob = jobsOf(provider, base);
 
     test(`${provider}: a site framework adds one job, pinned like the rest`, () => {
-      const gate = gateOf(provider, project({ dependencies: { next: "16.4.2" } }));
+      const gate = gateOf(provider, project({ dependencies: { next: "16.4.2" }, scripts: { start: "next start" } }));
       expect(jobsOf(provider, gate)).toEqual([...withoutJob, "a11y"]);
       const refs = actionRefs(provider, gate);
       // Azure uses no `uses:` at all: its steps are bash and a checkout shorthand.
@@ -294,6 +294,15 @@ describe("the a11y job switches on by detection, with no config file", () => {
       expect(jobsOf(provider, gateOf(provider, generic))).toEqual(withoutJob);
     });
 
+    test(`${provider}: a framework with no page the job can open gets no job`, () => {
+      const nextApp = project({ dependencies: { next: "16.4.2" }, scripts: { dev: "next dev", build: "next build", lint: "next lint" } });
+      expect(jobsOf(provider, gateOf(provider, nextApp))).toEqual(withoutJob);
+      const generator = project({ devDependencies: { astro: "5.0.0" }, scripts: { dev: "astro dev" } });
+      expect(jobsOf(provider, gateOf(provider, generator))).toEqual(withoutJob);
+      const buildingGenerator = project({ devDependencies: { astro: "5.0.0" }, scripts: { build: "astro build" } });
+      expect(jobsOf(provider, gateOf(provider, buildingGenerator))).toContain("a11y");
+    });
+
     test(`${provider}: a stack the job cannot measure is not detected`, () => {
       for (const preset of [
         { nuxt: "4.0.0" },
@@ -359,15 +368,15 @@ describe("the generated floor step runs something, or fails naming the gap", () 
     });
 
     test(`${provider}: no script, no config and no built page fails loudly, naming what is missing`, () => {
-      const run = runFloorStep(provider, webProject({ name: "site" }));
+      const run = runFloorStep(provider, project(null, { "web-floor.config.ts": "export default { widths: [320, 1280] };\n" }));
       expect(run.status).toBe(1);
       expect(run.stderr).toContain("nothing to measure");
-      expect(run.stderr).toContain("dist build out _site");
+      expect(run.stderr).toContain("dist build out public _site");
       expect(run.bunx).toBe("");
     });
 
     test(`${provider}: a built page is measured by the published engine, config-free`, () => {
-      const run = runFloorStep(provider, webProject({ name: "site" }, { "dist/index.html": "<!doctype html>" }));
+      const run = runFloorStep(provider, tracked(webProject({ name: "site" }, { "dist/index.html": "<!doctype html>" })));
       expect(run.status, run.stderr).toBe(0);
       expect(run.bunx).toContain("@arcasiles/web-quality@1.0.0");
       expect(run.bunx).toContain("--dir dist");
@@ -418,6 +427,14 @@ describe("the generated floor step runs something, or fails naming the gap", () 
       expect(run.status).toBe(1);
       expect(run.stderr).toContain("bun run start");
       expect(run.bunx).toBe("");
+    });
+
+    test(`${provider}: a start script that does not answer falls back to the root index.html`, () => {
+      const run = runFloorStep(provider, webProject({ scripts: { start: "exit 3" } }, { "index.html": "<!doctype html>" }));
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.stderr).toContain("bun run start");
+      expect(run.bunx).toBe("--bun @arcasiles/web-quality@1.0.0 --dir <copy>\n");
+      expect(run.pages).toEqual(["./index.html"]);
     });
 
     test(`${provider}: a config whose base is a local server is served by the start script first`, () => {
@@ -479,7 +496,7 @@ describe("the generated floor step runs something, or fails naming the gap", () 
     });
 
     test(`${provider}: a config without a base URL still measures the built pages`, () => {
-      const root = webProject({ name: "site" }, { "dist/index.html": "<!doctype html>" });
+      const root = tracked(webProject({ name: "site" }, { "dist/index.html": "<!doctype html>" }));
       writeFileSync(join(root, "web-floor.config.json"), JSON.stringify({ storageState: ".auth/state.json" }));
       const run = runFloorStep(provider, root);
       expect(run.status, run.stderr).toBe(0);
@@ -490,7 +507,7 @@ describe("the generated floor step runs something, or fails naming the gap", () 
       const config = 'export default { base: "https://staging.example.com/" };\n';
       const readable = webProject({ name: "site" }, { "dist/index.html": "<!doctype html>", "web-floor.config.ts": config });
       expect(runFloorStep(provider, readable).bunx).toBe("--bun @arcasiles/web-quality@1.0.0\n");
-      const unloadable = webProject({ name: "site" }, { "dist/index.html": "<!doctype html>", "web-floor.config.mts": config });
+      const unloadable = tracked(webProject({ name: "site" }, { "dist/index.html": "<!doctype html>", "web-floor.config.mts": config }));
       expect(runFloorStep(provider, unloadable).bunx).toBe("--bun @arcasiles/web-quality@1.0.0 --dir dist\n");
     });
 

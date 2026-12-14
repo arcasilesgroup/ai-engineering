@@ -120,7 +120,7 @@ test("a project that renders a page receives the a11y job from a real init, on e
   ] as const) {
     const dir = join(sandbox, "repos", `gate-web-ui-${provider}`);
     mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, "package.json"), JSON.stringify({ dependencies: { next: "16.4.2" } }));
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ dependencies: { next: "16.4.2" }, scripts: { start: "next start" } }));
     const run = init("claude-code", dir, ["--ci", provider]);
     expect(run.status, run.stderr).toBe(0);
     expect(installedJobs(join(dir, file))).toContain("a11y");

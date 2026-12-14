@@ -191,7 +191,8 @@ jobs:
       # the static pages the build left (`public` only for a tree with no `package.json`, as
       # Hugo builds it: an app keeps static assets there); the app the `start` script serves on
       # a port of its own, for a stack whose build leaves no page there; or a copy of the tree
-      # that holds the root `index.html`, with its dependency and report folders left out. A
+      # that holds the root `index.html`, with its dependency and report folders left out — the
+      # page a start script that never answers falls back to. A
       # root `tokens.json` or `*.tokens.json` that declares DTCG colours is
       # passed as `--tokens`, so a raw hex fails the run. With nothing to measure the job fails
       # and names the gap, because nothing to run is never a green job.
@@ -251,7 +252,7 @@ jobs:
               echo "web-quality: the start script (bun run start, with PORT=$port) did not answer on $url within 120 seconds. Its last output:" >&2
               tail -n 40 "$server_log" >&2
               kill -- "-$server" 2>/dev/null || kill "$server" 2>/dev/null || true
-              exit 1
+              return 1
             fi
             echo "→ bunx --bun $engine $* — the app bun run start serves on $url"
             status=0
@@ -272,7 +273,7 @@ jobs:
             exec bunx --bun "$engine" ${tokens:+--tokens "$tokens"}
           fi
           if [ -n "$config_base" ] && [ -n "$start" ]; then
-            serve_and_measure "$config_base" ${tokens:+--tokens "$tokens"}
+            serve_and_measure "$config_base" ${tokens:+--tokens "$tokens"} || [ -f index.html ] || exit 1
           fi
           candidates="dist build out _site"
           if [ ! -f package.json ]; then candidates="dist build out public _site"; fi
@@ -281,7 +282,7 @@ jobs:
             if [ -d "$candidate" ] && [ -n "$(find "$candidate" -name '*.html' -print -quit)" ]; then folder="$candidate"; break; fi
           done
           if [ -z "$folder" ] && [ -n "$start" ]; then
-            serve_and_measure 4399 --base "http://127.0.0.1:4399/" ${tokens:+--tokens "$tokens"}
+            serve_and_measure 4399 --base "http://127.0.0.1:4399/" ${tokens:+--tokens "$tokens"} || [ -f index.html ] || exit 1
           fi
           if [ -z "$folder" ] && [ -f index.html ]; then
             folder="$(mktemp -d)"

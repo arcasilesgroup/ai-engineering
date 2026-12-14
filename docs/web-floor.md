@@ -19,15 +19,17 @@ bun run web-floor:test                           # the fixture suite, in real Ch
 ## The job switches on by detection, with no file to write
 
 `ai-eng init` writes the `a11y` job into a generated gate when the tree has something the job
-can open: a site framework in `package.json` the job can measure (`next`, `@remix-run/react`,
-`astro`, `gatsby` and the rest), an `index.html` at the root, a built `.html` page git tracks in
-`dist`, `build`, `out`, `public` or `_site`, the project's own `a11y`, `web:floor` or
-`web-floor` script, a `start` script alongside a framework or a page that the job serves, a
-base URL in `web-floor.config.json` that the runner can reach, or a floor config module
-(`.js`, `.mjs`, `.ts`) the job loads. A `start` script alone is not a page: a repository whose
-only signal is `"start": "node server.js"` renders nothing the job could measure, so it gets no
-job. A build a person ran locally and git ignores
-decides nothing, so one commit gets the same gate on every machine. `public` counts only for a
+can open: an `index.html` at the root, a built `.html` page git tracks in `dist`, `build`, `out`,
+`public` or `_site`, the project's own `a11y`, `web:floor` or `web-floor` script, a server
+framework in `package.json` (`next`, `@remix-run/react`, `gatsby`) together with the `start`
+script the job serves it through, a site generator (`astro`, `@11ty/eleventy`, `@angular/core`,
+`@docusaurus/core`) whose own `build` script writes the pages into one of those folders, a base
+URL in `web-floor.config.json` that the runner can reach, or a floor config module (`.js`,
+`.mjs`, `.ts`) the job loads. A framework name alone is not a page: a server framework without
+`start`, or a generator without `build`, renders nothing the job could measure, so it gets no
+job — and a `start` script alone is no page either, because a repository whose only signal is
+`"start": "node server.js"` renders nothing the job could measure. A build a person ran locally
+and git ignores decides nothing, so one commit gets the same gate on every machine. `public` counts only for a
 site with no `package.json` at all, the way Hugo builds into it: an app keeps its static assets
 there, such as Next's `public/google….html` verification page or Rails' `public/404.html`, and
 those are not its pages. A UI library (`react`, `react-dom`, `vue`, `svelte`, `lit`, `preact`,
@@ -84,8 +86,9 @@ One step, three outcomes, and the project's own script always wins:
    - otherwise the app the `start` script serves, whenever the project declares one: a
      server-rendered app whose build writes no page there (`next start`, `remix-serve`) is
      started in the background with `PORT=4399`, measured with `--base
-     http://127.0.0.1:4399/` once it answers, and stopped. A start script that does not answer
-     within 120 seconds fails the job, naming the script and showing its last output;
+     http://127.0.0.1:4399/` once it answers, and stopped. When the tree also holds a root
+     `index.html`, a start script that does not answer within 120 seconds falls back to that
+     page; with no entry page it fails the job, naming the script and showing its last output;
    - otherwise a copy of the tree that holds the root `index.html`, so a plain static site with
      only a root `index.html` is measured too. The copy leaves out `node_modules`,
      `bower_components`, `.git`, `coverage`, `playwright-report` and `test-results`, because

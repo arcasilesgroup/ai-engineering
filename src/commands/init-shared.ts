@@ -164,11 +164,22 @@ const WEB_FLOOR_SCRIPTS = ["a11y", "web:floor", "web-floor"];
 /** The hosts that name the runner itself: a server there exists only once the job starts it. */
 const LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]", "0.0.0.0"];
 
+/** The floor config the engine loads first, and the modules it imports after it. Doctor can
+ *  read the JSON and cannot read a module without running it. */
+const FLOOR_CONFIG_NAMES = ["web-floor.config.json", "web-floor.config.js", "web-floor.config.mjs", "web-floor.config.ts"];
+const [JSON_FLOOR_CONFIG] = FLOOR_CONFIG_NAMES;
+
+/** The floor config module the engine loads, when the tree has no JSON config it reads first. */
+function moduleFloorConfig(root: string): string | null {
+  if (existsSync(join(root, JSON_FLOOR_CONFIG))) return null;
+  return FLOOR_CONFIG_NAMES.slice(1).find((name) => existsSync(join(root, name))) ?? null;
+}
+
 /** A project's JSON floor config, or null. A module config is only known by running it, which
  *  doctor never does. */
 function jsonFloorConfig(root: string): Record<string, unknown> | null {
   try {
-    const parsed = JSON.parse(readFileSync(join(root, "web-floor.config.json"), "utf8")) as unknown;
+    const parsed = JSON.parse(readFileSync(join(root, JSON_FLOOR_CONFIG), "utf8")) as unknown;
     return typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>) : null;
   } catch {
     return null;
@@ -213,13 +224,6 @@ function generatorBuildsPages(framework: string | undefined, scripts: readonly s
   return framework !== undefined && STATIC_SITE_GENERATORS.has(framework) && scripts.includes("build");
 }
 
-/** The floor config module the engine loads, when the tree has no JSON config the engine reads
- *  first. Doctor cannot read a module without running it. */
-function moduleFloorConfig(root: string): string | null {
-  if (existsSync(join(root, "web-floor.config.json"))) return null;
-  return ["web-floor.config.js", "web-floor.config.mjs", "web-floor.config.ts"].find((name) => existsSync(join(root, name))) ?? null;
-}
-
 export function webFloorStanding(root: string = repoTemplateRoot()): WebFloorStanding {
   const framework = siteFrameworksOf(root)[0];
   const scripts = declaredScripts(root);
@@ -248,26 +252,19 @@ export function webFloorStanding(root: string = repoTemplateRoot()): WebFloorSta
   return { evidence, floorScript, moduleConfig, canOpen };
 }
 
-/** The same fact as a yes or no, for the callers that only branch on it. */
+/** Whether the generated job is worth writing: it has a page it can open, or a floor config
+ *  module the engine might read one from. */
 export function hasWebUi(root: string = repoTemplateRoot()): boolean {
-  return webFloorStanding(root).evidence !== null;
+  const { canOpen, moduleConfig } = webFloorStanding(root);
+  return canOpen || moduleConfig !== null;
 }
-
-/** The names the engine loads (packages/web-floor/src/config.ts), and nothing else: an
- *  example file or an extension it cannot import is not a config. */
-const FLOOR_CONFIG_NAMES = new Set([
-  "web-floor.config.json",
-  "web-floor.config.js",
-  "web-floor.config.mjs",
-  "web-floor.config.ts",
-]);
 
 /** The optional override: a floor config declares the base URL, the routes and the widths the
  *  floor measures, and the engine reads it on its own. It selects nothing any more — a project
  *  without one is still measured — so no repository has to write a file to be governed. */
 export function hasWebFloorConfig(root: string = repoTemplateRoot()): boolean {
   try {
-    return readdirSync(root).some((name) => FLOOR_CONFIG_NAMES.has(name));
+    return readdirSync(root).some((name) => FLOOR_CONFIG_NAMES.includes(name));
   } catch {
     return false;
   }
