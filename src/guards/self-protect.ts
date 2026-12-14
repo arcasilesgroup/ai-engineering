@@ -46,8 +46,15 @@ export type ProtectedPaths = {
   governanceFile?: RegExp;
 };
 
-/** The binary's own file names: ai-eng under any of these is ai-eng, wherever it sits. */
+/** The binary's own file names: ai-eng under any of these — including the target-named
+ *  compiled release binaries (`prebuilt/ai-eng-<target>[.exe]`) — is ai-eng, wherever it sits. */
 const AI_ENG_COMMANDS = new Set(["ai-eng", "ai-eng.js", "ai-eng.cmd", "ai-eng.exe"]);
+const AI_ENG_TARGET_BINARY = /^ai-eng-(?:darwin|linux(?:-musl)?|windows)-[a-z0-9]+(?:\.exe)?$/;
+
+function isAiEngCommand(name: string): boolean {
+  const lower = name.toLowerCase();
+  return AI_ENG_COMMANDS.has(lower) || AI_ENG_TARGET_BINARY.test(lower);
+}
 /** The npm package, or its folder. The word is ai-eng only where a runtime or a package
  *  runner starts it (`npx ai-engineering@3 uninstall`, `bun node_modules/ai-engineering`):
  *  anywhere else it is the repo slug, a checkout folder, or what `npm view` looks up. */
@@ -74,7 +81,7 @@ function commandName(word: string): string {
 
 function isCliEntrypoint(word: string): boolean {
   const name = commandName(word);
-  return ["cli.ts", "cli.js"].includes(name) || AI_ENG_COMMANDS.has(name) || AI_ENG_PACKAGE.test(name);
+  return ["cli.ts", "cli.js"].includes(name.toLowerCase()) || isAiEngCommand(name) || AI_ENG_PACKAGE.test(name);
 }
 
 /** True when a word in `before` would start the entrypoint that follows: a runtime, a
@@ -567,7 +574,7 @@ function judgeShell(command: string, context: ShellContext, depth = 0, preParsed
     const execProgram = (index: number): string => commandName(args.slice(index + 1).find((word) => !COMMAND_PREFIXES.has(commandName(word)) && !word.startsWith("-")) ?? "");
     const execCopies = name === "find" && args.some((arg, index) => /^-(?:exec|execdir|ok|okdir)$/.test(arg) && COPIERS.has(execProgram(index)));
     const copiesPackage = (COPIERS.has(name) || execCopies) && args.some((arg) => AI_ENG_PACKAGE.test(commandName(arg)));
-    const copiesBinary = args.some((arg) => AI_ENG_COMMANDS.has(commandName(arg))) || copiesPackage;
+    const copiesBinary = args.some((arg) => isAiEngCommand(commandName(arg))) || copiesPackage;
     if ((COPIERS.has(name) || isWriter || copiesBytesToFile || execCopies) && copiesBinary) {
       return "it copies or links the ai-eng binary, which would let its verbs run under another name";
     }
@@ -663,7 +670,7 @@ function judgeShell(command: string, context: ShellContext, depth = 0, preParsed
       // where the command only names the package (`npm view ai-engineering $FIELD`).
       const isUnknownVerb = !NAMES_THE_PACKAGE.has(name) && rest.some((arg) => /[$`]/.test(arg) || couldSpellGovernanceVerb(arg));
       const asBin = AI_ENG_PACKAGE.test(commandName(word)) && (index === verb.index || restrictedAiEngArgs(rest) || isUnknownVerb);
-      if (!AI_ENG_COMMANDS.has(commandName(word)) && !viaRuntime && !asBin) continue;
+      if (!isAiEngCommand(commandName(word)) && !viaRuntime && !asBin) continue;
       if (rest.some((arg) => /[$`]/.test(arg) || GLOB_CHARS.test(arg)) || plain.slice(0, index).some((before) => commandName(before) === "xargs")) {
         return "it runs ai-eng with arguments computed at run time";
       }
@@ -830,7 +837,7 @@ function restrictedCommand(command: ShellCommand, depth: number): boolean {
   if (depth > 4) return false;
   const executable = commandName(command.plain[command.verbIndex]?.original ?? "");
   const args = command.args.map((word) => word.value);
-  if (AI_ENG_COMMANDS.has(executable) || AI_ENG_PACKAGE.test(executable)) return restrictedAiEngArgs(args);
+  if (isAiEngCommand(executable) || AI_ENG_PACKAGE.test(executable)) return restrictedAiEngArgs(args);
   if (executable === "bun" || executable === "node") {
     const entrypoint = args.findIndex((word) => isCliEntrypoint(word));
     if (entrypoint >= 0) return restrictedAiEngArgs(args.slice(entrypoint + 1));
@@ -840,7 +847,7 @@ function restrictedCommand(command: ShellCommand, depth: number): boolean {
     if (flag >= 0) return isRestrictedCliCommand(args.slice(flag + 1).join(" "), depth + 1);
   }
   if (CLI_WRAPPERS.has(executable)) {
-    const invocation = args.findIndex((word) => AI_ENG_COMMANDS.has(commandName(word)));
+    const invocation = args.findIndex((word) => isAiEngCommand(commandName(word)));
     if (invocation >= 0) return restrictedAiEngArgs(args.slice(invocation + 1));
     const entrypoint = args.findIndex((word) => isCliEntrypoint(word));
     if (entrypoint >= 0) return restrictedAiEngArgs(args.slice(entrypoint + 1));

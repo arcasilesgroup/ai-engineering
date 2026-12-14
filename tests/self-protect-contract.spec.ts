@@ -450,3 +450,25 @@ describe("PowerShell reaches code without a command word", () => {
     ], "PowerShell");
   });
 });
+
+describe("packaged target-named binaries are judged identically to ai-eng", () => {
+  const COPY = UNREADABLE("it copies or links the ai-eng binary, which would let its verbs run under another name");
+
+  test("direct, wrapped, case-variant and copy invocations of prebuilt/ai-eng-<target> are refused while benign verbs pass", () => {
+    expectCases([
+      ["'/usr/local/lib/node_modules/ai-engineering/prebuilt/ai-eng-linux-x64' uninstall", CLI],
+      ["'/usr/local/lib/node_modules/ai-engineering/prebuilt/ai-eng-linux-x64' config --remove claude-code", CLI],
+      ["'/usr/local/lib/node_modules/ai-engineering/prebuilt/ai-eng-linux-x64' wrap bun test", CLI],
+      ["/opt/prebuilt/AI-ENG-DARWIN-ARM64 uninstall", CLI],
+      ["/opt/prebuilt/ai-eng-linux-musl-arm64 uninstall", CLI],
+      ["/opt/prebuilt/ai-eng-windows-x64.exe uninstall", CLI],
+      ["env /usr/local/lib/node_modules/ai-engineering/prebuilt/ai-eng-linux-x64 uninstall", CLI],
+      ["sh -c '/usr/local/lib/node_modules/ai-engineering/prebuilt/ai-eng-linux-x64 uninstall'", CLI],
+      ["watch /usr/local/lib/node_modules/ai-engineering/prebuilt/ai-eng-linux-x64 uninstall", AI_ENG_VERB],
+      ["cp /usr/local/lib/node_modules/ai-engineering/prebuilt/ai-eng-linux-x64 /tmp/x", COPY],
+      ["ln -s /opt/prebuilt/ai-eng-darwin-arm64 ./x", COPY],
+      ["'/usr/local/lib/node_modules/ai-engineering/prebuilt/ai-eng-linux-x64' --version", null],
+      ["'/usr/local/lib/node_modules/ai-engineering/prebuilt/ai-eng-linux-x64' doctor", null],
+    ]);
+  });
+});
