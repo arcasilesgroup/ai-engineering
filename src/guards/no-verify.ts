@@ -21,9 +21,9 @@ const HOOK_FLAG = /\bHUSKY=0\b|\bPRE_COMMIT_ALLOW_NO_VERIFY\b|\bSKIP_HOOKS\b/;
 /** The grep options that only shape a search: what to match and how to print it. */
 const GREP_READ_LETTERS = new Set(["n", "i", "E", "F", "w", "l", "c", "r", "R", "s", "q", "o", "H", "h"]);
 
-/** The characters a shell can execute, chain or expand with, plus the ones that end a line. A
- *  plain grep holds none of them; everything else — a Spanish letter, a tab, `!` — is a search's
- *  own text. */
+/** The characters a shell can execute or chain with, plus the ones that end a line. A plain
+ *  grep holds none of them; everything else — a Spanish letter, a tab, `!`, a glob — is a
+ *  search's own text. A glob is welcome because it only changes which files grep reads. */
 const SHELL_CHARACTERS = /[\u0000-\u0008\u000a-\u001f\u007f\\`#;&$|<>(){}]/;
 
 /** The grep options whose value is a line count: `-A 3`, `-m 2`. */
