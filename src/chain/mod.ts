@@ -297,7 +297,9 @@ export function runChain(rawPayload: Record<string, unknown>, event: string, opt
         return denyOutcome(row.name, denialReason(row.name, blocking.denial.reason, blocking.denial.root, ctx), ran, event, options, started, root, tool, loopExact(payload));
       }
       for (const { entry } of ruled) {
-        if (entry !== null) excused.push({ key: entry.name, reason: entry.reason, until: entry.until ?? "" });
+        if (entry !== null && !excused.some((use) => use.key === entry.name)) {
+          excused.push({ key: entry.name, reason: entry.reason, until: entry.until ?? "" });
+        }
       }
       continue;
     }

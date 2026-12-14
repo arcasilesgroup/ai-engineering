@@ -17,7 +17,7 @@
 
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
@@ -417,6 +417,19 @@ describe("a nested governed root may tighten what its ancestor enforces, never r
     expect(outcome.action === "deny" ? outcome.reason : "").toContain(`Denied by the governed root ${strictHostRoot}`);
     const ruleOutcome = chain(nestedOverride, "Bash", { command: "echo forbidden-deploy" });
     expect(ruleOutcome.action === "deny" ? ruleOutcome.reason : "").toContain(`Denied by the governed root ${strictHostRoot}`);
+  });
+
+  test("an exception both roots grant is recorded once on the receipt", () => {
+    const host = strictHost(`[surfaces]\nenabled = ["claude-code"]\n[guards]\npolicy_mode = "7777"\n`);
+    writeFileSync(join(host, ".ai-engineering", "overrides.toml"), `[[guard.off]]\nname = "no-stash"\nreason = "host exception"\nuntil = "${UNTIL}"\n`);
+    const nested = nestedGoverned(host, "vendor", "both-excuse", `[guards]\npolicy_mode = "7777"\n`, `[[guard.off]]\nname = "no-stash"\nreason = "nested exception"\nuntil = "${UNTIL}"\n`);
+    expect(chain(nested, "Bash", { command: "git stash" }).action).toBe("allow");
+    const dir = join(nested, ".ai-engineering", "receipts");
+    const recorded = readdirSync(dir)
+      .filter((name) => name.endsWith(".json"))
+      .map((name) => JSON.parse(readFileSync(join(dir, name), "utf8")) as { override?: Array<{ key: string; reason: string; until: string }> })
+      .flatMap((receipt) => receipt.override ?? []);
+    expect(recorded).toEqual([{ key: "no-stash", reason: "nested exception", until: UNTIL }]);
   });
 
   test("a declared folder with no repository of its own still holds its rules over a nested root", () => {
