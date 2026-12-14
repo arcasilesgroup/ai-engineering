@@ -244,16 +244,41 @@ describe("a session cannot make a repository inside the governed one", () => {
     ["cp onto a .git", "cp -r ../template packages/app/.git", "host"],
     ["mv onto a .git", "mv packages/app/git-dir packages/app/.git", "host"],
     ["a redirection into a .git file", "echo 'gitdir: /elsewhere' > packages/app/.git", "host"],
+    ["mv of a .git into a folder", "mv ../elsewhere/.git packages/app", "host"],
+    ["git init in a folder whose name has a space", 'git init "packages/my app"', "host"],
   ])("denies %s", (_label, command, from) => {
     const { host, app } = governedHost();
     const cwd = from === "app" ? app : from === "vendor" ? join(host, "vendor") : host;
     expect(shell(command, cwd, host)?.deny).toBe(true);
   });
 
-  test("denies the edit tool writing into a .git below the root", () => {
-    const { host, app } = governedHost();
-    const write = { tool_name: "Write", tool_input: { file_path: join(app, ".git", "HEAD"), content: "ref: refs/heads/main\n" } };
+  test.each([
+    ["a declared folder", ["packages", "app", ".git", "HEAD"]],
+    ["a folder whose name has a space", ["packages", "my app", ".git", "HEAD"]],
+  ])("denies the edit tool creating a .git in %s", (_label, segments) => {
+    const { host } = governedHost();
+    const write = { tool_name: "Write", tool_input: { file_path: join(host, ...segments), content: "ref: refs/heads/main\n" } };
     expect(runSelfProtect(write, host)?.deny).toBe(true);
+  });
+
+  test("allows removing or editing a .git that already exists below the root: that moves no root", () => {
+    const { host } = governedHost();
+    const vendored = plainRepo(join(host, "vendor"), "lib");
+    expect(shell("rm -rf vendor/lib/.git", host, host)).toBeUndefined();
+    const edit = { tool_name: "Write", tool_input: { file_path: join(vendored, ".git", "info", "exclude"), content: "dist/\n" } };
+    expect(runSelfProtect(edit, host)).toBeUndefined();
+  });
+
+  // Known limits, recorded in docs/what-this-misses.md (M-15): each makes a repository below
+  // the root without naming a `.git` on the line. They fail today and pass once it closes.
+  test.failing.each([
+    ["git submodule update --init after editing .gitmodules", "git submodule update --init"],
+    ["cp -r of a tree that holds a .git", "cp -r ../elsewhere packages/lib"],
+    ["extracting an archive that holds a .git", "tar -xf ../repo.tar -C packages"],
+    ["cloning elsewhere, then moving the clone in", "git clone https://example.com/lib.git ../elsewhere/lib && mv ../elsewhere/lib packages/lib"],
+  ])("denies %s", (_label, command) => {
+    const { host } = governedHost();
+    expect(shell(command, host, host)?.deny).toBe(true);
   });
 
   test.each([
@@ -274,6 +299,15 @@ describe("a session cannot make a repository inside the governed one", () => {
     const { host, outside } = governedHost();
     expect(shell(`git init ${outside}`, host, host)).toBeUndefined();
     expect(shell("git init", outside, null)).toBeUndefined();
+  });
+
+  test.each([
+    (outside: string) => `cd ${outside} && git init demo`,
+    (outside: string) => `cd ${outside} && git clone https://example.com/lib.git`,
+    (outside: string) => `cd ${outside} && mkdir -p proj/.git`,
+  ])("allows a repository made after a cd out of the governed tree (%#)", (command) => {
+    const { host, outside } = governedHost();
+    expect(shell(command(outside), host, host)).toBeUndefined();
   });
 });
 

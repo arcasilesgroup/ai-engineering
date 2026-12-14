@@ -12,7 +12,7 @@
 // and breaks the loop it governs. What stays protected is the machinery a session could
 // use to unpin, unhook or re-date itself.
 
-import { basename, dirname, isAbsolute, join, parse, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import type { Payload } from "../payload.ts";
 import { embeddedPatchPaths } from "../payload.ts";
@@ -44,10 +44,6 @@ export type ProtectedPaths = {
   /** Governance files matched by name wherever they sit; narrower under a self-protect
    *  exception (see protectedPaths). Absent = the full list. */
   governanceFile?: RegExp;
-  /** A `.git` anywhere below the governed root but the root's own: creating one makes that
-   *  folder a repository, and a repository that declares itself is a root of its own
-   *  (D-019), so a session could move the policy that governs it. Absent = no root. */
-  nestedRepository?: RegExp;
 };
 
 /** The binary's own file names: ai-eng under any of these is ai-eng, wherever it sits. */
@@ -219,7 +215,38 @@ const ATTACHED_OUTPUT = /^(?:-o.|-O.|--out=|--output=|--output-document=|--outfi
 const MAX_GLOB_MATCHES = 2000;
 const MAX_SHELL_DEPTH = 4;
 
-type ShellContext = { paths: ProtectedPaths; bases: string[]; isPowerShell: boolean };
+/** `root` is the governed root a new repository must not appear below; `cwd` is where the
+ *  command starts, null once it is a folder computed at run time. */
+type ShellContext = { paths: ProtectedPaths; bases: string[]; isPowerShell: boolean; root: string | null; cwd: string | null };
+
+/** Verbs that create every path they name, and verbs that create only their destination. */
+const CREATES_EVERY_OPERAND = new Set(["mkdir", "touch", "tee", "new-item", "ni"]);
+const CREATES_DESTINATION = new Set(["cp", "mv", "ln", "install", "rsync", "ditto", "copy-item", "cpi", "move-item", "mi"]);
+
+/** The paths a creating verb brings into being: each operand of `mkdir`, or the destination
+ *  of `cp`, plus `destination/<source name>` when the destination is a folder already. */
+function createdPaths(verb: string, operands: string[], runDir: string | null): string[] {
+  if (CREATES_EVERY_OPERAND.has(verb)) return operands;
+  const destination = operands.at(-1);
+  if (!CREATES_DESTINATION.has(verb) || operands.length < 2 || destination === undefined) return [];
+  const expanded = expandTilde(destination);
+  const destinationPath = isAbsolute(expanded) ? expanded : runDir === null ? null : resolve(runDir, expanded);
+  const intoFolder = destinationPath !== null && isDirectory(destinationPath);
+  return [destination, ...(intoFolder ? operands.slice(0, -1).map((source) => join(destination, basename(source))) : [])];
+}
+
+/** The folder `cd` or `pushd` moves to, or undefined when it names none. */
+function cdTarget(args: string[]): string | undefined {
+  return args.find((arg) => !/^-[LPe@]*$/.test(arg) && arg !== "--");
+}
+
+function isDirectory(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
 
 function gitSubcommand(args: string[]): { name: string; index: number } {
   for (let index = 0; index < args.length; index++) {
@@ -472,13 +499,34 @@ function judgeShell(command: string, context: ShellContext, depth = 0): string |
   for (const { name, args } of parsed) {
     const targets = name === "git"
       ? gitWorkingDirIndexes(args).map((index) => args[index]!)
-      : name === "cd" || name === "pushd" ? [args.find((arg) => !/^-[LPe@]*$/.test(arg) && arg !== "--")] : [];
+      : name === "cd" || name === "pushd" ? [cdTarget(args)] : [];
     for (const target of targets) {
       if (target === undefined || target === "-") continue;
       if (/[$`]/.test(target)) hasUnknownBase = true;
       else bases.push(...(pathCandidates(target, [...bases]) ?? []));
     }
   }
+  // The folder each command runs in: where the call starts, moved by each `cd` before it.
+  // Unlike `bases`, one folder per command, so a repository made after `cd /elsewhere` is
+  // judged where it lands and not also below the root.
+  let runsIn = context.cwd;
+  const runDirs = parsed.map(({ name, args }) => {
+    const here = runsIn;
+    const target = name === "cd" || name === "pushd" ? cdTarget(args) : undefined;
+    if (target !== undefined && target !== "-") runsIn = here === null || /[$`]/.test(target) ? null : resolve(here, expandTilde(target));
+    return here;
+  });
+  const createsNestedRepository = (word: string, runDir: string | null): string | null => {
+    if (context.root === null) return null;
+    const path = expandTilde(word);
+    const target = isAbsolute(path) ? path : runDir === null ? null : resolve(runDir, path);
+    if (target === null) {
+      const namesGitDir = /(?:^|\/)\.git(?:\/|$)/i.test(slashed(path));
+      return namesGitDir ? `it creates ${word} after a cd to a directory computed at run time, which may be a repository inside the governed one` : null;
+    }
+    const created = createdNestedRepository(context.root, target);
+    return created === null ? null : `it ${nestedRepositoryReason(created)}`;
+  };
   const names = (word: string, includesCheckpoints = true, isLiteral = false): string | null => {
     const candidates = pathCandidates(word, bases, isLiteral);
     if (candidates === null) return word;
@@ -596,9 +644,22 @@ function judgeShell(command: string, context: ShellContext, depth = 0): string |
     if (extractTo !== null && (names(extractTo) !== null || (pathCandidates(extractTo, bases) ?? []).some((dir) => isAncestorOfProtected(context.paths, dir)))) {
       return `${name} extracts files into ${extractTo}, which holds what governs this session; extract somewhere else`;
     }
+    const runDir = runDirs[segmentIndex] ?? null;
+    for (const target of writeTargets) {
+      const created = createsNestedRepository(target, runDir);
+      if (created !== null) return created;
+    }
     if (name === "git") {
-      const created = createdRepositories(args).find((directory) => names(join(directory, ".git"), false, true) !== null);
-      if (created !== undefined) return `git ${gitSubcommand(args).name} makes ${created} a repository inside the governed one, which would move the root that governs this session`;
+      const gitRunDir = gitWorkingDirIndexes(args).reduce<string | null>((dir, index) => (dir === null || /[$`]/.test(args[index]!) ? null : resolve(dir, expandTilde(args[index]!))), runDir);
+      for (const directory of createdRepositories(args)) {
+        const created = createsNestedRepository(join(directory, ".git"), gitRunDir);
+        if (created !== null) return created;
+      }
+    }
+    const operands = args.filter((arg) => !arg.startsWith("-"));
+    for (const path of createdPaths(name, operands, runDir)) {
+      const created = createsNestedRepository(path, runDir);
+      if (created !== null) return created;
     }
     const isForHeader = name === "for" && args.length >= 2 && /^[A-Za-z_]\w*$/.test(args[0]!) && args[1] === "in";
     if (!isReader(name, args) && !isForHeader) {
@@ -731,7 +792,7 @@ function judgeShell(command: string, context: ShellContext, depth = 0): string |
       if (assignment && CODE_VARIABLES.has(assignment[1]!)) nested.push(assignment[2]!);
     }
     for (const body of nested) {
-      const inner = judgeShell(body, { ...context, bases, isPowerShell: context.isPowerShell || isPowerShellHost }, depth + 1);
+      const inner = judgeShell(body, { ...context, bases, cwd: runDir, isPowerShell: context.isPowerShell || isPowerShellHost }, depth + 1);
       if (inner !== null) return inner;
     }
   }
@@ -1034,20 +1095,44 @@ export function protectedPaths(repoRoot: string | null, isUnderOverride = false)
   // Global canon and machine state: ~/.ai-engineering/** and the home mirrors. Both are
   // protected above, for the repo-less call as well.
   // Drop empties: the test is substring, and "" is a substring of every command.
-  return { literals: literals.filter((p) => p.length > 0), specPinned, terminal, governanceFile, nestedRepository: nestedRepositoryPattern(repoRoot) };
+  return { literals: literals.filter((p) => p.length > 0), specPinned, terminal, governanceFile };
 }
 
-/** A `.git` one or more folders below `root`, matched on the slashed, case-folded text
- *  `offendingPath` reads. The root's own `.git`, and what lies inside it, is not one. */
-function nestedRepositoryPattern(root: string): RegExp {
-  let real = root;
-  try {
-    real = realpathSync(root);
-  } catch {
-    /* not on disk: the path as given */
+/** The path with its longest existing prefix resolved: `/var/…` and `/private/var/…` are
+ *  one folder on macOS, and the file a write creates does not exist yet. */
+function canonicalPath(path: string): string {
+  const missing: string[] = [];
+  let existing = resolve(path);
+  for (;;) {
+    try {
+      return join(localRealpath(existing), ...missing);
+    } catch {
+      const parent = dirname(existing);
+      if (parent === existing) return resolve(path);
+      missing.unshift(basename(existing));
+      existing = parent;
+    }
   }
-  const roots = [...new Set([root, real])].map((path) => slashed(path).replace(/\/+$/, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  return new RegExp(String.raw`(?:${roots.join("|")})/(?!\.git(?![^/\s]))(?:[^/\s]+/)+\.git(?![^/\s])`, "i");
+}
+
+/** The `.git` that writing `path` would create below the governed root, or null. A
+ *  repository there that declares itself is a root of its own (D-019), so creating one
+ *  would move the policy that governs the session. The root's own `.git`, and a `.git`
+ *  that already exists, are not created: deleting or editing one moves no root. */
+function createdNestedRepository(root: string | null, path: string): string | null {
+  if (root === null) return null;
+  const governedRoot = canonicalPath(root);
+  const below = relative(governedRoot, canonicalPath(path));
+  if (below === "" || below.startsWith("..") || isAbsolute(below)) return null;
+  const parts = below.split(sep);
+  const gitAt = parts.findIndex((part, index) => index > 0 && part.toLowerCase() === ".git");
+  if (gitAt < 0) return null;
+  const repository = join(governedRoot, ...parts.slice(0, gitAt + 1));
+  return existsSync(repository) ? null : repository;
+}
+
+function nestedRepositoryReason(repository: string): string {
+  return `creates ${repository}, a repository inside the governed one, and a repository that declares itself is a root of its own: it would move the policy that governs this session`;
 }
 
 
@@ -1150,8 +1235,6 @@ function offendingPath(paths: ProtectedPaths, rawText: string): string | null {
     return path;
   }
   if ((paths.governanceFile ?? GOVERNANCE_FILE).test(text)) return rawText.split(/\s+/).at(-1) ?? rawText;
-  const nested = paths.nestedRepository?.exec(slashed(rawText));
-  if (nested) return nested[0];
   return null;
 }
 
@@ -1195,11 +1278,15 @@ export function runSelfProtect(payload: Payload, repoRoot: string | null, isUnde
   const args = payload.tool_input;
   const cwd = typeof payload["cwd"] === "string" && payload["cwd"].length > 0 ? payload["cwd"] : null;
   const bases = [...new Set([repoRoot ?? process.cwd(), ...(cwd === null ? [] : [cwd])])];
+  const startsIn = cwd ?? repoRoot ?? process.cwd();
+  const createdRepository = (target: string): string | null => createdNestedRepository(repoRoot, resolve(startsIn, expandTilde(target)));
   // A patch names many files; every one of them is judged, not just the first.
   const targets = [args["file_path"] ?? args["path"], ...(Array.isArray(args["file_paths"]) ? args["file_paths"] : [])];
   for (const target of targets) {
     if (typeof target !== "string" || target.length === 0) continue;
     if (offendingTarget(paths, target, bases)) return { deny: true, reason: governedFileReason(target) };
+    const repository = createdRepository(target);
+    if (repository !== null) return { deny: true, reason: `this edit ${nestedRepositoryReason(repository)}.` };
   }
   const rawCommand = args["command"];
   if (typeof rawCommand === "string" && rawCommand.length > 0) {
@@ -1218,6 +1305,8 @@ export function runSelfProtect(payload: Payload, repoRoot: string | null, isUnde
       }
       const governed = patched.find((target) => offendingTarget(paths, target, bases) !== null);
       if (governed !== undefined) return { deny: true, reason: governedFileReason(governed) };
+      const repository = patched.map(createdRepository).find((created) => created !== null);
+      if (repository != null) return { deny: true, reason: `this patch ${nestedRepositoryReason(repository)}.` };
     }
     if (isRestrictedCliCommand(command)) {
       return {
@@ -1275,7 +1364,6 @@ export function runSelfProtect(payload: Payload, repoRoot: string | null, isUnde
       }),
       specPinned: paths.specPinned,
       ...(paths.governanceFile === undefined ? {} : { governanceFile: paths.governanceFile }),
-      ...(paths.nestedRepository === undefined ? {} : { nestedRepository: paths.nestedRepository }),
       // The same canon as the literals: an absolute entry left in its raw form never
       // matches a command whose path tokens were rewritten above. The relative form is
       // left alone on purpose — realpathSync would resolve it against the process cwd,
@@ -1309,7 +1397,7 @@ export function runSelfProtect(payload: Payload, repoRoot: string | null, isUnde
         }
       }
     }
-    const unreadable = judgeShell(command, { paths, bases, isPowerShell });
+    const unreadable = judgeShell(command, { paths, bases, isPowerShell, root: repoRoot, cwd: startsIn });
     if (unreadable !== null) {
       return {
         deny: true,
