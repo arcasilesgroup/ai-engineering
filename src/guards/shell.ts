@@ -358,7 +358,7 @@ function readShell(command: string): { segments: ShellSegment[] | null; normaliz
       current += source.slice(index, index + heredoc.length);
       isWordStart = true;
       index += heredoc.length - 1;
-    } else if (redirectAt(source, index) !== null) {
+    } else if (char !== "\n" && redirectAt(source, index) !== null) {
       const operator = redirectAt(source, index)!;
       // `2>&1` copies a descriptor. Respelled ` > 1` it would read as a write to a file named
       // 1, so the descriptor is spelled as the file it is: /dev/fd/1. A redirect right after
@@ -410,7 +410,7 @@ function readShell(command: string): { segments: ShellSegment[] | null; normaliz
           nextScope += maxInner;
         }
       }
-    } else if (wasWordStart && isCommandStart() && compoundTokenAt(source, index) !== null) {
+    } else if (char !== "\n" && wasWordStart && isCommandStart() && compoundTokenAt(source, index) !== null) {
       const token = compoundTokenAt(source, index)!;
       const closer = COMPOUND_CLOSERS[token];
       if (BODY_WORDS.has(token)) {

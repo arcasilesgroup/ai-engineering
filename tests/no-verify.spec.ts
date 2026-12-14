@@ -283,6 +283,8 @@ describe("checkBash", () => {
     ["a grep that only seems whole", "grep -n HUSKY=0 f #\\\nHUSKY=0 git commit -m x", "an environment flag"],
     ["--no-verify", "true #\\\ngit commit --no-verify -m x", "--no-verify"],
     ["--no-verify after a CRLF continuation", "true #\\\r\ngit commit --no-verify -m x", "--no-verify"],
+    ["--no-verify after a comment ending in `>`", "true # >\\\ngit commit --no-verify -m x", "--no-verify"],
+    ["husky's flag after a comment ending in `>`", "true # >\\\nHUSKY=0 git commit -m x", "an environment flag"],
     ["a continued line outside a comment", "git commit -m x \\\n--no-verify", "--no-verify"],
   ])("judges the line a backslash continues or a comment ends: %s", (_name, command, label) => {
     expect(checkBash(command, null)).toMatchObject({ deny: true, reason: expect.stringContaining(skipReason(label)) });

@@ -108,6 +108,16 @@ describe("shellSegments: comments", () => {
     expect(shellSegments("echo x # note")).toEqual([segment("echo x ")]);
   });
 
+  test.each([
+    ["a `>`", "true # >\\\ngit commit --no-verify -m x"],
+    ["a glued `>`", "true #>\\\ngit commit --no-verify -m x"],
+    ["a `2>`", "true # 2>\\\ngit commit --no-verify -m x"],
+    ["a `&>`", "true # &>\\\ngit commit --no-verify -m x"],
+  ])("a comment whose last character before the backslash is %s is text, not a redirect", (_name, command) => {
+    expect(shellSegments(command)).toEqual([segment("true "), segment("git commit --no-verify -m x")]);
+    expect(shellSegments(normalizeRedirects(command))).toEqual([segment("true "), segment("git commit --no-verify -m x")]);
+  });
+
   test("a heredoc declared before such a comment starts on the next line", () => {
     expect(shellSegments("cat <<EOF #\\\nbody\nEOF\necho after")).toEqual([
       segment("cat <<EOF ", { heredocs: [{ body: "body\n", isLiteral: false }] }),
