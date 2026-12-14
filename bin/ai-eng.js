@@ -5,23 +5,29 @@
 // Two layouts, two orders:
 //
 //   Dev checkout (scripts/build.ts is here; it is not in the published tarball):
-//     1. dist/ai-eng-<target> or dist/ai-eng from `bun run build`, but only when
-//        the build stamp written beside that very binary still names the version
-//        in package.json;
-//     2. the TypeScript source, via bun.
+//     1. dist/ai-eng-<target> or dist/ai-eng from `bun run build`;
+//     2. prebuilt/ai-eng-<target>, the binary the package ships (scripts/pack-binary.ts);
+//     3. the TypeScript source, via bun.
 //
 //   Published install (npm / bun add, no scripts/build.ts):
-//     the TypeScript source under bun, always — the tarball ships src/ and no
-//     binary, and engines.bun names the runtime it needs (the v0.13.0
-//     requires-python contract, in npm terms). A dist/ that a previous install
-//     left in the package root is never consulted.
+//     1. prebuilt/ai-eng-<target>, the one directory the tarball ships a binary in;
+//     2. the TypeScript source under bun — what a machine whose own target is not the
+//        packed one runs, which is why engines.bun still names the runtime it needs
+//        (the v0.13.0 requires-python contract, in npm terms).
 //
-// The version rule is the point: a compile freezes package.json into the
-// executable, so a binary built from older source reports the older version and
-// runs the older behaviour while the package around it says something newer.
-// That is a real incident (3.3.1 installed, every command answering 3.2.2), and
-// the stamp is what makes it impossible: bytes nobody can tie to this package's
-// package.json do not run, and the source — which reads package.json — does.
+// Both binary steps demand the build stamp written beside that very binary, naming
+// the version in package.json. A compile freezes package.json into the executable, so
+// a binary built from older source reports the older version and runs the older
+// behaviour while the package around it says something newer. That is a real incident
+// (3.3.1 installed, every command answering 3.2.2), and the stamp is what makes it
+// impossible: bytes nobody can tie to this package's package.json do not run, and the
+// source — which reads package.json — does.
+//
+// dist/ is never consulted in a published install: the tarball ships no dist/, so one
+// in an installed package is bytes from another build, another version, or a stray
+// compile — the incident above, staged. prebuilt/ is held to the same rule and one
+// more: the file must be named this host's target, so a binary compiled for another
+// kernel is skipped instead of executed.
 //
 // Still plain Node-compatible JS on purpose: `node bin/ai-eng.js` (or a shim
 // that picks node) must keep working by handing the source to the bun on
@@ -120,18 +126,27 @@ function buildStamp(binaryPath) {
   }
 }
 
-/** A local compile, if one exists AND its own stamp says this package's version
- *  built it. The target-named file is a `bun run build --target` for this host;
- *  `dist/ai-eng` is what a plain `bun run build` writes. Windows may add `.exe`
- *  to either name. */
-function localBinary(root, target) {
+/** A compile below `directory`, if one exists AND its own stamp says this package's
+ *  version built it. `ai-eng-<target>` is what `bun run build --target` writes and what
+ *  the package ships; `ai-eng` is what a plain `bun run build` writes. Windows may add
+ *  `.exe` to either name. The directories differ in what vouches for them — dist/ only
+ *  exists in a checkout, prebuilt/ is what the tarball ships — so each caller names
+ *  exactly one, and a directory is never widened into "whatever binary is lying about". */
+function stampedBinary(root, directory, target) {
   const version = packageVersion(root);
   if (version === null) return null;
   for (const name of [...targetBinaryNames(target), "ai-eng", "ai-eng.exe"]) {
-    const path = join(root, "dist", name);
+    const path = join(root, directory, name);
     if (existsSync(path) && buildStamp(path) === version) return path;
   }
   return null;
+}
+
+/** The binary the npm tarball carries: `scripts/pack-binary.ts` compiles this host's
+ *  target into prebuilt/ right before `npm pack`, so its name is this host's target and
+ *  a machine with another target finds nothing here. */
+function packagedBinary(root, target) {
+  return stampedBinary(root, "prebuilt", target);
 }
 
 /** The source through bun, even when this launcher itself is node (invoked as
@@ -151,13 +166,17 @@ function runSource(root) {
 
 async function main() {
   const root = packageRoot();
+  const target = hostTarget();
   if (isDevCheckout(root)) {
-    const local = localBinary(root, hostTarget());
+    const local = stampedBinary(root, "dist", target) ?? packagedBinary(root, target);
     if (local) runBinary(local);
     runSource(root);
   }
-  // A published install runs the source and nothing else: the tarball ships no
-  // binary, so any dist/ here came from somewhere this package cannot vouch for.
+  // A published install runs the binary it shipped, or the source, and never a dist/:
+  // the tarball has no dist/, so anything there came from a build this package cannot
+  // vouch for (see the header).
+  const packaged = packagedBinary(root, target);
+  if (packaged) runBinary(packaged);
   if (process.versions.bun) {
     await import(join(root, "src", "cli.ts"));
     return;

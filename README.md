@@ -207,11 +207,11 @@ The exceptions are real. The Copilot adapter (CLI and VS Code) fails open on a t
 <a name="measured"></a>
 ## Numbers you can rerun
 
-<p align="center">On our Mac, 95 in 100 checks add under 3 milliseconds; <!-- host line 4 -->7 of the 10 agents we list are enforced and tested<!-- end of host line 4 -->. Each one can be rerun.</p>
+<p align="center">On our Mac, 95 in 100 checks add under 5 milliseconds; <!-- host line 4 -->7 of the 10 agents we list are enforced and tested<!-- end of host line 4 -->. Each one can be rerun.</p>
 
 - **2,600+ tests in the suite.** 2,695 passing, 1 skipped, 0 failing on 2026-11-23 · `bun test`
 - **12 false alarms we fixed, each paired with the attack it looks like.** Each one now passes, each paired attack is still refused · `bun test tests/friction-corpus.spec.ts`
-- **Under 3 ms added to a tool call, 95th percentile.** 2.56, 2.64 and 2.72 ms in three runs of 100 calls · `bun run bench`
+- **Under 5 ms added to a tool call, 95th percentile.** 4.00, 4.10 and 4.56 ms of CPU, 2.6 to 3.2 ms of wall clock, in three runs of 200 calls. The gate fails above 10 ms of CPU · `bun run bench`
 - **Host coverage.** <!-- host line 5 -->7 of 10 agent hosts enforced and verified; 1 enforced but unverified, 2 advisory only<!-- end of host line 5 --> · [capability matrix](docs/surface-capability-matrix.md)
 
 <sub>Measured by the maintainers on one Mac (arm64) on 2026-11-23, on top of commit <code>efc35b38</code>. Test results on our machine, not a promise about yours.</sub>
@@ -353,7 +353,7 @@ You should, and ai-eng writes one for you. But the model reads AGENTS.md and can
 <details>
 <summary><b>What does it cost?</b></summary>
 
-No money: it is Apache-2.0. On our Mac it adds under 3 ms to a tool call at the 95th percentile (`bun run bench`). It also costs context. Your agent loads about 3,000 tokens of skill descriptions and about 1,200 for the `AGENTS.md` template, by a bytes-divided-by-four estimate (`bun run tokens`). Those tokens are the real price, so they are measured.
+No money: it is Apache-2.0. On our Mac it adds under 5 ms to a tool call at the 95th percentile (`bun run bench`). It also costs context. Your agent loads about 3,000 tokens of skill descriptions and about 1,200 for the `AGENTS.md` template, by a bytes-divided-by-four estimate (`bun run tokens`). Those tokens are the real price, so they are measured.
 
 </details>
 
@@ -390,6 +390,8 @@ bun add -g ai-engineering@latest    # or: npm install -g ai-engineering@latest
 ai-eng init
 ai-eng doctor
 ```
+
+The command always starts on Bun: `bin/ai-eng.js` is a Bun script. What it runs is the compiled binary the package ships for the machine that packed it — the release packs on Linux x64 — so a governed hook pays one process start instead of a start plus the TypeScript module graph. On a machine of another target the same source runs under Bun: slower, never wrong.
 
 `ai-eng init` asks which agents to govern, installs the skills on your machine, and writes the contract into the repository you are in. Run it again at any time; it converges. Hooks do not run in an untrusted folder, so trust the folder in your agent once. That is the one step `ai-eng` cannot do for you.
 

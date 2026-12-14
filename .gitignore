@@ -1,5 +1,8 @@
 node_modules/
 dist/
+# The binary the npm package ships (scripts/pack-binary.ts): built from this tree by
+# `prepack`, so it is an artifact beside dist/, never source.
+prebuilt/
 # Build artifacts the binary and the npm package carry (scripts/chain-bundle.ts): rebuilt
 # by every compile, test run and pack, so they never drift and are never committed.
 generated/

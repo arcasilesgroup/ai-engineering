@@ -9,6 +9,7 @@ import {
   readdirSync,
   realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -16,6 +17,16 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { hostTarget } from "../bin/ai-eng.js";
+import {
+  megabytes,
+  PACKED_TARBALL_BUDGET_BYTES,
+  PACKED_UNPACKED_BUDGET_BYTES,
+  packedBinaryFailures,
+  packedBinaryFiles,
+  packedExecutable,
+  type PackedInventory,
+} from "./packed-binary.ts";
 
 type CommandResult = {
   status: number | null;
@@ -26,7 +37,11 @@ type CommandResult = {
 
 type PackageConsumerResult = {
   version: string;
+  hostTarget: string;
   packedFiles: string[];
+  tarballBytes: number;
+  unpackedBytes: number;
+  stampText: string | null;
   npmInstalledFiles: string[];
   bunInstalledFiles: string[];
   npmInstall: CommandResult;
@@ -118,6 +133,21 @@ function listInstalledFiles(packageRoot: string): string[] {
 
 function sha256File(path: string): string {
   return createHash("sha256").update(readFileSync(path)).digest("hex");
+}
+
+/** The bytes an installed package occupies, which is what a consumer downloads and unpacks. */
+function installedBytes(packageRoot: string): number {
+  return listFiles(packageRoot).reduce((total, path) => total + statSync(join(packageRoot, path)).size, 0);
+}
+
+/** The stamp the package carries for its own host's binary, or null when the tarball ships
+ *  none: `null` is "unknown provenance", the reason packedBinaryFailures refuses it. */
+function stampText(packageRoot: string, host: string): string | null {
+  try {
+    return readFileSync(join(packageRoot, packedBinaryFiles(host).stamp), "utf8");
+  } catch {
+    return null;
+  }
 }
 
 function createBunOnlyPath(directory: string): string {
@@ -267,10 +297,18 @@ export async function runPackageConsumerSmoke(
     if (bunManifest.version !== npmManifest.version) {
       throw new Error("npm and Bun consumers installed different package versions.");
     }
+    const host = hostTarget();
+    if (host === null) {
+      throw new Error("this host has no release target, so the package could not carry a binary for it");
+    }
 
     return {
       version: npmManifest.version,
+      hostTarget: host,
       packedFiles: packed.files,
+      tarballBytes: statSync(tarballPath).size,
+      unpackedBytes: installedBytes(npmPackageRoot),
+      stampText: stampText(npmPackageRoot, host),
       npmInstalledFiles,
       bunInstalledFiles,
       npmInstall,
@@ -289,6 +327,44 @@ export async function runPackageConsumerSmoke(
   }
 }
 
+/** The tarball's binary rules, in the shape packed-binary.ts judges. */
+function inventoryOf(result: PackageConsumerResult): PackedInventory {
+  return {
+    files: result.packedFiles,
+    hostTarget: result.hostTarget,
+    version: result.version,
+    stamp: result.stampText,
+    sizeBytes: result.tarballBytes,
+    unpackedBytes: result.unpackedBytes,
+  };
+}
+
+/** `npm pack --dry-run --json` reports the inventory and the size npm would ship, running
+ *  `prepack` first — the whole package gate without writing or installing a tarball. */
+export function dryRunInventory(): PackedInventory {
+  const host = hostTarget();
+  if (host === null) throw new Error("this host has no release target, so no binary can be packed for it");
+  const pack = runCommand("npm", ["pack", "--dry-run", "--json"], PACKAGE_ROOT);
+  requireCommandSuccess("npm pack --dry-run", pack);
+  const [summary] = JSON.parse(pack.stdout) as Array<{
+    size?: number;
+    unpackedSize?: number;
+    files?: Array<{ path?: string }>;
+  }>;
+  if (summary?.size === undefined || summary.unpackedSize === undefined || summary.files === undefined) {
+    throw new Error("npm pack --dry-run did not report a size and a file inventory");
+  }
+  const { version } = JSON.parse(readFileSync(join(PACKAGE_ROOT, "package.json"), "utf8")) as { version: string };
+  return {
+    files: summary.files.flatMap((file) => (file.path === undefined ? [] : [file.path])).sort(),
+    hostTarget: host,
+    version,
+    stamp: stampText(PACKAGE_ROOT, host),
+    sizeBytes: summary.size,
+    unpackedBytes: summary.unpackedSize,
+  };
+}
+
 export function packageConsumerFailures(result: PackageConsumerResult): string[] {
   const failures: string[] = [];
   const expectedOutput = `ai-eng ${result.version}\n`;
@@ -302,13 +378,10 @@ export function packageConsumerFailures(result: PackageConsumerResult): string[]
   }
   // A compile freezes the package.json it read into the executable, so a dist/
   // in the tarball is a version claim that can disagree with the manifest beside
-  // it — the 3.3.1-installs-answer-3.2.2 incident. The package is source-only by
-  // design; the launcher must be the only entry a consumer gets.
-  for (const path of result.packedFiles) {
-    if (path.startsWith("dist/")) {
-      failures.push(`tarball ships ${path}: a compiled binary must never travel beside a package.json it can outvote`);
-    }
-  }
+  // it — the 3.3.1-installs-answer-3.2.2 incident. The tarball ships the one
+  // binary prebuilt/ names, and packed-binary.ts decides what that means: the
+  // host's own target, its stamp, and one binary only.
+  failures.push(...packedBinaryFailures(inventoryOf(result)));
   if (JSON.stringify(result.npmInstalledFiles) !== JSON.stringify(result.packedFiles)) {
     failures.push("npm consumer files do not exactly match the packed tarball inventory");
   }
@@ -371,10 +444,32 @@ async function main(): Promise<void> {
     process.exitCode = 1;
   };
   try {
-    const { values } = parseArgs({ options: { tarball: { type: "string" }, digest: { type: "string" } } });
-    const { tarball, digest } = values;
+    const { values } = parseArgs({
+      options: {
+        tarball: { type: "string" },
+        digest: { type: "string" },
+        inventory: { type: "boolean" },
+      },
+    });
+    const { tarball, digest, inventory } = values;
     if (digest !== undefined && tarball === undefined) {
-      fail("--digest checks a tarball: usage: bun scripts/package-consumer-smoke.ts [--tarball <file.tgz> [--digest <file.sha256>]]");
+      fail("--digest checks a tarball: usage: bun scripts/package-consumer-smoke.ts [--tarball <file.tgz> [--digest <file.sha256>]] [--inventory]");
+      return;
+    }
+    // The package's own contents and size, without installing it anywhere: the gate a
+    // change to the build or to `files` has to pass before a release is worth packing.
+    if (inventory === true) {
+      const packed = dryRunInventory();
+      const failures = packedBinaryFailures(packed);
+      if (failures.length > 0) {
+        for (const failure of failures) fail(failure);
+        return;
+      }
+      process.stdout.write(
+        `The package carries ${packedExecutable(packed)} for ai-engineering ${packed.version}: ` +
+          `${megabytes(packed.sizeBytes)} packed, ${megabytes(packed.unpackedBytes)} unpacked, ` +
+          `inside its ${megabytes(PACKED_TARBALL_BUDGET_BYTES)} and ${megabytes(PACKED_UNPACKED_BUDGET_BYTES)} budgets.\n`,
+      );
       return;
     }
     const tarballSha256 = tarball === undefined ? undefined : sha256File(resolve(tarball));
@@ -404,8 +499,7 @@ async function main(): Promise<void> {
       for (const failure of failures) fail(failure);
       return;
     }
-    process.stdout.write(`Package consumer smoke passed for ai-engineering ${result.version}.\n`);
-  } catch (error: unknown) {
+    process.stdout.write(`Package consumer smoke passed for ai-engineering ${result.version}.\n`);  } catch (error: unknown) {
     process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
     process.exitCode = 1;
   }

@@ -437,3 +437,29 @@ The `a11y` job needed a `web-floor.config.*` before `ai-eng init` would write it
 
 - **Keep the config as the opt-in and write one from `ai-eng init`:** a generated file that only repeats what the tree already says, and one that can drift from it. Rejected.
 - **Detect at CI time from the runner instead of in the template:** the gate would carry a rule that the binary cannot explain or doctor check. Rejected.
+
+## D-020: The npm package carries the release binary for the host that packs it
+
+Status: Accepted · Date: 2026-12-14
+
+### Context
+
+Every governed tool call pays the npm entry, and the npm entry was source-only: `bin/ai-eng.js` started Bun to load the TypeScript module graph, 37-39 ms p50 and 40-42 ms p95 for `ai-eng chain PreToolUse`, of which about 35 ms was starting the program and 2.6 ms was the guards themselves. The compiled release binary already exists and is already built for eight targets, and calling it directly costs about 12 ms against the same work. Eight `ai-engineering-<target>` platform packages were tried and removed in 2.5.0: OIDC trusted publishing cannot create a package, so every publish died with ENEEDAUTH and every install warned 404.
+
+### Decision
+
+`prepack` runs `scripts/pack-binary.ts`, which compiles the packing host's release binary with `scripts/build.ts --target bun-<target>` and stages it in `prebuilt/` beside the stamp that names the version in `package.json`; `files` ships that folder. `bin/ai-eng.js` runs `prebuilt/ai-eng-<target>` when its stamp matches the manifest, and falls back to the source under Bun otherwise — so a machine whose target is not the packed one runs slower, never wrong. `dist/` is still refused in an installed package: the tarball ships no `dist/`, so bytes there are from another build.
+
+`bun run bench` becomes a gate on CPU time over 200 calls (10 ms), with the wall clock printed and never asserted, because a wall-clock budget in the suite failed whenever the machine was busy.
+
+### Consequences
+
+- `ai-eng chain PreToolUse` through the installed command costs one Bun start plus the binary instead of one Bun start plus the module graph; the launch the package can still save is the second start, which belongs to the carriers (design 16.3 puts the compiled binary on PATH).
+- The tarball grows from under 1 MB to about 42 MB packed, 94 MB unpacked, and `scripts/packed-binary.ts` holds those as budgets a reviewer can see being raised.
+- The binary is the one directory a supply chain can swap for stale bytes, so the stamp is checked twice: by the launcher before it runs anything, and by the package gate before a release publishes.
+
+### Alternatives considered
+
+- **One npm package per target, as optionalDependencies:** the 2.5.0 failure above. Rejected.
+- **All eight binaries in one tarball:** eight machines' worth of dead weight in every download. Rejected.
+- **No binary, keep the source:** the hook stays at 37-42 ms per tool call. Rejected.

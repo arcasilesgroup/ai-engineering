@@ -57,6 +57,14 @@ jobs:
       # (dist/ is gitignored).
       - name: Build the binary the contract runner executes
         run: bun run build
+      # The hook's budget, as a gate and not a printout. CPU time for the chain in
+      # process, because wall clock failed the suite whenever the machine was busy; then
+      # what the installed command adds over a bare process start, which is the number a
+      # shared runner can compare without measuring its own load.
+      - name: Speed gate — the chain's CPU budget
+        run: bun run bench
+      - name: Speed gate — the installed command's hook cost
+        run: bun run bench --binary dist/ai-eng
       # After update installs init.templateDir, any later `git init` in this job
       # (including G20's re-run of bun test) inherits floor shims that look up
       # `ai-eng` on PATH. The binary lives at dist/ai-eng — put that directory on

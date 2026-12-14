@@ -91,7 +91,7 @@ const TREE_DESCRIPTIONS: Record<string, string> = {
   "scripts/": "Maintenance and release tooling, none of it on the shipped binary's runtime path",
   "scripts/artifact-a11y.ts": "The static accessibility gate: the part of WCAG 2.2 AA that markup alone can prove",
   "scripts/artifact-axe.ts": "The browser gate `bun run a11y`: axe-core in system Chrome, keyboard, reflow, no script",
-  "scripts/bench-chain.ts": "`bun run bench`: the chain's p95 latency in a scratch repo; a measurement, never a gate",
+  "scripts/bench-chain.ts": "`bun run bench`: the chain's CPU budget, in process and through the installed command; a gate",
   "scripts/brand.ts": "The brand system compiled: brand/tokens.json into src/theme.ts, the CSS and the gallery",
   "scripts/build.ts": "The one build entry point: compile the binary to a scratch file and rename it into place",
   "scripts/chain-bundle.ts": "Build the chain module the in-process hosts import, as one self-contained file",
@@ -102,7 +102,9 @@ const TREE_DESCRIPTIONS: Record<string, string> = {
   "scripts/findings-signals.ts": "Pure review-finding signal checks, tallies and round parsing for findings-check.ts",
   "scripts/first-install-probe.ts": "The first-install judge: init every surface and run each written hook line in the host's shells",
   "scripts/mutation-plan.ts": "The mutation campaign's budget judge: the measured ceiling, the estimate and the refusal that names both",
-  "scripts/package-consumer-smoke.ts": "Pack or take a tarball, install it in temp npm and Bun consumers, run `ai-eng --version`",
+  "scripts/pack-binary.ts": "Stage this host's release binary and its stamp in prebuilt/, which `prepack` then ships",
+  "scripts/packed-binary.ts": "What the packed tarball may carry: one binary, its stamp, and the size budgets",
+  "scripts/package-consumer-smoke.ts": "Pack or take a tarball, install it in temp npm and Bun consumers, run `ai-eng --version`; --inventory judges the package alone",
   "scripts/proof-cli-ux.sh": "Sandbox proofs for the CLI experience gates: EVIDENCE lines, exit 0 only when all hold",
   "scripts/proof-cli.sh": "Every human verb and lane flow end to end, against a real binary in a bare repo",
   "scripts/proof-installed-ci.sh": "The pipeline the governor installs into a repo, exercised on this commit's code: machine side, workflow, gate, pins",
@@ -127,7 +129,7 @@ export interface RenderedFileMap {
 }
 
 /** Folders that hold no source of ours: installs and build output. */
-const SKIPPED_FOLDERS = new Set(["node_modules", "dist", "generated", "coverage"]);
+const SKIPPED_FOLDERS = new Set(["node_modules", "dist", "prebuilt", "generated", "coverage"]);
 
 /** Files the map never lists: dot files, lockfiles of other package managers, logs and keys. */
 const SKIPPED_FILES = /^\.|^package-lock\.json$|\.(bun-build|log|pem|key)$/;

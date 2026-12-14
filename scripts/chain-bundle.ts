@@ -3,8 +3,8 @@
 // of src/ would not do: its relative imports die in a foreign repo.
 //
 // The bundle is a build artifact, never committed. It is rebuilt by every compile
-// (scripts/build.ts), by every `bun test` (tests/preload.ts) and by `npm pack`
-// (the prepack script), so it cannot drift from src/chain. Run by hand:
+// (scripts/build.ts, which `npm pack`'s prepack runs) and by every `bun test`
+// (tests/preload.ts), so it cannot drift from src/chain. Run by hand:
 //   bun scripts/chain-bundle.ts
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
@@ -24,6 +24,6 @@ export function buildChainBundle(): void {
   if (built.status !== 0) throw new Error(`chain bundle build failed (exit ${String(built.status)})`);
 }
 
-// Silent on success: as the prepack script its stdout lands inside `npm pack --json`,
-// which the release job parses.
+// Silent on success: as part of `prepack` its stdout would land inside `npm pack --json`,
+// which the release job parses (scripts/pack-binary.ts, the prepack script, runs this).
 if (import.meta.main) buildChainBundle();
