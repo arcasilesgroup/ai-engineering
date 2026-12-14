@@ -13,7 +13,7 @@ const SINCE_PATTERN = /^\d+\.\d+\.\d+$/;
 const DECISION_PATTERN = /^(?:DV|DS)\d+$/;
 const CITATION_PATTERN = /\[(REQ-[A-Z]+-\d{3})\]/g;
 const TITLE_PATTERN =
-  /(?<!["'`])\b(?:test|it)(?:\.each\([\s\S]*?\)\(|(?:\.(?:only|failing|concurrent))?\()\s*(?:"([^"\n]*)"|'([^'\n]*)'|`([^`]*)`)/g;
+  /(?<!["'`.])\b(?:test|it)(?:\.each\([\s\S]*?\)\(|(?:\.(?:only|failing|concurrent))?\()\s*(?:"([^"\n]*)"|'([^'\n]*)'|`([^`]*)`)/g;
 
 export type RequirementLevel = "blocking" | "advisory" | "unverified";
 
@@ -157,14 +157,32 @@ function specFiles(directory: string): string[] {
   });
 }
 
+function withoutComments(source: string): string {
+  const kept: string[] = [];
+  let inBlockComment = false;
+  for (const line of source.split("\n")) {
+    if (inBlockComment) {
+      const end = line.indexOf("*/");
+      if (end === -1) continue;
+      inBlockComment = false;
+      kept.push(line.slice(end + 2));
+      continue;
+    }
+    const withoutInlineBlocks = line.replace(/\/\*[^\n]*?\*\//g, "");
+    if (withoutInlineBlocks.trimStart().startsWith("/*")) {
+      inBlockComment = true;
+      continue;
+    }
+    kept.push(withoutInlineBlocks);
+  }
+  return kept.filter((line) => !line.trimStart().startsWith("//") && !line.trimStart().startsWith("*")).join("\n");
+}
+
 /** Requirement ids cited in a test title under tests/. A citation anywhere else does not count. */
 export function citedRequirementIds(root: string): Set<string> {
   const cited = new Set<string>();
   for (const path of specFiles(join(root, "tests"))) {
-    const source = readFileSync(path, "utf8")
-      .split("\n")
-      .filter((line) => !line.trimStart().startsWith("//") && !line.trimStart().startsWith("*"))
-      .join("\n");
+    const source = withoutComments(readFileSync(path, "utf8"));
     for (const title of source.matchAll(TITLE_PATTERN)) {
       const titleText = title[1] ?? title[2] ?? title[3] ?? "";
       for (const citation of titleText.matchAll(CITATION_PATTERN)) cited.add(citation[1] ?? "");

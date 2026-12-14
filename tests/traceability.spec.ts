@@ -190,6 +190,30 @@ describe("conformance.traceability", () => {
     expect(report.outcome).toBe("fail");
   });
 
+  test("a member call named test is not a test title", () => {
+    const spec = [
+      'const ID_PATTERN = /^[A-Z]+$/;',
+      'expect(ID_PATTERN.test("[REQ-FIXTURE-001]")).toBe(true);',
+      "",
+    ].join("\n");
+    const report = runFixture([BLOCKING], spec);
+    expect(report.untested).toEqual(["REQ-FIXTURE-001"]);
+    expect(report.outcome).toBe("fail");
+  });
+
+  test("a test inside a block comment is not a test title", () => {
+    const spec = [
+      '/* test("[REQ-FIXTURE-001] disabled for now", () => {}); */',
+      "/*",
+      'test("[REQ-FIXTURE-001] also disabled", () => {});',
+      "*/",
+      "",
+    ].join("\n");
+    const report = runFixture([BLOCKING], spec);
+    expect(report.untested).toEqual(["REQ-FIXTURE-001"]);
+    expect(report.outcome).toBe("fail");
+  });
+
   test("an unknown check id exits 2", () => {
     const run = eng(ROOT, ["check", "run", "conformance.missing"]);
     expect(run.status).toBe(2);
