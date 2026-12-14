@@ -8,11 +8,11 @@ import { createHash } from "node:crypto";
 import { commitSha, headCommit, overridesUsedAt, receiptId, writeReceipt, type OverrideUse } from "../receipts.ts";
 import { readRootOverrides, overrideActive } from "../chain/dialect.ts";
 
-/** The exceptions this commit travelled under: an entry `overrides.toml` grants right now
- *  and a receipt says excused a denial while HEAD stood at one of the commits this one
- *  stands on. The receipts name which guard was used, never what it promised — the key,
- *  reason and `until` are read from the file a person wrote, so a forged or edited receipt
- *  cannot put a date nobody granted into git history (T19). */
+/** The exceptions this commit travelled under: an entry `overrides.toml` (in this root or a
+ *  governed ancestor) grants right now and a receipt says excused a denial while HEAD stood
+ *  at one of the commits this one stands on. The receipts name which guard was used, never
+ *  what it promised — the key, reason and `until` are read from the file a person wrote, so
+ *  a forged or edited receipt cannot put a date nobody granted into git history (T19). */
 function overridesInForce(root: string, standsOn: Array<string | null>): OverrideUse[] {
   const entries = readRootOverrides(governedRoots(root)).flatMap((rootOverrides) => rootOverrides.entries);
   const dir = receiptsDir(root);

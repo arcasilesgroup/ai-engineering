@@ -128,7 +128,7 @@ export function governedAncestors(root: string): string[] {
 }
 
 /** Every governed root around a call, innermost first: the chosen root plus each governed
- *  repository above it. The chain holds all of them: a nested root may tighten what an
+ *  ancestor above it. The chain holds all of them: a nested root may tighten what an
  *  ancestor enforces, never relax it. */
 export function governedRoots(root: string): string[] {
   return [root, ...governedAncestors(root)];
