@@ -1,0 +1,29 @@
+{
+  "id": "V2-11",
+  "title": "AXI for the two surfaces it does not cover",
+  "milestone": "V2",
+  "role": "implementer",
+  "why": "The brand MCP and each shipped script have to answer the same ten AXI assertions.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "15.10",
+      "24.1"
+    ],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      "tests/axi.spec.ts"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "tests/axi.spec.ts runs the same ten assertions against the brand MCP and each shipped script, and a byte budget fails a response that grows past it"
+  ],
+  "depends_on": [
+    "V1-03"
+  ],
+  "done_when": "tests/axi.spec.ts runs the same ten assertions against the brand MCP and each shipped script, and a byte budget fails a response that grows past it"
+}

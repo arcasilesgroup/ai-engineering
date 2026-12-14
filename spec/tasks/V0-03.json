@@ -1,0 +1,30 @@
+{
+  "id": "V0-03",
+  "title": "Fix the two false refusals",
+  "milestone": "V0",
+  "role": "implementer",
+  "why": "Two guards refuse harmless reads: one treats reading a settings file as a write, and one treats a search pattern as a use of the hook-skipping flag.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "7.3"
+    ],
+    "files": [
+      "src/guards/self-protect.ts",
+      "src/guards/no-verify.ts"
+    ],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      "src/guards/self-protect.ts",
+      "src/guards/no-verify.ts"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "python3 -c \"import json; json.load(open(...))\" on a read-only file exits 0 through the hook, and grep -n 'the hook-skipping flag' AGENTS.md exits 1 as a search, not a deny"
+  ],
+  "depends_on": [],
+  "done_when": "python3 -c \"import json; json.load(open(...))\" on a read-only file exits 0 through the hook, and grep -n 'the hook-skipping flag' AGENTS.md exits 1 as a search, not a deny"
+}

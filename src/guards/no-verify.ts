@@ -10,15 +10,33 @@ import type { GuardResult } from "./result.ts";
 type Skip = { pattern: RegExp; label: string };
 
 const SKIPS: Skip[] = [
-  { pattern: /\bHUSKY=0\b|\bPRE_COMMIT_ALLOW_NO_VERIFY\b|\bSKIP_HOOKS\b/, label: "an environment flag" },
   { pattern: /\bgit\b[^|;&]*\binclude(?:if\.[^\s=]*)?\.path\b/i, label: "a git config include" },
   { pattern: /\brm\b[^|;&]*\.git\/hooks/, label: "deleting .git/hooks" },
 ];
 
+/** The three flags that switch the hooks off through a program's environment, spelled as
+ *  base spelled them: husky's disable value (`HUSKY=0`) and the other two by name. */
+const HOOK_FLAG = /\bHUSKY=0\b|\bPRE_COMMIT_ALLOW_NO_VERIFY\b|\bSKIP_HOOKS\b/;
+
+/** The grep options that only shape a search: what to match and how to print it. */
+const GREP_READ_LETTERS = new Set(["n", "i", "E", "F", "w", "l", "c", "r", "R", "s", "q", "o", "H", "h"]);
+
+/** The characters a shell can execute or chain with, plus the ones that end a line. A plain
+ *  grep holds none of them; everything else — a Spanish letter, a tab, `!`, a glob — is a
+ *  search's own text. A glob is welcome because it only changes which files grep reads.
+ *  The control characters are the ASCII ones (`\p{Cc}` without the U+0080–U+009F block) but a tab. */
+const SHELL_CHARACTERS = /(?![\t\u0080-\u009f])[\p{Cc}\\`#;&$|<>(){}]/u;
+
+/** The grep options whose value is a line count: `-A 3`, `-m 2`. */
+const GREP_COUNT_LETTERS = new Set(["A", "B", "C", "m"]);
+
+/** The long spellings of those count options: `--after-context 3`, `--max-count=2`. */
+const GREP_COUNT_OPTIONS = new Set(["--max-count", "--after-context", "--before-context", "--context"]);
+
 const GIT_CONFIG_ENV_ASSIGN = /^(?:\$env:)?GIT_CONFIG(?:_(?:COUNT|KEY_\d+|VALUE_\d+|PARAMETERS|GLOBAL|SYSTEM))?=/i;
 const GIT_CONFIG_ENV_NAME = /^GIT_CONFIG(?:_(?:COUNT|KEY_\d+|VALUE_\d+|PARAMETERS|GLOBAL|SYSTEM))?$/;
 
-/** Read only when the shell grammar cannot be: the token check below is the precise one. */
+/** Read only when the shell grammar cannot be: the token checks below are the precise ones. */
 const RAW_SKIPS: Skip[] = [
   // git accepts any unique prefix of a long option: `--no-veri` is `--no-verify`.
   { pattern: /\bgit\b[^|;&]*\b(commit|push|merge|rebase|am|pull)\b[^|;&]*--no-veri/, label: "--no-verify" },
@@ -85,6 +103,89 @@ function xargsHidesHook(words: ShellWord[], gitAt: number, sub: string): boolean
   const feed = xargsFeed(words, gitAt);
   if (!feed.invokes) return false;
   return sub === "" || (feed.placeholder !== undefined && sub === feed.placeholder);
+}
+
+/** The hook-skipping environment flag this line uses, or null when it names none or is one
+ *  plain grep searching for it. The test is the raw text, as it was before the grep
+ *  exception: what a line says outranks how a reader parses it, so a comment, a continuation
+ *  or a quoting trick cannot hide the assignment inside it. Everything that names a flag uses
+ *  it — an assignment, an `export`, an `echo` into `~/.config/husky/init.sh`, `rg --pre`, a
+ *  commit message, any pipe, `xargs` — and only the search below is a mention. */
+function environmentFlagSkip(command: string): string | null {
+  if (isPlainGrepSearch(command)) return null;
+  // Both spellings base judged: `HUSK"Y"=0` is the flag to the shell and not to the raw text.
+  for (const spelled of [command, unquoteShell(command)]) {
+    if (HOOK_FLAG.test(spelled)) return "an environment flag";
+  }
+  return null;
+}
+
+/** Whether the whole line is one plain `grep` whose flag text sits in a search pattern: only
+ *  characters no shell executes, read options only, and the flag in no other argument. A single
+ *  trailing line ending is the end of this command, not a second one.
+ *  Anything a shell or PowerShell could run or carry to another command makes the line a use,
+ *  so this is judged on the text, never on parsed segments. */
+function isPlainGrepSearch(command: string): boolean {
+  const line = command.replace(/(?:\r\n|\r|\n)$/, "");
+  if (SHELL_CHARACTERS.test(line)) return false;
+  const words = argumentWords(line).map((word) => word.value);
+  if (words[0] !== "grep") return false;
+  const grepArguments = words.slice(1);
+  const patterns = grepPatterns(grepArguments);
+  if (patterns === null) return false;
+  const otherWords = grepArguments.filter((_word, position) => !patterns.some((pattern) => pattern.position === position));
+  return patterns.some((pattern) => HOOK_FLAG.test(pattern.text)) && !HOOK_FLAG.test(otherWords.join(" "));
+}
+
+/** grep's search patterns and the argument each stands in: every `-e` / `--regexp` value, or
+ *  else the first operand. A pattern is that argument, not its text: the same text in another
+ *  word is an argument. Null when an option is anything but a read option, so the line is not a
+ *  plain search. */
+function grepPatterns(args: readonly string[]): Array<{ position: number; text: string }> | null {
+  const patterns: Array<{ position: number; text: string }> = [];
+  const operands: Array<{ position: number; text: string }> = [];
+  let isOptionsEnded = false;
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index]!;
+    if (isOptionsEnded || !arg.startsWith("-") || arg === "-") {
+      operands.push({ position: index, text: arg });
+      continue;
+    }
+    if (arg === "--") {
+      isOptionsEnded = true;
+      continue;
+    }
+    if (arg.startsWith("--")) {
+      const separator = arg.indexOf("=");
+      const name = separator === -1 ? arg : arg.slice(0, separator);
+      const attached = separator === -1 ? undefined : arg.slice(separator + 1);
+      if (name === "--regexp") {
+        const value = attached ?? args[++index];
+        patterns.push({ position: index, text: value ?? "" });
+        continue;
+      }
+      if (!GREP_COUNT_OPTIONS.has(name)) return null;
+      const count = attached ?? args[++index];
+      if (!/^\d+$/.test(count ?? "")) return null;
+      continue;
+    }
+    for (let at = 1; at < arg.length; at++) {
+      const letter = arg[at]!;
+      if (GREP_READ_LETTERS.has(letter)) continue;
+      const rest = arg.slice(at + 1);
+      if (letter === "e") {
+        if (rest === "") index++;
+        patterns.push({ position: index, text: rest === "" ? (args[index] ?? "") : rest });
+        break;
+      }
+      if (!GREP_COUNT_LETTERS.has(letter)) return null;
+      const count = rest === "" ? args[++index] : rest;
+      if (!/^\d+$/.test(count ?? "")) return null;
+      break;
+    }
+  }
+  if (patterns.length === 0 && operands.length > 0) patterns.push(operands[0]!);
+  return patterns;
 }
 
 /** The hook skip a hooked git command spells as the shell will read it, or null. A message
@@ -262,7 +363,11 @@ export function checkBash(rawCommand: string, repoRoot: string | null, depth = 0
   if (depth > 3) return skipDenial("a shell command nested too deep to read");
   const tokenSkip = gitHookSkip(rawCommand);
   if (tokenSkip) return skipDenial(tokenSkip);
+  const flagSkip = environmentFlagSkip(rawCommand);
+  if (flagSkip) return skipDenial(flagSkip);
   // `--no-ver''ify` and `\-\-no-verify` are `--no-verify` to the shell; judge both forms.
+  // An unreadable line keeps the raw `--no-verify` patterns; the environment flag was already
+  // judged above, on the raw text.
   const skips = tokenSkip === undefined ? [...SKIPS, ...RAW_SKIPS] : SKIPS;
   for (const command of [rawCommand, unquoteShell(rawCommand)]) {
     const denied = checkBashForm(command, repoRoot, skips);

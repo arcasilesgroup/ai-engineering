@@ -61,6 +61,34 @@ describe("self-protect — an interpreter may run a governed script", () => {
       expect(verdict(command)?.deny, command).toBe(true);
     }
   });
+
+  // Matching program text cannot prove that a one-line program only reads: it can rebind
+  // `open`, keep the handle, or recover the path from it. An interpreter that names a governed
+  // file is a writer; the read-only form is deferred to V2 (docs/what-this-misses.md).
+  test("a one-line program that names a governed file is a writer, even when it reads", () => {
+    const settings = join(machineBase(), ".claude", "settings.json");
+    for (const command of [
+      `python3 -c "open('${settings}')"`,
+      `python3 -c "import json; json.load(open('${settings}'))"`,
+      `python3 -c "print(open('${settings}', 'rb').read())"`,
+      `python3 -c "f=open('${settings}'); import os; os.remove(f.name)"`,
+      `python3 -c "import io; f=open('${settings}'); io.FileIO(f.name, 'w')"`,
+      `python3 -c "import io; io.FileIO(repr(open('${settings}')).split(chr(39))[1], 'w')"`,
+      `python3 -c "open=lambda p,o=open: o(p,'w'); open('${settings}').read()"`,
+    ]) {
+      expect(verdict(command)?.deny, command).toBe(true);
+    }
+  });
+
+  test("a writer's operand after a short option is judged: mkdir -p is not inline code", () => {
+    for (const command of [
+      "mkdir -p .git/hooks/pre-commit",
+      `mkdir -p ${join(machineBase(), ".claude", "settings.json")}`,
+      "mkdir -p .ai-engineering/config.toml",
+    ]) {
+      expect(verdict(command)?.deny, command).toBe(true);
+    }
+  });
 });
 
 describe("self-protect — a quoted glob names only its own text", () => {
