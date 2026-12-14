@@ -223,16 +223,32 @@ type ShellContext = { paths: ProtectedPaths; bases: string[]; isPowerShell: bool
 const CREATES_EVERY_OPERAND = new Set(["mkdir", "touch", "tee", "new-item", "ni"]);
 const CREATES_DESTINATION = new Set(["cp", "mv", "ln", "install", "rsync", "ditto", "copy-item", "cpi", "move-item", "mi"]);
 
-/** The paths a creating verb brings into being: each operand of `mkdir`, or the destination
- *  of `cp`, plus `destination/<source name>` when the destination is a folder already. */
-function createdPaths(verb: string, operands: string[], runDir: string | null): string[] {
-  if (CREATES_EVERY_OPERAND.has(verb)) return operands;
-  const destination = operands.at(-1);
-  if (!CREATES_DESTINATION.has(verb) || operands.length < 2 || destination === undefined) return [];
+/** Verbs whose destination can also be named with `-t DIR` / `--target-directory=DIR`,
+ *  where it is not the last operand. */
+const TAKES_TARGET_DIRECTORY = new Set(["cp", "mv", "ln", "install"]);
+const TARGET_DIRECTORY_FLAG = /^(?:-t|--target-directory)$/;
+const ATTACHED_TARGET_DIRECTORY = /^--target-directory=/;
+/** `install -d` makes a directory of every operand, like `mkdir`. */
+const INSTALLS_DIRECTORIES = /^-[a-zA-Z]*d/;
+
+/** The paths a creating verb brings into being: each operand of `mkdir` (or `install -d`),
+ *  or the destination of `cp`, named as the last operand or by `-t`/`--target-directory`,
+ *  plus `destination/<source name>` when the destination is a folder already. */
+function createdPaths(verb: string, args: string[], runDir: string | null): string[] {
+  const operands = args.filter((arg) => !arg.startsWith("-"));
+  if (CREATES_EVERY_OPERAND.has(verb) || (verb === "install" && args.some((arg) => INSTALLS_DIRECTORIES.test(arg)))) return operands;
+  if (!CREATES_DESTINATION.has(verb)) return [];
+  const readsDestinationFlag = TAKES_TARGET_DIRECTORY.has(verb);
+  const flagAt = readsDestinationFlag ? args.findIndex((arg) => TARGET_DIRECTORY_FLAG.test(arg)) : -1;
+  const attached = readsDestinationFlag ? args.find((arg) => ATTACHED_TARGET_DIRECTORY.test(arg)) : undefined;
+  const namedDirectory = flagAt >= 0 ? args[flagAt + 1] : attached?.slice(attached.indexOf("=") + 1);
+  const destination = namedDirectory ?? operands.at(-1);
+  if (destination === undefined || (namedDirectory === undefined && operands.length < 2)) return [];
+  const sources = namedDirectory === undefined ? operands.slice(0, -1) : operands.filter((operand) => operand !== namedDirectory);
   const expanded = expandTilde(destination);
   const destinationPath = isAbsolute(expanded) ? expanded : runDir === null ? null : resolve(runDir, expanded);
-  const intoFolder = destinationPath !== null && isDirectory(destinationPath);
-  return [destination, ...(intoFolder ? operands.slice(0, -1).map((source) => join(destination, basename(source))) : [])];
+  const intoFolder = namedDirectory !== undefined || (destinationPath !== null && isDirectory(destinationPath));
+  return [destination, ...(intoFolder ? sources.map((source) => join(destination, basename(source))) : [])];
 }
 
 /** The folder `cd` or `pushd` moves to, or undefined when it names none. */
@@ -656,8 +672,7 @@ function judgeShell(command: string, context: ShellContext, depth = 0): string |
         if (created !== null) return created;
       }
     }
-    const operands = args.filter((arg) => !arg.startsWith("-"));
-    for (const path of createdPaths(name, operands, runDir)) {
+    for (const path of createdPaths(name, args, runDir)) {
       const created = createsNestedRepository(path, runDir);
       if (created !== null) return created;
     }
@@ -1123,7 +1138,7 @@ function createdNestedRepository(root: string | null, path: string): string | nu
   if (root === null) return null;
   const governedRoot = canonicalPath(root);
   const below = relative(governedRoot, canonicalPath(path));
-  if (below === "" || below.startsWith("..") || isAbsolute(below)) return null;
+  if (below === "" || below === ".." || below.startsWith(".." + sep) || isAbsolute(below)) return null;
   const parts = below.split(sep);
   const gitAt = parts.findIndex((part, index) => index > 0 && part.toLowerCase() === ".git");
   if (gitAt < 0) return null;

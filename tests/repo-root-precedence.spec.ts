@@ -246,6 +246,11 @@ describe("a session cannot make a repository inside the governed one", () => {
     ["a redirection into a .git file", "echo 'gitdir: /elsewhere' > packages/app/.git", "host"],
     ["mv of a .git into a folder", "mv ../elsewhere/.git packages/app", "host"],
     ["git init in a folder whose name has a space", 'git init "packages/my app"', "host"],
+    ["mkdir of a .git below a folder whose name starts with dots", "mkdir -p ..evil/app/.git", "host"],
+    ["mv -t naming the destination folder", "mv -t packages/app ../elsewhere/.git", "host"],
+    ["mv --target-directory naming the destination folder", "mv --target-directory=packages/app ../elsewhere/.git", "host"],
+    ["cp --target-directory naming the destination folder", "cp --target-directory=packages/app ../elsewhere/.git", "host"],
+    ["install -d of a .git directory", "install -d packages/app/.git", "host"],
   ])("denies %s", (_label, command, from) => {
     const { host, app } = governedHost();
     const cwd = from === "app" ? app : from === "vendor" ? join(host, "vendor") : host;
@@ -269,6 +274,12 @@ describe("a session cannot make a repository inside the governed one", () => {
     expect(runSelfProtect(edit, host)).toBeUndefined();
   });
 
+  test("allows the supported way to declare a nested repository, and refuses the raw git command that does not declare one", () => {
+    const { host, app } = governedHost();
+    expect(shell("ai-eng init --yes", app, host)).toBeUndefined();
+    expect(shell("git init", app, host)?.deny).toBe(true);
+  });
+
   // Known limits, recorded in docs/what-this-misses.md (M-15): each makes a repository below
   // the root without naming a `.git` on the line. They fail today and pass once it closes.
   test.failing.each([
@@ -290,6 +301,7 @@ describe("a session cannot make a repository inside the governed one", () => {
     "git worktree add ../host-feature",
     "touch packages/app/.gitignore",
     "mkdir -p packages/app/.github/workflows",
+    "install -d packages/app/build",
   ])("allows `%s` inside the governed tree", (command) => {
     const { host } = governedHost();
     expect(shell(command, host, host)).toBeUndefined();
