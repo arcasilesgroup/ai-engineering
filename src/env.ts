@@ -11,10 +11,10 @@ import { isReDoSSafePattern } from "./shared-regex.ts";
  *  process environment, so honouring one would let a repository supply the canon
  *  the binary executes — the governor running the repo's own code, in a client's CI
  *  (audit LOGIC-003). */
-export function home(): string {
+export function home(knownRoot?: string | null): string {
   const override = process.env.AI_ENG_HOME;
   if (override) {
-    const root = repoRoot();
+    const root = knownRoot === undefined ? repoRoot() : knownRoot;
     const resolved = resolve(override);
     if (root === null || !(resolved === root || resolved.startsWith(root + sep))) return override;
   }
@@ -89,8 +89,8 @@ export function isGoverned(root: string | null = repoRoot()): boolean {
 /** The base every machine-side path hangs off — the canon mirrors, the carriers, the git
  *  template: AI_ENG_HOME when a test set it, otherwise the real physical home. A test
  *  install must never rewrite the REAL ~/.claude, ~/.omp, ~/.pi or ~/.config. */
-export function machineBase(): string {
-  return process.env.AI_ENG_HOME !== undefined ? home() : homedir();
+export function machineBase(knownRoot?: string | null): string {
+  return process.env.AI_ENG_HOME !== undefined ? home(knownRoot) : homedir();
 }
 
 /** Receipts live with the repo that governs the call. A repo that never declared
@@ -168,8 +168,8 @@ export function ciProvider(root?: string | null): CiProvider | { unknown: string
   return isCiProvider(declared) ? declared : { unknown: String(declared) };
 }
 
-export function guardLimits(): { window: number; repeats: number; failures: number } {
-  const g = loadConfig().guards ?? {};
+export function guardLimits(root?: string | null): { window: number; repeats: number; failures: number } {
+  const g = loadConfig(root).guards ?? {};
   return {
     window: intOr(g["loop_window"], 6),
     repeats: intOr(g["loop_repeats"], 3),

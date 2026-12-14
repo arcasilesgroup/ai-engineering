@@ -241,7 +241,7 @@ export function runChain(rawPayload: Record<string, unknown>, event: string, opt
   // filename is DERIVED, never the raw session id: a host-supplied string with a
   // slash or `..` in it would put this write outside the cache directory.
   const dedup = deduplicable(payload) && event === "PreToolUse";
-  const cacheFile = join(home(), "cache", "verdicts", `${createHash("sha256").update(payload.session_id ?? "proc").digest("hex").slice(0, 32)}.json`);
+  const cacheFile = join(home(root), "cache", "verdicts", `${createHash("sha256").update(payload.session_id ?? "proc").digest("hex").slice(0, 32)}.json`);
   if (dedup) {
     const verdict = cachedVerdict(cacheFile, fp);
     if (verdict !== null) {
@@ -412,7 +412,7 @@ function dispatchGuard(name: GuardName, payload: Payload, ctx: ChainContext): Gu
         case "checkpoint":
           return runCheckpointGuard(payload, ctx.repoRoot);
         default:
-          return runLoopGuard(payload);
+          return runLoopGuard(payload, ctx.repoRoot);
       }
     })();
     if (result?.deny === true) return { deny: true, reason: result.reason };

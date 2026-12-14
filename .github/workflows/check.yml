@@ -147,7 +147,7 @@ jobs:
 
   # The installed hook path's total CPU ceiling (35 ms p95, process start included), on
   # its own non-required job so runner startup variance never blocks PRs or releases while
-  # still printing and asserting the full breakdown (D-019).
+  # still printing and asserting the full breakdown (D-020).
   installed-speed:
     runs-on: ubuntu-latest
     timeout-minutes: 15

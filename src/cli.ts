@@ -3,6 +3,7 @@
 // verbs get a line in --help. Machine verbs are named on one line: agents and
 // hooks type them, people do not. Both lists come from shared-verbs.ts.
 
+import { readFileSync } from "node:fs";
 import { VERSION } from "./version.ts";
 import { showLogo } from "./branding.ts";
 import { noticeNow, refreshVersionCache, REFRESH_ENV } from "./notice.ts";
@@ -94,14 +95,21 @@ if (!isRefreshChild && verb === undefined) {
   process.exit(2);
 }
 
-/** The hook payload. Not `Bun.stdin.text()`: on Windows (Bun 1.4) that read, awaited after
- *  module evaluation, does not keep the process alive, so `chain` exited 0 before the
- *  payload arrived and every hook allowed (oven-sh/bun#41850). The stream iterator holds
- *  the event loop until EOF. */
+/** The hook payload. A synchronous fd-0 read avoids both the Bun 1.4 async `Bun.stdin.text()`
+ *  early-exit bug on Windows (oven-sh/bun#41850) and the ~8 ms CPU cost of initializing the
+ *  Node `process.stdin` stream/TTY subsystem on every hook call. Falls back to the stream
+ *  iterator when fd 0 is non-blocking (`EAGAIN`/`EWOULDBLOCK`) or cannot be read synchronously
+ *  on Windows. */
 async function readStdin(): Promise<string> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of process.stdin) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
-  return Buffer.concat(chunks).toString("utf8");
+  try {
+    return readFileSync(0, "utf8");
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== "EAGAIN" && code !== "EWOULDBLOCK" && process.platform !== "win32") throw error;
+    const chunks: Buffer[] = [];
+    for await (const chunk of process.stdin) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+    return Buffer.concat(chunks).toString("utf8");
+  }
 }
 
 async function main(): Promise<number> {
