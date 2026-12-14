@@ -535,6 +535,7 @@ function judgeShell(command: string, context: ShellContext, depth = 0): string |
       name: verb.name.toLowerCase(),
       args: plain.slice(verb.index + 1),
       argIsExpanded: resolved.isArgExpanded,
+      gitDir: variables.get("GIT_DIR") ?? null,
     };
   });
   // Track `for <var> in <items...>` headers so non-reader body commands referencing `$var`
@@ -568,7 +569,7 @@ function judgeShell(command: string, context: ShellContext, depth = 0): string |
     const scope = segment.scope;
     let here = dirByScope.get(scope);
     if (here === undefined) {
-      here = dirByScope.has(segment.parentScope) ? dirByScope.get(segment.parentScope) ?? null : context.cwd;
+      here = dirByScope.has(segment.parentScope) ? dirByScope.get(segment.parentScope) ?? null : dirByScope.get(0) ?? null;
       dirByScope.set(scope, here);
     }
     const target = cdTarget(args);
@@ -610,7 +611,7 @@ function judgeShell(command: string, context: ShellContext, depth = 0): string |
     return hit ?? (isLiteral ? null : globNamesProtected(word, bases, context.paths));
   };
   const isRelative = (word: string): boolean => !isAbsolute(expandTilde(word)) && !word.startsWith("-");
-  for (const [segmentIndex, { segment, plain, verbWord, writeTargets, inputs, verb, name, args, argIsExpanded }] of parsed.entries()) {
+  for (const [segmentIndex, { segment, plain, verbWord, writeTargets, inputs, verb, name, args, argIsExpanded, gitDir }] of parsed.entries()) {
     // Judged as written, before substitution: `IFS=,; c=rm,x; $c` is still a computed verb.
     const rawVerb = verbWord?.original ?? "";
     if (segment.isProcessSubstitution) return "process substitution runs a command whose text is not on the line";
@@ -728,9 +729,17 @@ function judgeShell(command: string, context: ShellContext, depth = 0): string |
     if (name === "git") {
       const gitRunDir = gitWorkingDirIndexes(args).reduce<string | null>((dir, index) => (dir === null || /[$`]/.test(args[index]!) ? null : resolve(dir, expandTilde(args[index]!))), runDir);
       const writesBareRepository = args.includes("--bare") || args.includes("--mirror");
-      for (const directory of createdRepositories(args)) {
+      const repositories = createdRepositories(args);
+      for (const directory of repositories) {
         const created = nestedRepositoryDenial(writesBareRepository ? directory : join(directory, ".git"), gitRunDir);
         if (created !== null) return created;
+      }
+      if (repositories.length > 0) {
+        const prefixGitDirs = plain.slice(0, verb.index).filter((word) => word.startsWith("GIT_DIR=")).map((word) => word.slice("GIT_DIR=".length));
+        for (const gitDirWord of [...prefixGitDirs, ...(gitDir === null ? [] : [gitDir])]) {
+          const created = nestedRepositoryDenial(gitDirWord, gitRunDir);
+          if (created !== null) return created;
+        }
       }
     }
     for (const path of createdPaths(name, args, runDir)) {

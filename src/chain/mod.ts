@@ -187,7 +187,8 @@ export function runChain(rawPayload: Record<string, unknown>, event: string, opt
   // One resolution, used by the gate AND by everything below it: the repo the call
   // belongs to. A gate decided on one root while the receipt resolves from another is how
   // a foreign repo gets written to anyway.
-  const root = repoRoot(hostCwd(rawPayload));
+  const callCwd = hostCwd(rawPayload) ?? process.cwd();
+  const root = repoRoot(callCwd);
   // THE gate, first — before the payload is read and before anything is written.
   // A repo that never declared itself in config.toml gets allow and nothing else:
   // no guards, no receipt, no receipts/ directory invented in a stranger's clone.
@@ -213,6 +214,7 @@ export function runChain(rawPayload: Record<string, unknown>, event: string, opt
   }
   adoptSession(payload.session_id);
   payload._event = event;
+  if (typeof payload["cwd"] !== "string" || payload["cwd"].length === 0) payload["cwd"] = callCwd;
   const tool = payload.tool_name;
   if (event === "PreToolUse" && (typeof tool !== "string" || tool.trim().length === 0)) {
     if (options.hasNoJudge === true) return allowUnjudged(options);
@@ -435,7 +437,7 @@ function dispatchGuard(name: GuardName, payload: Payload, ctx: ChainContext): Gu
       // A Task/Agent marker is judged only by the roots that hold the checkpoint it names:
       // an ancestor that never had that slug cannot answer for the nested root's plan.
       const owners = checkpointMarkerOwners(payload, ctx.roots);
-      if (owners !== null) roots = owners.length > 0 ? owners : ctx.roots.slice(0, 1);
+      if (owners !== null && owners.length > 0) roots = owners;
     }
     const denials: GuardDenial[] = [];
     let reviewOutcome: GuardResult;

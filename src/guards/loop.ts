@@ -157,7 +157,9 @@ function judgeLoop(payload: Payload, scoped: LimitScope[]): LoopDenial[] {
           }
         }
         state.recent = pruned.reverse();
-        delete state.denials[call];
+        for (const key of Object.keys(state.denials)) {
+          if (key === call || key.endsWith(`\u0000${call}`)) delete state.denials[key];
+        }
       }
       delete state.results[call];
       state.results[call] = digest;
@@ -197,26 +199,23 @@ function judgeCall(state: LoopState, call: string, payload: Payload, sig: string
     limits,
     seen: state.recent.slice(-limits.window).filter((entry) => entry === call).length,
   })).map((entry) => ({ ...entry, repeats: entry.seen >= entry.limits.repeats }));
-  const anyRepeats = crossed.some(({ repeats }) => repeats);
-  let denials = state.denials[call] ?? 0;
-  if (anyRepeats) {
-    // A repetition count per window, carried in the state so the third identical
-    // denial escalates (rule 12: the same judgement resolved the same way three
-    // times) instead of restating the verdict. Capped at the widest window in force.
-    denials += 1;
-    state.denials[call] = Math.min(denials, maxWindow);
-    const denialEntries = Object.entries(state.denials);
-    state.denials = Object.fromEntries(denialEntries.slice(-maxWindow));
-  }
+  let deniedAny = false;
   const verdicts: LoopDenial[] = [];
   for (const { root, limits, seen, repeats } of crossed) {
     if (repeats) {
-      const count = Math.min(denials, limits.window);
-      if (count >= 3) {
+      // A repetition count per window and per root, carried in the state so the third
+      // identical denial escalates (rule 12: the same judgement resolved the same way three
+      // times) instead of restating the verdict, and one root's waived early denials do not
+      // inflate another root's count.
+      const key = root === null ? call : `${root}\u0000${call}`;
+      const denials = Math.min((state.denials[key] ?? 0) + 1, limits.window);
+      state.denials[key] = denials;
+      deniedAny = true;
+      if (denials >= 3) {
         const who = printable(loopSignature(payload));
         verdicts.push({
           root,
-          reason: `${who} — this exact call has been denied ${count} times in the last ${limits.window}. The loop is bounded; retrying returns what it returned before. Hand it to a person: an override in .ai-engineering/overrides.toml is the only way through, with reason + until.`,
+          reason: `${who} — this exact call has been denied ${denials} times in the last ${limits.window}. The loop is bounded; retrying returns what it returned before. Hand it to a person: an override in .ai-engineering/overrides.toml is the only way through, with reason + until.`,
         });
       } else {
         verdicts.push({
@@ -232,6 +231,10 @@ function judgeCall(state: LoopState, call: string, payload: Payload, sig: string
         reason: `${printable(sig)} has failed ${failureCount} times in a row with the arguments tweaked each time. Stop and say what is failing; retrying past this point is guessing, and it is being paid for by the person waiting.`,
       });
     }
+  }
+  if (deniedAny) {
+    const denialEntries = Object.entries(state.denials);
+    state.denials = Object.fromEntries(denialEntries.slice(-maxWindow * scoped.length));
   }
   return verdicts;
 }
