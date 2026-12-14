@@ -5,7 +5,7 @@
 
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
@@ -50,6 +50,8 @@ function ignoreEntries(): string[] {
 
 /** A secret-shaped value written in pieces, so this source file is not itself a finding. */
 const PLANTED_LINE = `ADMIN_PASSWORD=${["my-prod", "pass-9876"].join("-")}\n`;
+const PLANTED_FILE = "planted-outside-ignore.env";
+const PLANTED_FINGERPRINT = `${PLANTED_FILE}:generic-api-key:1`;
 
 function plantedFixtureRepo(): string {
   const root = join(scratchDir("ai-eng-gitleaks-fixtures-"), "repo");
@@ -76,6 +78,26 @@ function git(cwd: string, args: string[]): void {
   if (result.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
 }
 
+/** A fixture repo whose HEAD carries the repository's allowlist files, plus `extraIgnoreLine` in .gitleaksignore. */
+function committedAllowlistRepo(extraIgnoreLine?: string): string {
+  const root = plantedFixtureRepo();
+  git(root, ["init", "-q", "-b", "main"]);
+  git(root, ["config", "user.email", "fixtures@example.com"]);
+  git(root, ["config", "user.name", "fixtures test"]);
+  git(root, ["config", "commit.gpgsign", "false"]);
+  copyFromRepo(root, ALLOWLIST_FILES);
+  if (extraIgnoreLine !== undefined) appendFileSync(join(root, ".gitleaksignore"), `${extraIgnoreLine}\n`);
+  git(root, ["add", ...ALLOWLIST_FILES]);
+  git(root, ["commit", "-q", "-m", "chore: the committed allowlist"]);
+  return root;
+}
+
+function stagePlantedKey(root: string): ReturnType<typeof preCommit> {
+  writeFileSync(join(root, PLANTED_FILE), PLANTED_LINE);
+  git(root, ["add", PLANTED_FILE]);
+  return preCommit(root);
+}
+
 // The check job has no gitleaks and skips these scans; check.yml's security job,
 // which installs gitleaks, runs this file.
 const gitleaksBin = Bun.which("gitleaks");
@@ -97,26 +119,30 @@ describe.skipIf(gitleaksBin === null)("gitleaks fixture fingerprints, through th
 
     expect(scanDir(gitleaksBin, root, configArgs)).toEqual({ status: 0, fingerprints: [] });
 
-    writeFileSync(join(root, "planted-outside-ignore.env"), PLANTED_LINE);
-    expect(scanDir(gitleaksBin, root, configArgs)).toEqual({ status: 1, fingerprints: ["planted-outside-ignore.env:generic-api-key:1"] });
+    writeFileSync(join(root, PLANTED_FILE), PLANTED_LINE);
+    expect(scanDir(gitleaksBin, root, configArgs)).toEqual({ status: 1, fingerprints: [PLANTED_FINGERPRINT] });
   });
 
   test("the pre-commit floor passes the listed fixtures and blocks a planted key", () => {
-    const root = plantedFixtureRepo();
-    git(root, ["init", "-q", "-b", "main"]);
-    git(root, ["config", "user.email", "fixtures@example.com"]);
-    git(root, ["config", "user.name", "fixtures test"]);
-    git(root, ["config", "commit.gpgsign", "false"]);
-    copyFromRepo(root, ALLOWLIST_FILES);
-    git(root, ["add", ...ALLOWLIST_FILES]);
-    git(root, ["commit", "-q", "-m", "chore: the committed allowlist"]);
+    const root = committedAllowlistRepo();
 
     git(root, ["add", ...FIXTURE_FILES]);
     expect(preCommit(root)).toEqual({ ok: true, lines: [] });
 
-    writeFileSync(join(root, "planted-outside-ignore.env"), PLANTED_LINE);
-    git(root, ["add", "planted-outside-ignore.env"]);
-    const planted = preCommit(root);
+    const planted = stagePlantedKey(root);
+    expect(planted.ok).toBe(false);
+    expect(planted.lines[0]).toBe("gitleaks: secret in the staged files → BLOCKED.");
+  });
+
+  test("the pre-commit floor honours a fingerprint committed in HEAD's .gitleaksignore", () => {
+    const root = committedAllowlistRepo(PLANTED_FINGERPRINT);
+    expect(stagePlantedKey(root)).toEqual({ ok: true, lines: [] });
+  });
+
+  test("the pre-commit floor ignores a fingerprint that is only in the unreviewed working-tree .gitleaksignore", () => {
+    const root = committedAllowlistRepo();
+    appendFileSync(join(root, ".gitleaksignore"), `${PLANTED_FINGERPRINT}\n`);
+    const planted = stagePlantedKey(root);
     expect(planted.ok).toBe(false);
     expect(planted.lines[0]).toBe("gitleaks: secret in the staged files → BLOCKED.");
   });
