@@ -23,11 +23,13 @@ jobs:
       # hosted runner, and the registry pins the version's integrity itself.
       - run: npm install -g bun@1.4.4
       # A workflow GitHub cannot parse never starts: startup_failure, no logs, no jobs.
-      # The schema is linted here, template included.
+      # The schema is linted here, template included. shellcheck is installed first
+      # because actionlint runs it over every `run:` block only when it is on PATH,
+      # and the rule this step exists to catch (SC2337) is newer than the image's.
       - name: Workflow schema
         run: |
           set -euo pipefail
-          sh scripts/toolchain.sh actionlint
+          sh scripts/toolchain.sh actionlint shellcheck
           cp templates/ci.yml.tpl "$RUNNER_TEMP/ci-tpl.yml"
           actionlint .github/workflows/{check,e2e,mutation,platforms,platforms-deep,release,version,ai-eng-check,first-install}.yml "$RUNNER_TEMP/ci-tpl.yml"
       - run: bun install --frozen-lockfile
@@ -240,7 +242,9 @@ jobs:
           echo "snyk code test exited ${code}"
           # A plan out of tests, or a Snyk Code that is not provisioned for this org, is
           # not a vulnerability: name what was skipped and let semgrep keep its verdict.
-          if printf '%s' "$out" | grep -qiE 'test limit|increase your tests|rate.?limit|429|too many requests|authentication (error|failed)|not authori|quota|not enabled|not provisioned|unsupported'; then
+          # grep -q in a pipe races under the runner's pipefail (shellcheck SC2337).
+          # The here-string feeds the same text without a pipe.
+          if grep -qiE 'test limit|increase your tests|rate.?limit|429|too many requests|authentication (error|failed)|not authori|quota|not enabled|not provisioned|unsupported' <<< "$out"; then
             echo "::warning title=Snyk Code non-blocking::snyk code test unavailable — non-blocking; semgrep covers SAST."
             exit 0
           fi
