@@ -2,6 +2,9 @@
 // pipefail that races (shellcheck SC2337), and the line number moves whenever
 // the workflow does. actionlint is the locator: it names the rule, and the
 // step is found by the command `snyk code test`, never by a line.
+// SC2337 needs actionlint on PATH and a shellcheck new enough to know the rule.
+// Runners without both cannot see it, so the check skips there instead of
+// passing on an empty lint.
 
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
@@ -59,7 +62,16 @@ function lint(workflow: string): { status: number | null; report: string } {
   }
 }
 
-test("actionlint is clean on the Snyk Code step, and SC2337 does not return", () => {
+const PIPED_GREP = [
+  "out=$(true)",
+  "if printf '%s' \"$out\" | grep -qiE 'test limit'; then",
+  "  exit 0",
+  "fi",
+].join("\n");
+
+const canSeeSC2337 = lint(workflowWith(PIPED_GREP)).report.includes("SC2337");
+
+test.skipIf(!canSeeSC2337)("actionlint is clean on the Snyk Code step, and SC2337 does not return", () => {
   const script = snykCodeScript();
   expect(script, "the step is found by `snyk code test`, not by line").toContain("snyk code test");
 
@@ -71,11 +83,4 @@ test("actionlint is clean on the Snyk Code step, and SC2337 does not return", ()
   const report = `${workflow.stdout ?? ""}${workflow.stderr ?? ""}`;
   expect(workflow.status, report).toBe(0);
   expect(report).not.toContain("SC2337");
-});
-
-test("piping printf into grep -q is still SC2337, so a clean run is not an empty check", () => {
-  const piped = ["out=$(true)", "if printf '%s' \"$out\" | grep -qiE 'test limit'; then", "  exit 0", "fi"].join("\n");
-  const step = lint(workflowWith(piped));
-  expect(step.status).not.toBe(0);
-  expect(step.report).toContain("SC2337");
 });
