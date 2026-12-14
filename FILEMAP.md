@@ -105,6 +105,7 @@ scripts/                         Maintenance and release tooling, none of it on 
   release-sbom.ts                Runtime-only CycloneDX SBOM for a packed tarball, named by its sha256
   surface-docs.ts                `bun scripts/surface-docs.ts`: writes docs/configuration.md's standing table and the README's host lines from src/surfaces/surfaces.json
   sync-ci-template-pins.ts       `bun run version-packages` step: rewrite AI_ENG_VERSION in both CI templates from package.json
+  test-shard.ts                  One time-balanced shard of the test suite, for the four Windows pull-request runners
   tokens.ts                      `bun run tokens`: skill-frontmatter and AGENTS-template byte counts
   toolchain.sh                   The CI toolchain, installed only by download with bytes checked against the publisher
 ```
