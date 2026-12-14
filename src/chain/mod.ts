@@ -631,7 +631,7 @@ export function sessionEnd(raw: string): void {
   const session = typeof body["session_id"] === "string" ? body["session_id"] : "";
   const root = repoRoot(hostCwd(body));
   if (root === null || session === "" || !isGoverned(root)) return;
-  releaseLease(root, session);
+  for (const governedRoot of governedRoots(root)) releaseLease(governedRoot, session);
 }
 
 export function chainMain(event: string, raw: string, options: ChainOptions = {}): void {
