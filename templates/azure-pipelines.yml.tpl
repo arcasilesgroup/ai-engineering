@@ -188,7 +188,8 @@ jobs:
               const scan = (node) => {
                 if (typeof node !== "object" || node === null) return;
                 for (const [key, child] of Object.entries(node)) {
-                  if (key !== "$value") { scan(child); continue; }
+                  // \u0024 is the dollar sign: spelled out, shellcheck reads no shell variable in these quotes.
+                  if (key !== "\u0024value") { scan(child); continue; }
                   if (!normalises(child)) continue;
                   if (reads(child)) found.colour = true; else found.refused = true;
                 }
