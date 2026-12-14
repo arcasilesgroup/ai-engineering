@@ -430,7 +430,7 @@ The `a11y` job needed a `web-floor.config.*` before `ai-eng init` would write it
 ### Consequences
 
 - A web project receives the job on its next `ai-eng update`, and a project that renders nothing keeps its gate byte for byte.
-- `ai-eng doctor` and `ai-eng init` read the same detection function, so they agree on whether a tree gets the job. Whether the job has a page to measure doctor reports as confirmed or not, from the tree alone: it reads a tracked built page, a root `index.html`, a floor script, a `start` script and a `web-floor.config.json` base exactly, and warns that it cannot confirm one a module config might set or one only a build it does not run would leave.
+- `ai-eng doctor` and `ai-eng init` read one function that answers both questions — the evidence a tree gives, and whether its job has a page to open — so the two cannot disagree about a tree. A page is a tracked built page, a root `index.html`, a floor script, a `start` script, a `web-floor.config.json` base the runner can reach, or a site generator whose own `build` script writes into a folder the job searches. Doctor warns that it cannot confirm one a module config might set, and names a server framework with no `start` script for the job to serve.
 - A stack detection misses is measured by nobody; the fix belongs in the detector, not in a repository's config.
 
 ### Alternatives considered

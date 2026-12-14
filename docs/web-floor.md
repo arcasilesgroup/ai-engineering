@@ -3,8 +3,9 @@
 The web floor is the deterministic measurement engine behind the `ai-audit-design` skill: a
 rendered page in a real browser, measured against the standards that already exist, with
 numbers a person can argue with. Its source lives in this repository at `packages/web-floor`,
-and it is published to npm as `@arcasiles/web-quality`, whose two binaries are `web-quality`
-and `web-floor`.
+a private package named `@arcasiles/web-floor` that this repository never publishes. The engine
+the generated `a11y` job runs is published to npm from its own repository as
+`@arcasiles/web-quality@1.0.0`, whose two binaries are `web-quality` and `web-floor`.
 
 The package's own page is the reference: [packages/web-floor/README.md](../packages/web-floor/README.md).
 
@@ -61,8 +62,10 @@ One step, three outcomes, and the project's own script always wins:
 2. **The published engine**, when it declares none. The job installs the dependencies with the
    package manager the lockfile names — `bun install --frozen-lockfile` for `bun.lock` or
    `bun.lockb`, `npm ci` for `package-lock.json`, `pnpm install --frozen-lockfile` for
-   `pnpm-lock.yaml` and `yarn install` for `yarn.lock`, the last two through `corepack` and both
-   of which freeze the lockfile in CI — and runs `bun run build` when the project declares one.
+   `pnpm-lock.yaml`, and `corepack yarn install` for `yarn.lock`, with `--frozen-lockfile` when
+   the lockfile names Yarn Classic and `--immutable` for Berry, so each gets the flag its
+   format accepts (the last two go through `corepack`) — and runs `bun run build` when the
+   project declares one.
    Then `bunx --bun @arcasiles/web-quality@1.0.0` measures, in this order:
    - the routes of a `web-floor.config.*` whose `base` is a server the runner can reach — the
      config's routes win where it names one;
@@ -100,17 +103,18 @@ a raw hex is not a finding.
 
 Chrome is preinstalled on `ubuntu-latest`, and the floor downloads no browser of its own.
 
-`ai-eng doctor` reports the same fact it was decided from: the evidence that this tree renders
-a page, and what the `a11y` job will run for it — the project's script, the published engine,
-or the override the project declared. Two cases are warnings. A floor config in a tree that
-renders nothing, because detection is what selects the job and no job would run that file. And
-a frame the job was selected by that doctor cannot confirm it can open — a stack with no floor
-script, no `start` script, no built page git tracks in an output folder the job measures and no
-`index.html` entry page — because only the job's own run proves what its build leaves, and
-doctor names that gap first. Doctor never runs project code, so a
-`web-floor.config.ts`, `.js` or `.mjs` that might set the base is a warning too — "cannot
-confirm the job has a page to measure: a module config it does not run may set a base" — while
-a `web-floor.config.json` keeps the exact check.
+`ai-eng doctor` reads the same facts the gate was decided from, once, and answers two
+questions: what evidence a person can check, and whether the `a11y` job for this tree has a page
+it can open. A page it can open is any one of these: a declared `a11y`, `web:floor` or
+`web-floor` script; a `start` script the job serves; a built page git tracks in `dist`, `build`,
+`out` or `_site`; a root `index.html`; a base URL in `web-floor.config.json` the runner can
+reach; or a site generator whose own `build` script writes the pages into one of those folders.
+Two cases are warnings. A floor config in a tree that renders nothing, because detection is what
+selects the job and no job would run that file. And a detected tree whose page doctor cannot
+confirm: a server framework the job serves through a `start` script that is not there.
+Doctor never runs project code, so a `web-floor.config.ts`, `.js` or `.mjs` that might set the
+base is a warning too — "cannot confirm the job has a page to measure: a module config it does
+not run may set a base" — while a `web-floor.config.json` keeps the exact check.
 
 The `touch-target` pass applies WCAG 2.5.8's two exemptions and no others — a target inline in
 a sentence, and an undersized target whose 24px circle reaches no other target. A native form

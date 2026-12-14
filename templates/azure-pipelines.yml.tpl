@@ -143,7 +143,9 @@ jobs:
           if [ -f bun.lock ] || [ -f bun.lockb ]; then bun install --frozen-lockfile
           elif [ -f package-lock.json ]; then npm ci
           elif [ -f pnpm-lock.yaml ]; then corepack pnpm install --frozen-lockfile
-          elif [ -f yarn.lock ]; then corepack yarn install
+          elif [ -f yarn.lock ]; then
+            if [ "$(head -n 1 yarn.lock)" = "# yarn lockfile v1" ]; then corepack yarn install --frozen-lockfile
+            else corepack yarn install --immutable; fi
           elif [ -f package.json ]; then echo "package.json without a lockfile — the job builds and starts the app without installing"
           else echo "no package.json — the project brings its own runtime"; fi
         displayName: Dependencies (only when the project is a JavaScript one)

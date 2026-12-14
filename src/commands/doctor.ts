@@ -19,7 +19,7 @@ import {
 import { EXIT_STATUS_DEFAULT, isOurs, parseLock } from "../install.ts";
 import { SURFACES, machineCarrier, repoCarrier, carrierDefinition, carrierFiles, carrierPath, hookLauncher, isOnPath, surfaceEnforcement, surfaceStanding, type Surface } from "../surfaces/adapters.ts";
 import { machineStateUnavailable, readMachineState } from "../surfaces/machine-state.ts";
-import { builtPage, declaredScripts, declaredStorageState, entryPage, hasWebFloorConfig, jsonDeclaresReachableBase, refuseText, WEB_FLOOR_SCRIPTS, webUiEvidence } from "./init-shared.ts";
+import { declaredStorageState, hasWebFloorConfig, refuseText, webFloorStanding } from "./init-shared.ts";
 import { FLOOR_HOOKS } from "../floor/hooks.ts";
 import { VERSION, compareVersions } from "../version.ts";
 import { runChain } from "../chain/mod.ts";
@@ -447,7 +447,7 @@ function checkWebFloor(root: string | null): CheckResult {
   //     by itself (routes, widths, storage state), and the session cookies it points at must
   //     never be committed.
   if (!root) return { name: "web floor", status: "ok", detail: "no repo" };
-  const evidence = webUiEvidence(root);
+  const { evidence, floorScript, canOpen } = webFloorStanding(root);
   const hasConfig = hasWebFloorConfig(root);
   const storageState = hasConfig ? declaredStorageState(root) : null;
   if (storageState !== null && trackedByGit(root, storageState)) {
@@ -465,30 +465,22 @@ function checkWebFloor(root: string | null): CheckResult {
       detail: "web-floor.config.* declares a floor, but nothing here gives the job a page to open — it switches on by detection, so no job runs it. Add the site framework, the index.html, the built page, the a11y or start script, or the reachable base this project really has",
     };
   }
-  const scripts = declaredScripts(root);
-  const declared = scripts.find((name) => WEB_FLOOR_SCRIPTS.includes(name));
-  const canMeasure =
-    declared !== undefined ||
-    jsonDeclaresReachableBase(root) ||
-    scripts.includes("start") ||
-    builtPage(root) !== null ||
-    entryPage(root) !== null;
   const hasModuleConfig = hasConfig && !existsSync(join(root, "web-floor.config.json"));
-  if (!canMeasure && hasModuleConfig) {
+  if (!canOpen && hasModuleConfig) {
     return {
       name: "web floor",
       status: "warn",
       detail: `a page by detection (${evidence}), but doctor cannot confirm the job has a page to measure: a module config it does not run may set a base, and it sees no a11y, web:floor or web-floor script, no start script to serve the app, no built page git tracks in an output folder the job measures and no index.html entry page`,
     };
   }
-  if (!canMeasure) {
+  if (!canOpen) {
     return {
       name: "web floor",
       status: "warn",
       detail: `a page by detection (${evidence}), but doctor cannot confirm the job has a page to measure: no a11y, web:floor or web-floor script, no start script to serve the app, no built page git tracks in an output folder the job measures, no index.html entry page and no reachable base URL in web-floor.config.json. Declare the script that measures the pages, or the start script that serves them`,
     };
   }
-  const runs = declared === undefined ? "the published engine" : declared;
+  const runs = floorScript ?? "the published engine";
   const override = hasConfig ? ", with web-floor.config.* as the override" : "";
   return {
     name: "web floor",

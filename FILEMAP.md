@@ -197,7 +197,7 @@ skills/                        Installed skill canon
   ai-stress-test/              Adversarial stress-test planning
   <skill-name>/                Every other shipped skill and its resources
 packages/                      Code that ships on its own terms, next to the governor
-  web-floor/                   `@arcasiles/web-floor`: the engine behind ai-audit-design; private, never published
+  web-floor/                   `@arcasiles/web-floor`: the engine behind ai-audit-design; private, never published here (the gate runs the published `@arcasiles/web-quality`)
 templates/                     Scaffolds init and update write into a governed repo
   *.tpl                        Page, settings, hook and config shells, installed or embedded
   FILEMAP.md.tpl               The file map a governed project starts from

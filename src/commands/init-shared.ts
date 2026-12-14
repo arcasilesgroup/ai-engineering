@@ -193,29 +193,54 @@ export function jsonDeclaresReachableBase(root: string): boolean {
   }
 }
 
-/** `project.has-web-ui`: the file that proves this tree renders a page, or null when it renders
- *  none. It is a fact read from the tree, never a declaration, so the rules that need a page
- *  (the a11y CI job, doctor) switch on by detection and nobody writes a file to get them. Only
- *  a fact the job can open counts: a stack it measures, the page it measures, the script that
- *  measures it, the `start` script that serves it, or a base the runner can reach.
- *
- *  The evidence it returns is the sentence doctor prints, which is why it is a path or a
- *  package name rather than a boolean: a detection a person cannot check is a guess. */
-export function webUiEvidence(root: string = repoTemplateRoot()): string | null {
+/** What the generated job finds in this tree, read once: the evidence that a person can check,
+ *  the script the job runs, and whether it has a page to open at all. `project.has-web-ui`
+ *  selects the job by this evidence, and doctor reports whether the job it selected can open a
+ *  page — one reading, so the two cannot disagree about a tree. */
+type WebFloorStanding = {
+  /** The fact that proves this tree has a page, or null when it proves none. */
+  readonly evidence: string | null;
+  /** The script the project declares for the job, or null when it runs the published engine. */
+  readonly floorScript: string | null;
+  /** Whether the job a detected tree gets has a page it can open. */
+  readonly canOpen: boolean;
+};
+
+/** A site generator whose own `build` script writes the pages into a folder the job searches. */
+function generatorBuildsPages(framework: string | undefined, scripts: readonly string[]): boolean {
+  return framework !== undefined && STATIC_SITE_GENERATORS.has(framework) && scripts.includes("build");
+}
+
+export function webFloorStanding(root: string = repoTemplateRoot()): WebFloorStanding {
   const framework = siteFrameworksOf(root)[0];
-  if (framework !== undefined) return `${framework} in package.json`;
-  const page = entryPage(root) ?? builtPage(root);
-  if (page !== null) return page;
   const scripts = declaredScripts(root);
-  const declared = scripts.find((name) => WEB_FLOOR_SCRIPTS.includes(name));
-  if (declared !== undefined) return `${declared} in package.json`;
-  if (scripts.includes("start")) return "start in package.json";
-  return jsonDeclaresReachableBase(root) ? "a reachable base in web-floor.config.json" : null;
+  const floorScript = scripts.find((name) => WEB_FLOOR_SCRIPTS.includes(name)) ?? null;
+  const page = entryPage(root) ?? builtPage(root);
+  const reachableBase = jsonDeclaresReachableBase(root);
+  const evidence =
+    framework !== undefined
+      ? `${framework} in package.json`
+      : page !== null
+        ? page
+        : floorScript !== null
+          ? `${floorScript} in package.json`
+          : scripts.includes("start")
+            ? "start in package.json"
+            : reachableBase
+              ? "a reachable base in web-floor.config.json"
+              : null;
+  const canOpen =
+    floorScript !== null ||
+    reachableBase ||
+    scripts.includes("start") ||
+    page !== null ||
+    generatorBuildsPages(framework, scripts);
+  return { evidence, floorScript, canOpen };
 }
 
 /** The same fact as a yes or no, for the callers that only branch on it. */
 export function hasWebUi(root: string = repoTemplateRoot()): boolean {
-  return webUiEvidence(root) !== null;
+  return webFloorStanding(root).evidence !== null;
 }
 
 /** The names the engine loads (packages/web-floor/src/config.ts), and nothing else: an

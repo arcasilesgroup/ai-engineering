@@ -1010,12 +1010,15 @@ describe("doctor · the web floor", () => {
     );
   });
 
-  test("a build script alone is not a page doctor can confirm, even for a static generator", async () => {
+  test("a site generator whose own build writes the pages is a page doctor can confirm", async () => {
     const { root } = sandbox();
     writeFileSync(join(root, "package.json"), JSON.stringify({ devDependencies: { astro: "5.0.0" }, scripts: { build: "astro build" } }));
     const run = await doctor();
-    expect(row(run, "web floor")).toContain("▲");
-    expect(detail(run, "web floor")).toBe(
+    expect(row(run, "web floor")).toContain("\u2713");
+    expect(detail(run, "web floor")).toBe("a page by detection (astro in package.json) — the a11y CI job runs the published engine");
+
+    writeFileSync(join(root, "package.json"), JSON.stringify({ devDependencies: { astro: "5.0.0" }, scripts: { preview: "astro preview" } }));
+    expect(detail(await doctor(), "web floor")).toBe(
       "a page by detection (astro in package.json), but doctor cannot confirm the job has a page to measure: no a11y, web:floor or web-floor script, no start script to serve the app, no built page git tracks in an output folder the job measures, no index.html entry page and no reachable base URL in web-floor.config.json. Declare the script that measures the pages, or the start script that serves them",
     );
   });

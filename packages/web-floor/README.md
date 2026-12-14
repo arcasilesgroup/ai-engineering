@@ -68,8 +68,9 @@ credentials this engine writes — so keep it out of git and never commit it.
   `channel: "chrome"` and downloads no browser, so it works on an air-gapped machine and on a
   CI image that already ships one.
 - `playwright-core` and `axe-core` as peer dependencies. In this repository both are root dev
-  dependencies, and the engine is published to npm as `@arcasiles/web-quality`, whose binaries
-  are `web-quality` and `web-floor`.
+  dependencies. This package is private and never published here: the engine the generated
+  `a11y` job runs is `@arcasiles/web-quality@1.0.0`, published to npm from its own repository,
+  whose binaries are `web-quality` and `web-floor`.
 
 ## Tests
 
