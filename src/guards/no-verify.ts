@@ -26,8 +26,11 @@ const GREP_READ_LETTERS = new Set(["n", "i", "E", "F", "w", "l", "c", "r", "R", 
  *  substitution, a parenthesis, a brace — is a shell's, so the line is not one plain grep. */
 const PLAIN_GREP_CHARACTERS = /^[A-Za-z0-9 _./'"=:@,%+~*?[\]^-]+$/;
 
-/** The grep options whose value is a line count: `-A 3`, `-C2`. */
-const GREP_CONTEXT_LETTERS = new Set(["A", "B", "C"]);
+/** The grep options whose value is a line count: `-A 3`, `-m 2`. */
+const GREP_COUNT_LETTERS = new Set(["A", "B", "C", "m"]);
+
+/** The long spellings of those count options: `--after-context 3`, `--max-count=2`. */
+const GREP_COUNT_OPTIONS = new Set(["--max-count", "--after-context", "--before-context", "--context"]);
 
 const GIT_CONFIG_ENV_ASSIGN = /^(?:\$env:)?GIT_CONFIG(?:_(?:COUNT|KEY_\d+|VALUE_\d+|PARAMETERS|GLOBAL|SYSTEM))?=/i;
 const GIT_CONFIG_ENV_NAME = /^GIT_CONFIG(?:_(?:COUNT|KEY_\d+|VALUE_\d+|PARAMETERS|GLOBAL|SYSTEM))?$/;
@@ -131,9 +134,10 @@ function isPlainGrepSearch(command: string): boolean {
   return patterns.some((pattern) => HOOK_FLAG.test(pattern.text)) && !HOOK_FLAG.test(otherWords.join(" "));
 }
 
-/** grep's search patterns and the argument each stands in: every `-e` value, or else the first
- *  operand. A pattern is that argument, not its text: the same text in another word is an
- *  argument. Null when an option is anything but a read option, so the line is not a plain search. */
+/** grep's search patterns and the argument each stands in: every `-e` / `--regexp` value, or
+ *  else the first operand. A pattern is that argument, not its text: the same text in another
+ *  word is an argument. Null when an option is anything but a read option, so the line is not a
+ *  plain search. */
 function grepPatterns(args: readonly string[]): Array<{ position: number; text: string }> | null {
   const patterns: Array<{ position: number; text: string }> = [];
   const operands: Array<{ position: number; text: string }> = [];
@@ -148,6 +152,20 @@ function grepPatterns(args: readonly string[]): Array<{ position: number; text: 
       isOptionsEnded = true;
       continue;
     }
+    if (arg.startsWith("--")) {
+      const separator = arg.indexOf("=");
+      const name = separator === -1 ? arg : arg.slice(0, separator);
+      const attached = separator === -1 ? undefined : arg.slice(separator + 1);
+      if (name === "--regexp") {
+        const value = attached ?? args[++index];
+        patterns.push({ position: index, text: value ?? "" });
+        continue;
+      }
+      if (!GREP_COUNT_OPTIONS.has(name)) return null;
+      const count = attached ?? args[++index];
+      if (!/^\d+$/.test(count ?? "")) return null;
+      continue;
+    }
     for (let at = 1; at < arg.length; at++) {
       const letter = arg[at]!;
       if (GREP_READ_LETTERS.has(letter)) continue;
@@ -157,7 +175,7 @@ function grepPatterns(args: readonly string[]): Array<{ position: number; text: 
         patterns.push({ position: index, text: rest === "" ? (args[index] ?? "") : rest });
         break;
       }
-      if (!GREP_CONTEXT_LETTERS.has(letter)) return null;
+      if (!GREP_COUNT_LETTERS.has(letter)) return null;
       const count = rest === "" ? args[++index] : rest;
       if (!/^\d+$/.test(count ?? "")) return null;
       break;

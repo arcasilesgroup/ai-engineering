@@ -441,6 +441,11 @@ describe("an environment flag named by a plain grep is a search", () => {
     ["a quoted phrase that names the flag second", "grep -n 'set SKIP_HOOKS' README.md"],
     ["a quoted command line that ends in the flag", "grep -rn 'git commit HUSKY=0' docs"],
     ["a grep whose pattern is attached to -e", "grep -eHUSKY=0 AGENTS.md"],
+    ["a grep whose pattern follows --regexp", "grep --regexp 'HUSKY=0' AGENTS.md"],
+    ["a grep whose pattern is attached to --regexp", "grep --regexp=HUSKY=0 f"],
+    ["a grep that stops after a count, long spelling", "grep --max-count=2 HUSKY=0 f"],
+    ["a grep that stops after a count, short spelling", "grep -m 2 HUSKY=0 f"],
+    ["a grep that prints context lines, long spelling", "grep --after-context 3 HUSKY=0 f"],
   ])("allows it: %s", (_name, command) => {
     expect(checkBash(command, null)).toBeUndefined();
   });
@@ -454,10 +459,12 @@ describe("an environment flag named by a plain grep is a search", () => {
     ["git log writing a file", "git log -1 --format='export HUSKY=0' --output=init.sh"],
     ["a commit message naming it", "git commit -m 'docs: never set HUSKY=0'"],
     ["grep with the flag outside its pattern", "grep -e x HUSKY=0"],
-    ["grep reading its patterns from a file", "grep -f patterns.txt HUSKY=0"],
-    ["grep with an option outside the read flags", "grep -rn --include='*.md' HUSKY=0 ."],
+    ["grep reading its patterns from a file", "grep --file=patterns HUSKY=0 f"],
+    ["grep reading its patterns from a file by short flag", "grep -f patterns.txt HUSKY=0"],
+    ["grep with an option outside the read flags", "grep --include='*.md' HUSKY=0 ."],
     ["grep inverting the match", "grep -v HUSKY=0 f"],
     ["grep forcing a color", "grep -rn --color=never HUSKY=0 ."],
+    ["grep labelling its output", "grep --label=x -H HUSKY=0 f"],
     ["grep writing its matches to a file", "grep -h HUSKY=0 AGENTS.md > .env"],
     ["grep piped into a shell", "grep -h HUSKY=0 AGENTS.md | sh"],
     ["grep piped into a writer", "grep -h HUSKY=0 AGENTS.md | tee .env"],
