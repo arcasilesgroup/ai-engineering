@@ -258,17 +258,51 @@ function createsEveryOperand(verb: string, args: string[]): boolean {
   return verb === "install" && args.some((arg) => arg === "--directory" || /^-[a-zA-Z]*d/.test(arg));
 }
 
+/** Value-taking options of the copy-like verbs: their next word is an option value, never a
+ *  positional operand. */
+const CREATED_PATH_VALUE_OPTIONS: Record<string, RegExp> = {
+  cp: /^(?:-[A-Za-z]*[tS]|--(?:target-directory|suffix|sparse|reflink))$/,
+  mv: /^(?:-[A-Za-z]*[tS]|--(?:target-directory|suffix))$/,
+  ln: /^(?:-[A-Za-z]*[tS]|--(?:target-directory|suffix))$/,
+  install: /^(?:-[A-Za-z]*[tSmog]|--(?:target-directory|suffix|mode|owner|group))$/,
+  mkdir: /^(?:-[A-Za-z]*m|--(?:mode|context))$/,
+  touch: /^(?:-[A-Za-z]*[trd]|--(?:date|reference|time))$/,
+  rsync: /^(?:-[A-Za-z]*[eT]|--(?:rsh|exclude|include|exclude-from|include-from|files-from|filter|compare-dest|copy-dest|link-dest|temp-dir|partial-dir|backup-dir|suffix|log-file|log-file-format|password-file|port|timeout|contimeout|sockopts|chmod|usermap|groupmap|out-format|bwlimit|max-size|min-size|block-size|remote-option))$/,
+  "copy-item": /^-(?:destination|filter|include|exclude|credential)$/i,
+  cpi: /^-(?:destination|filter|include|exclude|credential)$/i,
+  "move-item": /^-(?:destination|filter|include|exclude|credential)$/i,
+  mi: /^-(?:destination|filter|include|exclude|credential)$/i,
+};
+
+function positionalOperands(verb: string, args: string[]): string[] {
+  const valueOption = CREATED_PATH_VALUE_OPTIONS[verb];
+  const operands: string[] = [];
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index]!;
+    if (arg === "--") {
+      operands.push(...args.slice(index + 1));
+      break;
+    }
+    if (arg.startsWith("-")) {
+      if (valueOption?.test(arg) === true) index++;
+      continue;
+    }
+    operands.push(arg);
+  }
+  return operands;
+}
+
 /** The paths a creating verb brings into being: each operand of `mkdir` (or `install -d`),
  *  or the destination of `cp`, named as the last operand or by a flag, plus
  *  `destination/<source name>` when the destination is a folder already. */
 function createdPaths(verb: string, args: string[], runDir: string | null): string[] {
-  const operands = args.filter((arg) => !arg.startsWith("-"));
+  const operands = positionalOperands(verb, args);
   if (createsEveryOperand(verb, args)) return operands;
   if (!CREATES_DESTINATION.has(verb)) return [];
   const namedDirectory = flaggedDestination(verb, args);
   const destination = namedDirectory ?? operands.at(-1);
   if (destination === undefined || (namedDirectory === undefined && operands.length < 2)) return [];
-  const sources = namedDirectory === undefined ? operands.slice(0, -1) : operands.filter((operand) => operand !== namedDirectory);
+  const sources = namedDirectory === undefined ? operands.slice(0, -1) : operands;
   const expandedSources = sources.flatMap((source) => expandBraces(expandTilde(source)));
   const paths: string[] = [];
   for (const form of expandBraces(expandTilde(destination))) {
@@ -307,6 +341,7 @@ function gitSubcommand(args: string[]): { name: string; index: number } {
 const GIT_VALUE_OPTIONS = new Set([
   "-b", "-B", "-c", "-o", "-u", "-j", "--branch", "--config", "--origin", "--upload-pack", "--jobs", "--depth", "--filter",
   "--template", "--separate-git-dir", "--reference", "--reference-if-able", "--initial-branch", "--object-format", "--name", "--reason",
+  "--ref-format", "--shallow-since", "--shallow-exclude", "--server-option", "--bundle-uri", "--revision",
 ]);
 
 /** The folders a git command turns into repositories: `init [dir]`, `clone url [dir]`,
@@ -571,59 +606,57 @@ function judgeShell(command: string, context: ShellContext, depth = 0): string |
   const expandPwd = (word: string, dir: string | null): string => word.replace(/\$\{PWD\}|\$PWD(?![\w])/g, dir ?? "$PWD");
   const scopeParent = new Map<number, number>();
   for (const { segment } of parsed) scopeParent.set(segment.scope, segment.parentScope);
-  const dirByScope = new Map<number, string | null>([[0, context.cwd]]);
-  const pushStack = new Map<number, Array<string | null>>();
-  const dirOfScope = (scopeId: number): string | null => {
+  type DirWorld = { dir: string | null; stack: Array<string | null> };
+  const dirByScope = new Map<number, DirWorld[]>([[0, [{ dir: context.cwd, stack: [] }]]]);
+  const worldsOfScope = (scopeId: number): DirWorld[] => {
     const seen = new Set<number>();
     let current = scopeId;
     for (;;) {
-      if (dirByScope.has(current)) return dirByScope.get(current) ?? null;
-      if (current === 0) return context.cwd;
+      const worlds = dirByScope.get(current);
+      if (worlds !== undefined) return worlds.map((world) => ({ dir: world.dir, stack: [...world.stack] }));
+      if (current === 0) return [{ dir: context.cwd, stack: [] }];
       const parent = scopeParent.get(current);
       current = parent === undefined ? 0 : parent;
-      if (seen.has(current)) return dirByScope.get(0) ?? null;
+      if (seen.has(current)) return [{ dir: context.cwd, stack: [] }];
       seen.add(current);
     }
   };
-  const stackOfScope = (scopeId: number): Array<string | null> => {
-    const seen = new Set<number>();
-    let current = scopeId;
-    for (;;) {
-      const stack = pushStack.get(current);
-      if (stack !== undefined) return [...stack];
-      if (current === 0) return [];
-      const parent = scopeParent.get(current);
-      current = parent === undefined ? 0 : parent;
-      if (seen.has(current)) return [];
-      seen.add(current);
+  const uniqueWorlds = (worlds: DirWorld[]): DirWorld[] => {
+    const seen = new Set<string>();
+    const out: DirWorld[] = [];
+    for (const world of worlds) {
+      const key = `${world.dir === null ? "\u0000" : world.dir}\u0001${JSON.stringify(world.stack)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(world);
     }
+    return out;
   };
   const runDirs = parsed.map(({ segment, name, args }) => {
     const scope = segment.scope;
-    let here = dirByScope.get(scope);
-    if (here === undefined) {
-      here = dirOfScope(segment.parentScope);
-      dirByScope.set(scope, here);
-      pushStack.set(scope, stackOfScope(segment.parentScope));
+    const worlds = uniqueWorlds(worldsOfScope(scope));
+    dirByScope.set(scope, worlds);
+    const dirs = [...new Set(worlds.map((world) => world.dir))];
+    if (name === "cd" || name === "pushd" || name === "popd") {
+      const target = cdTarget(args);
+      const moved = worlds.map((world) => {
+        if (name === "popd") {
+          const stack = [...world.stack];
+          const popped = stack.length > 0 ? stack.pop() ?? null : world.dir;
+          return { dir: popped, stack };
+        }
+        const cdWord = target === undefined || target === "-" || /^[+-]/.test(target) ? null : expandPwd(expandTilde(target), world.dir);
+        const movedTo = cdWord === null || /[$`]/.test(cdWord) ? null : isAbsolute(cdWord) ? resolve(cdWord) : world.dir === null ? null : resolve(world.dir, cdWord);
+        return name === "pushd" ? { dir: movedTo, stack: [...world.stack, world.dir] } : { dir: movedTo, stack: world.stack };
+      });
+      dirByScope.set(scope, uniqueWorlds(segment.isConditional ? [...worlds, ...moved] : moved));
     }
-    const target = cdTarget(args);
-    const cdWord = target === undefined || target === "-" || /^[+-]/.test(target) ? null : expandPwd(expandTilde(target), here);
-    const movedTo = cdWord === null || /[$`]/.test(cdWord) ? null : isAbsolute(cdWord) ? resolve(cdWord) : here === null ? null : resolve(here, cdWord);
-    if (name === "cd") dirByScope.set(scope, movedTo);
-    if (name === "pushd") {
-      pushStack.set(scope, [...(pushStack.get(scope) ?? []), here]);
-      dirByScope.set(scope, movedTo);
-    }
-    if (name === "popd") {
-      const stack = pushStack.get(scope) ?? [];
-      if (stack.length > 0) dirByScope.set(scope, stack.pop() ?? null);
-    }
-    return here;
+    return dirs;
   });
-  const nestedRepositoryDenial = (word: string, runDir: string | null): string | null => {
+  const nestedRepositoryDenial = (word: string, runDir: string | null, pwdDir: string | null = runDir): string | null => {
     if (context.root === null) return null;
     for (const form of expandBraces(expandTilde(word))) {
-      const withPwd = expandPwd(form, runDir);
+      const withPwd = expandPwd(form, pwdDir);
       if (/[$`]/.test(withPwd) || GLOB_CHARS.test(withPwd)) continue;
       const target = isAbsolute(withPwd) ? resolve(withPwd) : runDir === null ? null : resolve(runDir, withPwd);
       if (target === null) continue;
@@ -749,35 +782,46 @@ function judgeShell(command: string, context: ShellContext, depth = 0): string |
     if (extractTo !== null && (names(extractTo) !== null || (pathCandidates(extractTo, bases) ?? []).some((dir) => isAncestorOfProtected(context.paths, dir)))) {
       return `${name} extracts files into ${extractTo}, which holds what governs this session; extract somewhere else`;
     }
-    const runDir = runDirs[segmentIndex] ?? null;
+    const candidateDirs = runDirs[segmentIndex] ?? [null];
     for (const target of writeTargets) {
-      const created = nestedRepositoryDenial(target, runDir);
-      if (created !== null) return created;
+      for (const runDir of candidateDirs) {
+        const created = nestedRepositoryDenial(target, runDir);
+        if (created !== null) return created;
+      }
     }
     if (name === "git") {
-      const gitRunDir = gitWorkingDirIndexes(args).reduce<string | null>((dir, index) => {
-        const value = expandPwd(expandTilde(args[index]!), runDir);
-        if (/[$`]/.test(value)) return null;
-        if (isAbsolute(value)) return resolve(value);
-        return dir === null ? null : resolve(dir, value);
-      }, runDir);
+      const gitBases = candidateDirs.map((runDir) => {
+        const gitRunDir = gitWorkingDirIndexes(args).reduce<string | null>((dir, index) => {
+          const value = expandPwd(expandTilde(args[index]!), runDir);
+          if (/[$`]/.test(value)) return null;
+          if (isAbsolute(value)) return resolve(value);
+          return dir === null ? null : resolve(dir, value);
+        }, runDir);
+        return { gitRunDir, pwdDir: runDir };
+      });
       const writesBareRepository = args.includes("--bare") || args.includes("--mirror");
       const repositories = createdRepositories(args);
       for (const directory of repositories) {
-        const created = nestedRepositoryDenial(writesBareRepository ? directory : join(directory, ".git"), gitRunDir);
-        if (created !== null) return created;
+        for (const { gitRunDir, pwdDir } of gitBases) {
+          const created = nestedRepositoryDenial(writesBareRepository ? directory : join(directory, ".git"), gitRunDir, pwdDir);
+          if (created !== null) return created;
+        }
       }
       if (repositories.length > 0) {
         const prefixGitDirs = plain.slice(0, verb.index).filter((word) => word.startsWith("GIT_DIR=")).map((word) => word.slice("GIT_DIR=".length));
         for (const gitDirWord of [...prefixGitDirs, ...(gitDir === null ? [] : [gitDir])]) {
-          const created = nestedRepositoryDenial(gitDirWord, gitRunDir);
-          if (created !== null) return created;
+          for (const { gitRunDir, pwdDir } of gitBases) {
+            const created = nestedRepositoryDenial(gitDirWord, gitRunDir, pwdDir);
+            if (created !== null) return created;
+          }
         }
       }
     }
-    for (const path of createdPaths(name, args, runDir)) {
-      const created = nestedRepositoryDenial(path, runDir);
-      if (created !== null) return created;
+    for (const runDir of candidateDirs) {
+      for (const path of createdPaths(name, args, runDir)) {
+        const created = nestedRepositoryDenial(path, runDir);
+        if (created !== null) return created;
+      }
     }
     const isForHeader = name === "for" && args.length >= 2 && /^[A-Za-z_]\w*$/.test(args[0]!) && args[1] === "in";
     if (!isReader(name, args) && !isForHeader) {
@@ -910,8 +954,10 @@ function judgeShell(command: string, context: ShellContext, depth = 0): string |
       if (assignment && CODE_VARIABLES.has(assignment[1]!)) nested.push(assignment[2]!);
     }
     for (const body of nested) {
-      const inner = judgeShell(body, { ...context, bases, cwd: runDir, isPowerShell: context.isPowerShell || isPowerShellHost }, depth + 1);
-      if (inner !== null) return inner;
+      for (const dir of candidateDirs) {
+        const inner = judgeShell(body, { ...context, bases, cwd: dir, isPowerShell: context.isPowerShell || isPowerShellHost }, depth + 1);
+        if (inner !== null) return inner;
+      }
     }
   }
   return null;

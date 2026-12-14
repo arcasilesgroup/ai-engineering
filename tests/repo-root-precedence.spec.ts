@@ -275,6 +275,17 @@ describe("a session cannot turn a declared folder below the governed root into i
     ["cp of a brace-expanded .git source", "cp -r ../elsewhere/{sub/.git,x} packages/app", "host"],
     ["mv -t into a brace-expanded folder", "mv -t packages/{other,app} ../elsewhere/.git", "host"],
     ["md of a .git directory", "md packages/app/.git", "host"],
+    ["cp with a trailing suffix value", "cp -r ../elsewhere/.git packages/app -S .bak", "host"],
+    ["mv with a trailing suffix value", "mv ../elsewhere/.git packages/app -S .bak", "host"],
+    ["install with a trailing mode value", "install ../elsewhere/.git packages/app/.git -m 644", "host"],
+    ["ln with a trailing suffix value", "ln -s /elsewhere/x packages/app/.git -S .bak", "host"],
+    ["copy-item with a trailing filter value", "Copy-Item ../elsewhere/.git packages/app -Filter x", "host"],
+    ["git init with a --ref-format value", "git init --ref-format files packages/app", "host"],
+    ["git clone with a --shallow-since value", "git clone --shallow-since 2026-01-01 https://example.com/lib.git packages/app", "host"],
+    ["git -C with a $PWD init target", "git -C /tmp init \"$PWD/packages/app\"", "host"],
+    ["git -C with a $PWD clone target", "git -C /tmp clone https://example.com/lib.git \"$PWD/packages/app\"", "host"],
+    ["git -C with a $PWD separate-git-dir", "git -C /tmp init --separate-git-dir=\"$PWD/packages/app/.git\"", "host"],
+    ["GIT_DIR with $PWD and git -C", "GIT_DIR=\"$PWD/packages/app/.git\" git -C /tmp init", "host"],
   ])("denies %s", (_label, command, from) => {
     const { host, app } = governedHost();
     const cwd = from === "app" ? app : host;
@@ -336,6 +347,21 @@ describe("a session cannot turn a declared folder below the governed root into i
   test("denies git init after pushd and popd inside a subshell", () => {
     const { host, app, outside } = governedHost();
     expect(shell(`pushd ${outside} >/dev/null && ( popd >/dev/null && git init )`, app, host)?.deny).toBe(true);
+  });
+
+  test("keeps the pre-branch folder when a cd command is conditional", () => {
+    const { host, app } = governedHost();
+    for (const command of [
+      "true || cd /tmp; git init",
+      "false && cd /tmp; git init",
+      "if false; then cd /tmp; fi; git init",
+      "for x in ; do cd /tmp; done; git init",
+      'true || cd "$(mktemp -d)"; git init',
+      "true || pushd /tmp; git init",
+      `pushd /tmp && cd ${app} && ( true || popd; git init )`,
+    ]) {
+      expect(shell(command, app, host)?.deny).toBe(true);
+    }
   });
 
   test.each([
