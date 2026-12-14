@@ -288,7 +288,9 @@ function readShell(command: string): { segments: ShellSegment[] | null; normaliz
     const isSingleCommand = segments.length - frame.innerStart === 1;
     substitutions = [...frame.parentSubstitutions, isSingleCommand ? segments[frame.innerStart]!.text.trim() : ""];
   };
-  const source = command.replace(/\\\r?\n/g, "");
+  // Read with every line continuation joined, except inside a comment: a comment ends at
+  // its newline even after a backslash, so `true #\` runs the next line, as in bash.
+  let { joined: source, origins } = joinContinuations(command, 0);
   // Whether the next character begins a word: only there does `#` open a comment, so the
   // `#` of `a\ #` (an escaped space, still inside the word) is a character, as in bash.
   let isWordStart = true;
@@ -334,7 +336,13 @@ function readShell(command: string): { segments: ShellSegment[] | null; normaliz
       isWordStart = true;
       index++;
     } else if (char === "#" && wasWordStart) {
-      while (index + 1 < source.length && source[index + 1] !== "\n") index++;
+      const commentStart = origins[index]!;
+      const newline = command.indexOf("\n", commentStart);
+      const commentEnd = newline < 0 ? command.length : newline;
+      const rest = joinContinuations(command, commentEnd);
+      source = source.slice(0, index) + command.slice(commentStart, commentEnd) + rest.joined;
+      origins = [...origins.slice(0, index), ...Array.from({ length: commentEnd - commentStart }, (_, offset) => commentStart + offset), ...rest.origins];
+      index += commentEnd - commentStart - 1;
     } else if (char === "<" && next === "<" && source[index + 2] === "<") {
       // A here-string is one word of data, not a heredoc.
       current += "<<<";
@@ -464,6 +472,23 @@ function readShell(command: string): { segments: ShellSegment[] | null; normaliz
   return { segments, normalized: normalized + source.slice(copiedUpTo) };
 }
 const UNREADABLE = { segments: null, normalized: null };
+
+/** `command` from `from` on with each line continuation (a backslash and a newline) removed,
+ *  as the shell joins the lines it reads, and the index in `command` each character came from. */
+function joinContinuations(command: string, from: number): { joined: string; origins: number[] } {
+  let joined = "";
+  const origins: number[] = [];
+  for (let at = from; at < command.length; at++) {
+    const continuation = /^\\\r?\n/.exec(command.slice(at, at + 3));
+    if (continuation !== null) {
+      at += continuation[0].length - 1;
+      continue;
+    }
+    joined += command[at];
+    origins.push(at);
+  }
+  return { joined, origins };
+}
 
 /** Words the shell reads as grammar where a command name would stand: `{ git …; }`,
  *  `! git …`, `if git …`, `do git …`. `for`, `select` and `case` are not here: the words

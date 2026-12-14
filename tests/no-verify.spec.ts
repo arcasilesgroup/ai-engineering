@@ -273,6 +273,21 @@ describe("checkBash", () => {
     expect(checkBash(command, null)).toMatchObject({ deny: true, reason: expect.stringContaining(skipReason(label)) });
   });
 
+  // bash, sh and zsh end a comment at its newline even after a backslash: `bash -c $'echo a #\\\necho b'`
+  // prints a and b. The line after `#\` runs, so it is judged; outside a comment the backslash still joins.
+  test.each([
+    ["husky's flag", "true #\\\nHUSKY=0 git commit -m x", "an environment flag"],
+    ["an exported flag", "true #\\\nexport SKIP_HOOKS=1", "an environment flag"],
+    ["the pre-commit flag", "true #\\\nPRE_COMMIT_ALLOW_NO_VERIFY=1 pre-commit run", "an environment flag"],
+    ["husky's own init file", "true #\\\necho export HUSKY=0 >> ~/.config/husky/init.sh", "an environment flag"],
+    ["a grep that only seems whole", "grep -n HUSKY=0 f #\\\nHUSKY=0 git commit -m x", "an environment flag"],
+    ["--no-verify", "true #\\\ngit commit --no-verify -m x", "--no-verify"],
+    ["--no-verify after a CRLF continuation", "true #\\\r\ngit commit --no-verify -m x", "--no-verify"],
+    ["a continued line outside a comment", "git commit -m x \\\n--no-verify", "--no-verify"],
+  ])("judges the line a backslash continues or a comment ends: %s", (_name, command, label) => {
+    expect(checkBash(command, null)).toMatchObject({ deny: true, reason: expect.stringContaining(skipReason(label)) });
+  });
+
   // xargs completes argv from stdin, from -I{}, or from a process substitution.
   // A hooked git command hides --no-verify there. wc and a non-hooked git
   // subcommand do not: those rows stay allowed so a later change cannot ban xargs outright.
