@@ -125,8 +125,8 @@ jobs:
         displayName: trivy (version + sha256)
 # ai-eng:a11y-start
 
-  # Accessibility, switched on by detection: a tree with a rendering dependency or an
-  # `index.html` gets this job, and writes no file to get it. `web-floor.config.*`, when one
+  # Accessibility, switched on by detection: a tree with a site framework, an `index.html` or
+  # a built page gets this job, and writes no file to get it. `web-floor.config.*`, when one
   # exists, is an override the engine reads by itself — never a switch.
   - job: a11y
     pool:
@@ -147,10 +147,11 @@ jobs:
       # Chrome is preinstalled on ubuntu-latest, and the floor downloads no browser of its own.
       # The project's own script wins when it declares one. With none, the published engine
       # measures the routes of a `web-floor.config.*` that declares a `base` URL, or else the
-      # pages the build produced, or else the folder that holds the entry page. A DTCG tokens
-      # file at the root (`tokens.json` or `*.tokens.json`) is passed as `--tokens`, so a raw
-      # hex fails the run. With nothing to measure the job fails and names the gap, because
-      # nothing to run is never a green job.
+      # pages the build produced, or else a copy of the folder that holds the entry page with
+      # its dependency and report folders left out. A root `tokens.json` or `*.tokens.json`
+      # that declares DTCG colours is passed as `--tokens`, so a raw hex fails the run. With
+      # nothing to measure the job fails and names the gap, because nothing to run is never a
+      # green job.
       - bash: |
           set -euo pipefail
           declared=""
@@ -166,7 +167,7 @@ jobs:
           engine="@arcasiles/web-quality@1.0.0"
           tokens=""
           for name in tokens.json *.tokens.json; do
-            if [ -f "$name" ]; then tokens="$name"; break; fi
+            if [ -f "$name" ] && TOKENS="$name" bun -e 'const isColour = (value) => typeof value === "string" ? /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(value) : typeof value?.hex === "string" || Array.isArray(value?.components); const holdsColour = (node) => typeof node === "object" && node !== null && (isColour(node.$value) || Object.values(node).some(holdsColour)); const tree = (() => { try { return JSON.parse(require("node:fs").readFileSync(process.env.TOKENS, "utf8")); } catch { return null; } })(); process.exit(holdsColour(tree) ? 0 : 1)'; then tokens="$name"; break; fi
           done
           config=""
           for name in web-floor.config.json web-floor.config.js web-floor.config.mjs web-floor.config.ts; do
@@ -186,7 +187,12 @@ jobs:
           done
           if [ -z "$folder" ]; then
             for page in index.html src/index.html static/index.html app/index.html; do
-              if [ -f "$page" ]; then folder="$(dirname "$page")"; break; fi
+              if [ -f "$page" ]; then
+                folder="$(mktemp -d)"
+                tar -C "$(dirname "$page")" --exclude=node_modules --exclude=bower_components --exclude=.git --exclude=coverage --exclude=playwright-report --exclude=test-results -cf - . | tar -C "$folder" -xf -
+                echo "→ the pages of $(dirname "$page")/, without its dependency and report folders, copied to $folder"
+                break
+              fi
             done
           fi
           if [ -z "$folder" ]; then

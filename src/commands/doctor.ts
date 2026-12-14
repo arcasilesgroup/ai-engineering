@@ -19,7 +19,7 @@ import {
 import { EXIT_STATUS_DEFAULT, isOurs, parseLock } from "../install.ts";
 import { SURFACES, machineCarrier, repoCarrier, carrierDefinition, carrierFiles, carrierPath, hookLauncher, isOnPath, surfaceEnforcement, surfaceStanding, type Surface } from "../surfaces/adapters.ts";
 import { machineStateUnavailable, readMachineState } from "../surfaces/machine-state.ts";
-import { declaredScripts, hasWebFloorConfig, refuseText, webUiEvidence } from "./init-shared.ts";
+import { builtPage, declaredScripts, entryPage, hasWebFloorConfig, refuseText, webUiEvidence } from "./init-shared.ts";
 import { FLOOR_HOOKS } from "../floor/hooks.ts";
 import { VERSION, compareVersions } from "../version.ts";
 import { runChain } from "../chain/mod.ts";
@@ -444,17 +444,28 @@ function checkArch(root: string | null): CheckResult {
 /** The scripts a project can declare to measure its rendered pages, in the gate's order. */
 const WEB_FLOOR_SCRIPTS = ["a11y", "web:floor", "web-floor"];
 
-/** The storage state a project's JSON floor config names, or null. A module config cannot be
- *  read without running it, and a warning is not worth executing a project's code. */
-function declaredStorageState(root: string): string | null {
+/** A project's JSON floor config, or null. A module config cannot be read without running it,
+ *  and a warning is not worth executing a project's code. */
+function jsonFloorConfig(root: string): Record<string, unknown> | null {
   try {
     const parsed = JSON.parse(readFileSync(join(root, "web-floor.config.json"), "utf8")) as unknown;
-    const record = typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>) : {};
-    const value = record["storageState"];
-    return typeof value === "string" && value !== "" ? value : null;
+    return typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>) : null;
   } catch {
     return null;
   }
+}
+
+/** The storage state a project's JSON floor config names, or null. */
+function declaredStorageState(root: string): string | null {
+  const value = jsonFloorConfig(root)?.["storageState"];
+  return typeof value === "string" && value !== "" ? value : null;
+}
+
+/** Whether the floor config hands the engine routes to open. The engine reads the JSON name
+ *  first; a module config is only known by running it, so it is taken at its word. */
+function configDeclaresBase(root: string): boolean {
+  if (!existsSync(join(root, "web-floor.config.json"))) return hasWebFloorConfig(root);
+  return typeof jsonFloorConfig(root)?.["base"] === "string";
 }
 
 function checkWebFloor(root: string | null): CheckResult {
@@ -478,10 +489,20 @@ function checkWebFloor(root: string | null): CheckResult {
     return {
       name: "web floor",
       status: "warn",
-      detail: "web-floor.config.* declares a floor, but nothing here renders a page — the a11y job switches on by detection, so no job runs it. Add the rendering dependency or the index.html this project really has",
+      detail: "web-floor.config.* declares a floor, but nothing here renders a page — the a11y job switches on by detection, so no job runs it. Add the site framework, the index.html or the built page this project really has",
     };
   }
-  const declared = declaredScripts(root).find((name) => WEB_FLOOR_SCRIPTS.includes(name));
+  const scripts = declaredScripts(root);
+  const declared = scripts.find((name) => WEB_FLOOR_SCRIPTS.includes(name));
+  const canMeasure =
+    declared !== undefined || scripts.includes("build") || builtPage(root) !== null || entryPage(root) !== null || configDeclaresBase(root);
+  if (!canMeasure) {
+    return {
+      name: "web floor",
+      status: "warn",
+      detail: `a page by detection (${evidence}), but the a11y CI job has nothing to measure — no a11y, web:floor or web-floor script, no build script, no built .html in dist, build, out, public or _site, no index.html entry page and no base URL in web-floor.config.*. Declare the script that measures the pages, or build them into one of those folders`,
+    };
+  }
   const runs = declared === undefined ? "the published engine" : declared;
   const override = hasConfig ? ", with web-floor.config.* as the override" : "";
   return {

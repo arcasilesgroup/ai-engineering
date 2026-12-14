@@ -17,12 +17,15 @@ bun run web-floor:test                           # the fixture suite, in real Ch
 
 ## The job switches on by detection, with no file to write
 
-`ai-eng init` writes the `a11y` job into a generated gate when the tree renders a page: a UI
-framework or static-site generator in `package.json` (`next`, `astro`, `svelte`, `vue`,
-`react-dom` and the rest), an `index.html` at a web root, or a static site's own config. A
-bundler such as `vite` is no evidence on its own, because it builds libraries too; a vite app is
-detected by the `index.html` it renders. That fact is `project.has-web-ui`, and it is the only
-switch. A project that renders nothing keeps the gate it already had, byte for byte.
+`ai-eng init` writes the `a11y` job into a generated gate when the tree renders a page: a site
+framework in `package.json` (`next`, `nuxt`, `astro`, `gatsby`, `@sveltejs/kit`, `vitepress`
+and the rest), an `index.html` at a web root, a `.html` page a build left in `dist`, `build`,
+`out`, `public` or `_site`, or a static site's own config. A UI library (`react`, `react-dom`,
+`vue`, `svelte`, `lit`, `preact`, `solid-js`) or a bundler (`vite`) is no evidence on its own,
+because CLIs, component libraries and library-mode builds carry them too; those apps are
+detected by the entry page or the built page they really have. That fact is
+`project.has-web-ui`, and it is the only switch. A project that renders nothing keeps the gate
+it already had, byte for byte.
 
 A file nobody writes is a switch nobody flips. So `web-floor.config.*` is no longer the opt-in:
 it is an optional override of what the run measures — the base URL, the routes, the widths, and
@@ -49,24 +52,32 @@ One step, three outcomes, and the project's own script always wins:
      where it names a server to reach;
    - otherwise every page the build left in `dist`, `build`, `out`, `public` or `_site`, passed
      as `--dir`, and a config without a `base` still applies its widths and storage state;
-   - otherwise the folder that holds the `index.html` entry page, so a plain static site with
-     only a root `index.html` is measured with `--dir .`.
+   - otherwise a copy of the folder that holds the `index.html` entry page, so a plain static
+     site with only a root `index.html` is measured too. The copy leaves out `node_modules`,
+     `bower_components`, `.git`, `coverage`, `playwright-report` and `test-results`, because
+     the engine measures every `.html` below its `--dir` and an installed tool's own report
+     pages are not the site.
 3. **A failure that names the gap**, when there is neither a script, nor a config with a base
    URL, nor a built page, nor an entry page. Nothing to run is never a green job, and the
    message says which script to declare.
 
 The engine checks colours against a palette only when it has one. When the root holds a DTCG
-tokens file — `tokens.json` or `*.tokens.json` — the job passes it as `--tokens`, and a colour
-the file does not declare fails the run. Without one, the job runs every other check — axe,
-contrast, touch targets, reflow, links, overlap, alignment and layout shift — and a raw hex is
-not a finding.
+tokens file — a `tokens.json` or `*.tokens.json` that declares at least one colour as a `$value`
+— the job passes it as `--tokens`, and a colour the file does not declare fails the run. A file
+in another shape, such as a Style Dictionary export that uses `value`, is not passed: an empty
+palette would turn every colour into a finding. Without a palette, the job runs every other
+check — axe, contrast, touch targets, reflow, links, overlap, alignment and layout shift — and
+a raw hex is not a finding.
 
 Chrome is preinstalled on `ubuntu-latest`, and the floor downloads no browser of its own.
 
 `ai-eng doctor` reports the same fact it was decided from: the evidence that this tree renders
 a page, and what the `a11y` job will run for it — the project's script, the published engine,
-or the override the project declared. A floor config in a tree that renders nothing is a
-warning, because detection is what selects the job and no job would run that file.
+or the override the project declared. Two cases are warnings. A floor config in a tree that
+renders nothing, because detection is what selects the job and no job would run that file. And
+a page the job cannot reach — no floor script, no build script, no built page, no entry page
+and no config `base` — because the job will fail with "nothing to measure", and doctor names
+that gap first.
 
 The `touch-target` pass applies WCAG 2.5.8's two exemptions and no others — a target inline in
 a sentence, and an undersized target whose 24px circle reaches no other target. A native form

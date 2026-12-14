@@ -425,7 +425,7 @@ The `a11y` job needed a `web-floor.config.*` before `ai-eng init` would write it
 
 ### Decision
 
-`project.has-web-ui` — a rendering dependency, an `index.html` at a web root, or a static site's own config — selects the job, and `webUiEvidence` returns the file that proves it so doctor can print it. A floor config stays as an optional override of what the run measures, never as the switch. A project with no script, no config and no built page fails the job with the gap named.
+`project.has-web-ui` — a site framework, an `index.html` at a web root, a page a build left in an output folder, or a static site's own config — selects the job, and `webUiEvidence` returns the file that proves it so doctor can print it. A floor config stays as an optional override of what the run measures, never as the switch. A project with no script, no config and no built page fails the job with the gap named.
 
 ### Consequences
 

@@ -14,7 +14,7 @@
 // machine that has none. `bun run web-floor:test` runs it, and CI runs that.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -412,23 +412,31 @@ describe("the optional DTCG token check", () => {
 
 describe("the committed web UI fixture", () => {
   // Each page is a whole project tree — an index.html and its tokens.json, no config file —
-  // measured from its own root with the arguments the generated CI job passes there, which
+  // measured from its own root the way the generated CI job measures it there: a copy of the
+  // tree as `--dir`, and the root tokens file as `--tokens`, which
   // tests/ci-template-pins.spec.ts reads off the job itself. What is proven here is the
   // fixture's own page, not a page the suite built in memory, which is why these bytes are
   // committed under tests/fixtures.
   const FIXTURE = join(import.meta.dir, "fixtures", "web-ui");
   const measure = async (page: "sound" | "planted"): Promise<{ status: number; stdout: string; stderr: string }> => {
-    const child = Bun.spawn([process.execPath, CLI, "--dir", ".", "--tokens", "tokens.json"], {
-      cwd: join(FIXTURE, page),
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    const [stdout, stderr, status] = await Promise.all([
-      new Response(child.stdout).text(),
-      new Response(child.stderr).text(),
-      child.exited,
-    ]);
-    return { status, stdout, stderr };
+    const tree = join(FIXTURE, page);
+    const copy = mkdtempSync(join(tmpdir(), "web-floor-fixture-"));
+    cpSync(tree, copy, { recursive: true });
+    try {
+      const child = Bun.spawn([process.execPath, CLI, "--dir", copy, "--tokens", "tokens.json"], {
+        cwd: tree,
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      const [stdout, stderr, status] = await Promise.all([
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+        child.exited,
+      ]);
+      return { status, stdout, stderr };
+    } finally {
+      rmSync(copy, { recursive: true, force: true });
+    }
   };
 
   test("the sound page breaks nothing", async () => {

@@ -105,10 +105,11 @@ function manifestOf(root: string): Record<string, unknown> {
   }
 }
 
-/** The packages that put a page in a browser: UI frameworks and static-site generators. A
- *  bundler such as vite is no evidence on its own — it builds libraries too — so a vite app
- *  is detected by the `index.html` entry it renders. */
-const RENDERING_PACKAGES = new Set([
+/** The frameworks whose build is a site, so each one on its own means the tree renders pages.
+ *  A UI library (react, vue, svelte, lit…) or a bundler (vite) is no evidence on its own —
+ *  CLIs, component libraries and library-mode builds carry them too — so those trees are
+ *  detected by the entry page or the built page they really have. */
+const SITE_FRAMEWORKS = new Set([
   "@11ty/eleventy",
   "@angular/core",
   "@builder.io/qwik",
@@ -117,21 +118,35 @@ const RENDERING_PACKAGES = new Set([
   "@sveltejs/kit",
   "astro",
   "gatsby",
-  "lit",
   "next",
   "nuxt",
-  "preact",
-  "react",
-  "react-dom",
-  "solid-js",
-  "svelte",
   "vitepress",
-  "vue",
 ]);
 
 /** An `index.html` is a page wherever a site keeps its entry: the root of a plain static site,
  *  and the folder a framework reads its document from. */
 const ENTRY_PAGES = ["index.html", "public/index.html", "src/index.html", "static/index.html", "app/index.html"];
+
+/** The folders a build leaves its pages in, in the order the a11y job looks through them. */
+const BUILD_OUTPUT_FOLDERS = ["dist", "build", "out", "public", "_site"];
+
+/** The entry page this tree keeps, or null. */
+export function entryPage(root: string = repoTemplateRoot()): string | null {
+  return ENTRY_PAGES.find((path) => existsSync(join(root, path))) ?? null;
+}
+
+/** The first `.html` a build left in one of the output folders, or null. */
+export function builtPage(root: string = repoTemplateRoot()): string | null {
+  for (const folder of BUILD_OUTPUT_FOLDERS) {
+    try {
+      const page = readdirSync(join(root, folder), { recursive: true, encoding: "utf8" }).find((path) => path.endsWith(".html"));
+      if (page !== undefined) return `${folder}/${page.split("\\").join("/")}`;
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
 
 /** A static site's own config, by names only a site uses: Hugo's modern ones and Jekyll's. */
 const STATIC_SITE_FILES = new Set(["hugo.toml", "hugo.yaml", "hugo.json", "_config.yml"]);
@@ -149,10 +164,10 @@ const SITE_DIRECTORIES = new Set(["content", "_posts", "layouts", "_includes"]);
 export function webUiEvidence(root: string = repoTemplateRoot()): string | null {
   const manifest = manifestOf(root);
   const declared = ["dependencies", "devDependencies"].flatMap((field) => Object.keys(objectAt(manifest[field])));
-  const rendering = declared.find((name) => RENDERING_PACKAGES.has(name));
-  if (rendering !== undefined) return `${rendering} in package.json`;
-  const entryPage = ENTRY_PAGES.find((path) => existsSync(join(root, path)));
-  if (entryPage !== undefined) return entryPage;
+  const framework = declared.find((name) => SITE_FRAMEWORKS.has(name));
+  if (framework !== undefined) return `${framework} in package.json`;
+  const page = entryPage(root) ?? builtPage(root);
+  if (page !== null) return page;
   try {
     const entries = readdirSync(root, { withFileTypes: true });
     const siteConfig = entries.find((entry) => STATIC_SITE_FILES.has(entry.name));
