@@ -1,0 +1,41 @@
+{
+  "id": "V2-03",
+  "title": "The Stop stage",
+  "milestone": "V2",
+  "role": "implementer",
+  "why": "Stop has to block only on the checks whose inputs changed, and it has to finish inside 20 seconds.",
+  "spec_ids": [
+    "REQ-PIPE-002",
+    "REQ-PERF-004"
+  ],
+  "inputs": {
+    "sections": [
+      "7.3",
+      "7.2"
+    ],
+    "files": [
+      "src/stages/",
+      "src/checks/",
+      "spec/requirements.json"
+    ],
+    "commands": [
+      "ai-eng check run --help"
+    ]
+  },
+  "outputs": {
+    "files": [
+      "src/stages/stop.ts"
+    ],
+    "records": [
+      "check-result"
+    ]
+  },
+  "acceptance": [
+    "the three acceptance commands of the example record in 25.1 exit 0, and a commit that touches no Rust file runs no Rust check"
+  ],
+  "depends_on": [
+    "V2-01",
+    "V2-02"
+  ],
+  "done_when": "the three acceptance commands of the example record in 25.1 exit 0, and a commit that touches no Rust file runs no Rust check"
+}

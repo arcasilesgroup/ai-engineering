@@ -1,0 +1,29 @@
+{
+  "id": "V2-17",
+  "title": "The evidence pack",
+  "milestone": "V2",
+  "role": "implementer",
+  "why": "The evidence pack has to verify with the network blocked, and a control that needs the network has to report unverified.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "11.2",
+      "11.6"
+    ],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      "RELEASE-EVIDENCE.md"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "the pack verifies offline with outbound traffic blocked, and every control that needs the network reports unverified, none green"
+  ],
+  "depends_on": [
+    "V2-09"
+  ],
+  "done_when": "the pack verifies offline with outbound traffic blocked, and every control that needs the network reports unverified, none green"
+}

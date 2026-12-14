@@ -1,0 +1,29 @@
+{
+  "id": "V1-10",
+  "title": "The version and commit tests",
+  "milestone": "V1",
+  "role": "implementer",
+  "why": "A blocking rule added with a minor bump, or a commit subject without a type, has to fail.",
+  "spec_ids": [
+    "REQ-RULE-005"
+  ],
+  "inputs": {
+    "sections": [
+      "10.4",
+      "24.2"
+    ],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [],
+    "records": []
+  },
+  "acceptance": [
+    "adding a blocking rule with a minor bump fails the release test, and a subject without a type fails commit-msg"
+  ],
+  "depends_on": [
+    "V1-02"
+  ],
+  "done_when": "adding a blocking rule with a minor bump fails the release test, and a subject without a type fails commit-msg"
+}

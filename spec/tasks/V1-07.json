@@ -1,0 +1,27 @@
+{
+  "id": "V1-07",
+  "title": "The native Windows installer",
+  "milestone": "V1",
+  "role": "implementer",
+  "why": "Native Windows has to finish setup with no administrator rights.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "5.4"
+    ],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [],
+    "records": []
+  },
+  "acceptance": [
+    "on a fresh Windows machine with no administrator rights, aorc setup completes and aorc doctor ends green"
+  ],
+  "depends_on": [
+    "V1-05",
+    "V1-06"
+  ],
+  "done_when": "on a fresh Windows machine with no administrator rights, aorc setup completes and aorc doctor ends green"
+}

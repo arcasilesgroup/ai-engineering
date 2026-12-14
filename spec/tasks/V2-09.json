@@ -1,0 +1,28 @@
+{
+  "id": "V2-09",
+  "title": "The speed budget machinery",
+  "milestone": "V2",
+  "role": "implementer",
+  "why": "A gate class over its ceiling, a repeated tree that re-runs, or a blocking check of 30 seconds has to fail the speed budget.",
+  "spec_ids": [
+    "REQ-PIPE-008"
+  ],
+  "inputs": {
+    "sections": [
+      "7.3"
+    ],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [],
+    "records": []
+  },
+  "acceptance": [
+    "every class reports under its ceiling for 20 consecutive CI runs, a second push of the same tree reads the stored result in under 2 s, and a planted 30 s blocking check is refused by the catalogue test"
+  ],
+  "depends_on": [
+    "V2-03"
+  ],
+  "done_when": "every class reports under its ceiling for 20 consecutive CI runs, a second push of the same tree reads the stored result in under 2 s, and a planted 30 s blocking check is refused by the catalogue test"
+}

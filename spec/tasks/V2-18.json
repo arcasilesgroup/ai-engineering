@@ -1,0 +1,36 @@
+{
+  "id": "V2-18",
+  "title": "The conformance suite",
+  "milestone": "V2",
+  "role": "implementer",
+  "why": "A merge has to be refused when a blocking requirement loses its test, a decision invariant breaks, or a public command is missing from platform-contracts.",
+  "spec_ids": [
+    "REQ-COMP-001",
+    "REQ-DEC-037"
+  ],
+  "inputs": {
+    "sections": [
+      "26.2",
+      "26.3",
+      "26.4",
+      "26.5",
+      "26.6",
+      "26"
+    ],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [],
+    "records": []
+  },
+  "acceptance": [
+    "the gate refuses a merge when a blocking requirement loses its test, when a decision invariant breaks, or when a public command is missing from platform-contracts; and a planted breach of DV31, DV32 or DV33 stops the line"
+  ],
+  "depends_on": [
+    "V1-11",
+    "V2-08",
+    "V2-09"
+  ],
+  "done_when": "the gate refuses a merge when a blocking requirement loses its test, when a decision invariant breaks, or when a public command is missing from platform-contracts; and a planted breach of DV31, DV32 or DV33 stops the line"
+}

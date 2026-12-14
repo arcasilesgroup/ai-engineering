@@ -1,0 +1,28 @@
+{
+  "id": "V2-13",
+  "title": "SPDX on request",
+  "milestone": "V2",
+  "role": "implementer",
+  "why": "SPDX has to be available on request, and the default SBOM stays CycloneDX.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "24.2"
+    ],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      "scripts/release-sbom.ts"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "ai-eng evidence sbom --format spdx-json writes a valid SPDX 3.0 document, and the default stays CycloneDX 1.6"
+  ],
+  "depends_on": [
+    "V1-06"
+  ],
+  "done_when": "ai-eng evidence sbom --format spdx-json writes a valid SPDX 3.0 document, and the default stays CycloneDX 1.6"
+}

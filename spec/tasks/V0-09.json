@@ -1,0 +1,46 @@
+{
+  "id": "V0-09",
+  "title": "Put the design and the first requirements in the repository",
+  "milestone": "V0",
+  "role": "implementer",
+  "why": "The captain approved the v6 design and its implementation on 2026-12-14. The design, its content hash, the first blocking requirements and the V0 to V2 task records have to be in the repository before a later gate can prove a change against them.",
+  "spec_ids": [
+    "REQ-CONF-001",
+    "REQ-CONF-002",
+    "REQ-CONF-003",
+    "REQ-CONF-004",
+    "REQ-TASK-001"
+  ],
+  "inputs": {
+    "sections": [
+      "7",
+      "10",
+      "11",
+      "22",
+      "25.1",
+      "26.2",
+      "26.3"
+    ],
+    "files": [
+      "docs/v6/design.md"
+    ],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      "docs/v6/design.md",
+      "spec/design.lock",
+      "spec/requirements.json",
+      "spec/tasks/"
+    ],
+    "records": [
+      "requirement",
+      "task"
+    ]
+  },
+  "acceptance": [
+    "ai-eng check run conformance.traceability --json"
+  ],
+  "depends_on": [],
+  "done_when": "ai-eng check run conformance.traceability --json prints the seeded requirement count and exits 1 only on the requirements that have no test yet, each named"
+}

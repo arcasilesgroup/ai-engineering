@@ -1,0 +1,28 @@
+{
+  "id": "V0-06",
+  "title": "The gitleaks fixture list",
+  "milestone": "V0",
+  "role": "implementer",
+  "why": "gitleaks fails on the eight known fingerprints, so a clean tree is not yet a green secrets check.",
+  "spec_ids": [
+    "REQ-SEC-004"
+  ],
+  "inputs": {
+    "sections": [
+      "11.3"
+    ],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      ".gitleaksignore"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "gitleaks dir . --redact --exit-code 1 exits 0 here, and exits 1 on a planted fake key outside the list"
+  ],
+  "depends_on": [],
+  "done_when": "gitleaks dir . --redact --exit-code 1 exits 0 here, and exits 1 on a planted fake key outside the list"
+}
