@@ -96,6 +96,44 @@ describe("shellSegments: comments", () => {
     expect(shellSegments("echo \"a # b\"; git status")).toEqual([segment("echo \"a # b\""), segment(" git status")]);
     expect(shellSegments("echo 'x' # c\nb")).toEqual([segment("echo 'x' "), segment("b")]);
   });
+
+  // bash ends a comment at its newline even after a backslash: `bash -c $'echo a #\\\necho b'`
+  // prints a and b. Outside a comment the same backslash-newline joins the two lines.
+  test("a comment ending in a backslash still ends at its newline; in code the backslash joins", () => {
+    expect(shellSegments("true #\\\nHUSKY=0 git commit -m x")).toEqual([segment("true "), segment("HUSKY=0 git commit -m x")]);
+    expect(shellSegments("true #\\\r\ngit commit --no-verify -m x")).toEqual([segment("true "), segment("git commit --no-verify -m x")]);
+    expect(shellSegments("a #\\\n#\\\nb")).toEqual([segment("a "), segment(""), segment("b")]);
+    expect(shellSegments("git commit -m x \\\n--amend")).toEqual([segment("git commit -m x --amend")]);
+    expect(shellSegments("git commit -m x \\\r\n--amend")).toEqual([segment("git commit -m x --amend")]);
+    expect(shellSegments("echo x # note")).toEqual([segment("echo x ")]);
+  });
+
+  test("a heredoc declared before such a comment starts on the next line", () => {
+    expect(shellSegments("cat <<EOF #\\\nbody\nEOF\necho after")).toEqual([
+      segment("cat <<EOF ", { heredocs: [{ body: "body\n", isLiteral: false }] }),
+      segment(""),
+      segment("echo after"),
+    ]);
+  });
+
+  test("the line a comment ends stays its own line when the command is read twice", () => {
+    expect(shellSegments(normalizeRedirects("true #\\\nHUSKY=0 git commit -m x"))).toEqual([segment("true "), segment("HUSKY=0 git commit -m x")]);
+  });
+
+  // Every guard reads each Bash command through this reader on every hook call, so its cost
+  // is paid per tool call. A reader that re-scans the rest of the line per comment is
+  // quadratic and takes seconds here; a linear one takes milliseconds. CPU time, not wall time.
+  test.each([
+    ["a plain comment", ""],
+    ["a comment ending in a backslash", " \\"],
+  ])("2,000 commented lines read in linear time: %s", (_name, lineEnd) => {
+    const lines = Array.from({ length: 2000 }, (_, step) => `echo step${step} # comment${lineEnd}`);
+    const before = process.cpuUsage();
+    const segments = shellSegments(lines.join("\n"));
+    const { user, system } = process.cpuUsage(before);
+    expect(segments).toEqual(lines.map((_, step) => segment(`echo step${step} `)));
+    expect((user + system) / 1000).toBeLessThan(1000);
+  });
 });
 
 describe("shellSegments: substitutions", () => {
