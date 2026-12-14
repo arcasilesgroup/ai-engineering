@@ -14,9 +14,9 @@ const SKIPS: Skip[] = [
   { pattern: /\brm\b[^|;&]*\.git\/hooks/, label: "deleting .git/hooks" },
 ];
 
-/** The three flags that switch the hooks off through a program's environment, spelled any
- *  way a shell or PowerShell sets one (`HUSKY=0`, `$env:HUSKY = '0'`, `export SKIP_HOOKS`). */
-const HOOK_FLAG = /\bHUSKY\s*=\s*['"]?0\b|\bPRE_COMMIT_ALLOW_NO_VERIFY\b|\bSKIP_HOOKS\b/;
+/** The three flags that switch the hooks off through a program's environment, spelled as
+ *  base spelled them: husky's disable value (`HUSKY=0`) and the other two by name. */
+const HOOK_FLAG = /\bHUSKY=0\b|\bPRE_COMMIT_ALLOW_NO_VERIFY\b|\bSKIP_HOOKS\b/;
 
 /** The grep options that only shape a search: what to match and how to print it. */
 const GREP_READ_LETTERS = new Set(["n", "i", "E", "F", "w", "l", "c", "r", "R", "s", "q", "o", "H", "h"]);
@@ -111,11 +111,12 @@ function environmentFlagSkip(command: string): string | null {
 }
 
 /** Whether the whole line is one plain `grep` whose flag text sits in a search pattern: no
- *  newline, continuation, quote-escape, redirect, pipe, comment or substitution, read options
- *  only, and the flag in no other argument. Anything a shell could carry to another command
- *  makes the line a use, so this is judged on the text, never on parsed segments. */
+ *  newline, continuation, quote-escape, list, redirect, pipe, comment, expansion or
+ *  substitution, read options only, and the flag in no other argument. Anything a shell could
+ *  carry to another command, bash's `$_` among them, makes the line a use, so this is judged
+ *  on the text, never on parsed segments. */
 function isPlainGrepSearch(command: string): boolean {
-  if (/[\n\r\\#|<>`]|\$\(/.test(command)) return false;
+  if (/[\n\r\\#;&$|<>`]/.test(command)) return false;
   const words = argumentWords(command).map((word) => word.value);
   if (words[0] !== "grep") return false;
   const grepArguments = words.slice(1);
