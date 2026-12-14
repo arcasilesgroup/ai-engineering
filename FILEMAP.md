@@ -186,7 +186,7 @@ spec/
   overrides.toml               The only guard-off switch: one guard key per entry, a reason, an end date at most 30 days out
   ai-eng.lock                  Every file the install wrote, by sha256, and the version that wrote it
   arch.rules.json              The layer rules tests/arch.spec.ts enforces
-  allowlist-baseline.txt       The remote-command study the allowlist was measured against
+  allowlist-baseline.txt       Doctor's recorded secrets allow-list: .gitleaksignore fingerprints and .gitleaksrc.toml paths
   research/                    Numbered research records, kept as written (001-… .html)
   workflow/
     checkpoints/               /ai-orchestrator plans (<slug>.json) + viewer.html

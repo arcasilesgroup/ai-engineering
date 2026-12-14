@@ -1,104 +1,153 @@
 // .gitleaksignore is an allow-list of fixture secrets, one fingerprint per line.
-// A path or a rule would hide every later secret in that file, so the list is
-// these eight findings and a key that is not one of them still fails the scan.
+// These tests run the real consumers of that list: gitleaks with the repository's
+// own config (the CI and pre-push scan), the pre-commit floor, and doctor's
+// secrets-allowlist baseline. A key outside the list must still fail each gate.
 
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
+import { doctorMain } from "../src/commands/doctor.ts";
+import { preCommit } from "../src/floor/index.ts";
 
 const REPO = join(import.meta.dir, "..");
+const FIXTURE_FILES = ["tests/spoken-secret.spec.ts", "tests/hardening.spec.ts"] as const;
+const ALLOWLIST_FILES = [".gitleaksrc.toml", ".gitleaksignore"] as const;
+const HOME_BEFORE = process.env.AI_ENG_HOME;
+const CWD_BEFORE = process.cwd();
+const scratchRoots: string[] = [];
 
-/** Findings `gitleaks dir` reports for the fixture files. file:rule:line, nothing else. */
-const FIXTURE_FINGERPRINTS = [
-  "tests/spoken-secret.spec.ts:stripe-access-token:17",
-  "tests/spoken-secret.spec.ts:generic-api-key:19",
-  "tests/spoken-secret.spec.ts:generic-api-key:35",
-  "tests/spoken-secret.spec.ts:generic-api-key:59",
-  "tests/spoken-secret.spec.ts:generic-api-key:77",
-  "tests/spoken-secret.spec.ts:generic-api-key:105",
-  "tests/spoken-secret.spec.ts:generic-api-key:161",
-  "tests/hardening.spec.ts:generic-api-key:889",
-] as const;
+afterEach(() => {
+  process.chdir(CWD_BEFORE);
+  if (HOME_BEFORE === undefined) delete process.env.AI_ENG_HOME;
+  else process.env.AI_ENG_HOME = HOME_BEFORE;
+  for (const root of scratchRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
 
-const FIXTURE_FILES = ["spoken-secret.spec.ts", "hardening.spec.ts"] as const;
+function scratchDir(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  scratchRoots.push(dir);
+  return dir;
+}
 
-function nonBlankLines(source: string): string[] {
-  return source
+function copyFromRepo(target: string, files: readonly string[]): void {
+  for (const file of files) cpSync(join(REPO, file), join(target, file));
+}
+
+/** The entries gitleaks reads from .gitleaksignore: every non-blank, non-comment line. */
+function ignoreEntries(): string[] {
+  return readFileSync(join(REPO, ".gitleaksignore"), "utf8")
     .split("\n")
     .map((line) => line.trim())
-    .filter((line) => line.length > 0);
+    .filter((line) => line.length > 0 && !line.startsWith("#"));
 }
 
-function ignoreEntries(source: string): string[] {
-  return nonBlankLines(source).filter((line) => !line.startsWith("#"));
+/** A secret-shaped value written in pieces, so this source file is not itself a finding. */
+const PLANTED_LINE = `ADMIN_PASSWORD=${["my-prod", "pass-9876"].join("-")}\n`;
+
+function plantedFixtureRepo(): string {
+  const root = join(scratchDir("ai-eng-gitleaks-fixtures-"), "repo");
+  mkdirSync(join(root, "tests"), { recursive: true });
+  copyFromRepo(root, FIXTURE_FILES);
+  return root;
 }
 
-type GitleaksFinding = { Fingerprint?: string };
+type GitleaksScan = { status: number | null; fingerprints: string[] };
 
-function scanFixtures(gitleaksBin: string, fixtureRoot: string, reportPath: string): { status: number | null; fingerprints: string[] } {
+function scanDir(gitleaksBin: string, root: string, configArgs: string[]): GitleaksScan {
+  const reportPath = join(scratchDir("ai-eng-gitleaks-report-"), "report.json");
   const result = spawnSync(
     gitleaksBin,
-    ["dir", ".", "--redact", "--no-banner", "--exit-code", "1", "--report-format", "json", "--report-path", reportPath],
-    { cwd: fixtureRoot, encoding: "utf8" },
+    ["dir", ".", ...configArgs, "--redact", "--no-banner", "--exit-code", "1", "--report-format", "json", "--report-path", reportPath],
+    { cwd: root, encoding: "utf8" },
   );
-  const findings = JSON.parse(readFileSync(reportPath, "utf8")) as GitleaksFinding[];
-  const fingerprints = findings.map((finding) => finding.Fingerprint ?? "").sort();
-  return { status: result.status, fingerprints };
+  const findings = JSON.parse(readFileSync(reportPath, "utf8")) as { Fingerprint: string }[];
+  return { status: result.status, fingerprints: findings.map((finding) => finding.Fingerprint).sort() };
 }
 
-describe("gitleaks fixture fingerprints", () => {
-  test("the allow-list is the eight fixture fingerprints, never a path or a rule", () => {
-    const source = readFileSync(join(REPO, ".gitleaksignore"), "utf8");
-    const header = source
-      .split("\n")
-      .filter((line) => line.startsWith("#"))
-      .join("\n");
-    expect(header).toContain("fingerprint");
-    expect(header).toContain("never by path");
-    expect(header).toContain("never by rule");
-    expect(ignoreEntries(source)).toEqual([...FIXTURE_FINGERPRINTS]);
-  });
+function git(cwd: string, args: string[]): void {
+  const result = spawnSync("git", args, { cwd, encoding: "utf8" });
+  if (result.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
+}
 
-  test("the recorded baseline holds those fingerprints and the existing path entry", () => {
-    const lines = nonBlankLines(readFileSync(join(REPO, ".ai-engineering", "allowlist-baseline.txt"), "utf8"));
-    expect(lines.filter((line) => line.startsWith("ignore:"))).toEqual(FIXTURE_FINGERPRINTS.map((fingerprint) => `ignore:${fingerprint}`));
-    expect(lines.filter((line) => !line.startsWith("ignore:"))).toEqual(["path:tests/spoken-secret.spec.ts"]);
-  });
+// check.yml runs this suite before the security job installs gitleaks, so the scans
+// are skipped there; the security job's own scan runs on the same config.
+const gitleaksBin = Bun.which("gitleaks");
 
-  // check.yml runs this suite before the security job installs gitleaks, so the
-  // scan below is skipped there. The two pins above still refuse a longer list.
-  const gitleaksBin = Bun.which("gitleaks");
-  test.skipIf(gitleaksBin === null)("a new fixture key placed outside the list fails the scan", () => {
+describe.skipIf(gitleaksBin === null)("gitleaks fixture fingerprints, through the real gates", () => {
+  test("the list is exactly what the default rules find in the fixture files", () => {
     if (gitleaksBin === null) return;
-    const scratch = mkdtempSync(join(tmpdir(), "ai-eng-gitleaks-fixtures-"));
-    const fixtureRoot = join(scratch, "repo");
-    const reportPath = join(scratch, "report.json");
+    const bare = scanDir(gitleaksBin, plantedFixtureRepo(), []);
+    expect(bare.status).toBe(1);
+    expect(bare.fingerprints).toEqual([...ignoreEntries()].sort());
+  });
+
+  test("the repository config loads the default rules, and only a planted key outside the list fails", () => {
+    if (gitleaksBin === null) return;
+    const root = plantedFixtureRepo();
+    copyFromRepo(root, [".gitleaksrc.toml"]);
+    const configArgs = ["-c", ".gitleaksrc.toml"];
+
+    const withoutList = scanDir(gitleaksBin, root, configArgs);
+    expect(withoutList.status).toBe(1);
+    expect(withoutList.fingerprints).toEqual(["tests/hardening.spec.ts:generic-api-key:889"]);
+
+    copyFromRepo(root, [".gitleaksignore"]);
+    expect(scanDir(gitleaksBin, root, configArgs)).toEqual({ status: 0, fingerprints: [] });
+
+    writeFileSync(join(root, "planted-outside-ignore.env"), PLANTED_LINE);
+    expect(scanDir(gitleaksBin, root, configArgs)).toEqual({ status: 1, fingerprints: ["planted-outside-ignore.env:generic-api-key:1"] });
+  });
+
+  test("the pre-commit floor passes the listed fixtures and blocks a planted key", () => {
+    const root = plantedFixtureRepo();
+    git(root, ["init", "-q", "-b", "main"]);
+    git(root, ["config", "user.email", "fixtures@example.com"]);
+    git(root, ["config", "user.name", "fixtures test"]);
+    git(root, ["config", "commit.gpgsign", "false"]);
+    copyFromRepo(root, ALLOWLIST_FILES);
+    git(root, ["add", ...ALLOWLIST_FILES]);
+    git(root, ["commit", "-q", "-m", "chore: the committed allowlist"]);
+
+    git(root, ["add", ...FIXTURE_FILES]);
+    expect(preCommit(root)).toEqual({ ok: true, lines: [] });
+
+    writeFileSync(join(root, "planted-outside-ignore.env"), PLANTED_LINE);
+    git(root, ["add", "planted-outside-ignore.env"]);
+    const planted = preCommit(root);
+    expect(planted.ok).toBe(false);
+    expect(planted.lines[0]).toBe("gitleaks: secret in the staged files → BLOCKED.");
+  });
+});
+
+describe("doctor's secrets allowlist", () => {
+  test("the recorded baseline holds every live exemption, so doctor reports no widening", async () => {
+    const root = scratchDir("ai-eng-gitleaks-doctor-");
+    mkdirSync(join(root, ".git", "hooks"), { recursive: true });
+    mkdirSync(join(root, ".ai-engineering"), { recursive: true });
+    copyFromRepo(root, [...ALLOWLIST_FILES, ".ai-engineering/allowlist-baseline.txt"]);
+    process.env.AI_ENG_HOME = scratchDir("ai-eng-gitleaks-doctor-home-");
+    process.chdir(root);
+
+    const chunks: string[] = [];
+    const stdout = spyOn(process.stdout, "write").mockImplementation(((chunk: unknown) => {
+      chunks.push(String(chunk));
+      return true;
+    }) as never);
+    const log = spyOn(console, "log").mockImplementation(((...args: unknown[]) => {
+      chunks.push(`${args.map(String).join(" ")}\n`);
+    }) as never);
     try {
-      mkdirSync(join(fixtureRoot, "tests"), { recursive: true });
-      for (const name of FIXTURE_FILES) {
-        cpSync(join(REPO, "tests", name), join(fixtureRoot, "tests", name));
-      }
-
-      const bare = scanFixtures(gitleaksBin, fixtureRoot, reportPath);
-      expect(bare.status).toBe(1);
-      expect(bare.fingerprints).toEqual([...FIXTURE_FINGERPRINTS].sort());
-
-      cpSync(join(REPO, ".gitleaksignore"), join(fixtureRoot, ".gitleaksignore"));
-      const allowed = scanFixtures(gitleaksBin, fixtureRoot, reportPath);
-      expect(allowed.status).toBe(0);
-      expect(allowed.fingerprints).toEqual([]);
-
-      // Pieces, so this source file is not itself a secret. The file written
-      // below is the contiguous value gitleaks has to catch.
-      const plantedValue = ["my-prod", "pass-9876"].join("-");
-      writeFileSync(join(fixtureRoot, "planted-outside-ignore.env"), `ADMIN_PASSWORD=${plantedValue}\n`);
-      const planted = scanFixtures(gitleaksBin, fixtureRoot, reportPath);
-      expect(planted.status).toBe(1);
-      expect(planted.fingerprints).toEqual(["planted-outside-ignore.env:generic-api-key:1"]);
+      await doctorMain({});
     } finally {
-      rmSync(scratch, { recursive: true, force: true });
+      stdout.mockRestore();
+      log.mockRestore();
     }
+
+    const row = stripVTControlCharacters(chunks.join("")).split("\n").find((line) => line.includes("secrets allowlist ·"));
+    expect(row).toContain("✓");
+    expect(row).toContain("entries match the baseline");
   });
 });
