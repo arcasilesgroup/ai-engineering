@@ -215,6 +215,68 @@ describe("a commit is judged by the repository it happens in", () => {
   });
 });
 
+describe("a session cannot make a repository inside the governed one", () => {
+  // A `.git` below the root turns a declared subfolder into a root of its own, which would
+  // move the policy that governs the session that made it.
+  function governedHost(): { host: string; app: string; outside: string } {
+    const tree = tempTree("ai-eng-root-no-nested-");
+    const host = governedRepo(tree, "host", ["cursor"]);
+    const app = declaredFolder(join(host, "packages"), "app", ["claude-code"]);
+    plainFolder(host, "vendor");
+    return { host, app, outside: plainFolder(tree, "elsewhere") };
+  }
+
+  const shell = (command: string, cwd: string, root: string | null) =>
+    runSelfProtect({ tool_name: "Bash", tool_input: { command }, cwd }, root);
+
+  test.each([
+    ["git init, from inside the declared folder", "git init", "app"],
+    ["git init naming the folder", "git init packages/app", "host"],
+    ["git -C into the folder", "git -C packages/app init", "host"],
+    ["git init after a cd", "cd packages/app && git init -q", "host"],
+    ["git clone into a named folder", "git clone https://example.com/lib.git vendor/lib", "host"],
+    ["git clone into the folder git names", "git clone https://example.com/lib.git", "vendor"],
+    ["git worktree add below the root", "git worktree add packages/wt", "host"],
+    ["git submodule add into a named folder", "git submodule add https://example.com/lib.git vendor/lib", "host"],
+    ["git submodule add into the folder git names", "git submodule add https://example.com/lib.git", "host"],
+    ["mkdir of a .git directory", "mkdir -p packages/app/.git", "host"],
+    ["touch of a .git file", "touch packages/app/.git", "host"],
+    ["cp onto a .git", "cp -r ../template packages/app/.git", "host"],
+    ["mv onto a .git", "mv packages/app/git-dir packages/app/.git", "host"],
+    ["a redirection into a .git file", "echo 'gitdir: /elsewhere' > packages/app/.git", "host"],
+  ])("denies %s", (_label, command, from) => {
+    const { host, app } = governedHost();
+    const cwd = from === "app" ? app : from === "vendor" ? join(host, "vendor") : host;
+    expect(shell(command, cwd, host)?.deny).toBe(true);
+  });
+
+  test("denies the edit tool writing into a .git below the root", () => {
+    const { host, app } = governedHost();
+    const write = { tool_name: "Write", tool_input: { file_path: join(app, ".git", "HEAD"), content: "ref: refs/heads/main\n" } };
+    expect(runSelfProtect(write, host)?.deny).toBe(true);
+  });
+
+  test.each([
+    "git status",
+    "git add -A",
+    "git commit -m 'feat: add the parser'",
+    "git log --oneline -5",
+    "git checkout -b feature/parser",
+    "git worktree add ../host-feature",
+    "touch packages/app/.gitignore",
+    "mkdir -p packages/app/.github/workflows",
+  ])("allows `%s` inside the governed tree", (command) => {
+    const { host } = governedHost();
+    expect(shell(command, host, host)).toBeUndefined();
+  });
+
+  test("allows git init outside the governed tree, from inside it or from nowhere governed", () => {
+    const { host, outside } = governedHost();
+    expect(shell(`git init ${outside}`, host, host)).toBeUndefined();
+    expect(shell("git init", outside, null)).toBeUndefined();
+  });
+});
+
 describe("AI_ENG_HOME is refused anywhere inside the checkout around the call", () => {
   test("a nested governed repository cannot point the machine home into its host's checkout", () => {
     // realpath: process.cwd() answers the resolved path, and the bound is compared with it.
@@ -234,26 +296,31 @@ describe("AI_ENG_HOME is refused anywhere inside the checkout around the call", 
 });
 
 describe("the platforms workflow's §18 H2 demo", () => {
-  test("inside the checkout the demo would already be governed; outside it declares itself after init", () => {
+  // `init` on a bare folder runs `git init -q` and then writes the declaration, so after it
+  // the folder is a repository that declares itself: `governedRepo` is that end state.
+  test("inside the checkout the demo is governed before init and a nested repository after it", () => {
     const tree = tempTree("ai-eng-root-demo-");
     const checkout = governedRepo(tree, "checkout", ["claude-code"]);
 
-    // This is why the demo stays outside: a plain folder in the checkout already inherits
-    // the checkout's policy, and keeps inheriting it once init writes a declaration there.
+    // Before init, a folder in the checkout is no bare folder: it already inherits the
+    // checkout's policy.
     const demoInside = plainFolder(checkout, "demo");
     expect(repoRoot(demoInside)).toBe(checkout);
     expect(governanceGap(repoRoot(demoInside))).toBeNull();
-    declaredFolder(checkout, "demo", ["cursor"]);
-    expect(repoRoot(demoInside)).toBe(checkout);
 
-    // Outside it, nothing governs the demo yet — the bare folder the acceptance is about.
-    const demoOutside = plainFolder(tempTree("ai-eng-root-demo-outside-"), "demo");
-    expect(repoRoot(demoOutside)).toBeNull();
+    // After init, it is a repository nested inside the CI checkout, judged as its own root.
+    governedRepo(checkout, "demo", ["cursor"]);
+    expect(repoRoot(demoInside)).toBe(demoInside);
+    expect(declaration(repoRoot(demoInside))).toEqual({ surfaces: ["cursor"] });
+  });
 
-    // `init` writes the declaration; from then on the demo is its own root and every later
-    // step (`doctor`, `uninstall`) judges the demo, not the checkout.
-    declaredFolder(demoOutside, ".", ["claude-code"]);
-    expect(repoRoot(demoOutside)).toBe(demoOutside);
-    expect(declaration(repoRoot(demoOutside))).toEqual({ surfaces: ["claude-code"] });
+  test("outside the checkout the demo is the bare folder the acceptance is about, and its own root after init", () => {
+    const outside = tempTree("ai-eng-root-demo-outside-");
+    const demo = plainFolder(outside, "demo");
+    expect(repoRoot(demo)).toBeNull();
+
+    governedRepo(outside, "demo", ["claude-code"]);
+    expect(repoRoot(demo)).toBe(demo);
+    expect(declaration(repoRoot(demo))).toEqual({ surfaces: ["claude-code"] });
   });
 });

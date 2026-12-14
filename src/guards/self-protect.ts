@@ -44,6 +44,10 @@ export type ProtectedPaths = {
   /** Governance files matched by name wherever they sit; narrower under a self-protect
    *  exception (see protectedPaths). Absent = the full list. */
   governanceFile?: RegExp;
+  /** A `.git` anywhere below the governed root but the root's own: creating one makes that
+   *  folder a repository, and a repository that declares itself is a root of its own
+   *  (D-019), so a session could move the policy that governs it. Absent = no root. */
+  nestedRepository?: RegExp;
 };
 
 /** The binary's own file names: ai-eng under any of these is ai-eng, wherever it sits. */
@@ -224,6 +228,26 @@ function gitSubcommand(args: string[]): { name: string; index: number } {
     else if (!arg.startsWith("-")) return { name: arg, index };
   }
   return { name: "", index: args.length };
+}
+
+/** Options of the repository-creating subcommands that take the next word as their value. */
+const GIT_VALUE_OPTIONS = new Set([
+  "-b", "-B", "-c", "-o", "-u", "-j", "--branch", "--config", "--origin", "--upload-pack", "--jobs", "--depth", "--filter",
+  "--template", "--separate-git-dir", "--reference", "--reference-if-able", "--initial-branch", "--object-format", "--name", "--reason",
+]);
+
+/** The folders a git command turns into repositories: `init [dir]`, `clone url [dir]`,
+ *  `worktree add path`, `submodule add url [path]`. A clone with no folder named lands in
+ *  the URL's last segment, as git names it. */
+function createdRepositories(args: string[]): string[] {
+  const { name, index } = gitSubcommand(args);
+  const operands = args.slice(index + 1).filter((arg, at, rest) => !arg.startsWith("-") && !GIT_VALUE_OPTIONS.has(rest[at - 1] ?? ""));
+  const clonedInto = (url: string | undefined): string[] => (url === undefined ? [] : [basename(url.replace(/\/+$/, "").replace(/:/g, "/")).replace(/\.git$/, "")]);
+  if (name === "init") return [operands[0] ?? "."];
+  if (name === "clone") return operands[1] === undefined ? clonedInto(operands[0]) : [operands[1]];
+  if (name === "worktree" && operands[0] === "add") return operands.slice(1, 2);
+  if (name === "submodule" && operands[0] === "add") return operands[2] === undefined ? clonedInto(operands[1]) : [operands[2]];
+  return [];
 }
 
 /** Where each `git -C dir` value sits. Git runs from dir, as after `cd dir`: dir is a base
@@ -571,6 +595,10 @@ function judgeShell(command: string, context: ShellContext, depth = 0): string |
     const extractTo = extractionTarget(name, args);
     if (extractTo !== null && (names(extractTo) !== null || (pathCandidates(extractTo, bases) ?? []).some((dir) => isAncestorOfProtected(context.paths, dir)))) {
       return `${name} extracts files into ${extractTo}, which holds what governs this session; extract somewhere else`;
+    }
+    if (name === "git") {
+      const created = createdRepositories(args).find((directory) => names(join(directory, ".git"), false, true) !== null);
+      if (created !== undefined) return `git ${gitSubcommand(args).name} makes ${created} a repository inside the governed one, which would move the root that governs this session`;
     }
     const isForHeader = name === "for" && args.length >= 2 && /^[A-Za-z_]\w*$/.test(args[0]!) && args[1] === "in";
     if (!isReader(name, args) && !isForHeader) {
@@ -1006,7 +1034,20 @@ export function protectedPaths(repoRoot: string | null, isUnderOverride = false)
   // Global canon and machine state: ~/.ai-engineering/** and the home mirrors. Both are
   // protected above, for the repo-less call as well.
   // Drop empties: the test is substring, and "" is a substring of every command.
-  return { literals: literals.filter((p) => p.length > 0), specPinned, terminal, governanceFile };
+  return { literals: literals.filter((p) => p.length > 0), specPinned, terminal, governanceFile, nestedRepository: nestedRepositoryPattern(repoRoot) };
+}
+
+/** A `.git` one or more folders below `root`, matched on the slashed, case-folded text
+ *  `offendingPath` reads. The root's own `.git`, and what lies inside it, is not one. */
+function nestedRepositoryPattern(root: string): RegExp {
+  let real = root;
+  try {
+    real = realpathSync(root);
+  } catch {
+    /* not on disk: the path as given */
+  }
+  const roots = [...new Set([root, real])].map((path) => slashed(path).replace(/\/+$/, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  return new RegExp(String.raw`(?:${roots.join("|")})/(?!\.git(?![^/\s]))(?:[^/\s]+/)+\.git(?![^/\s])`, "i");
 }
 
 
@@ -1109,6 +1150,8 @@ function offendingPath(paths: ProtectedPaths, rawText: string): string | null {
     return path;
   }
   if ((paths.governanceFile ?? GOVERNANCE_FILE).test(text)) return rawText.split(/\s+/).at(-1) ?? rawText;
+  const nested = paths.nestedRepository?.exec(slashed(rawText));
+  if (nested) return nested[0];
   return null;
 }
 
@@ -1232,6 +1275,7 @@ export function runSelfProtect(payload: Payload, repoRoot: string | null, isUnde
       }),
       specPinned: paths.specPinned,
       ...(paths.governanceFile === undefined ? {} : { governanceFile: paths.governanceFile }),
+      ...(paths.nestedRepository === undefined ? {} : { nestedRepository: paths.nestedRepository }),
       // The same canon as the literals: an absolute entry left in its raw form never
       // matches a command whose path tokens were rewritten above. The relative form is
       // left alone on purpose — realpathSync would resolve it against the process cwd,

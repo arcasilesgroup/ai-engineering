@@ -76,7 +76,7 @@ Ten guards answer before the agent acts. Seven refuse a tool call; `checkpoint` 
 
 Each guard runs where its surface applies, in this order, and the first refusal wins:
 
-1. `self-protect` refuses writes to anything that governs the agent: `.ai-engineering/` (except the milestone files a session owns), the agent settings, the git hooks, the installed skills.
+1. `self-protect` refuses writes to anything that governs the agent: `.ai-engineering/` (except the milestone files a session owns), the agent settings, the git hooks, the installed skills. It also refuses a new repository inside the governed one, which would make that folder a root of its own.
 2. `no-verify` refuses anything that skips the git hooks: `--no-verify`, `git commit -n`, `HUSKY=0`, deleting the hooks folder, repointing `core.hooksPath`. And every comment that silences a linter or a type checker: ESLint, TypeScript, Ruff and Flake8, Bandit, clang-tidy.
 3. `no-stash` refuses creating a stash, which takes work off its branch; `list`, `show`, `apply`, `pop` and `branch` still work.
 4. `policy` refuses commands outside the allowed scope (see [configuration](docs/configuration.md)).

@@ -46,9 +46,9 @@ jobs:
       - name: Build the real binary
         run: bun run build
       # The demo lives outside the checkout because §18 H2 is `init` on a folder NOTHING
-      # governs: a folder inside this repository inherits its policy, and keeps inheriting it
-      # after `init` writes a declaration (only a repository that declares itself is a root
-      # of its own), so it would never be the bare folder the acceptance is about.
+      # governs: before `init`, a folder inside this repository already inherits its policy,
+      # and `init`, which runs `git init` first, would make it a repository nested inside the
+      # CI checkout. Neither is the bare folder the acceptance is about.
       - name: init --yes on a bare folder (§18 H2 acceptance)
         shell: bash
         run: |
