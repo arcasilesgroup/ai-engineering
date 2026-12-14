@@ -297,6 +297,8 @@ describe("checkBash", () => {
     ["--no-verify after a comment's continuation", "true #\\\ngit commit --no-verify -m x"],
     ["--no-verify after a CRLF continuation in a comment", "true #\\\r\ngit commit --no-verify -m x"],
     ["--no-verify after a comment ending in `>`", "true # >\\\ngit commit --no-verify -m x"],
+    ["--no-verify after a comment ending in `2>`", "true # 2>\\\ngit commit --no-verify -m x"],
+    ["--no-verify after a comment ending in `&>`", "true # &>\\\ngit commit --no-verify -m x"],
   ]) {
     test.failing(`known gap M-16, denies: ${name}`, () => {
       expect(checkBash(command!, null)).toMatchObject({ deny: true });
@@ -446,6 +448,11 @@ describe("an environment flag named by a plain grep is a search", () => {
     ["a grep that stops after a count, long spelling", "grep --max-count=2 HUSKY=0 f"],
     ["a grep that stops after a count, short spelling", "grep -m 2 HUSKY=0 f"],
     ["a grep that prints context lines, long spelling", "grep --after-context 3 HUSKY=0 f"],
+    ["a grep whose path carries a Spanish letter", "grep -n HUSKY=0 año.md"],
+    ["a recursive grep into a Spanish folder", "grep -rn SKIP_HOOKS src/año/"],
+    ["a grep whose path carries an inverted exclamation", "grep -n HUSKY=0 nota¡.md"],
+    ["a grep whose pattern ends in an exclamation", "grep -n 'HUSKY=0!' f"],
+    ["a grep whose arguments are tab separated", "grep -n HUSKY=0 f\tg"],
   ])("allows it: %s", (_name, command) => {
     expect(checkBash(command, null)).toBeUndefined();
   });

@@ -21,10 +21,10 @@ const HOOK_FLAG = /\bHUSKY=0\b|\bPRE_COMMIT_ALLOW_NO_VERIFY\b|\bSKIP_HOOKS\b/;
 /** The grep options that only shape a search: what to match and how to print it. */
 const GREP_READ_LETTERS = new Set(["n", "i", "E", "F", "w", "l", "c", "r", "R", "s", "q", "o", "H", "h"]);
 
-/** Every character a plain grep line may hold: letters, digits, space, and the punctuation a
- *  path, a flag, a quoted pattern or a regex uses. Anything else — a separator, a redirect, a
- *  substitution, a parenthesis, a brace — is a shell's, so the line is not one plain grep. */
-const PLAIN_GREP_CHARACTERS = /^[A-Za-z0-9 _./'"=:@,%+~*?[\]^-]+$/;
+/** The characters a shell can execute, chain or expand with, plus the ones that end a line. A
+ *  plain grep holds none of them; everything else — a Spanish letter, a tab, `!` — is a search's
+ *  own text. */
+const SHELL_CHARACTERS = /[\u0000-\u0008\u000a-\u001f\u007f\\`#;&$|<>(){}]/;
 
 /** The grep options whose value is a line count: `-A 3`, `-m 2`. */
 const GREP_COUNT_LETTERS = new Set(["A", "B", "C", "m"]);
@@ -124,7 +124,7 @@ function environmentFlagSkip(command: string): string | null {
  *  Anything a shell or PowerShell could run or carry to another command makes the line a use,
  *  so this is judged on the text, never on parsed segments. */
 function isPlainGrepSearch(command: string): boolean {
-  if (!PLAIN_GREP_CHARACTERS.test(command)) return false;
+  if (SHELL_CHARACTERS.test(command)) return false;
   const words = argumentWords(command).map((word) => word.value);
   if (words[0] !== "grep") return false;
   const grepArguments = words.slice(1);
