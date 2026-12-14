@@ -10,3 +10,22 @@ tests/spoken-secret.spec.ts:generic-api-key:77
 tests/spoken-secret.spec.ts:generic-api-key:105
 tests/spoken-secret.spec.ts:generic-api-key:161
 tests/hardening.spec.ts:generic-api-key:889
+# History fingerprints from `gitleaks detect` (commit:file:rule:line). Never a path or a rule.
+# The "my-pro..." placeholder the judge test exercises.
+41e000d136a92f4540454476f3f0ba65505c7c79:tests/hardening.spec.ts:generic-api-key:368
+# The "my-pro..." placeholder the judge test exercises.
+52f6518de8fcc99ad9287c35cd2799053244dc9d:tests/hardening.spec.ts:generic-api-key:368
+# The "my-pro..." placeholder the judge test exercises.
+538686c3018c9d5a47a58dc162143c858b8e8bc2:tests/hardening.spec.ts:generic-api-key:368
+# The "my-pro..." placeholder the judge test exercises.
+36cab61a353fefdb893e89bfaecf145416427790:tests/hardening.spec.ts:generic-api-key:368
+# An RS256 signature over the policy manifest, public by design.
+0b4827d003e5d1aeb42332262336cc1ba59bf844:.ai-engineering/policies/.signatures.json:jwt:3
+# The "abcd12..." test key.
+0b4827d003e5d1aeb42332262336cc1ba59bf844:.gitleaksignore:generic-api-key:12
+# The "abcd12..." test key.
+0b4827d003e5d1aeb42332262336cc1ba59bf844:tests/unit/security/test_redactor.py:generic-api-key:345
+# A documented DO-NOT example.
+077ea12ed3df5fbfd0fb3feb70f618714c166de6:stacks/dotnet/security.md:generic-api-key:333
+# A documented DO-NOT example.
+077ea12ed3df5fbfd0fb3feb70f618714c166de6:stacks/python/security.md:generic-api-key:211
