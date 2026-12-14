@@ -152,7 +152,7 @@ stryker.conf.mjs               Mutation testing: both campaigns, and what they m
   hooks.json                   Cursor's hook wiring, so the editor runs the chain like the other hosts
 .github/                       CI workflows, dependency and release automation, and the README image assets
 bin/
-  ai-eng.js                    The published entry point that starts src/cli.ts
+  ai-eng.js                    The published entry point: runs the stamped binary (prebuilt/ or dev dist/) or falls back to src/cli.ts under Bun
 brand/
   components.css               Style body spliced between the brand CSS markers
   components.js                The page script: scroll-spy, tabs, copy, filters, expand all

@@ -23,8 +23,8 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { runChain } from "../src/chain/mod.ts";
 
-/** Calls measured. 200 makes a nearest-rank p95 the mean of the top ten, so one scheduler
- *  pause cannot move it. */
+/** Calls measured. With 200 samples, nearest-rank p95 sits at the 190th value, leaving ten
+ *  outliers above it so a few scheduler pauses cannot move the gate. */
 export const SAMPLE_COUNT = 200;
 /** The guards' own budget (design 7.3, stage 1): every tool call. */
 export const CPU_BUDGET_MS = 10;
