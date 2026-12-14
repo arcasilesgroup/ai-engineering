@@ -103,27 +103,31 @@ if (!isRefreshChild && verb === undefined) {
  *  a partial or delayed-EOF payload. */
 async function readStdin(): Promise<string> {
   const chunks: Buffer[] = [];
-  const buffer = Buffer.allocUnsafe(65_536);
   try {
-    for (;;) {
-      let bytes: number;
-      try {
-        bytes = readSync(0, buffer, 0, buffer.length, null);
-      } catch (error) {
-        const code = (error as NodeJS.ErrnoException).code;
-        if (code === "EINTR") continue;
-        if (code === "EOF") break;
-        throw error;
-      }
-      if (bytes === 0) break;
-      chunks.push(Buffer.from(buffer.subarray(0, bytes)));
-    }
-    return Buffer.concat(chunks).toString("utf8");
+    readStdinSync(chunks);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (code !== "EAGAIN" && code !== "EWOULDBLOCK" && process.platform !== "win32") throw error;
     for await (const chunk of process.stdin) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
-    return Buffer.concat(chunks).toString("utf8");
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+/** Appends fd 0 to `chunks` until EOF; throws whatever a blocking read cannot handle. */
+function readStdinSync(chunks: Buffer[]): void {
+  const buffer = Buffer.allocUnsafe(65_536);
+  for (;;) {
+    let bytes: number;
+    try {
+      bytes = readSync(0, buffer, 0, buffer.length, null);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === "EINTR") continue;
+      if (code === "EOF") return;
+      throw error;
+    }
+    if (bytes === 0) return;
+    chunks.push(Buffer.from(buffer.subarray(0, bytes)));
   }
 }
 

@@ -222,7 +222,14 @@ const ATTACHED_OUTPUT = /^(?:-o.|-O.|--out=|--output=|--output-document=|--outfi
 const MAX_GLOB_MATCHES = 2000;
 const MAX_SHELL_DEPTH = 4;
 
-type ShellContext = { pathsOf: () => ProtectedPaths; bases: string[]; isPowerShell: boolean; repoRoot: string | null };
+/** `parsed` is the caller's parse of one command line, reused only for that exact line. */
+type ShellContext = {
+  pathsOf: () => ProtectedPaths;
+  bases: string[];
+  isPowerShell: boolean;
+  repoRoot: string | null;
+  parsed?: { command: string; commands: ShellCommand[] | null };
+};
 
 function gitSubcommand(args: string[]): { name: string; index: number } {
   for (let index = 0; index < args.length; index++) {
@@ -403,7 +410,7 @@ const expandWhich = (command: string): string => command.replace(WHICH_SUBSTITUT
 // cannot read (decode → shell, curl | sh, <(…), eval, a computed verb or target) or what
 // names a governed path from a verb that is not a known reader. A general-purpose
 // interpreter handed an opaque program still runs it: only an OS sandbox closes that class.
-function judgeShell(command: string, context: ShellContext, depth = 0, preParsed?: ShellCommand[] | null): string | null {
+function judgeShell(command: string, context: ShellContext, depth = 0): string | null {
   if (depth > MAX_SHELL_DEPTH) return "it nests shells too deep to read";
   if (context.isPowerShell) {
     const unreadable = powerShellUnreadable(command);
@@ -412,7 +419,7 @@ function judgeShell(command: string, context: ShellContext, depth = 0, preParsed
   if (/\b(?:pwsh|powershell)(?:\.exe)?\b/i.test(command) && POWERSHELL_ENCODED.test(command)) return "an encoded PowerShell command hides what it runs";
   // One parse of the line, the reader every guard shares: a guard never tokenises the
   // shell a second time, so it cannot read a construct the next guard reads differently.
-  const commands = preParsed !== undefined ? preParsed : readCommands(expandWhich(command));
+  const commands = context.parsed?.command === command ? context.parsed.commands : readCommands(expandWhich(command));
   if (commands === null) return "its quoting cannot be read, so neither can what it runs";
   const scopes = createVariableScope([["HOME", machineBase(context.repoRoot)]]);
   const bases = [...context.bases];
@@ -952,12 +959,14 @@ export function protectedPaths(repoRoot: string | null, isUnderOverride = false)
   const aiHome = home(repoRoot);
   const base = machineBase(repoRoot);
   const globalHome = join(aiHome, "");
-  literals.push(join(aiHome, "skills"));
-  literals.push(join(base, ".claude", "skills"));
-  literals.push(join(base, ".agents", "skills"));
-  literals.push(join(base, ".config", "opencode", "skill"));
-  literals.push(join(base, ".gemini", "config", "skills"));
-  literals.push(globalHome);
+  literals.push(
+    join(aiHome, "skills"),
+    join(base, ".claude", "skills"),
+    join(base, ".agents", "skills"),
+    join(base, ".config", "opencode", "skill"),
+    join(base, ".gemini", "config", "skills"),
+    globalHome,
+  );
   for (const carrier of [...MACHINE_CARRIER_PATHS, ...MACHINE_SCAN_DIRS, "machine.json", ".gitconfig", ".config/git/config"]) {
     literals.push(join(base, carrier));
   }
@@ -1292,7 +1301,7 @@ export function runSelfProtect(payload: Payload, repoRoot: string | null, isUnde
         }
       }
     }
-    const unreadable = judgeShell(command, { pathsOf, bases, isPowerShell, repoRoot }, 0, parsedInitial);
+    const unreadable = judgeShell(command, { pathsOf, bases, isPowerShell, repoRoot, parsed: { command, commands: parsedInitial } });
     if (unreadable !== null) {
       return {
         deny: true,

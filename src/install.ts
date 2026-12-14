@@ -115,7 +115,7 @@ export function agyFailSoftWindows(launcher: string): string {
 
 const AGY_FAIL_SOFT_WINDOWS_ANY = /where ai-eng\.(?:cmd|exe) >nul 2>nul \|\| \( echo [^)]* 1>&2 & exit \/b 0 \) & /g;
 
-const PACKAGED_BINARY_QUOTED = "'([^'\"\\\\]*\\/prebuilt\\/ai-eng-[a-z0-9-]+)'";
+const PACKAGED_BINARY_QUOTED = String.raw`'([^'"\\]*\/prebuilt\/ai-eng-[a-z0-9-]+)'`;
 
 /** A POSIX hook line that calls the binary the npm package ships by its absolute path,
  *  quoted for the shell (adapters.ts hookLauncher). The path is captured, so doctor can
