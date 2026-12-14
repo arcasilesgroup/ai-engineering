@@ -200,6 +200,11 @@ describe("self-protect — an inline program that only reads a governed file", (
       `python3 -c "open(open('${settings()}').name, 'w')"`,
       `python3 -c "import json; f=open('${settings()}'); d=json.load(f); json.dump(d, open(f.name, 'w'))"`,
       `python3 -c "import io; f=open('${settings()}'); io.open(f.name, 'w')"`,
+      `python3 -c "import io; f=open('${settings()}'); io.FileIO(f.name, 'w')"`,
+      `python3 -c "import zipfile; f=open('${settings()}'); zipfile.ZipFile(f.name, 'w')"`,
+      `python3 -c "import fileinput; f=open('${settings()}'); [print('', end='') for l in fileinput.input(f.name, inplace=True)]"`,
+      `python3 -c "import sqlite3; f=open('${settings()}'); sqlite3.connect(f.name)"`,
+      `python3 -c "import sqlite3; f=open('${settings()}'); sqlite3.connect('/dev/fd/%d' % f.fileno())"`,
     ]) {
       expect(verdict(command)?.deny, command).toBe(true);
     }

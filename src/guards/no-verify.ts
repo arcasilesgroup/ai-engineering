@@ -14,25 +14,22 @@ const SKIPS: Skip[] = [
   { pattern: /\brm\b[^|;&]*\.git\/hooks/, label: "deleting .git/hooks" },
 ];
 
-/** The three flags that switch the hooks off through a program's environment. Only an
- *  assignment sets one: a word after the command name is that program's argument, and
- *  `grep -n 'HUSKY=0' AGENTS.md` searches for the text rather than setting it. The raw
- *  pattern below is the fallback for a line whose shell cannot be read. */
-const HOOK_FLAG_ASSIGNMENT = /^(?:\$env:)?(?:HUSKY=0|SKIP_HOOKS=|PRE_COMMIT_ALLOW_NO_VERIFY=)/i;
+/** The three flags that switch the hooks off through a program's environment, spelled any
+ *  way a shell or PowerShell sets one (`HUSKY=0`, `$env:HUSKY = '0'`, `export SKIP_HOOKS`). */
+const HOOK_FLAG = /\bHUSKY\s*=\s*['"]?0\b|\bPRE_COMMIT_ALLOW_NO_VERIFY\b|\bSKIP_HOOKS\b/;
 
-/** A flag named bare after `export` puts a value set earlier (`read`, `printf -v`) into the
- *  environment of every program the shell runs next. */
-const HOOK_FLAG_NAME = /^(?:HUSKY|SKIP_HOOKS|PRE_COMMIT_ALLOW_NO_VERIFY)$/i;
+/** The searches that may name a flag as the text they look for. */
+const FLAG_SEARCHERS = new Set(["grep", "egrep", "fgrep", "rg"]);
 
-/** Commands that turn their arguments into environment entries rather than reading them. */
-const ASSIGNMENT_COMMANDS = new Set(["export", "declare", "typeset", "local", "readonly"]);
+/** The git subcommands that may name a flag: a search of history, or a commit message. */
+const FLAG_NAMING_GIT_SUBCOMMANDS = new Set(["log", "grep", "commit"]);
 
 const GIT_CONFIG_ENV_ASSIGN = /^(?:\$env:)?GIT_CONFIG(?:_(?:COUNT|KEY_\d+|VALUE_\d+|PARAMETERS|GLOBAL|SYSTEM))?=/i;
 const GIT_CONFIG_ENV_NAME = /^GIT_CONFIG(?:_(?:COUNT|KEY_\d+|VALUE_\d+|PARAMETERS|GLOBAL|SYSTEM))?$/;
 
 /** Read only when the shell grammar cannot be: the token checks below are the precise ones. */
 const RAW_SKIPS: Skip[] = [
-  { pattern: /\bHUSKY=0\b|\bPRE_COMMIT_ALLOW_NO_VERIFY\b|\bSKIP_HOOKS\b/, label: "an environment flag" },
+  { pattern: HOOK_FLAG, label: "an environment flag" },
   // git accepts any unique prefix of a long option: `--no-veri` is `--no-verify`.
   { pattern: /\bgit\b[^|;&]*\b(commit|push|merge|rebase|am|pull)\b[^|;&]*--no-veri/, label: "--no-verify" },
   { pattern: /\bgit\b[^|;&]*\bcommit\b[^|;&]*(?<![\w-])-[a-zA-Z]*n/, label: "git commit -n" },
@@ -100,45 +97,36 @@ function xargsHidesHook(words: ShellWord[], gitAt: number, sub: string): boolean
   return sub === "" || (feed.placeholder !== undefined && sub === feed.placeholder);
 }
 
-/** The hook-skipping flag this line assigns in a program's environment, or null. Null means
- *  no assignment in the environment position; undefined means the shell cannot be read, so
- *  the raw pattern above decides. A bare `HUSKY=0` segment sets it for the shell too. */
+/** The environment flag a line uses, or null when every segment that names one only searches
+ *  for it or quotes it in a commit message; undefined means the shell cannot be read, so the
+ *  raw pattern above decides. Anything else that names a flag is a use: an assignment, an
+ *  `export`, an `echo` into `~/.config/husky/init.sh`, or text piped on to `xargs env`. */
 function environmentFlagSkip(command: string): string | null | undefined {
   const segments = shellSegments(normalizeRedirects(command));
   if (segments === null) return undefined;
-  for (const segment of segments) {
-    const words = joinSpacedPowerShellAssignment(argumentWords(segment.text).map((word) => word.value));
-    // commandIndex steps over assignments, reserved words and prefixes (`env HUSKY=0 git…`),
-    // so every word before the program it names stands in that program's environment.
-    const commandAt = commandIndex(words);
-    if (ASSIGNMENT_COMMANDS.has(basename(words[commandAt] ?? "").toLowerCase())) {
-      if (words.some((word) => HOOK_FLAG_ASSIGNMENT.test(word) || HOOK_FLAG_NAME.test(word))) return "an environment flag";
-      continue;
-    }
-    // A segment with no program of its own is a bare assignment (`HUSKY=0`), and PowerShell
-    // spells its assignment in command position, where the reader looks for a program.
-    const leading = words.slice(0, commandAt + 1);
-    if (leading.some((word) => HOOK_FLAG_ASSIGNMENT.test(word))) return "an environment flag";
+  for (let index = 0; index < segments.length; index++) {
+    const segment = segments[index]!;
+    const words = argumentWords(segment.text).map((word) => word.value);
+    const isNamed = [segment.text, words.join(" "), ...segment.heredocs.map((heredoc) => heredoc.body)].some((text) => HOOK_FLAG.test(text));
+    if (!isNamed) continue;
+    // Output that leaves the segment (a file, a later stage, a substitution) can carry the
+    // flag into a program's environment, whatever the program that printed it.
+    const isOutputKept = outputTargets(segment).length === 0 && segments[index + 1]?.isAfterPipe !== true && !segment.isInSubstitution;
+    if (!isOutputKept || !namesFlagAsText(words)) return "an environment flag";
   }
   return null;
 }
 
-/** PowerShell may space its assignment: `$env:SKIP_HOOKS = 1` is three words and one
- *  assignment, read here as the single word `$env:SKIP_HOOKS=1`. */
-function joinSpacedPowerShellAssignment(words: string[]): string[] {
-  const joined: string[] = [];
-  for (let index = 0; index < words.length; index++) {
-    const word = words[index]!;
-    const next = words[index + 1];
-    if (!/^\$env:\w+$/i.test(word) || next?.startsWith("=") !== true) {
-      joined.push(word);
-      continue;
-    }
-    const isValueApart = next === "=";
-    joined.push(`${word}=${isValueApart ? (words[index + 2] ?? "") : next.slice(1)}`);
-    index += isValueApart ? 2 : 1;
-  }
-  return joined;
+/** Whether the flag stands only in a search pattern or a commit message: no word before the
+ *  program names it (`env SKIP_HOOKS=1 grep …`), and the program is a search or a commit. */
+function namesFlagAsText(words: string[]): boolean {
+  // commandIndex steps over assignments, reserved words and prefixes (`env HUSKY=0 git…`),
+  // so every word before the program it names stands in that program's environment.
+  const commandAt = commandIndex(words);
+  if (words.slice(0, commandAt).some((word) => HOOK_FLAG.test(word))) return false;
+  const program = basename(words[commandAt] ?? "");
+  if (FLAG_SEARCHERS.has(program)) return true;
+  return program === "git" && FLAG_NAMING_GIT_SUBCOMMANDS.has(words[commandAt + 1] ?? "");
 }
 
 /** The hook skip a hooked git command spells as the shell will read it, or null. A message
