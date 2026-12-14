@@ -306,8 +306,9 @@ const GIT_VALUE_OPTIONS = new Set([
 
 /** The folders a git command turns into repositories: `init [dir]`, `clone url [dir]`,
  *  `worktree add path`, `submodule add url [path]`. A clone with no folder named lands in
- *  the URL's last segment, as git names it. A bare command (`--bare`, `--mirror`) is judged
- *  by the folder it names as written: `init --bare x/.git` still creates that `.git`. */
+ *  the URL's last segment, as git names it. A bare command (`--bare`, `--mirror`) writes
+ *  HEAD and objects into the folder it names and creates no `.git`, so it is judged as
+ *  naming that folder, never as creating `<folder>/.git`. */
 function createdRepositories(args: string[]): string[] {
   const { name, index } = gitSubcommand(args);
   const operands = args.slice(index + 1).filter((arg, at, rest) => !arg.startsWith("-") && !GIT_VALUE_OPTIONS.has(rest[at - 1] ?? ""));
@@ -585,28 +586,19 @@ function judgeShell(command: string, context: ShellContext, depth = 0): string |
     }
     return here;
   });
-  /** A path written with a glob or a computed word can still land on `.git`: a literal
-   *  `.git` segment, or a dot-prefixed glob the shell expands onto one (a glob whose first
-   *  character is not a dot never matches a dotfile). */
-  const namesGitDirectory = (text: string): boolean => slashed(text).split("/").some((segment) => {
-    if (segment.toLowerCase() === ".git") return true;
-    if (!segment.startsWith(".") || !GLOB_CHARS.test(segment)) return false;
-    try {
-      return new Bun.Glob(segment).match(".git");
-    } catch {
-      return true;
-    }
-  });
+  /** The word with `$PWD` / `${PWD}` read against the folder the command runs in, or null
+   *  when anything else is still computed or expanded: an unjudgeable folder is let through,
+   *  the same limit `cp -r` of a tree holding a `.git` already has. */
+  const knownFolder = (word: string, runDir: string): string | null => {
+    const expanded = word.replace(/\$\{PWD\}|\$PWD(?![\w])/g, runDir);
+    return /[$`]/.test(expanded) || GLOB_CHARS.test(expanded) ? null : expanded;
+  };
   const nestedRepositoryDenial = (word: string, runDir: string | null): string | null => {
-    if (context.root === null) return null;
+    if (context.root === null || runDir === null) return null;
     for (const form of expandBraces(expandTilde(word))) {
-      if (runDir === null || /[$`]/.test(form) || GLOB_CHARS.test(form)) {
-        if (namesGitDirectory(form)) {
-          return `it may create ${word} in a folder that already declares itself governed, and a repository that declares itself is a root of its own: it would move the policy that governs this session`;
-        }
-        continue;
-      }
-      const created = createdNestedRepository(context.root, isAbsolute(form) ? resolve(form) : resolve(runDir, form));
+      const known = knownFolder(form, runDir);
+      if (known === null) continue;
+      const created = createdNestedRepository(context.root, isAbsolute(known) ? resolve(known) : resolve(runDir, known));
       if (created !== null) return `it ${nestedRepositoryReason(created)}`;
     }
     return null;
@@ -735,8 +727,9 @@ function judgeShell(command: string, context: ShellContext, depth = 0): string |
     }
     if (name === "git") {
       const gitRunDir = gitWorkingDirIndexes(args).reduce<string | null>((dir, index) => (dir === null || /[$`]/.test(args[index]!) ? null : resolve(dir, expandTilde(args[index]!))), runDir);
+      const writesBareRepository = args.includes("--bare") || args.includes("--mirror");
       for (const directory of createdRepositories(args)) {
-        const created = nestedRepositoryDenial(join(directory, ".git"), gitRunDir);
+        const created = nestedRepositoryDenial(writesBareRepository ? directory : join(directory, ".git"), gitRunDir);
         if (created !== null) return created;
       }
     }

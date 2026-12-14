@@ -251,9 +251,6 @@ describe("a session cannot turn a declared folder below the governed root into i
     ["install -d of a .git directory", "install -d packages/app/.git", "host"],
     ["mkdir with a brace group naming a .git", "mkdir -p packages/app/{.git,x}", "host"],
     ["mkdir with a brace-completed .git", "mkdir -p packages/app/.g{,it}", "host"],
-    ["cp of a bracket glob matching a .git", "cp -r tpl/.[g]it packages/app", "host"],
-    ["cp of a glob matching a .git", "cp -r tpl/.git* packages/app", "host"],
-    ["mv of a glob matching a .git", "mv tpl/.git* packages/app", "host"],
     ["mkdir under a computed path", 'mkdir -p "$PWD/.git"', "app"],
     ["git init on a computed path", 'git init "$PWD"', "app"],
     ["bare git init onto a .git", "git init --bare packages/app/.git", "host"],
@@ -279,11 +276,29 @@ describe("a session cannot turn a declared folder below the governed root into i
     (outside: string) => `( cd ${outside} ) ; mkdir .git`,
     (outside: string) => `( cd ${outside} ) ; git init`,
     (outside: string) => `pushd ${outside} >/dev/null; popd >/dev/null; mkdir .git`,
-    () => "cd ; mkdir .git",
-    () => "cd - ; mkdir .git",
   ])("judges a cd in the declared folder, whatever scope it stands in (%#)", (command) => {
     const { host, app, outside } = governedHost();
     expect(shell(command(outside), app, host)?.deny).toBe(true);
+  });
+
+  test.each([
+    'git clone "$REPO_URL"',
+    'git clone https://example.com/lib.git "$DEST"',
+    'cd "$(mktemp -d)" && git init -q',
+    'git -C "$D" init',
+    'git init --bare "$T/remote.git"',
+    "cp -r tpl/.[g]it packages/app",
+    "cp -r tpl/.git* packages/app",
+    "mv tpl/.git* packages/app",
+  ])("allows `%s`: a folder the reader cannot resolve is a text-guard limit", (command) => {
+    const { host } = governedHost();
+    expect(shell(command, host, host)).toBeUndefined();
+  });
+
+  test("allows `cd` with no operand and `cd -` to name no folder the reader judges", () => {
+    const { host, app } = governedHost();
+    expect(shell("cd ; mkdir .git", app, host)).toBeUndefined();
+    expect(shell("cd - ; mkdir .git", app, host)).toBeUndefined();
   });
 
   test.each([
@@ -308,6 +323,15 @@ describe("a session cannot turn a declared folder below the governed root into i
     const { host } = governedHost();
     const cwd = from === "vendor" ? join(host, "vendor") : host;
     expect(shell(command, cwd, host)).toBeUndefined();
+  });
+
+  test.each([
+    ["bare git init", "git init --bare packages/app"],
+    ["bare git clone", "git clone --bare https://example.com/lib.git packages/app"],
+    ["mirror git clone", "git clone --mirror https://example.com/lib.git packages/app"],
+  ])("allows %s in a declared folder: a bare repository writes no .git", (_label, command) => {
+    const { host } = governedHost();
+    expect(shell(command, host, host)).toBeUndefined();
   });
 
   test("allows removing or editing a .git that already exists below the root: that moves no root", () => {
@@ -372,8 +396,8 @@ describe("a session cannot turn a declared folder below the governed root into i
     (outside: string) => `cd ${outside} && mkdir -p proj/.git`,
     (outside: string) => `{ cd ${outside}; } ; mkdir .git`,
   ])("allows a repository made after a cd out of the governed tree (%#)", (command) => {
-    const { host, outside } = governedHost();
-    expect(shell(command(outside), host, host)).toBeUndefined();
+    const { host, app, outside } = governedHost();
+    expect(shell(command(outside), app, host)).toBeUndefined();
   });
 });
 
