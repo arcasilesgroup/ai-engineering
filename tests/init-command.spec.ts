@@ -1054,7 +1054,7 @@ describe("init · non-interactive default skill installation", () => {
     expect(declaredSurfaces(cwd)).toEqual(["cursor"]);
   });
 
-  test("--surface in a nested governed repo refuses instead of changing the repo around it", async () => {
+  test("--surface in a nested governed repo changes that repo's declaration, never the outer one", async () => {
     const { cwd: outer } = sandboxed();
     expect(await initMain({ yes: true, surface: ["cursor"] })).toBe(0); // the outer repo governs cursor
     const outerConfig = readFileSync(join(outer, ".ai-engineering", "config.toml"), "utf8");
@@ -1067,16 +1067,17 @@ describe("init · non-interactive default skill installation", () => {
     expect(await initMain({ yes: true })).toBe(0); // the nested repo governs claude-code
     expect(declaredSurfaces(inner)).toEqual(["claude-code"]);
 
-    // A set that differs from the nested declaration: it would rewrite the repo that governs.
+    // The nested folder declares itself, so it is its own root: the settings change lands
+    // in its declaration, and the outer repo keeps every byte it had.
     const { result, out } = await capture(() => initMain({ yes: true, surface: ["opencode"] }));
-    expect(result).toBe(2);
-    expect(out).toContain(realpathSync(outer));
-    expect(out).toContain(realpathSync(inner));
+    expect(result).toBe(0);
+    // The settings step named the nested repo, not the host: it is the repo it rewrote.
+    expect(out).toContain(`config · ${basename(inner)} ·`);
 
+    expect(declaredSurfaces(inner)).toEqual(["opencode"]);
     expect(readFileSync(join(outer, ".ai-engineering", "config.toml"), "utf8")).toBe(outerConfig);
     expect(readFileSync(join(outer, ".cursor", "hooks.json"), "utf8")).toBe(outerHooks);
     expect(readFileSync(join(outer, ".ai-engineering", "ai-eng.lock"), "utf8")).toBe(outerLock);
-    expect(declaredSurfaces(inner)).toEqual(["claude-code"]);
   });
 
   test("--surface on a config.toml that declares no surfaces never routes into config's refusal", async () => {

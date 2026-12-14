@@ -1065,12 +1065,13 @@ function carrierFilePattern(path: string): string {
  *  global canon, and spec.html once approved. Bare names match as whole path
  *  SEGMENTS (never substrings): "src/AGENTS.md.notes/x.md" is not a contract file.
  *  Absolute literals stay substring. */
-/** Governance files by name, wherever they sit. The governed root is the outermost
- *  governed ancestor, so a config written above the repo (or a hook in a nested one)
- *  would otherwise move the root out from under the session. The host carriers are here
- *  too — every one the registry declares, from the one table — because a carrier rewritten,
- *  or a settings file with `disableAllHooks`, ungoverns the next session even when this one
- *  never wrote a governed file. */
+/** Governance files by name, wherever they sit. The governed root is the nearest
+ *  governed ancestor, so a config written above an ungoverned repo — or a declaration
+ *  slipped into a nested folder, which would then govern itself — would otherwise move
+ *  the root out from under the session. The host carriers are here too — every one the
+ *  registry declares, from the one table — because a carrier rewritten, or a settings
+ *  file with `disableAllHooks`, ungoverns the next session even when this one never wrote
+ *  a governed file. */
 const governanceFilePattern = (chainFiles: string): RegExp => new RegExp([
   String.raw`(?:^|/)\.ai-engineering/(?:${chainFiles})$`,
   String.raw`(?:^|/)\.gitleaks(?:rc\.toml|ignore)$`,

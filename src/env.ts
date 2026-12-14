@@ -21,18 +21,24 @@ export function home(): string {
   return join(homedir(), ".ai-engineering");
 }
 
-/** Prefer the outermost governed ancestor so a nested .git cannot escape its policy.
- *  For an ungoverned tree, preserve the nearest repository boundary. */
+/** The root a call belongs to: the NEAREST repository that declares itself governed, so a
+ *  governed repository nested inside another resolves its own root.
+ *
+ *  A nested repository that does NOT declare itself is still judged by the nearest governed
+ *  ancestor above it. That is the whole reason the search keeps walking past a nearer `.git`:
+ *  stopping at the first boundary would make a vendored checkout ungoverned, which is a
+ *  governance hole, not a convenience fix.
+ *
+ *  Nowhere governed above it, an ungoverned tree keeps its nearest repository boundary. */
 export function repoRoot(start?: string): string | null {
   let dir = resolve(start ?? process.cwd());
   let nearestBoundary: string | null = null;
-  let outermostGoverned: string | null = null;
   for (;;) {
     const hasConfig = existsSync(join(dir, ".ai-engineering", "config.toml"));
     if (existsSync(join(dir, ".git")) || hasConfig) nearestBoundary ??= dir;
-    if (hasConfig && isGoverned(dir)) outermostGoverned = dir;
+    if (hasConfig && isGoverned(dir)) return dir;
     const parent = resolve(dir, "..");
-    if (parent === dir) return outermostGoverned ?? nearestBoundary;
+    if (parent === dir) return nearestBoundary;
     dir = parent;
   }
 }
