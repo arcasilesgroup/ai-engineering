@@ -151,6 +151,47 @@ describe("commit-msg fixture matrix — the Assisted-by trailer", () => {
     expect(readFileSync(path, "utf8")).toBe(`${before}\nReceipt-Id: abc12345\n`);
   });
 
+  test("a body line quoting the Assisted-by token is prose, not a trailer, and passes", () => {
+    const before =
+      "docs(floor): document the trailer\n\n"
+      + "Write the trailer at column 0, like this:\n\n"
+      + "Assisted-by: <harness>/<model>\n\n"
+      + "It goes at the end of the message.\n";
+    const path = messageFile(before);
+
+    expect(commitMsg(path, "abc12345")).toEqual({ ok: true, lines: [] });
+    expect(readFileSync(path, "utf8")).toBe(`${before.trimEnd()}\n\nReceipt-Id: abc12345\n`);
+  });
+
+  test("a wrapped body line starting with the token does not fail the floor", () => {
+    const before =
+      "feat(floor): explain who assisted\n\n"
+      + "The body wraps so a line reads\n"
+      + "Assisted-by: claude-code/claude opus trailer\n"
+      + "and the sentence continues.\n";
+    const path = messageFile(before);
+
+    expect(commitMsg(path, "abc12345")).toEqual({ ok: true, lines: [] });
+  });
+
+  test("a trailer in a different casing or spacing is still judged", () => {
+    for (const trailer of ["assisted-by: claude-code/claude opus", "ASSISTED-BY: claude-code", "Assisted-by : no-slash"]) {
+      const before = `fix: keep the casing honest\n\n${trailer}\n`;
+      const path = messageFile(before);
+      const result = commitMsg(path, "abc12345");
+      expect({ trailer, ok: result.ok }).toEqual({ trailer, ok: false });
+      expect(result.lines[0]).toBe(`the message has a malformed Assisted-by trailer: "${trailer}"`);
+    }
+  });
+
+  test("a valid trailer keeps its shape whatever the token casing", () => {
+    const before = "fix: record provenance\n\nassisted-by: claude-code/claude-opus-5-5\n";
+    const path = messageFile(before);
+
+    expect(commitMsg(path, "abc12345")).toEqual({ ok: true, lines: [] });
+    expect(readFileSync(path, "utf8")).toBe(`${before}\nReceipt-Id: abc12345\n`);
+  });
+
   const MALFORMED = [
     { label: "missing model", trailer: "Assisted-by: claude-code" },
     { label: "missing harness", trailer: "Assisted-by: /claude-opus-5-5" },

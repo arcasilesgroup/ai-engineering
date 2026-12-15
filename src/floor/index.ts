@@ -418,15 +418,31 @@ export function prePush(cwd = repoRoot() ?? process.cwd()): FloorResult {
   return { ok: true, lines };
 }
 
+/** One line of a Conventional Commits footer block: a `Token: value`, `Token #value` or bare
+ *  `Token:` line. */
+const FOOTER_LINE = /^[A-Za-z0-9-]+(?:\s*:(?:\s|$)| #)/;
+
+/** The trailing footer block of a message: the lines at its end while each is a footer line.
+ *  Body prose quoting a trailer token is body, not provenance. */
+function footerLines(content: string): readonly string[] {
+  const lines = content.split(/\r?\n/);
+  let end = lines.length;
+  while (end > 0 && (lines[end - 1] ?? "").trim() === "") end--;
+  let start = end;
+  while (start > 0 && FOOTER_LINE.test(lines[start - 1] ?? "")) start--;
+  return lines.slice(start, end);
+}
+
 /** The `Assisted-by: <harness>/<model>` trailer of design 7.2 stage 3 and 11.2
  *  `agents.provenance`: one line per assisting harness, no whitespace, exactly
  *  harness/model so an evidence pack can list the models that wrote a release. */
-const ASSISTED_BY_LINE = /^Assisted-by:(.*)$/;
+const ASSISTED_BY_LINE = /^assisted-by\s*:(.*)$/i;
 const ASSISTED_BY_VALUE = /^[A-Za-z0-9][A-Za-z0-9._:@+-]*\/[A-Za-z0-9][A-Za-z0-9._:@+/-]*$/;
 
-/** Why an `Assisted-by:` trailer breaks its grammar, or null when every one keeps it. */
+/** Why an `Assisted-by:` trailer in the message's trailing footer block breaks its grammar,
+ *  or null when every one keeps it. */
 export function assistedByProblem(content: string): SubjectProblem | null {
-  for (const line of content.split(/\r?\n/)) {
+  for (const line of footerLines(content)) {
     const match = ASSISTED_BY_LINE.exec(line);
     if (match === null) continue;
     const value = (match[1] ?? "").trim();

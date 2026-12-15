@@ -19,7 +19,6 @@ export const DEFAULT_SCHEMA_FIXTURE = "tests/fixtures/release/platform-contracts
 export type Bump = "major" | "minor" | "patch";
 
 const BUMP_RANK: Record<Bump, number> = { patch: 1, minor: 2, major: 3 };
-const BUMPS: readonly Bump[] = ["patch", "minor", "major"];
 
 /** The SemVer 2.0.0 grammar from https://semver.org/spec/v2.0.0.html#is-there-a-suggested-regular-expression-regex-to-check-a-semver-string */
 const SEMVER =
@@ -46,15 +45,6 @@ export function parseSemver(text: string): Semver | null {
     ...(prerelease === undefined ? {} : { prerelease }),
     ...(build === undefined ? {} : { build }),
   };
-}
-
-/** The next release version after applying one changeset bump, or null for an invalid version. */
-export function nextVersion(version: string, bump: Bump): string | null {
-  const parsed = parseSemver(version);
-  if (parsed === null) return null;
-  if (bump === "major") return `${parsed.major + 1}.0.0`;
-  if (bump === "minor") return `${parsed.major}.${parsed.minor + 1}.0`;
-  return `${parsed.major}.${parsed.minor}.${parsed.patch + 1}`;
 }
 
 /** One release entry in a changeset's frontmatter. */
@@ -111,7 +101,7 @@ export function highestBump(changesets: readonly Changeset[], packageName = PACK
 /** The first released version heading in CHANGELOG.md, or null when none is present. */
 export function changelogVersion(changelog: string): string | null {
   for (const line of changelog.split(/\r?\n/)) {
-    const match = /^##\s+\[?v?([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)\]?/.exec(line);
+    const match = /^##\s+\[?v?([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)\]?(?=$|\s|\()/.exec(line);
     if (match !== null) return match[1] ?? null;
   }
   return null;
@@ -293,5 +283,3 @@ if (import.meta.main) {
     process.exit(1);
   }
 }
-
-export const BUMP_ORDER: readonly Bump[] = BUMPS;

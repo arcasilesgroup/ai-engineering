@@ -1,8 +1,8 @@
 // tests/release-version.spec.ts — design 24.2 S10 (SemVer 2.0.0):
 // the release triple (package.json / CHANGELOG.md / schema fixture) agrees, and a breaking
 // rule or schema change requires a major bump. The repository's own version, changelog and
-// `.changeset/subject-length-floor.md` are the fixtures; each scenario copies them into a
-// scratch tree and changes only the one fact under test.
+// schema fixture are the fixtures; each scenario copies them into a scratch tree with its
+// own changeset and changes only the one fact under test.
 
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -12,7 +12,6 @@ import {
   DEFAULT_SCHEMA_FIXTURE,
   changelogVersion,
   highestBump,
-  nextVersion,
   parseChangeset,
   parseSemver,
   readChangesets,
@@ -28,7 +27,6 @@ import {
 } from "../scripts/release-version.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const REPO_CHANGESET = ".changeset/subject-length-floor.md";
 const scratchRoots: string[] = [];
 
 afterEach(() => {
@@ -57,6 +55,12 @@ function writeFile(root: string, path: string, content: string): void {
 
 /** A release tree built from the repository's own version, changelog and changeset, with
  *  only the named fact changed. */
+function changesetFile(bump: Bump): string {
+  return `---\n"ai-engineering": ${bump}\n---\n\nA release change.\n`;
+}
+
+/** A release tree built from the repository's own version, changelog and schema fixture,
+ *  with only the named fact changed and a changeset synthesized in the scratch tree. */
 function releaseFixture(options: FixtureOptions = {}): string {
   const tree = readReleaseTree(ROOT);
   const root = writeScratch();
@@ -71,11 +75,7 @@ function releaseFixture(options: FixtureOptions = {}): string {
   fixtureSchema.required = [...(options.schemaFields ?? fixtureSchema.required)];
   writeFile(root, DEFAULT_SCHEMA_FIXTURE, `${JSON.stringify(fixtureSchema, null, 2)}\n`);
   const changesetBump = options.changesetBump ?? "major";
-  if (changesetBump !== "none") {
-    const realChangeset = readFileSync(join(ROOT, REPO_CHANGESET), "utf8");
-    const mutated = realChangeset.replace(/^("ai-engineering"\s*:\s*)major$/m, `$1${changesetBump}`);
-    writeFile(root, REPO_CHANGESET, mutated);
-  }
+  if (changesetBump !== "none") writeFile(root, ".changeset/fixture.md", changesetFile(changesetBump));
   return root;
 }
 
@@ -134,12 +134,20 @@ describe("release version triple and bump rule — design 24.2 S10", () => {
     expect(parseSemver("2.0")).toBeNull();
     expect(parseSemver(`${version}-rc.1`)).not.toBeNull();
     expect(changelogVersion("# Changelog\n\n## [4.0.0](https://example.invalid) — today\n")).toBe("4.0.0");
+
+    // A heading that is not SemVer 2.0.0 is not truncated into a valid-looking version.
+    expect(changelogVersion("# Changelog\n\n## 4.0.0.1\n")).toBeNull();
+    expect(changelogVersion("# Changelog\n\n## 4.0.0rc1\n")).toBeNull();
+    expect(verifyRelease(releaseFixture({ changelogVersion: "4.0.0.1" })).length).toBeGreaterThan(0);
   });
 
-  test("[REQ-RULE-005] adding a blocking rule with only a minor bump fails the release test, while the repository's major changeset passes", () => {
-    const realChangeset = readFileSync(join(ROOT, REPO_CHANGESET), "utf8");
-    expect(parseChangeset(realChangeset)).toContainEqual({ packageName: "ai-engineering", bump: "major" });
-    expect(highestBump(readChangesets(ROOT))).toBe("major");
+  test("[REQ-RULE-005] adding a blocking rule with only a minor bump fails the release test", () => {
+    const scratch = writeScratch();
+    writeFile(scratch, ".changeset/a-first.md", changesetFile("minor"));
+    writeFile(scratch, ".changeset/b-second.md", changesetFile("major"));
+    expect(parseChangeset(changesetFile("minor"))).toContainEqual({ packageName: "ai-engineering", bump: "minor" });
+    expect(readChangesets(scratch).map((changeset) => changeset.file)).toEqual(["a-first.md", "b-second.md"]);
+    expect(highestBump(readChangesets(scratch))).toBe("major");
     expect(highestBump(readChangesets(releaseFixture({ changesetBump: "minor" })))).toBe("minor");
 
     const change = {
@@ -147,7 +155,7 @@ describe("release version triple and bump rule — design 24.2 S10", () => {
     };
     expect(change.rules.addsBlockingRule).toBe(true);
     expect(requiredBump(change)).toBe("major");
-    expect(verifyRelease(ROOT, { change })).toEqual([]);
+    expect(verifyRelease(releaseFixture(), { change })).toEqual([]);
 
     const minorRelease = verifyRelease(releaseFixture({ changesetBump: "minor" }), { change });
     expect(minorRelease).toEqual([
@@ -171,7 +179,7 @@ describe("release version triple and bump rule — design 24.2 S10", () => {
       addsAdvisoryRule: false,
     });
     expect(requiredBump(change)).toBe("major");
-    expect(verifyRelease(ROOT, { change })).toEqual([]);
+    expect(verifyRelease(releaseFixture(), { change })).toEqual([]);
     expect(verifyRelease(releaseFixture({ changesetBump: "minor" }), { change }).map((issue) => issue.code)).toEqual(["bump-too-low"]);
   });
 
@@ -183,7 +191,7 @@ describe("release version triple and bump rule — design 24.2 S10", () => {
     const change = releaseChangeOf([], [], tree.schemaFields, nextFields);
     expect(change.schema?.removesField).toBe(true);
     expect(requiredBump(change)).toBe("major");
-    expect(verifyRelease(ROOT, { change })).toEqual([]);
+    expect(verifyRelease(releaseFixture(), { change })).toEqual([]);
 
     const minorRelease = verifyRelease(releaseFixture({ changesetBump: "minor", schemaFields: nextFields }), { change });
     expect(minorRelease).toEqual([
@@ -192,7 +200,7 @@ describe("release version triple and bump rule — design 24.2 S10", () => {
     expect(verifyRelease(releaseFixture({ schemaFields: nextFields }), { change })).toEqual([]);
   });
 
-  test("[REQ-RULE-005] an advisory rule needs a minor bump and a fix needs a patch, and the next version follows SemVer arithmetic", () => {
+  test("[REQ-RULE-005] an advisory rule needs a minor bump and a fix needs a patch", () => {
     const previousRules: readonly RuleRecord[] = [];
     const advisoryRules: readonly RuleRecord[] = [{ id: "web.alt-text", level: "advisory" }];
     const advisoryChange = { rules: ruleCatalogChange(previousRules, advisoryRules) };
@@ -203,15 +211,5 @@ describe("release version triple and bump rule — design 24.2 S10", () => {
 
     expect(requiredBump({})).toBe("patch");
     expect(verifyRelease(releaseFixture({ changesetBump: "patch" }))).toEqual([]);
-
-    const current = readReleaseTree(ROOT).packageVersion ?? "";
-    const segments = current.split(".");
-    const major = Number.parseInt(segments[0] ?? "0", 10);
-    const minor = Number.parseInt(segments[1] ?? "0", 10);
-    const patch = Number.parseInt(segments[2] ?? "0", 10);
-    expect(nextVersion(current, "major")).toBe(`${major + 1}.0.0`);
-    expect(nextVersion(current, "minor")).toBe(`${major}.${minor + 1}.0`);
-    expect(nextVersion(current, "patch")).toBe(`${major}.${minor}.${patch + 1}`);
-    expect(nextVersion("not-a-version", "major")).toBeNull();
   });
 });
