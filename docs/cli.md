@@ -162,7 +162,7 @@ The fact list and the marker each one is read from:
 | `cloud.target.app-runner` | an `AWS::AppRunner::Service` or `aws_apprunner_service` resource |
 | `cloud.target.api-gateway` | an `AWS::ApiGateway*` resource, an `aws_api_gateway_*` or `aws_apigateway*_api` resource, or a `google_api_gateway_*`/`google_apigee_*` resource |
 | `cloud.target.cloud-run-functions` | an `@google-cloud/functions-framework` or `functions-framework` dependency |
-| `cloud.target.cloud-run` | a `google_cloud_run_*` resource and a `Dockerfile` |
+| `cloud.target.cloud-run` | a `google_cloud_run_service`, `google_cloud_run_v2_service`, `google_cloud_run_job` or `google_cloud_run_v2_job` resource and a `Dockerfile` |
 | `cloud.target.gke` | a `google_container_cluster` resource |
 | `cloud.target.app-engine` | `app.yaml` |
 | `forge.github` | `.git/config` naming `origin` on `github.com` |
