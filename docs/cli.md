@@ -25,8 +25,7 @@ echo "$PAYLOAD" | ai-eng chain PreToolUse   # judge one tool call: JSON in, JSON
 ai-eng git pre-commit                       # the pre-commit, commit-msg and pre-push checks
 ai-eng wrap test --base64 <encoded command> # run tests, print only the failures
 ai-eng worktree new <branch>                # start a lane checkout (also: list, merge, rm, request-changes)
-ai-eng check run conformance.traceability   # name every blocking requirement no test title cites
-ai-eng check run skills.lint                # validate every SKILL.md header, body budget and licence
+ai-eng check run <check-id>                 # conformance.traceability or skills.lint
 ai-eng detect --json                        # the project's facts, each with the file that proves it
 ```
 
