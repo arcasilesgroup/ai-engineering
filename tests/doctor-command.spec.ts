@@ -79,7 +79,7 @@ const plain = (text: string): string => stripVTControlCharacters(text);
 /** doctorMain writes through clack, which writes to process.stdout — so both the
  *  stream and console.log are captured, and the ANSI a real terminal would show is
  *  stripped: the assertion is about the words, not the paint. */
-async function doctor(flags: { gc?: boolean; verbose?: boolean; cwd?: string } = {}): Promise<Run> {
+async function doctor(flags: { gc?: boolean; verbose?: boolean; json?: boolean; cwd?: string } = {}): Promise<Run> {
   const chunks: string[] = [];
   const stdout = spyOn(process.stdout, "write").mockImplementation(((chunk: unknown) => {
     chunks.push(String(chunk));
@@ -256,6 +256,19 @@ describe("doctor · a repo where everything is green", () => {
     expect(run.out).not.toContain("plant-workflow");
   });
 
+  test("--json prints one document and still exits 0 on a healthy repo, with no frame", async () => {
+    healthy();
+    const run = await doctor({ json: true });
+    expect(run.code).toBe(0);
+    expect(run.out.trimStart().startsWith("{")).toBe(true);
+    expect(run.out).not.toContain("Chain verified.");
+    const document = JSON.parse(run.out) as { schema: string; healthy: boolean; gate_classes: Record<string, { samples: number }> };
+    expect(document.schema).toBe("urn:ai-eng:doctor:1");
+    expect(document.healthy).toBe(true);
+    expect(document.gate_classes["per-tool-call"]?.samples).toBe(0);
+    expect(Object.keys(document.gate_classes)).toEqual(["per-tool-call", "session-start", "session-end", "stop", "commit", "push"]);
+  });
+
   test("a warn is not a failure: warnings alone return 0 under an Attention block", async () => {
     const { home, root } = sandbox();
     writeFileSync(join(root, "AGENTS.md"), agentsMd(6, 20));
@@ -372,7 +385,7 @@ describe("doctor · the canon and the lock", () => {
     expect(row(await doctor(), "canon")).toContain("✓");
   });
 
-  test("an intact canon is ok; an edited skill drifts; a skill of your own is named but not held against it; an extra in a shipped folder is stale", async () => {
+  test("an intact canon is ok; a skill of your own is named but not held against it", async () => {
     const { home } = healthy();
     let run = await doctor();
     expect(row(run, "canon")).toContain("✓");
@@ -384,9 +397,14 @@ describe("doctor · the canon and the lock", () => {
     expect(row(run, "canon")).toContain("✓");
     expect(detail(run, "canon")).toContain("1 not ours (left alone)");
     expect(detail(run, "canon")).toContain("0 drift");
+  });
 
+  test("an edited skill drifts, and an extra in a shipped folder is stale", async () => {
+    const { home } = healthy();
+    mkdirSync(join(home, "skills", "my-own-skill"), { recursive: true });
+    writeFileSync(join(home, "skills", "my-own-skill", "SKILL.md"), "# somebody else's\n");
     writeFileSync(join(home, "skills", "ai-debug", "SKILL.md"), "# edited by hand\n");
-    run = await doctor();
+    let run = await doctor();
     expect(row(run, "canon")).toContain("▲");
     expect(detail(run, "canon")).toContain("1 drift");
 

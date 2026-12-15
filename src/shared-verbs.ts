@@ -40,12 +40,13 @@ export const HUMAN_VERBS: readonly VerbEntry[] = [
   {
     verb: "doctor",
     description: "verify hooks, canon, and one live deny",
-    usage: "ai-eng doctor [--gc] [--verbose]",
+    usage: "ai-eng doctor [--gc] [--verbose] [--json]",
     flags: [
       { flag: "--gc", helps: "delete receipts and artifacts past their retention window" },
       { flag: "--verbose", helps: "print each host's full caveat under its surface row" },
+      { flag: "--json", helps: "print one JSON document on stdout: the checks and this machine's p50/p95 latency per gate class (ms), schema urn:ai-eng:doctor:1" },
     ],
-    note: "It sends a real attack payload through the guard: a doctor that only reads files is not evidence. Exit 2 means a check failed.",
+    note: "It sends a real attack payload through the guard: a doctor that only reads files is not evidence. Exit 2 means a check failed. With --json the output is one JSON document (docs/cli.md) and the exit code still reports health.",
   },
   {
     verb: "config",

@@ -10,6 +10,7 @@ import { isolatedGit, personalGit } from "../git/run.ts";
 import { repoRoot, loadConfig, home, governanceGap, enabledSurfaces, receiptsDir } from "../env.ts";
 import {
   gcReceipts,
+  gateClassLatencies,
   RECEIPT_HEALTH_WINDOW_DAYS,
   receiptsTtlDays,
   summarizeReceipts,
@@ -31,6 +32,11 @@ export type CheckResult = { readonly name: string; readonly status: "ok" | "warn
 const CEILING_MS = 50;
 const FRICTION_BUDGET_PER_1000 = 50;
 const MIN_FRICTION_SAMPLE = 10;
+
+/** The version of the JSON document `ai-eng doctor --json` prints; its fields and the
+ *  gate-class mapping are documented in docs/cli.md. Bump the number when a field is
+ *  removed or changes meaning. */
+export const DOCTOR_JSON_SCHEMA = "urn:ai-eng:doctor:1";
 
 
 function checkAgents(root: string | null): CheckResult {
@@ -1125,7 +1131,7 @@ function lintBehavior(content: string, folder: string): string | null {
   return null;
 }
 
-export async function doctorMain(flags: { gc?: boolean; verbose?: boolean; cwd?: string }): Promise<number> {
+export async function doctorMain(flags: { gc?: boolean; verbose?: boolean; json?: boolean; cwd?: string }): Promise<number> {
   if (flags.gc) {
     const spin = ui.spinner();
     spin.start("Collecting old files");
@@ -1133,6 +1139,23 @@ export async function doctorMain(flags: { gc?: boolean; verbose?: boolean; cwd?:
     spin.stop();
     for (const line of lines) process.stdout.write(`${line}\n`);
     return 0;
+  }
+  if (flags.json === true) {
+    // One document on stdout and no frame: a reader can pipe doctor into jq. The exit
+    // code still mirrors the human run (2 when a check failed).
+    const { results, fail } = await runChecks(flags.cwd, flags.verbose === true);
+    const gateLatencies = gateClassLatencies(receiptsDir(repoRoot(flags.cwd)));
+    const document = {
+      schema: DOCTOR_JSON_SCHEMA,
+      version: VERSION,
+      generated_at: new Date().toISOString(),
+      healthy: !fail,
+      checks: results.map((r) => ({ name: r.name, status: r.status, detail: r.detail })),
+      receipts_read: gateLatencies.receipts_read,
+      gate_classes: gateLatencies.gate_classes,
+    };
+    process.stdout.write(`${JSON.stringify(document, null, 2)}\n`);
+    return fail ? 2 : 0;
   }
   const root = repoRoot(flags.cwd) ?? flags.cwd ?? process.cwd();
   ui.frame(ui.frameTitle("doctor", basename(root), VERSION));
