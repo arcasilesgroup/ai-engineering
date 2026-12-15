@@ -91,9 +91,11 @@ To test the CLI against real repos: `bun link`, then run `ai-eng` anywhere.
   major: breaking CLI surface) + one-sentence summary.
 - Merge to `main` → `.github/workflows/version.yml` opens a Version PR that bumps
   `package.json` and `CHANGELOG.md`; it does not publish. The same PR carries the
-  `AI_ENG_VERSION` pin in `templates/ci.yml.tpl` and `templates/azure-pipelines.yml.tpl`:
-  `bun run version-packages` is `changeset version` followed by
-  `scripts/sync-ci-template-pins.ts`, so the pin follows `package.json` without anyone
+  `AI_ENG_VERSION` pin in `templates/ci.yml.tpl` and `templates/azure-pipelines.yml.tpl`
+  and the version of the release schema fixture
+  `tests/fixtures/release/platform-contracts.schema.json`: `bun run version-packages` is
+  `changeset version` followed by `scripts/sync-ci-template-pins.ts` and
+  `scripts/sync-release-fixture.ts`, so both follow `package.json` without anyone
   remembering a step. This repository's own gate, `.github/workflows/ai-eng-check.yml`,
   is the exception: nothing syncs it, so bump its `AI_ENG_VERSION` by hand once the
   version is public — a Version PR that pinned it would download a governor that does

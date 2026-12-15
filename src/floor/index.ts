@@ -418,14 +418,18 @@ export function prePush(cwd = repoRoot() ?? process.cwd()): FloorResult {
   return { ok: true, lines };
 }
 
-/** One line of a Conventional Commits footer block: a `Token: value`, `Token #value` or bare
- *  `Token:` line. */
-const FOOTER_LINE = /^[A-Za-z0-9-]+(?:\s*:(?:\s|$)| #)/;
+/** A line git's editor adds as a comment, which the commit message itself never carries. */
+const GIT_COMMENT_LINE = /^#/;
 
-/** The trailing footer block of a message: the lines at its end while each is a footer line.
- *  Body prose quoting a trailer token is body, not provenance. */
+/** One line of a Conventional Commits footer block: a `Token: value`, `Token #value` or bare
+ *  `Token:` line; `BREAKING CHANGE` is the token that carries a space. */
+const FOOTER_LINE = /^(?:BREAKING CHANGE|[A-Za-z0-9-]+)(?:\s*:| #)/;
+
+/** The trailing footer block of a message, past the comment lines git's editor leaves at the
+ *  end: the lines at its end while each is a footer line. Body prose quoting a trailer token
+ *  is body, not provenance. */
 function footerLines(content: string): readonly string[] {
-  const lines = content.split(/\r?\n/);
+  const lines = content.split(/\r?\n/).filter((line) => !GIT_COMMENT_LINE.test(line));
   let end = lines.length;
   while (end > 0 && (lines[end - 1] ?? "").trim() === "") end--;
   let start = end;

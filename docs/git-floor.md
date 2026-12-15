@@ -57,14 +57,17 @@ for a branch name that would not fit and asks both hooks.
 
 Design 7.2 stage 3 and 11.2 `agents.provenance` require an `Assisted-by: <harness>/<model>`
 trailer on every agent commit. The `Assisted-by:` grammar is asked by `commit-msg` only
-([`src/floor/index.ts:444`](../src/floor/index.ts#L444)); `pre-push` asks the subject rule
+([`src/floor/index.ts:448`](../src/floor/index.ts#L448)); `pre-push` asks the subject rule
 and does not re-ask the trailer grammar, so a commit arriving through a pipeline route with
 a malformed trailer is pushed unrefused. `commit-msg` accepts well-formed trailers in the
 message's trailing footer block, keeps them beside the `Receipt-Id:` and
 `Governance-Override:` trailers, and refuses a malformed footer trailer with
 `the message has a malformed Assisted-by trailer: "…"` followed by
-`Format: Assisted-by: <harness>/<model>`. A body line that merely quotes the trailer token
-is not a trailer and passes. `tests/commit-msg-fixtures.spec.ts` is the fixture
+`Format: Assisted-by: <harness>/<model>`. The block is located past the `#` comment lines
+git's editor leaves at the end and accepts the `BREAKING CHANGE:` footer beside the
+`Token:` lines, so a malformed `Assisted-by:` above either is refused; a body line that
+merely quotes the trailer token is not a trailer and passes.
+`tests/commit-msg-fixtures.spec.ts` is the fixture
 matrix for Conventional Commits 1.0.0 and this trailer: the eleven types and scopes,
 breaking marks, the 50-character boundary, a subject without a type, valid and malformed
 `Assisted-by:` values, and body lines that quote the token.

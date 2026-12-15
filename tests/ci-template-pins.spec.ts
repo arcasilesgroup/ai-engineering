@@ -12,6 +12,7 @@ import {
   type FloorStepRun,
   type Provider,
 } from "./fixtures/a11y-floor-step.ts";
+import { DEFAULT_SCHEMA_FIXTURE } from "../scripts/release-version.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const TEMPLATE = resolve(ROOT, "templates/ci.yml.tpl");
@@ -585,9 +586,11 @@ function releaseTree(preTag?: string): string {
     );
   }
   for (const dir of ["templates", "scripts"]) mkdirSync(join(root, dir));
-  for (const file of [...PINNED_TEMPLATES, "scripts/sync-ci-template-pins.ts", "scripts/release-flags.ts"]) {
+  for (const file of [...PINNED_TEMPLATES, "scripts/sync-ci-template-pins.ts", "scripts/sync-release-fixture.ts", "scripts/release-flags.ts", "scripts/release-version.ts"]) {
     copyFileSync(resolve(ROOT, file), join(root, file));
   }
+  mkdirSync(dirname(join(root, DEFAULT_SCHEMA_FIXTURE)), { recursive: true });
+  copyFileSync(resolve(ROOT, DEFAULT_SCHEMA_FIXTURE), join(root, DEFAULT_SCHEMA_FIXTURE));
   symlinkSync(resolve(ROOT, "node_modules"), join(root, "node_modules"), "dir");
   return root;
 }
@@ -608,6 +611,8 @@ describe("the version workflow bumps the version and the pins in one command", (
       const { version } = JSON.parse(templateIn(root, "package.json")) as { version: string };
       expect(version).toBe(expected);
       for (const file of PINNED_TEMPLATES) expect(aiEngVersion(templateIn(root, file))).toBe(`v${expected}`);
+      const fixture = JSON.parse(templateIn(root, DEFAULT_SCHEMA_FIXTURE)) as { version: string };
+      expect(fixture.version).toBe(expected);
     });
   }
 });

@@ -25,6 +25,7 @@ import {
   type Bump,
   type RuleRecord,
 } from "../scripts/release-version.ts";
+import { syncReleaseFixture } from "../scripts/sync-release-fixture.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const scratchRoots: string[] = [];
@@ -211,5 +212,54 @@ describe("release version triple and bump rule — design 24.2 S10", () => {
 
     expect(requiredBump({})).toBe("patch");
     expect(verifyRelease(releaseFixture({ changesetBump: "patch" }))).toEqual([]);
+  });
+});
+
+// The release version step must keep the fixture in lockstep with package.json, or the live
+// triple above fails on the Version Packages PR right after changesets bumps package.json.
+describe("the version step keeps the schema fixture on the package version", () => {
+  const shipped = readFileSync(join(ROOT, DEFAULT_SCHEMA_FIXTURE), "utf8");
+  const shippedVersion = (JSON.parse(shipped) as { version: string }).version;
+
+  function bumpedTree(version: string): string {
+    const root = writeScratch();
+    writeFile(root, "package.json", `${JSON.stringify({ name: "ai-engineering", version }, null, 2)}\n`);
+    writeFile(root, DEFAULT_SCHEMA_FIXTURE, shipped);
+    return root;
+  }
+
+  test("a bumped package.json rewrites the fixture version and no other byte", () => {
+    const root = bumpedTree("9.9.9");
+
+    expect(syncReleaseFixture(root)).toEqual({ file: DEFAULT_SCHEMA_FIXTURE, version: "9.9.9" });
+
+    const after = readFileSync(join(root, DEFAULT_SCHEMA_FIXTURE), "utf8");
+    expect(after).toBe(shipped.replace(`"version": "${shippedVersion}"`, '"version": "9.9.9"'));
+    expect((JSON.parse(after) as { version: string }).version).toBe("9.9.9");
+  });
+
+  test("the release triple holds after the bump and the fixture sync", () => {
+    const root = bumpedTree("9.9.9");
+    writeFile(root, "CHANGELOG.md", "# Changelog\n\n## 9.9.9\n");
+    writeFile(root, ".changeset/fixture.md", changesetFile("major"));
+
+    expect(syncReleaseFixture(root)?.version).toBe("9.9.9");
+    expect(verifyRelease(root)).toEqual([]);
+  });
+
+  test("a second run writes nothing", () => {
+    const root = bumpedTree("9.9.9");
+    expect(syncReleaseFixture(root)?.version).toBe("9.9.9");
+    const settled = readFileSync(join(root, DEFAULT_SCHEMA_FIXTURE), "utf8");
+
+    expect(syncReleaseFixture(root)).toBeNull();
+    expect(readFileSync(join(root, DEFAULT_SCHEMA_FIXTURE), "utf8")).toBe(settled);
+  });
+
+  test("a fixture without a version field fails loudly, naming the file", () => {
+    const root = bumpedTree("9.9.9");
+    writeFile(root, DEFAULT_SCHEMA_FIXTURE, "{}\n");
+
+    expect(() => syncReleaseFixture(root)).toThrow(DEFAULT_SCHEMA_FIXTURE);
   });
 });

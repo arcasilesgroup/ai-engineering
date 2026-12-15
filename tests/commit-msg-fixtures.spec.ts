@@ -192,6 +192,46 @@ describe("commit-msg fixture matrix — the Assisted-by trailer", () => {
     expect(readFileSync(path, "utf8")).toBe(`${before}\nReceipt-Id: abc12345\n`);
   });
 
+  test("a malformed trailer above git's trailing comment lines is still refused", () => {
+    const before =
+      "feat(floor): keep provenance honest\n\n"
+      + "Assisted-by: claude-code\n\n"
+      + "# Please enter the commit message for your changes. Lines starting\n"
+      + "# with '#' will be ignored, and an empty message aborts the commit.\n";
+    const path = messageFile(before);
+
+    const result = commitMsg(path, "abc12345");
+
+    expect(result.ok).toBe(false);
+    expect(result.lines).toEqual([
+      'the message has a malformed Assisted-by trailer: "Assisted-by: claude-code"',
+      "Format: Assisted-by: <harness>/<model>",
+    ]);
+  });
+
+  test("a malformed trailer above a BREAKING CHANGE footer is still refused", () => {
+    const before =
+      "feat(floor): keep provenance honest\n\n"
+      + "Assisted-by: claude-code\n"
+      + "BREAKING CHANGE: the contract moved.\n";
+    const path = messageFile(before);
+
+    const result = commitMsg(path, "abc12345");
+
+    expect(result.ok).toBe(false);
+    expect(result.lines[0]).toBe('the message has a malformed Assisted-by trailer: "Assisted-by: claude-code"');
+  });
+
+  test("a malformed trailer without the post-colon space is still refused", () => {
+    const before = "feat(floor): keep provenance honest\n\nAssisted-by:no-slash\n";
+    const path = messageFile(before);
+
+    const result = commitMsg(path, "abc12345");
+
+    expect(result.ok).toBe(false);
+    expect(result.lines[0]).toBe('the message has a malformed Assisted-by trailer: "Assisted-by:no-slash"');
+  });
+
   const MALFORMED = [
     { label: "missing model", trailer: "Assisted-by: claude-code" },
     { label: "missing harness", trailer: "Assisted-by: /claude-opus-5-5" },

@@ -122,6 +122,7 @@ const TREE_DESCRIPTIONS: Record<string, string> = {
   "scripts/release-version.ts": "Release test for design 24.2 S10: the SemVer version triple and the major-bump rule for blocking rules and schema fields",
   "scripts/surface-docs.ts": "`bun scripts/surface-docs.ts`: writes docs/configuration.md's standing table and the README's host lines from src/surfaces/surfaces.json",
   "scripts/sync-ci-template-pins.ts": "`bun run version-packages` step: rewrite AI_ENG_VERSION in both CI templates from package.json",
+  "scripts/sync-release-fixture.ts": "`bun run version-packages` step: rewrite the release schema fixture version from package.json",
   "scripts/tokens.ts": "`bun run tokens`: skill-frontmatter and AGENTS-template byte counts",
   "scripts/test-shard.ts": "One time-balanced shard of the test suite, for the four Windows pull-request runners",
   "scripts/toolchain.sh": "The CI toolchain, installed only by download with bytes checked against the publisher",
