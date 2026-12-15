@@ -160,26 +160,20 @@ export function isChainReceipt(event: string): boolean {
   return !/^(git-|commit-msg|spec-)/.test(event);
 }
 
-/** The gate classes doctor reports latency for (design 7.3). Every class is always
- *  present in the report, even with no samples, so a reader never mistakes an absent
- *  class for a fast one. */
+/** The gate classes doctor reports latency for (design 7.3), limited to those whose
+ *  writers emit receipts in this version. Every class is always present in the report,
+ *  even with no samples, so a reader never mistakes an absent class for a fast one. */
 export type GateClassId =
   | "per-tool-call"
-  | "session-start"
-  | "session-end"
   | "stop"
   | "commit"
-  | "push"
   | "unclassified";
 
 /** The classes in the order the JSON prints them. */
 export const GATE_CLASS_IDS: readonly GateClassId[] = [
   "per-tool-call",
-  "session-start",
-  "session-end",
   "stop",
   "commit",
-  "push",
   "unclassified",
 ];
 
@@ -190,11 +184,8 @@ export function gateClassOf(receipt: Pick<Receipt, "event" | "surface">): GateCl
   const event = typeof receipt.event === "string" ? receipt.event : "";
   if (receipt.surface === "wrap") return "unclassified";
   if (event === "PreToolUse" || event === "PostToolUse" || event === "UserPromptSubmit") return "per-tool-call";
-  if (event === "SessionStart") return "session-start";
-  if (event === "SessionEnd") return "session-end";
   if (event === "Stop") return "stop";
-  if (event === "git-pre-commit" || event === "git-commit-msg" || event === "pre-commit" || event === "commit-msg") return "commit";
-  if (event === "git-pre-push" || event === "pre-push") return "push";
+  if (event === "git-pre-commit" || event === "git-commit-msg") return "commit";
   return "unclassified";
 }
 

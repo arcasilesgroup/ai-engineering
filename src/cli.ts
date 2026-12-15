@@ -141,7 +141,7 @@ async function main(): Promise<number> {
     const code = await handler();
     // Once, at the end of a verb a person typed and that succeeded. Not after `update`:
     // it asks the registry itself, and a relaunched run would answer for the old binary.
-    if (code === 0 && verb !== "update" && HUMAN_VERBS.some((entry) => entry.verb === verb)) {
+    if (code === 0 && verb !== "update" && flags.json !== true && HUMAN_VERBS.some((entry) => entry.verb === verb)) {
       for (const notice of noticeNow()) {
         if (notice.kind === "newer") info(notice.line);
         else warn(notice.line);

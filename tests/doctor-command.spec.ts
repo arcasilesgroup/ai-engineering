@@ -266,7 +266,7 @@ describe("doctor · a repo where everything is green", () => {
     expect(document.schema).toBe("urn:ai-eng:doctor:1");
     expect(document.healthy).toBe(true);
     expect(document.gate_classes["per-tool-call"]?.samples).toBe(0);
-    expect(Object.keys(document.gate_classes)).toContain("push");
+    expect(Object.keys(document.gate_classes)).toEqual(["per-tool-call", "stop", "commit", "unclassified"]);
   });
 
   test("a warn is not a failure: warnings alone return 0 under an Attention block", async () => {

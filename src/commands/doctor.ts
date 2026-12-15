@@ -15,7 +15,6 @@ import {
   receiptsTtlDays,
   summarizeReceipts,
   type DenyLedger,
-  type GateClassLatencyReport,
   type ReceiptSummary,
 } from "../receipts.ts";
 import { EXIT_STATUS_DEFAULT, PACKAGED_BINARY_CALL, isOurs, parseLock, portableHookText } from "../install.ts";
@@ -840,7 +839,7 @@ function checkBehaviors(root: string | null): CheckResult {
   return { name: "behaviors", status: "ok", detail: "no behaviors declared" };
 }
 
-async function runChecks(cwd = process.cwd(), isVerbose = false): Promise<{ results: CheckResult[]; fail: boolean; gateLatencies: GateClassLatencyReport }> {
+async function runChecks(cwd = process.cwd(), isVerbose = false): Promise<{ results: CheckResult[]; fail: boolean }> {
   const root = repoRoot(cwd);
   const gap = governanceGap(root);
   const surfaces = gap === null ? enabledSurfaces() : [];
@@ -857,7 +856,6 @@ async function runChecks(cwd = process.cwd(), isVerbose = false): Promise<{ resu
   results.push(checkChainTest(gap));
   const dir = receiptsDir(root);
   const receiptSummary = summarizeReceipts(dir ?? undefined);
-  const gateLatencies = gateClassLatencies(dir);
   results.push(checkReceipts(dir, receiptSummary));
   results.push(checkFriction(receiptSummary));
   results.push(checkOverrides(root));
@@ -871,7 +869,7 @@ async function runChecks(cwd = process.cwd(), isVerbose = false): Promise<{ resu
   const killTest = await checkKillTest(surfaces);
   if (killTest) results.push(killTest);
   results.push(checkBehaviors(root));
-  return { results, fail: results.some((r) => r.status === "fail"), gateLatencies };
+  return { results, fail: results.some((r) => r.status === "fail") };
 }
 
 /** The files whose citation protects an artifact from gc. spec.html, plan.html and
@@ -1145,7 +1143,8 @@ export async function doctorMain(flags: { gc?: boolean; verbose?: boolean; json?
   if (flags.json === true) {
     // One document on stdout and no frame: a reader can pipe doctor into jq. The exit
     // code still mirrors the human run (2 when a check failed).
-    const { results, fail, gateLatencies } = await runChecks(flags.cwd, flags.verbose === true);
+    const { results, fail } = await runChecks(flags.cwd, flags.verbose === true);
+    const gateLatencies = gateClassLatencies(receiptsDir(repoRoot(flags.cwd)));
     const document = {
       schema: DOCTOR_JSON_SCHEMA,
       version: VERSION,

@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { doctorMain, DOCTOR_JSON_SCHEMA } from "../src/commands/doctor.ts";
+import { versionFile } from "../src/env.ts";
 import {
   GATE_CLASS_IDS,
   gateClassLatencies,
@@ -78,20 +79,20 @@ describe("nearestRank", () => {
 });
 
 describe("gateClassOf", () => {
-  test("maps every receipt event to its design gate class", () => {
+  test("maps every receipt event its writer emits to its design gate class", () => {
     expect(gateClassOf({ event: "PreToolUse", surface: "claude-code" })).toBe("per-tool-call");
     expect(gateClassOf({ event: "PostToolUse", surface: "cursor" })).toBe("per-tool-call");
     expect(gateClassOf({ event: "UserPromptSubmit", surface: "claude-code" })).toBe("per-tool-call");
-    expect(gateClassOf({ event: "SessionStart", surface: "claude-code" })).toBe("session-start");
-    expect(gateClassOf({ event: "SessionEnd", surface: "claude-code" })).toBe("session-end");
     expect(gateClassOf({ event: "Stop", surface: "claude-code" })).toBe("stop");
     expect(gateClassOf({ event: "git-pre-commit", surface: "git" })).toBe("commit");
     expect(gateClassOf({ event: "git-commit-msg", surface: "git" })).toBe("commit");
-    expect(gateClassOf({ event: "git-pre-push", surface: "git" })).toBe("push");
   });
 
-  test("a wrapped runner is not a tool-call gate, and unknown events are unclassified", () => {
+  test("a wrapped runner, an event with no receipt writer, and unknown events are unclassified", () => {
     expect(gateClassOf({ event: "PostToolUse", surface: "wrap" })).toBe("unclassified");
+    expect(gateClassOf({ event: "SessionStart", surface: "claude-code" })).toBe("unclassified");
+    expect(gateClassOf({ event: "SessionEnd", surface: "claude-code" })).toBe("unclassified");
+    expect(gateClassOf({ event: "git-pre-push", surface: "git" })).toBe("unclassified");
     expect(gateClassOf({ event: "SomethingElse", surface: "claude-code" })).toBe("unclassified");
   });
 });
@@ -129,8 +130,7 @@ describe("gateClassLatencies", () => {
     expect(report.gate_classes["per-tool-call"]).toEqual({ samples: 5, p50_ms: 30, p95_ms: 50 });
     expect(report.gate_classes.stop).toEqual({ samples: 2, p50_ms: 78, p95_ms: 78 });
     expect(report.gate_classes.commit).toEqual({ samples: 2, p50_ms: 90, p95_ms: 90 });
-    expect(report.gate_classes.push).toEqual({ samples: 0, p50_ms: null, p95_ms: null });
-    expect(report.gate_classes["session-start"]).toEqual({ samples: 0, p50_ms: null, p95_ms: null });
+    expect(Object.keys(report.gate_classes)).toEqual(["per-tool-call", "stop", "commit", "unclassified"]);
   });
 
   test("doctor's synthetic probe and forged latencies are not samples", () => {
@@ -208,7 +208,6 @@ describe("ai-eng doctor --json", () => {
     expect(Object.keys(document.gate_classes)).toEqual([...GATE_CLASS_IDS]);
     expect(document.gate_classes["per-tool-call"]).toEqual({ samples: 3, p50_ms: 20, p95_ms: 30 });
     expect(document.gate_classes.stop).toEqual({ samples: 1, p50_ms: 72, p95_ms: 72 });
-    expect(document.gate_classes.push).toEqual({ samples: 0, p50_ms: null, p95_ms: null });
   });
 
   test("empty receipt history prints the same structure with explicit nulls", async () => {
@@ -221,5 +220,18 @@ describe("ai-eng doctor --json", () => {
     for (const id of GATE_CLASS_IDS) {
       expect(document.gate_classes[id]).toEqual({ samples: 0, p50_ms: null, p95_ms: null });
     }
+  });
+
+  test("a pending update notice never follows the document on stdout", () => {
+    const root = governedSandbox();
+    writeFileSync(versionFile(), JSON.stringify({ version: VERSION, ts: Date.now() }));
+    writeFileSync(join(root, ".ai-engineering", "ai-eng.lock"), "version = \"0.0.1\"\n\n[assets]\n");
+    const cli = join(import.meta.dir, "..", "src", "cli.ts");
+    const env = { ...process.env, NO_COLOR: "1", AI_ENG_NO_UPDATE_NOTICES: "" };
+    const run = Bun.spawnSync([process.execPath, cli, "doctor", "--json"], { cwd: root, env });
+    const stdout = run.stdout.toString();
+    const document = JSON.parse(stdout) as DoctorDocument;
+    expect(document.schema).toBe(DOCTOR_JSON_SCHEMA);
+    expect(stdout).not.toContain("installed with ai-eng");
   });
 });
