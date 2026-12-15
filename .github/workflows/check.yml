@@ -58,16 +58,19 @@ jobs:
         run: sh scripts/proof-cli-ux.sh
       - name: Architecture
         run: bun run arch
-      # conformance.traceability (design 26.3): the seven refusals, the design-lock
-      # SHA-256 and, with --base, the changed files of the open task. On a branch carrying
-      # a task id the gate is scoped to that task's requirements (design 26.7); elsewhere
-      # it refuses every requirement the changed tests touch and every requirement the diff
-      # adds or edits in spec/requirements.json. The artefact is uploaded
-      # whether the gate passes or refuses, because a refusal is evidence too.
+      # conformance.traceability (design 26.3): the seven refusals and the design-lock
+      # SHA-256. Refusal 5 runs only with both --task and --base. On a branch carrying a
+      # task id the gate is scoped to that task's requirements plus every requirement the
+      # change touches (design 26.7); elsewhere --base uses the change-touched scope alone.
+      # The change-touched scope covers requirements cited by changed tests, requirements
+      # added or edited in spec/requirements.json in the diff, and requirements whose
+      # checked_by test: path changed. The artefact is uploaded whether the gate passes or
+      # refuses, because a refusal is evidence too.
       - name: Traceability gate (conformance.traceability)
         env:
           BASE_REF: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
           HEAD_REF: ${{ github.event_name == 'pull_request' && github.head_ref || github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
           head="$(printf '%s' "$HEAD_REF" | tr '[:upper:]' '[:lower:]')"
@@ -79,10 +82,11 @@ jobs:
               *"$lower_id"*) task="$id"; break ;;
             esac
           done
-          args=(check run --json)
-          if [ -n "$BASE_REF" ] && [ "$BASE_REF" != "0000000000000000000000000000000000000000" ]; then
-            args+=(--base "$BASE_REF")
+          base="$BASE_REF"
+          if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ] || ! git rev-parse --verify -q "$base^{commit}" >/dev/null; then
+            base="$(git merge-base "origin/$DEFAULT_BRANCH" HEAD 2>/dev/null || git rev-parse "origin/$DEFAULT_BRANCH" 2>/dev/null || git rev-parse HEAD)"
           fi
+          args=(check run --json --base "$base")
           if [ -n "$task" ]; then
             args+=(--task "$task")
           fi
