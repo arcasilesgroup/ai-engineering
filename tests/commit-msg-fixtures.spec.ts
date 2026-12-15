@@ -1,0 +1,192 @@
+// tests/commit-msg-fixtures.spec.ts — design 24.2 S11 (Conventional Commits 1.0.0)
+// and 7.2 stage 3 / 11.2 `agents.provenance`: the commit-msg hook's fixture matrix over
+// valid and invalid subjects, and the `Assisted-by: <harness>/<model>` trailer.
+
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { commitMsg } from "../src/floor/index.ts";
+
+const scratchRoots: string[] = [];
+
+afterEach(() => {
+  for (const root of scratchRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+function messageFile(content: string): string {
+  const root = mkdtempSync(join(tmpdir(), "ai-eng-commit-msg-matrix-"));
+  scratchRoots.push(root);
+  const path = join(root, "COMMIT_EDITMSG");
+  writeFileSync(path, content);
+  return path;
+}
+
+const VALID_SUBJECTS = [
+  "feat: add a check",
+  "fix: correct a check",
+  "docs: explain a check",
+  "style: format a check",
+  "refactor: split a check",
+  "perf: speed up a check",
+  "test: cover a check",
+  "build: build a check",
+  "ci: wire a check",
+  "chore: update a check",
+  "revert: revert a check",
+  "feat(floor): validate trailers",
+  "fix(a/b_c.d-e): allow the scope grammar",
+  "feat(api)!: break the contract",
+  "revert!: drop the old shape",
+] as const;
+
+const INVALID_SUBJECTS = [
+  { label: "subject without a type", subject: "add a feature" },
+  { label: "unknown type", subject: "feature: add a feature" },
+  { label: "uppercase type", subject: "Feat: uppercase type" },
+  { label: "missing colon", subject: "feat add a feature" },
+  { label: "missing space after colon", subject: "feat:no space" },
+  { label: "empty scope", subject: "feat(): empty scope" },
+  { label: "uppercase scope", subject: "feat(Scope): uppercase scope" },
+  { label: "space before the breaking mark", subject: "feat !: space before bang" },
+  { label: "space before the colon", subject: "feat : space before colon" },
+  { label: "empty description", subject: "feat:" },
+  { label: "no type before the colon", subject: ": no type" },
+] as const;
+
+describe("commit-msg fixture matrix — Conventional Commits 1.0.0", () => {
+  for (const subject of VALID_SUBJECTS) {
+    test(`accepts a valid subject: ${subject}`, () => {
+      const path = messageFile(`${subject}\n\nWhy it changed.\n`);
+
+      expect(commitMsg(path, "abc12345")).toEqual({ ok: true, lines: [] });
+      expect(readFileSync(path, "utf8")).toBe(`${subject}\n\nWhy it changed.\n\nReceipt-Id: abc12345\n`);
+    });
+  }
+
+  for (const { label, subject } of INVALID_SUBJECTS) {
+    test(`refuses an invalid subject (${label}): ${subject}`, () => {
+      const before = `${subject}\n\nWhy it changed.\n`;
+      const path = messageFile(before);
+
+      const result = commitMsg(path, "abc12345");
+
+      expect(result.ok).toBe(false);
+      expect(result.lines[0]).toBe(
+        `the message does not follow the Conventional Commits convention: "${subject.slice(0, 72)}"`,
+      );
+      expect(result.lines[1]).toBe("Format: type(scope): description");
+      expect(readFileSync(path, "utf8")).toBe(before);
+    });
+  }
+
+  test("a subject without a type fails even when the body carries a valid Breaking Change footer", () => {
+    const before = "add a feature\n\nBREAKING CHANGE: the contract moved.\n";
+    const path = messageFile(before);
+
+    const result = commitMsg(path, "abc12345");
+
+    expect(result.ok).toBe(false);
+    expect(result.lines[0]).toBe('the message does not follow the Conventional Commits convention: "add a feature"');
+    expect(readFileSync(path, "utf8")).toBe(before);
+  });
+
+  test("a Conventional Commit with a BREAKING CHANGE footer passes", () => {
+    const before = "feat(api): replace the response shape\n\nBREAKING CHANGE: clients read the new field.\n";
+    const path = messageFile(before);
+
+    expect(commitMsg(path, "abc12345")).toEqual({ ok: true, lines: [] });
+    expect(readFileSync(path, "utf8")).toContain("BREAKING CHANGE: clients read the new field.");
+  });
+
+  test("a 50-character subject passes and a 51-character one fails", () => {
+    const atLimit = `feat(floor): ${"y".repeat(37)}`;
+    const overLimit = `feat(floor): ${"y".repeat(38)}`;
+    expect(atLimit.length).toBe(50);
+    expect(overLimit.length).toBe(51);
+
+    const passing = messageFile(`${atLimit}\n`);
+    expect(commitMsg(passing, "abc12345")).toEqual({ ok: true, lines: [] });
+
+    const refusing = messageFile(`${overLimit}\n`);
+    const result = commitMsg(refusing, "abc12345");
+    expect(result.ok).toBe(false);
+    expect(result.lines[0]).toBe(
+      `the message has a 51-character subject and the rule allows 50: "${overLimit}"`,
+    );
+  });
+});
+
+describe("commit-msg fixture matrix — the Assisted-by trailer", () => {
+  test("a valid Assisted-by: <harness>/<model> trailer is preserved while Receipt-Id is appended", () => {
+    const path = messageFile("feat(floor): record who assisted\n\nAssisted-by: claude-code/claude-opus-5-5\n");
+
+    const result = commitMsg(path, "abc12345");
+
+    expect(result.ok).toBe(true);
+    expect(readFileSync(path, "utf8")).toBe(
+      "feat(floor): record who assisted\n\nAssisted-by: claude-code/claude-opus-5-5\n\nReceipt-Id: abc12345\n",
+    );
+  });
+
+  test("a message already carrying Assisted-by and Receipt-Id stays byte-identical", () => {
+    const before =
+      "fix: keep the provenance trailers\n\nAssisted-by: pi/deepseek-v4-flash\nReceipt-Id: deadbeef\n";
+    const path = messageFile(before);
+
+    const result = commitMsg(path, "newvalue");
+
+    expect(result).toEqual({ ok: true, lines: [] });
+    expect(readFileSync(path, "utf8")).toBe(before);
+  });
+
+  test("one Assisted-by trailer per assisting harness is kept, and the last model is not dropped", () => {
+    const before =
+      "feat(floor): record two assisting harnesses\n\n"
+      + "Assisted-by: claude-code/claude-opus-5-5\n"
+      + "Assisted-by: pi/deepseek-v4-flash\n";
+    const path = messageFile(before);
+
+    expect(commitMsg(path, "abc12345")).toEqual({ ok: true, lines: [] });
+    expect(readFileSync(path, "utf8")).toBe(`${before}\nReceipt-Id: abc12345\n`);
+  });
+
+  const MALFORMED = [
+    { label: "missing model", trailer: "Assisted-by: claude-code" },
+    { label: "missing harness", trailer: "Assisted-by: /claude-opus-5-5" },
+    { label: "trailing slash", trailer: "Assisted-by: claude-code/" },
+    { label: "empty value", trailer: "Assisted-by:" },
+    { label: "whitespace inside the pair", trailer: "Assisted-by: claude code/opus" },
+    { label: "extra words", trailer: "Assisted-by: claude-code/claude-opus-5-5 extra" },
+  ] as const;
+
+  for (const { label, trailer } of MALFORMED) {
+    test(`refuses a malformed Assisted-by trailer (${label}): ${trailer}`, () => {
+      const before = `feat(floor): keep provenance honest\n\n${trailer}\n`;
+      const path = messageFile(before);
+
+      const result = commitMsg(path, "abc12345");
+
+      expect(result.ok).toBe(false);
+      expect(result.lines).toEqual([
+        `the message has a malformed Assisted-by trailer: "${trailer}"`,
+        "Format: Assisted-by: <harness>/<model>",
+      ]);
+      expect(readFileSync(path, "utf8")).toBe(before);
+    });
+  }
+
+  test("the trailer grammar accepts digits, dots, colons and nested model names", () => {
+    for (const value of [
+      "claude-code/claude-opus-5-5",
+      "codex/gpt-5.2-codex",
+      "pi/deepseek-v4-flash",
+      "local:runner/model:v1",
+      "vendor/family/model",
+    ]) {
+      const before = `fix: accept ${value}\n\nAssisted-by: ${value}\n`;
+      const path = messageFile(before);
+      expect({ value, result: commitMsg(path, "abc12345") }).toEqual({ value, result: { ok: true, lines: [] } });
+    }
+  });
+});
