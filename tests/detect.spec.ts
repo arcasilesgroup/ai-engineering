@@ -324,6 +324,25 @@ describe("it prints nothing it cannot prove", () => {
     expect(factOf(withDockerfile, "cloud.target.cloud-run")).toBeDefined();
   });
 
+  test("an App Service plan alone proves no app-service target", () => {
+    const facts = proved(
+      fixture({ "infra/main.tf": 'resource "azurerm_app_service_plan" "plan" { name = "plan" }\n' }),
+    );
+    expect(factOf(facts, "cloud.azure")).toBeDefined();
+    expect(factOf(facts, "cloud.target.app-service")).toBeUndefined();
+  });
+
+  test("a Cloud Run IAM binding proves no cloud-run target", () => {
+    const facts = proved(
+      fixture({
+        "infra/main.tf": 'resource "google_cloud_run_v2_service_iam_member" "member" {}\n',
+        Dockerfile: "FROM scratch\n",
+      }),
+    );
+    expect(factOf(facts, "cloud.gcp")).toBeDefined();
+    expect(factOf(facts, "cloud.target.cloud-run")).toBeUndefined();
+  });
+
   test("a deploymentTemplate.json mention outside $schema proves no ARM template", () => {
     const facts = proved(
       fixture({

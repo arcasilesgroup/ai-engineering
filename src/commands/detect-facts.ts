@@ -778,7 +778,9 @@ const CLOUD_TARGETS: readonly CloudTarget[] = [
   {
     id: "cloud.target.app-service",
     matches: [
-      (text) => hasAppServiceSite(text) || /azure(?:rm)?_(?:linux_|windows_)?web_app|azurerm_app_service/.test(text),
+      (text) =>
+        hasAppServiceSite(text) ||
+        /resource\s+"(?:azure(?:rm)?_(?:linux_|windows_)?web_app|azurerm_app_service)"/.test(text),
     ],
   },
   { id: "cloud.target.api-management", matches: [anyOf(/Microsoft\.ApiManagement\/service/, /resource\s+"azurerm_api_management"/)] },
@@ -813,7 +815,7 @@ const CLOUD_TARGETS: readonly CloudTarget[] = [
   // Google Cloud (design 9.7.5)
   {
     id: "cloud.target.cloud-run",
-    matches: [anyOf(/google_cloud_run_v2_(?:service|job)/, /resource\s+"google_cloud_run_service"/)],
+    matches: [anyOf(/resource\s+"google_cloud_run_v2_(?:service|job)"/, /resource\s+"google_cloud_run_service"/)],
     needsDockerfile: true,
   },
   { id: "cloud.target.gke", matches: [anyOf(/resource\s+"google_container_cluster"/)] },
