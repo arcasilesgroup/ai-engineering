@@ -17,6 +17,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The traceability gate diffs the change against its base commit.
+          fetch-depth: 0
       # bun comes from npm, not from `oven-sh/setup-bun`: this repository's action
       # policy allows GitHub-owned actions plus nine org patterns, and a workflow that
       # names anything else never starts (startup_failure, no logs). Node is on every
@@ -55,6 +58,48 @@ jobs:
         run: sh scripts/proof-cli-ux.sh
       - name: Architecture
         run: bun run arch
+      # conformance.traceability (design 26.3): the seven refusals and the design-lock
+      # SHA-256. Refusal 5 runs only with both --task and --base. On a branch carrying a
+      # task id the gate is scoped to that task's requirements plus every requirement the
+      # change touches (design 26.7); elsewhere --base uses the change-touched scope alone.
+      # The change-touched scope covers requirements cited by changed tests, requirements
+      # added or edited in spec/requirements.json in the diff, and requirements whose
+      # checked_by test: path changed. A pull request measures against its base sha; a push
+      # measures against the merge-base with the default branch (event.before is only the
+      # previous branch tip, not main). The artefact is uploaded whether the gate passes or
+      # refuses, because a refusal is evidence too.
+      - name: Traceability gate (conformance.traceability)
+        env:
+          BASE_REF: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
+          HEAD_REF: ${{ github.event_name == 'pull_request' && github.head_ref || github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          head="$(printf '%s' "$HEAD_REF" | tr '[:upper:]' '[:lower:]')"
+          task=""
+          for file in spec/tasks/*.json; do
+            id="$(basename "$file" .json)"
+            lower_id="$(printf '%s' "$id" | tr '[:upper:]' '[:lower:]')"
+            case "$head" in
+              *"$lower_id"*) task="$id"; break ;;
+            esac
+          done
+          base="$BASE_REF"
+          if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ] || ! git rev-parse --verify -q "$base^{commit}" >/dev/null; then
+            base="$(git merge-base "origin/$DEFAULT_BRANCH" HEAD 2>/dev/null || git rev-parse "origin/$DEFAULT_BRANCH" 2>/dev/null || git rev-parse HEAD)"
+          fi
+          args=(check run --json --base "$base")
+          if [ -n "$task" ]; then
+            args+=(--task "$task")
+          fi
+          bun src/cli.ts "${args[@]}" conformance.traceability
+      - name: Upload conformance.json
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: conformance
+          path: .ai-engineering/cache/conformance.json
+          if-no-files-found: ignore
       # Without the build, `bun dist/ai-eng` dies with "Script not found"
       # (dist/ is gitignored).
       - name: Build the binary the contract runner executes

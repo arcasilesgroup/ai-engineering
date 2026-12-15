@@ -1,34 +1,48 @@
-// `ai-eng check run`: the registered checks. Each check is a command with an
-// exit code and a JSON result; the catalogue names every one this binary runs.
+// `ai-eng check run`: the registered checks. `conformance.traceability` refuses the seven
+// things of design 26.3 and verifies the design's SHA-256 against spec/design.lock; every
+// run writes its `conformance.json` artefact (default `.ai-engineering/cache/conformance.json`,
+// or `--out <path>`). `skills.lint` checks the shipped SKILL.md headers and budgets.
 
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { repoRoot } from "../env.ts";
 import { verbUsage } from "../shared-verbs.ts";
 import { skillsLint, type SkillsLintReport } from "./skills-lint.ts";
-import { citedRequirementIds, loadRequirements, traceabilityReport } from "./traceability.ts";
+import { loadRequirements } from "./traceability.ts";
+import { runTraceabilityGate, type ConformanceReport, type GateOptions } from "./traceability-gate.ts";
 
 const TRACEABILITY = "conformance.traceability";
 const SKILLS_LINT = "skills.lint";
+const DEFAULT_ARTIFACT = join(".ai-engineering", "cache", "conformance.json");
 
-type CheckRunner = (root: string, json: boolean) => number;
+export type CheckOptions = {
+  readonly json: boolean;
+  readonly task?: string;
+  readonly base?: string;
+  readonly out?: string;
+};
 
-function runTraceability(root: string, json: boolean): number {
-  const loaded = loadRequirements(root);
-  if (loaded.issues.length > 0) {
-    for (const issue of loaded.issues) process.stderr.write(`${issue}\n`);
-    return 2;
+function commandOf(options: CheckOptions): string {
+  const flags: string[] = [];
+  if (options.task !== undefined) flags.push(`--task ${options.task}`);
+  if (options.base !== undefined) flags.push(`--base ${options.base}`);
+  if (options.out !== undefined) flags.push(`--out ${options.out}`);
+  if (options.json) flags.push("--json");
+  return `ai-eng check run${flags.length > 0 ? ` ${flags.join(" ")}` : ""} ${TRACEABILITY}`;
+}
+
+function writeArtifact(root: string, path: string, report: ConformanceReport): string | null {
+  const target = isAbsolute(path) ? path : resolve(root, path);
+  try {
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, `${JSON.stringify(report, null, 2)}\n`);
+    return null;
+  } catch (error) {
+    return `ai-eng check: cannot write ${target}: ${error instanceof Error ? error.message : String(error)}`;
   }
-  const report = traceabilityReport(loaded.requirements, citedRequirementIds(root));
-  writeTraceabilityReport(report, json);
-  return report.outcome === "pass" ? 0 : 1;
 }
 
-function runSkillsLint(root: string, json: boolean): number {
-  const report = skillsLint(root);
-  writeSkillsReport(report, json);
-  return report.outcome === "pass" ? 0 : 1;
-}
-
-function writeTraceabilityReport(report: ReturnType<typeof traceabilityReport>, json: boolean): void {
+function writeTraceabilityReport(report: ConformanceReport, json: boolean): void {
   if (json) {
     process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
     return;
@@ -37,6 +51,10 @@ function writeTraceabilityReport(report: ReturnType<typeof traceabilityReport>, 
     `${report.requirement_count} requirements, ${report.tested_count} blocking tested, ${report.untested.length} blocking untested\n`,
   );
   for (const id of report.untested) process.stdout.write(`${id}\n`);
+  for (const finding of report.findings) {
+    if (finding.rule === "untested-requirement") continue;
+    process.stdout.write(`${finding.rule}: ${finding.message}\n`);
+  }
 }
 
 function writeSkillsReport(report: SkillsLintReport, json: boolean): void {
@@ -44,13 +62,41 @@ function writeSkillsReport(report: SkillsLintReport, json: boolean): void {
     process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
     return;
   }
-  process.stdout.write(
-    `${report.skill_count} skills, ${report.passing_count} passing, ${report.findings.length} findings\n`,
-  );
+  process.stdout.write(`${report.skill_count} skills, ${report.passing_count} passing, ${report.findings.length} findings\n`);
   for (const finding of report.findings) {
     process.stdout.write(`${finding.file}: ${finding.rule}: ${finding.message}\n`);
   }
 }
+
+function runTraceability(root: string, options: CheckOptions): number {
+  const loaded = loadRequirements(root);
+  if (loaded.issues.length > 0) {
+    for (const issue of loaded.issues) process.stderr.write(`${issue}\n`);
+    return 2;
+  }
+  const gateOptions: GateOptions = {
+    command: commandOf(options),
+    ...(options.task === undefined ? {} : { task: options.task }),
+    ...(options.base === undefined ? {} : { base: options.base }),
+  };
+  const { report } = runTraceabilityGate(root, gateOptions);
+  const artifactPath = options.out ?? DEFAULT_ARTIFACT;
+  const writeError = writeArtifact(root, artifactPath, report);
+  if (writeError !== null) {
+    process.stderr.write(`${writeError}\n`);
+    return 2;
+  }
+  writeTraceabilityReport(report, options.json);
+  return report.outcome === "pass" ? 0 : 1;
+}
+
+function runSkillsLint(root: string, options: CheckOptions): number {
+  const report = skillsLint(root);
+  writeSkillsReport(report, options.json);
+  return report.outcome === "pass" ? 0 : 1;
+}
+
+type CheckRunner = (root: string, options: CheckOptions) => number;
 
 /** Every check `ai-eng check run` knows, in help order, with the runner its id dispatches to. */
 export const CHECK_CATALOGUE: readonly { readonly id: string; readonly run: CheckRunner }[] = [
@@ -59,7 +105,7 @@ export const CHECK_CATALOGUE: readonly { readonly id: string; readonly run: Chec
 ];
 
 /** Exit 1 when a check refuses, 2 when the command or the record file is wrong. */
-export function checkMain(args: readonly string[], options: { readonly json: boolean }): number {
+export function checkMain(args: readonly string[], options: CheckOptions): number {
   if (args[0] !== "run" || args.length !== 2) {
     process.stderr.write(`${verbUsage("check")}\n`);
     return 2;
@@ -76,5 +122,5 @@ export function checkMain(args: readonly string[], options: { readonly json: boo
     process.stderr.write("ai-eng check: not in a repository\n");
     return 2;
   }
-  return entry.run(root, options.json);
+  return entry.run(root, options);
 }

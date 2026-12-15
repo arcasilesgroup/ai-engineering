@@ -25,7 +25,8 @@ echo "$PAYLOAD" | ai-eng chain PreToolUse   # judge one tool call: JSON in, JSON
 ai-eng git pre-commit                       # the pre-commit, commit-msg and pre-push checks
 ai-eng wrap test --base64 <encoded command> # run tests, print only the failures
 ai-eng worktree new <branch>                # start a lane checkout (also: list, merge, rm, request-changes)
-ai-eng check run <check-id>                 # conformance.traceability or skills.lint
+ai-eng check run conformance.traceability   # refuse the seven traceability failures and check the design lock
+ai-eng check run skills.lint                # check SKILL.md headers, name, description and body budget
 ai-eng detect --json                        # the project's facts, each with the file that proves it
 ```
 
@@ -85,6 +86,39 @@ design 7.3 gate class (a `surface: "wrap"` receipt, or an event outside the tabl
 in `receipts_read` but is excluded from the samples; the synthetic probe is excluded from both.
 That is why the class sample counts can sum to less than `receipts_read`. The human `ai-eng doctor`
 output is unchanged.
+
+## `ai-eng check run conformance.traceability`
+
+`ai-eng check run conformance.traceability` is the gate of design 26.3. It reads
+`spec/requirements.json`, the test titles under `tests/`, `spec/design.lock` against the design
+document it names, `spec/contracts.json` against the code, `spec/tasks/<id>.json` with `--task
+<id>`, and with `--base <ref>` the diff. It refuses:
+
+1. a blocking requirement with no citing test;
+2. a test citing an unknown requirement id;
+3. a cited test that is skipped with `.skip`, `.todo`, `skipIf`, `todoIf`, `if`, `runIf` or
+   `onlyIf` on `test` or `it`, or inside an enclosing `describe` carrying one of those modifiers,
+   or marked `[unverified]` or `[not_applicable]` right after its requirement citations, without a
+   recorded reason (a `[unverified: reason]` or `[not_applicable: reason]` marker, `reason: …` in
+   the title, or a `reason:` comment on the test's line or the line above);
+4. a requirement citing a design section or decision that does not exist;
+5. with both `--task <id>` and `--base <ref>`, a changed file that belongs to no requirement of the open task;
+6. a public command, flag or schema in the code that `spec/contracts.json` does not declare;
+7. with `--base`, a new core module under `src/` or a new dependency in `package.json` that no
+   requirement allows (allowed by naming `module:src/<name>` or `dep:<package>` in a requirement's
+   `checked_by`).
+
+A missing, unreadable or malformed `spec/design.lock`, a missing design document and a SHA-256
+mismatch all fail closed: the gate never passes on absence. Without flags, refusal 1 covers every
+blocking requirement. `--task <id>` narrows it to the task's own requirements; `--base <ref>`
+without `--task` narrows it to the change-touched requirements; `--task <id>` with `--base <ref>`
+unions the task's requirements with them. The change-touched requirements are those cited by
+changed tests, those whose `checked_by` `test:` path changed, and those the diff adds or edits in
+`spec/requirements.json`. Every run writes its `conformance.json` artefact (default
+`.ai-engineering/cache/conformance.json`, or `--out <path>`); `--json` prints that same document,
+whose `record` field is the `arcasiles.check-result/v1` record of `platform-contracts` v1
+(`schemas/records/check-result.schema.json`). Exit 1 means a refusal; exit 2 means the command or
+the record file is wrong.
 
 ## `ai-eng detect --json`
 
