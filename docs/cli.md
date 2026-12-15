@@ -135,12 +135,12 @@ The fact list and the marker each one is read from:
 | `project.has-mobile-app` | `AndroidManifest.xml`, `Info.plist`, an Xcode project whose `project.pbxproj` declares an application target, or the `com.android.application` plugin |
 | `project.has-infrastructure` | any `iac.*` fact below |
 | `project.has-customer-profile` | `.ai-engineering/config.toml` declaring `customer = "<id>"` — never an owner name, never a dependency |
-| `project.has-bff` | `.ai-engineering/config.toml` declaring `project.has-bff = true` under `[facts]` — detection does not guess a BFF from a repository name or a framework pair |
+| `project.has-bff` | `.ai-engineering/config.toml` declaring `"project.has-bff" = true` under `[facts]` — detection does not guess a BFF from a repository name or a framework pair |
 | `iac.terraform` | `*.tf` |
 | `iac.bicep` | `*.bicep`, `*.bicepparam`, `bicepconfig.json` |
 | `iac.arm` | a JSON template whose `$schema` is a `deploymentTemplate.json` |
 | `iac.cloudformation` | `template.yaml`/`template.yml`/`template.json` with `AWSTemplateFormatVersion` or `AWS::CloudFormation::` |
-| `iac.sam` | `samconfig.toml`, or a template with an `AWS::Serverless::` resource |
+| `iac.sam` | `samconfig.toml`, or `template.yaml`/`template.yml`/`template.json` with an `AWS::Serverless::` resource |
 | `iac.cdk`, `iac.pulumi`, `iac.helm` | `cdk.json`, `Pulumi.yaml`, `Chart.yaml` |
 | `iac.kustomize` | `kustomization.yaml` / `kustomization.yml` |
 | `iac.kubernetes` | a YAML file whose top-level keys carry both `apiVersion` and `kind` |
