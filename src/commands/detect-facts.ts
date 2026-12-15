@@ -58,6 +58,11 @@ function baseOf(relativePath: string): string {
   return relativePath.slice(relativePath.lastIndexOf("/") + 1);
 }
 
+/** Code-unit order: deterministic on every host and locale, unlike a default or locale sort. */
+function byCodeUnit(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
 function onDisk(root: string, relativePath: string): string {
   return join(root, ...relativePath.split("/"));
 }
@@ -105,7 +110,7 @@ function scanTree(root: string): Tree {
         entries = [];
       }
     }
-    entries.sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
+    entries.sort((left, right) => byCodeUnit(left.name, right.name));
     for (const entry of entries) {
       if (visited >= MAX_FILES) break;
       visited += 1;
@@ -120,7 +125,7 @@ function scanTree(root: string): Tree {
       }
     }
   }
-  files.sort();
+  files.sort(byCodeUnit);
 
   const text = (relativePath: string): string | null => {
     const known = texts.get(relativePath);
@@ -165,7 +170,7 @@ type FactList = {
  *  proves it, a nested fixture copy is only another witness. */
 function byDepthThenPath(left: string, right: string): number {
   const depth = left.split("/").length - right.split("/").length;
-  return depth !== 0 ? depth : left < right ? -1 : left > right ? 1 : 0;
+  return depth !== 0 ? depth : byCodeUnit(left, right);
 }
 
 function factList(): FactList {
@@ -180,7 +185,7 @@ function factList(): FactList {
       evidence.set(id, set);
     },
     sorted: () =>
-      [...evidence.keys()].sort().map((id) => ({
+      [...evidence.keys()].sort(byCodeUnit).map((id) => ({
         id,
         evidence: [...(evidence.get(id) ?? [])].sort(byDepthThenPath).slice(0, MAX_EVIDENCE),
       })),
@@ -330,7 +335,7 @@ function filesDeclaring(deps: readonly Dependency[], ecosystem: Ecosystem, wante
   return [...byFile.entries()]
     .filter(([, names]) => namesMatch(names, wanted))
     .map(([file]) => file)
-    .sort();
+    .sort(byCodeUnit);
 }
 
 // ---- package lists, straight from design 8.3 and 13.4 ------------------------------
