@@ -391,17 +391,46 @@ const KOTLIN_GRADLE_PLUGIN_ID = /^(?:org\.jetbrains\.kotlin(?:[.-][\w.-]+)?|kotl
 const GRADLE_FILE = /^(?:build|settings)\.gradle(?:\.kts)?$/;
 const KOTLIN_SHORTHAND_PLUGIN = /^(?:jvm|android|multiplatform|js|native|wasm|plugin\.[\w.-]+)$/;
 
-function appliesGradlePlugin(text: string, isPlugin: (id: string) => boolean): boolean {
-  const declared = /(?:\bid\s*\(?\s*|\bapply\s+plugin\s*:\s*|\bapply\s*\(\s*plugin\s*=\s*)["']([^"']+)["']/g;
-  for (const match of text.matchAll(declared)) {
-    if (isPlugin(match[1] ?? "")) return true;
+function normalizeCatalogName(name: string): string {
+  return name.replace(/[-_.]/g, "").toLowerCase();
+}
+
+function gradlePluginCatalog(tree: Tree): ReadonlyMap<string, string> {
+  const catalog = new Map<string, string>();
+  for (const file of filesWhere(tree, (_path, base) => base.endsWith(".versions.toml"))) {
+    const plugins = asRecord(parseToml(tree.text(file))["plugins"]);
+    for (const [alias, entry] of Object.entries(plugins)) {
+      const id = typeof entry === "string" ? entry : asRecord(entry)["id"];
+      if (typeof id === "string") catalog.set(normalizeCatalogName(alias), id);
+    }
   }
+  return catalog;
+}
+
+function conventionalPluginId(alias: string): string {
+  const name = normalizeCatalogName(alias);
+  const kotlin = /^kotlin(jvm|android|multiplatform|js|native|wasm)$/.exec(name);
+  if (kotlin !== null) return `org.jetbrains.kotlin.${kotlin[1] ?? ""}`;
+  const android = /^android(application|library)$/.exec(name);
+  return android === null ? "" : `com.android.${android[1] ?? ""}`;
+}
+
+function appliedGradlePlugins(text: string, catalog: ReadonlyMap<string, string>): string[] {
+  const ids: string[] = [];
+  const declared = /(?:\bid\s*\(?\s*|\bapply\s+plugin\s*:\s*|\bapply\s*\(\s*plugin\s*=\s*)["']([^"']+)["']/g;
+  for (const match of text.matchAll(declared)) ids.push(match[1] ?? "");
   const shorthand = /\bkotlin\s*\(\s*["']([^"']+)["']/g;
   for (const match of text.matchAll(shorthand)) {
     const name = match[1] ?? "";
-    if (KOTLIN_SHORTHAND_PLUGIN.test(name) && isPlugin(`kotlin.${name}`)) return true;
+    if (KOTLIN_SHORTHAND_PLUGIN.test(name)) ids.push(`kotlin.${name}`);
   }
-  return false;
+  const aliases = /\balias\s*\(\s*libs\.plugins\.([A-Za-z0-9_.]+)\s*\)/g;
+  for (const match of text.matchAll(aliases)) {
+    const alias = match[1] ?? "";
+    const id = catalog.get(normalizeCatalogName(alias)) ?? conventionalPluginId(alias);
+    if (id !== "") ids.push(id);
+  }
+  return ids;
 }
 
 function readLanguages(tree: Tree, facts: FactList): void {
@@ -419,8 +448,9 @@ function readLanguages(tree: Tree, facts: FactList): void {
   // Java and Kotlin share the Gradle files: the Kotlin plugin in one of them is what
   // makes that file Kotlin's evidence instead of Java's.
   const gradle = filesWhere(tree, (_path, base) => GRADLE_FILE.test(base));
+  const catalog = gradlePluginCatalog(tree);
   const kotlinGradle = gradle.filter((file) =>
-    appliesGradlePlugin(tree.text(file) ?? "", (id) => KOTLIN_GRADLE_PLUGIN_ID.test(id)),
+    appliedGradlePlugins(tree.text(file) ?? "", catalog).some((id) => KOTLIN_GRADLE_PLUGIN_ID.test(id)),
   );
   facts.add("language.kotlin", [
     ...kotlinGradle,
@@ -518,6 +548,7 @@ function readProjectFacts(tree: Tree, facts: FactList, deps: readonly Dependency
     ...filesWhere(tree, (_path, base) => DOCS_GENERATOR.test(base)),
   ]);
 
+  const catalog = gradlePluginCatalog(tree);
   facts.add("project.has-mobile-app", [
     ...filesWhere(tree, (_path, base) => base === "AndroidManifest.xml"),
     ...filesWhere(tree, (_path, base) => base === "Info.plist"),
@@ -531,7 +562,7 @@ function readProjectFacts(tree: Tree, facts: FactList, deps: readonly Dependency
       tree,
       (path, base) =>
         GRADLE_FILE.test(base) &&
-        appliesGradlePlugin(tree.text(path) ?? "", (id) => id === "com.android.application"),
+        appliedGradlePlugins(tree.text(path) ?? "", catalog).some((id) => id === "com.android.application"),
     ),
   ]);
 
@@ -567,6 +598,12 @@ type Markers = {
 };
 
 const ARM_SCHEMA = /deploymentTemplate\.json/;
+
+function isArmTemplate(tree: Tree, path: string, base: string): boolean {
+  if (!/\.json$/i.test(base)) return false;
+  const schema = asRecord(tree.json(path))["$schema"];
+  return typeof schema === "string" && ARM_SCHEMA.test(schema);
+}
 const CLOUDFORMATION_MARKER = /AWSTemplateFormatVersion|AWS::CloudFormation::/;
 const SAM_MARKER = /AWS::Serverless::/;
 const KUBERNETES_MARKER = /^apiVersion:\s*\S/m;
@@ -595,7 +632,7 @@ function readMarkers(tree: Tree, deps: readonly Dependency[]): Markers {
     tree,
     filesWhere(tree, (_path, base) => /^template\.(?:ya?ml|json)$/i.test(base)),
   );
-  const arm = filesWhere(tree, (path, base) => base.endsWith(".json") && ARM_SCHEMA.test(tree.text(path) ?? ""));
+  const arm = filesWhere(tree, (path, base) => isArmTemplate(tree, path, base));
   const kubernetes = filesWhere(
     tree,
     (path) =>
@@ -653,8 +690,9 @@ type CloudTarget = {
 
 const AZURE_FUNCTION_APP = /Microsoft\.Web\/sites/i;
 
-function jsonHasAppServiceSite(value: unknown): boolean {
-  if (Array.isArray(value)) return value.some(jsonHasAppServiceSite);
+function jsonHasAppServiceSite(value: unknown, depth: number): boolean {
+  if (depth > 8) return false;
+  if (Array.isArray(value)) return value.some((item) => jsonHasAppServiceSite(item, depth + 1));
   const record = asRecord(value);
   if (
     typeof record["type"] === "string" &&
@@ -663,7 +701,9 @@ function jsonHasAppServiceSite(value: unknown): boolean {
   ) {
     return true;
   }
-  return Object.values(record).some(jsonHasAppServiceSite);
+  return Object.values(record).some((item) =>
+    typeof item === "object" && item !== null && jsonHasAppServiceSite(item, depth + 1),
+  );
 }
 
 function hasAppServiceSite(text: string): boolean {
@@ -682,7 +722,7 @@ function hasAppServiceSite(text: string): boolean {
     }
     return false;
   }
-  return jsonHasAppServiceSite(parsed);
+  return jsonHasAppServiceSite(parsed, 0);
 }
 
 const CLOUD_TARGETS: readonly CloudTarget[] = [

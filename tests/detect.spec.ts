@@ -323,6 +323,26 @@ describe("it prints nothing it cannot prove", () => {
     );
     expect(factOf(withDockerfile, "cloud.target.cloud-run")).toBeDefined();
   });
+
+  test("a deploymentTemplate.json mention outside $schema proves no ARM template", () => {
+    const facts = proved(
+      fixture({
+        "package.json": json({ scripts: { validate: "ajv -s deploymentTemplate.json" } }),
+        "schema/notes.json": json({
+          description: "see https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+        }),
+      }),
+    );
+    expect(factOf(facts, "iac.arm")).toBeUndefined();
+    expect(factOf(facts, "project.has-infrastructure")).toBeUndefined();
+  });
+
+  test("a deeply nested JSON document does not crash the detector", () => {
+    const depth = 60_000;
+    const nested = `{"x":${"[".repeat(depth)}{"type":"Microsoft.Web/sites"}${"]".repeat(depth)}}`;
+    const root = fixture({ "deep.json": nested });
+    expect(() => proved(root)).not.toThrow();
+  });
 });
 
 // ---- one fixture per fact: positive evidence and the exact file named ----------------
@@ -641,6 +661,29 @@ describe("each fact names the file that proves it", () => {
     );
     expect(factOf(facts, "language.java")?.evidence).toEqual(["build.gradle"]);
     expect(factOf(facts, "language.kotlin")).toBeUndefined();
+  });
+
+  test("a Kotlin version-catalog alias is Kotlin's evidence, not Java's", () => {
+    const facts = proved(
+      fixture({
+        "build.gradle.kts": "plugins {\n    alias(libs.plugins.kt)\n}\n",
+        "gradle/libs.versions.toml":
+          '[plugins]\nkt = { id = "org.jetbrains.kotlin.jvm", version = "2.0.0" }\n',
+      }),
+    );
+    expect(factOf(facts, "language.kotlin")?.evidence).toEqual(["build.gradle.kts"]);
+    expect(factOf(facts, "language.java")).toBeUndefined();
+  });
+
+  test("an Android version-catalog alias proves a mobile app", () => {
+    const facts = proved(
+      fixture({
+        "build.gradle.kts": "plugins {\n    alias(libs.plugins.androidApp)\n}\n",
+        "gradle/libs.versions.toml":
+          '[plugins]\nandroidApp = { id = "com.android.application", version = "8.7.0" }\n',
+      }),
+    );
+    expect(factOf(facts, "project.has-mobile-app")?.evidence).toEqual(["build.gradle.kts"]);
   });
 
   test("evidence is capped at five files, shallowest first", () => {
