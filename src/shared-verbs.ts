@@ -125,10 +125,10 @@ export const MACHINE_VERBS: readonly VerbEntry[] = [
   },
   {
     verb: "check",
-    description: "run conformance.traceability and name untested requirements",
+    description: "run a registered check: conformance.traceability or skills.lint",
     usage: "ai-eng check run [--json] <check-id>",
-    flags: [{ flag: "--json", helps: "print the requirement count and the untested ids as JSON" }],
-    note: "conformance.traceability reads spec/requirements.json and the test titles that cite a requirement id. It exits 1 when a blocking requirement has no citing test, and names each one. Exit 0 means every blocking requirement is cited.",
+    flags: [{ flag: "--json", helps: "print the check's report as JSON" }],
+    note: "conformance.traceability reads spec/requirements.json and the test titles that cite a requirement id; it exits 1 when a blocking requirement has no citing test. skills.lint reads every skills/*/SKILL.md and exits 1 on a bad frontmatter, a malformed or over-long name, an empty or over-long description, a missing SKILL.md, a body over the token budget, or a licence header that disagrees with the repository's. Exit 0 means the check passed; exit 2 means the command or the record file is wrong.",
   },
   {
     verb: "detect",

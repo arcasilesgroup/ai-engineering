@@ -1,7 +1,7 @@
 ---
 name: ai-test-planner
 description: Plan and write the tests for a feature, bottom-up. Everything that code or the CLI can verify (pure logic, API endpoints, DB constraints, auth/role rules) is tested without a browser. UI end-to-end tests come last and cover only what the lower layers can't. Use when the user asks to plan tests, write tests, or add test coverage for a feature or checkpoint (e.g. "/ai-test-planner discount rules").
-license: MIT
+license: Apache-2.0
 ---
 
 # Test planner

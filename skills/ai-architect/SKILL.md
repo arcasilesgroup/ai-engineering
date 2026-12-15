@@ -6,7 +6,7 @@ description: >-
   I build this", "state of the art", "has anyone solved this", or "am I rebuilding
   something that exists". Not for narrow bugs (/ai-debug) or deciding scope
   (/ai-orchestrator).
-license: MIT
+license: Apache-2.0
 ---
 
 # ai-architect

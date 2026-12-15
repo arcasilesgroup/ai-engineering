@@ -1,7 +1,7 @@
 ---
 name: ai-review-ui
 description: Compare the live UI of the web app against its HTML prototype in .ai-engineering/workflow/prototypes/ and report the visual and behavioral gaps. Screenshots both, then two parallel reviewers (subagents, or `claude -p`) diff them, one for visuals and one for behavior. Use when the user asks to review, check, or diff the implemented UI against a prototype (e.g. "/ai-review-ui order-list", "does the settings page match the prototype?").
-license: MIT
+license: Apache-2.0
 ---
 
 # Review UI against prototype

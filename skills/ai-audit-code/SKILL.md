@@ -4,7 +4,7 @@ description: >-
   Finds the simplest working solution for any code change, review, or design; favors
   YAGNI, stdlib, and native features. Trigger: "minimal", "lazy", "simplest", "do less",
   or complaints about bloat/over-engineering. Supports lite/full/ultra. Not for prose.
-license: MIT
+license: Apache-2.0
 ---
 
 # ai-audit-code — force the laziest solution that works
