@@ -22,7 +22,8 @@
     "git": [],
     "wrap": [],
     "worktree": ["--force"],
-    "check": ["--json", "--task", "--base", "--out"]
+    "check": ["--json", "--task", "--base", "--out"],
+    "detect": ["--json"]
   },
   "schemas": ["arcasiles.check-result/v1"]
 }
