@@ -18,7 +18,7 @@ ai-eng contract suggest  # AGENTS.md lines the repeated refusals argue for; prin
 ai-eng uninstall   # remove everything it installed, keep your files
 ```
 
-Five commands for hooks, CI and agents:
+Six commands for hooks, CI and agents:
 
 ```bash
 echo "$PAYLOAD" | ai-eng chain PreToolUse   # judge one tool call: JSON in, JSON out
@@ -26,6 +26,7 @@ ai-eng git pre-commit                       # the pre-commit, commit-msg and pre
 ai-eng wrap test --base64 <encoded command> # run tests, print only the failures
 ai-eng worktree new <branch>                # start a lane checkout (also: list, merge, rm, request-changes)
 ai-eng check run conformance.traceability   # name every blocking requirement no test title cites
+ai-eng detect --json                        # the project's facts, each with the file that proves it
 ```
 
 Only the `wrap` guard writes its form: it encodes a recognised test command and hands the agent
@@ -84,3 +85,95 @@ design 7.3 gate class (a `surface: "wrap"` receipt, or an event outside the tabl
 in `receipts_read` but is excluded from the samples; the synthetic probe is excluded from both.
 That is why the class sample counts can sum to less than `receipts_read`. The human `ai-eng doctor`
 output is unchanged.
+
+## `ai-eng detect --json`
+
+`ai-eng detect` reads the tree at the repository root and prints the project profile of
+design 8.3: a list of facts, each with the file that proves it. It needs no configuration,
+imports and runs no project code, runs no package manager and resolves no network path —
+the walk is bounded (depth, file count, bytes read) and never follows a symbolic link, so a
+tree this process does not own can neither exhaust it nor lead it out of its root. The only
+things it reads are marker files it names.
+
+`ai-eng detect --json` prints one JSON document on stdout: the schema is `urn:ai-eng:detect:1`,
+and its fields are:
+
+| Field | Meaning |
+|---|---|
+| `schema` | `"urn:ai-eng:detect:1"` — the version of this document |
+| `version` | the running `ai-eng` version |
+| `generated_at` | ISO-8601 time the document was produced |
+| `facts` | one entry per proved fact, sorted by `id`: `{ id, evidence }` |
+
+`evidence` is a non-empty list of at most five repository-relative paths (shallower paths
+first), and each one exists in the tree. A fact with no file behind it is not printed, and a
+tree that proves nothing prints `facts: []` — never a guess. The exit code is 0 whenever the
+tree was read; 2 means the arguments did not fit. The human run prints the same list, one
+`fact  file, file` line per fact.
+
+The fact list and the marker each one is read from:
+
+| Fact | Proved by |
+|---|---|
+| `language.typescript` | `tsconfig.json` (and the `package.json` beside it) |
+| `language.javascript` | `package.json`, when no `tsconfig.json` is present |
+| `language.rust` | `Cargo.toml` |
+| `language.go` | `go.mod` |
+| `language.python` | `pyproject.toml` |
+| `language.dotnet` | `*.csproj`, `*.sln` |
+| `language.java` | `pom.xml`, `build.gradle*` — a Gradle file that applies the Kotlin or Android plugin is Kotlin's evidence instead |
+| `language.kotlin` | a Gradle file applying a Kotlin or Android plugin, `AndroidManifest.xml`, `*.kt` |
+| `language.swift` | `Package.swift`, `*.swift`, a file inside `*.xcodeproj` / `*.xcworkspace` |
+| `project.has-web-ui` | a front-end framework (`next`, `astro`, `vite`, `svelte`, `nuxt`, `@remix-run/*`, `@angular/core`, `react-dom`) in the dependencies, or `index.html` at the root or a web root (`public`, `src`, `app`, `web`, `client`, `site`, `static`, `www`) |
+| `project.has-design-system` | a DTCG token file (`*.tokens.json`, `tokens.json`, `design-tokens.json` carrying `$value`/`$type`), `tailwind.config.*`, a CSS `@theme` or `@import "tailwindcss"`, or a known design-system package (Primer, Polaris, Carbon, Fluent, Material, Atlassian, Chakra) |
+| `project.has-ai-features` | a model SDK in the dependencies (`@anthropic-ai/sdk`, `openai`, `@google/genai`, `ai`, `langchain`, `@langchain/*`, …) |
+| `project.has-server` | a server framework (`express`, `fastify`, `hono`, `@nestjs/core`, ASP.NET, `axum`, `actix-web`, FastAPI, Flask, Django, Spring Boot, Gin, …) or a `Dockerfile*` |
+| `project.has-api` | `openapi.{yaml,yml,json}` or `swagger.{yaml,yml,json}` |
+| `project.has-database` | a migrations folder, `*.sql`, `schema.prisma`, `alembic.ini`, or a database driver in the dependencies |
+| `project.has-containers` | a `Dockerfile*`, a Compose file, a Kubernetes manifest, a Helm `Chart.yaml` or a `kustomization.yaml` |
+| `project.has-docs` | a file under `docs/`, a `*.md` file, or a docs generator config |
+| `project.has-mobile-app` | `AndroidManifest.xml`, `Info.plist`, an Xcode project whose `project.pbxproj` declares an application target, or the `com.android.application` plugin |
+| `project.has-infrastructure` | any `iac.*` fact below |
+| `project.has-customer-profile` | `.ai-engineering/config.toml` declaring `customer = "<id>"` — never an owner name, never a dependency |
+| `project.has-bff` | `.ai-engineering/config.toml` declaring `"project.has-bff" = true` under `[facts]` — detection does not guess a BFF from a repository name or a framework pair |
+| `iac.terraform` | `*.tf` |
+| `iac.bicep` | `*.bicep`, `*.bicepparam`, `bicepconfig.json` |
+| `iac.arm` | a JSON template whose `$schema` is a `deploymentTemplate.json` |
+| `iac.cloudformation` | `template.yaml`/`template.yml`/`template.json` with `AWSTemplateFormatVersion` or `AWS::CloudFormation::` |
+| `iac.sam` | `samconfig.toml`, or `template.yaml`/`template.yml`/`template.json` with an `AWS::Serverless::` resource |
+| `iac.cdk`, `iac.pulumi`, `iac.helm` | `cdk.json`, `Pulumi.yaml`, `Chart.yaml` |
+| `iac.kustomize` | `kustomization.yaml` / `kustomization.yml` |
+| `iac.kubernetes` | a YAML file whose top-level keys carry both `apiVersion` and `kind` |
+| `iac.dockerfile` | a `Dockerfile*` |
+| `cloud.azure` | a `Microsoft.*` resource type, an `azurerm_*`/`azapi_*` Terraform resource or provider, `bicepconfig.json`, `staticwebapp.config.json` |
+| `cloud.aws` | an `AWS::*` resource type, an `aws_*` Terraform resource, data source or provider, `samconfig.toml`, `cdk.json` |
+| `cloud.gcp` | a `google_*` Terraform resource, data source or provider, `app.yaml`, a Functions Framework dependency |
+| `cloud.target.azure-functions` | `host.json` plus function code (`function.json`, `[FunctionName]`, `app.http(`, a Python trigger) |
+| `cloud.target.logic-apps` | a `workflow.json` |
+| `cloud.target.container-apps` | a `Microsoft.App/*` or `azurerm_container_app` resource and a `Dockerfile` |
+| `cloud.target.aks` | a `Microsoft.ContainerService/managedClusters` or `azurerm_kubernetes_cluster` resource |
+| `cloud.target.app-service` | a `Microsoft.Web/sites` (not a function app), `azurerm_*web_app` or `azurerm_app_service` resource |
+| `cloud.target.api-management` | a `Microsoft.ApiManagement/service` or `azurerm_api_management` resource |
+| `cloud.target.static-web-apps` | `staticwebapp.config.json` |
+| `cloud.target.lambda` | an `AWS::Serverless::Function`, `AWS::Lambda::Function` or `aws_lambda_function` resource |
+| `cloud.target.step-functions` | an `AWS::Serverless::StateMachine`, `AWS::StepFunctions::StateMachine` or `aws_sfn_state_machine` resource |
+| `cloud.target.ecs` | an `AWS::ECS::TaskDefinition` or `aws_ecs_task_definition` resource and a `Dockerfile` |
+| `cloud.target.eks` | an `AWS::EKS::Cluster` or `aws_eks_cluster` resource |
+| `cloud.target.app-runner` | an `AWS::AppRunner::Service` or `aws_apprunner_service` resource |
+| `cloud.target.api-gateway` | an `AWS::ApiGateway*` resource, an `aws_api_gateway_*` or `aws_apigateway*_api` resource, or a `google_api_gateway_*`/`google_apigee_*` resource |
+| `cloud.target.cloud-run-functions` | an `@google-cloud/functions-framework` or `functions-framework` dependency |
+| `cloud.target.cloud-run` | a `google_cloud_run_service`, `google_cloud_run_v2_service`, `google_cloud_run_job` or `google_cloud_run_v2_job` resource and a `Dockerfile` |
+| `cloud.target.gke` | a `google_container_cluster` resource |
+| `cloud.target.app-engine` | `app.yaml` |
+| `forge.github` | `.git/config` naming `origin` on `github.com` |
+| `forge.azure-devops` | `.git/config` naming `origin` on `dev.azure.com` or `*.visualstudio.com` |
+| `ci.github-actions` | a workflow file under `.github/workflows/` |
+| `ci.azure-pipelines` | `azure-pipelines.yml` / `azure-pipelines.yaml` |
+
+Facts whose marker in 8.3 is a heuristic rather than a file are not printed: the repository
+name ending in `-bff`, or "the server routes call other services over HTTP". The remote URL
+is never printed — only the fact and the path `.git/config` — so a remote carrying a
+credential never reaches the output. A linked worktree keeps its `.git/config` outside the
+tree, so no `forge.*` fact is printed there. Folders that hold copies of other trees
+(`node_modules`, `vendor`, `dist`, `build`, `.git`, …) and this tool's own `.ai-engineering`
+state are not walked; `config.toml` is read directly by path for its two declarations.

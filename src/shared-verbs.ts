@@ -130,6 +130,13 @@ export const MACHINE_VERBS: readonly VerbEntry[] = [
     flags: [{ flag: "--json", helps: "print the requirement count and the untested ids as JSON" }],
     note: "conformance.traceability reads spec/requirements.json and the test titles that cite a requirement id. It exits 1 when a blocking requirement has no citing test, and names each one. Exit 0 means every blocking requirement is cited.",
   },
+  {
+    verb: "detect",
+    description: "the project's facts, each with the file that proves it",
+    usage: "ai-eng detect [--json]",
+    flags: [{ flag: "--json", helps: "print one JSON document on stdout: the project's facts, schema urn:ai-eng:detect:1" }],
+    note: "Reads the tree at the repository root and prints only the facts a file proves: no configuration is needed, no project code runs and no network path is resolved. A fact with no file behind it is not printed. `.ai-engineering/config.toml` is read only for the two declarations design 8.3 puts there: `customer = \"<id>\"` and `[facts] \"project.has-bff\" = true`.",
+  },
 ];
 
 /** Every verb, in help order: the menu, the help and the refusal all read this list. */
