@@ -100,12 +100,13 @@ function gitRun(cwd: string, args: readonly string[]): void {
 }
 
 /** A fixture repository with a base commit and a head commit, so --base has history. */
-function gitCheckout(base: Files, head: Files): string {
+function gitCheckout(base: Files, head: Files, removed: readonly string[] = []): string {
   const root = mkdtempSync(join(tmpdir(), "ai-eng-traceability-git-"));
   writeTree(root, base);
   gitRun(root, ["init", "-q"]);
   gitRun(root, ["add", "-A"]);
   gitRun(root, ["commit", "-q", "-m", "base"]);
+  for (const path of removed) rmSync(join(root, path), { force: true });
   writeTree(root, head);
   gitRun(root, ["add", "-A"]);
   gitRun(root, ["commit", "-q", "-m", "head"]);
@@ -151,8 +152,8 @@ function withFixture(
   }
 }
 
-function withGitFixture(base: Files, head: Files, assertion: (root: string) => void): void {
-  const root = gitCheckout(base, head);
+function withGitFixture(base: Files, head: Files, assertion: (root: string) => void, removed: readonly string[] = []): void {
+  const root = gitCheckout(base, head, removed);
   try {
     assertion(root);
   } finally {
@@ -572,6 +573,24 @@ describe("conformance.traceability: the seven refusals", () => {
       expect(findingsOf(report, "unallowed-growth")).toEqual([]);
     });
   });
+
+  test("[REQ-CONF-003] refusal 7: a rename into a new core module is refused as unallowed growth", () => {
+    const source = "export function thing(): number {\n  return 1;\n}\n";
+    const base = seededFiles({ "src/legacy/thing.ts": source });
+    const head = { "src/kernel/thing.ts": source };
+    withGitFixture(
+      base,
+      head,
+      (root) => {
+        const { status, report } = runGate(root, { base: "HEAD~1" });
+        expect(status).toBe(1);
+        const findings = findingsOf(report, "unallowed-growth");
+        expect(findings).toHaveLength(1);
+        expect(findings[0]?.message).toContain("src/kernel");
+      },
+      ["src/legacy/thing.ts"],
+    );
+  });
 });
 
 describe("conformance.traceability: the design lock fails closed", () => {
@@ -713,6 +732,29 @@ describe("conformance.traceability: task and change scoping", () => {
       expect(report.tested_count).toBe(1);
       expect(report.untested).toEqual([]);
     });
+  });
+
+  test("[REQ-CONF-003] --task with --base catches a citation dropped by a renamed test file", () => {
+    const task = taskRecord({ specIds: ["REQ-FIX-001"] });
+    const second = { ...REQUIREMENT, id: "REQ-FIX-002", statement: "Second blocking sentence." };
+    const base = seededFiles(
+      {
+        "spec/tasks/V9-01.json": task,
+        "tests/a.spec.ts": 'import { test } from "bun:test";\ntest("[REQ-FIX-002] the second requirement is proven", () => {});\n',
+      },
+      [REQUIREMENT, second],
+    );
+    const head = { "tests/b.spec.ts": 'import { test } from "bun:test";\ntest("the second requirement is proven", () => {});\n' };
+    withGitFixture(
+      base,
+      head,
+      (root) => {
+        const { status, report } = runGate(root, { task: "V9-01", base: "HEAD~1" });
+        expect(status).toBe(1);
+        expect(report.untested).toEqual(["REQ-FIX-002"]);
+      },
+      ["tests/a.spec.ts"],
+    );
   });
 
   test("[REQ-CONF-003] --task with --base refuses a blocking requirement the change adds without a test", () => {

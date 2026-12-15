@@ -93,6 +93,7 @@ type ChangeSet = {
   readonly hasChanges: boolean;
   readonly changed: readonly string[];
   readonly added: readonly string[];
+  readonly renameSources: readonly string[];
   readonly baseSrcFiles: readonly string[];
   readonly currentDeps: readonly string[];
   readonly baseDeps: readonly string[];
@@ -380,7 +381,7 @@ function packageDeps(text: string | null): readonly string[] | null {
 }
 
 function readChanges(root: string, baseRef: string | undefined): { readonly changes: ChangeSet; readonly findings: readonly GateFinding[] } {
-  const empty: ChangeSet = { hasChanges: false, changed: [], added: [], baseSrcFiles: [], currentDeps: [], baseDeps: [] };
+  const empty: ChangeSet = { hasChanges: false, changed: [], added: [], renameSources: [], baseSrcFiles: [], currentDeps: [], baseDeps: [] };
   if (baseRef === undefined) return { changes: empty, findings: [] };
   if (!SAFE_REF.test(baseRef) || baseRef.startsWith("-")) {
     return { changes: empty, findings: [finding("git-diff-unavailable", `base ref ${JSON.stringify(baseRef)} is not a plain git ref`)] };
@@ -392,11 +393,28 @@ function readChanges(root: string, baseRef: string | undefined): { readonly chan
       findings: [finding("git-diff-unavailable", `cannot resolve base ref ${baseRef}: ${verify.stderr.trim() || `git exited ${verify.status}`}`)],
     };
   }
-  const changed = gitLines(root, ["diff", "--name-only", baseRef]);
+  const changed = gitLines(root, ["diff", "--name-status", "-M", baseRef]);
   if (!changed.ok) {
     return { changes: empty, findings: [finding("git-diff-unavailable", `cannot read the changed files against ${baseRef}: ${changed.error}`)] };
   }
-  const added = gitLines(root, ["diff", "--name-only", "--diff-filter=A", baseRef]);
+  const changedPaths: string[] = [];
+  const addedPaths: string[] = [];
+  const renameSources: string[] = [];
+  for (const line of changed.lines) {
+    const fields = line.split("\t");
+    const status = fields[0] ?? "";
+    const first = fields[1];
+    if (first === undefined) continue;
+    if (status.startsWith("R") || status.startsWith("C")) {
+      const destination = normalizePath(fields[2] ?? first);
+      changedPaths.push(destination);
+      addedPaths.push(destination);
+      if (status.startsWith("R")) renameSources.push(normalizePath(first));
+    } else {
+      changedPaths.push(normalizePath(first));
+      if (status.startsWith("A")) addedPaths.push(normalizePath(first));
+    }
+  }
   const baseSrc = gitLines(root, ["ls-tree", "-r", "--name-only", baseRef, "--", "src"]);
   const basePackage = isolatedGit(root, ["show", `${baseRef}:package.json`]);
   const currentPackage = existsSync(join(root, "package.json")) ? readFileSync(join(root, "package.json"), "utf8") : null;
@@ -405,8 +423,9 @@ function readChanges(root: string, baseRef: string | undefined): { readonly chan
   return {
     changes: {
       hasChanges: true,
-      changed: changed.lines.map(normalizePath),
-      added: added.ok ? added.lines.map(normalizePath) : [],
+      changed: changedPaths,
+      added: addedPaths,
+      renameSources,
       baseSrcFiles: baseSrc.ok ? baseSrc.lines.map(normalizePath) : [],
       currentDeps,
       baseDeps,
@@ -618,11 +637,13 @@ function changedRequirementIds(
   baseRef: string | undefined,
 ): Set<string> {
   const changedSet = new Set(changes.changed);
+  const renameSourceSet = new Set(changes.renameSources);
   const touched = new Set<string>();
   for (const test of tests) {
     if (changedSet.has(test.file)) for (const id of test.citations) touched.add(id);
   }
-  for (const file of changes.changed) {
+  const basePaths = new Set([...changes.changed, ...changes.renameSources]);
+  for (const file of basePaths) {
     if (!file.endsWith(".spec.ts") || baseRef === undefined) continue;
     const old = isolatedGit(root, ["show", `${baseRef}:${file}`]);
     if (old.status !== 0) continue;
@@ -633,7 +654,8 @@ function changedRequirementIds(
   for (const requirement of requirements) {
     for (const entry of requirement.checked_by) {
       if (!entry.startsWith("test:")) continue;
-      if (changedSet.has(entry.slice("test:".length).replace(/^\.\//, ""))) touched.add(requirement.id);
+      const testPath = entry.slice("test:".length).replace(/^\.\//, "");
+      if (changedSet.has(testPath) || renameSourceSet.has(testPath)) touched.add(requirement.id);
     }
   }
   if (changedSet.has("spec/requirements.json") && baseRef !== undefined) {
