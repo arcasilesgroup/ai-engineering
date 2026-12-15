@@ -64,11 +64,13 @@ jobs:
       # change touches (design 26.7); elsewhere --base uses the change-touched scope alone.
       # The change-touched scope covers requirements cited by changed tests, requirements
       # added or edited in spec/requirements.json in the diff, and requirements whose
-      # checked_by test: path changed. The artefact is uploaded whether the gate passes or
+      # checked_by test: path changed. A pull request measures against its base sha; a push
+      # measures against the merge-base with the default branch (event.before is only the
+      # previous branch tip, not main). The artefact is uploaded whether the gate passes or
       # refuses, because a refusal is evidence too.
       - name: Traceability gate (conformance.traceability)
         env:
-          BASE_REF: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          BASE_REF: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
           HEAD_REF: ${{ github.event_name == 'pull_request' && github.head_ref || github.ref_name }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
