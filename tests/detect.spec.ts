@@ -274,6 +274,15 @@ describe("it prints nothing it cannot prove", () => {
     expect(facts).toEqual([]);
   });
 
+  test("a Kubernetes manifest named template.yaml still proves Kubernetes", () => {
+    const facts = proved(
+      fixture({ "k8s/template.yaml": "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: cfg\n" }),
+    );
+    expect(factOf(facts, "iac.kubernetes")?.evidence).toEqual(["k8s/template.yaml"]);
+    expect(factOf(facts, "project.has-containers")).toBeDefined();
+    expect(factOf(facts, "project.has-infrastructure")).toBeDefined();
+  });
+
   test("openai in pyproject prose is not an AI dependency", () => {
     const facts = proved(
       fixture({
@@ -397,6 +406,11 @@ describe("each fact names the file that proves it", () => {
     },
     {
       id: "project.has-design-system",
+      files: { "tailwind.config.mts": "export default { theme: {} };\n" },
+      evidence: ["tailwind.config.mts"],
+    },
+    {
+      id: "project.has-design-system",
       files: { "src/styles.css": '@import "tailwindcss";\n@theme { --color-brand: #0055ff; }\n' },
       evidence: ["src/styles.css"],
     },
@@ -498,6 +512,7 @@ describe("each fact names the file that proves it", () => {
     },
     { id: "iac.dockerfile", files: { "Dockerfile.dev": "FROM scratch\n" }, evidence: ["Dockerfile.dev"] },
     { id: "cloud.azure", files: { "bicepconfig.json": "{}" }, evidence: ["bicepconfig.json"] },
+    { id: "cloud.azure", files: { "main.tf": 'provider "azapi" {}\n' }, evidence: ["main.tf"] },
     { id: "cloud.aws", files: { "cdk.json": "{}" }, evidence: ["cdk.json"] },
     { id: "cloud.gcp", files: { "app.yaml": "runtime: nodejs22\n" }, evidence: ["app.yaml"] },
     {
@@ -532,6 +547,16 @@ describe("each fact names the file that proves it", () => {
     {
       id: "cloud.target.api-gateway",
       files: { "infra/main.tf": 'resource "aws_api_gateway_rest_api" "api" {}\n' },
+      evidence: ["infra/main.tf"],
+    },
+    {
+      id: "cloud.target.api-gateway",
+      files: { "template.yaml": "Resources:\n  R:\n    Type: AWS::ApiGateway::Resource\n" },
+      evidence: ["template.yaml"],
+    },
+    {
+      id: "cloud.target.cloud-run",
+      files: { "infra/main.tf": 'resource "google_cloud_run_job" "batch" {}\n', Dockerfile: "FROM scratch\n" },
       evidence: ["infra/main.tf"],
     },
     {
@@ -875,6 +900,15 @@ describe("it reads the tree and nothing else", () => {
     const facts = proved(root);
     expect(factOf(facts, "forge.github")?.evidence).toEqual([".git/config"]);
   });
+
+  test("the walk stops at the entry cap even when no files have been found", () => {
+    const root = fixture({});
+    for (let index = 0; index < 20_000; index += 1) {
+      mkdirSync(join(root, `d${String(index).padStart(5, "0")}`));
+    }
+    writeTreeFile(root, "d00000/Cargo.toml", '[package]\nname = "hidden"\n');
+    expect(proved(root)).toEqual([]);
+  }, 20_000);
 
   test("a remote URL carrying a credential never reaches the output", () => {
     const root = fixture({

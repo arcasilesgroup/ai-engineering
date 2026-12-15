@@ -11,7 +11,7 @@
 // or a dependency never switches a check on). Both come from a declaration in
 // `.ai-engineering/config.toml`, and from nothing else.
 
-import { lstatSync, readFileSync, readdirSync, type Dirent } from "node:fs";
+import { lstatSync, opendirSync, readFileSync, type Dir, type Dirent } from "node:fs";
 import { join } from "node:path";
 
 /** One fact with the repo-relative files (or folders) that prove it. */
@@ -80,21 +80,35 @@ function scanTree(root: string): Tree {
   const files: string[] = [];
   const texts = new Map<string, string | null>();
   let budget = 32 * 1024 * 1024;
+  let visited = 0;
 
   // Breadth first: the shallow files — the manifests and marker files detection is
   // about — are read before a deep subtree can spend the file cap on its own noise.
   const queue: { dir: string; depth: number }[] = [{ dir: "", depth: 0 }];
-  for (let next = 0; next < queue.length && files.length < MAX_FILES; next += 1) {
+  for (let next = 0; next < queue.length && visited < MAX_FILES; next += 1) {
     const { dir, depth } = queue[next] ?? { dir: "", depth: 0 };
-    let entries: Dirent[];
+    let entries: Dirent[] = [];
+    let handle: Dir | null = null;
     try {
-      entries = readdirSync(dir === "" ? root : onDisk(root, dir), { withFileTypes: true });
+      handle = opendirSync(dir === "" ? root : onDisk(root, dir));
+      while (entries.length < MAX_FILES - visited) {
+        const entry = handle.readSync();
+        if (entry === null) break;
+        entries.push(entry);
+      }
     } catch {
-      continue;
+      entries = [];
+    } finally {
+      try {
+        handle?.closeSync();
+      } catch {
+        entries = [];
+      }
     }
     entries.sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
     for (const entry of entries) {
-      if (files.length >= MAX_FILES) break;
+      if (visited >= MAX_FILES) break;
+      visited += 1;
       const relativePath = dir === "" ? entry.name : `${dir}/${entry.name}`;
       // A link is never followed: it can name a file outside the tree this process owns.
       if (entry.isSymbolicLink()) continue;
@@ -377,7 +391,7 @@ const GO_DATABASE = [
 /** Design 13.4: DTCG token files, the Tailwind theme, and the known design-system
  *  packages (Primer, Polaris, Carbon, Fluent, Material, Atlassian). */
 const DTCG_TOKEN_NAMES = new Set(["tokens.json", "design-tokens.json"]);
-const TAILWIND_CONFIG = /^tailwind\.config\.(?:js|cjs|mjs|ts)$/;
+const TAILWIND_CONFIG = /^tailwind\.config\.[cm]?[jt]s$/;
 const TAILWIND_THEME_AT_RULE = /@theme\b|@import\s+["']tailwindcss["']/;
 const DOCS_GENERATOR = /^(?:docusaurus\.config\.[cm]?[jt]s|mkdocs\.ya?ml|book\.toml|typedoc\.json|antora\.yml|_config\.yml)$/;
 /** `index.html` is a web entry page at the root or in a folder a site is served from. */
@@ -677,7 +691,6 @@ function readMarkers(tree: Tree, deps: readonly Dependency[]): Markers {
     tree,
     (path) =>
       /\.ya?ml$/i.test(path) &&
-      !templates.some((template) => template.path === path) &&
       KUBERNETES_MARKER.test(tree.text(path) ?? "") &&
       KUBERNETES_KIND.test(tree.text(path) ?? ""),
   );
@@ -703,7 +716,7 @@ const CLOUD_PROVIDERS: readonly CloudProvider[] = [
   {
     id: "cloud.azure",
     matches: [
-      anyOf(/Microsoft\.[A-Za-z][A-Za-z0-9]*\/[A-Za-z0-9]/, /provider\s+"azurerm"/, /resource\s+"(?:azurerm|azapi)_[a-z0-9_]+"/),
+      anyOf(/Microsoft\.[A-Za-z][A-Za-z0-9]*\/[A-Za-z0-9]/, /provider\s+"(?:azurerm|azapi)"/, /resource\s+"(?:azurerm|azapi)_[a-z0-9_]+"/),
     ],
     files: [/^bicepconfig\.json$/, /^staticwebapp\.config\.json$/],
   },
@@ -805,7 +818,7 @@ const CLOUD_TARGETS: readonly CloudTarget[] = [
     id: "cloud.target.api-gateway",
     matches: [
       anyOf(
-        /AWS::ApiGatewayV?2?::(?:RestApi|Api|HttpApi|DomainName|Stage)/,
+        /AWS::ApiGatewayV?2?::/,
         /resource\s+"aws_(?:api_gateway_[a-z0-9_]+|apigatewayv?2?_(?:rest_)?api)"/,
         /resource\s+"google_api_gateway_[a-z0-9_]+"/,
         /resource\s+"google_apigee_[a-z0-9_]+"/,
@@ -815,7 +828,7 @@ const CLOUD_TARGETS: readonly CloudTarget[] = [
   // Google Cloud (design 9.7.5)
   {
     id: "cloud.target.cloud-run",
-    matches: [anyOf(/resource\s+"google_cloud_run_v2_(?:service|job)"/, /resource\s+"google_cloud_run_service"/)],
+    matches: [anyOf(/resource\s+"google_cloud_run_(?:v2_)?(?:service|job)"/)],
     needsDockerfile: true,
   },
   { id: "cloud.target.gke", matches: [anyOf(/resource\s+"google_container_cluster"/)] },
