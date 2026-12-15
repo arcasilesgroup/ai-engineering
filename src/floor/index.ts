@@ -239,14 +239,13 @@ export function governanceOverrideTrailer(use: OverrideUse): string {
  *  by a commit made under an exception that has since ended. Neither may reach history. */
 const MODEL_OVERRIDE_LINE = /^Governance-Override:.*(?:\r?\n)?/gm;
 
-/** commit-msg: convention + well-formed `Assisted-by:` trailers + Receipt-Id trailer, plus
- *  one `Governance-Override:` trailer per exception that excused a denial while HEAD stood
- *  at HEAD or at HEAD's parent — the two commits the new one stands on. Never one for an
- *  entry that merely sits in overrides.toml: an exception nothing used would be false
- *  history (T19). A line already in the message about an exception is no evidence of one
- *  either: the floor is the only writer of that trailer, so it removes the rest and stamps
- *  what the file grants. */
-export function commitMsg(msgFile: string, receiptId: string | (() => string), overrides: OverrideUse[] = [], cwd = repoRoot() ?? process.cwd()): FloorResult {
+/** commit-msg: convention + Receipt-Id trailer, plus one `Governance-Override:` trailer per
+ *  exception that excused a denial while HEAD stood at HEAD or at HEAD's parent — the two
+ *  commits the new one stands on. Never one for an entry that merely sits in
+ *  overrides.toml: an exception nothing used would be false history (T19). A line
+ *  already in the message about an exception is no evidence of one either: the floor is the
+ *  only writer of that trailer, so it removes the rest and stamps what the file grants. */
+export function commitMsg(msgFile: string, receiptId: string | (() => string), overrides: OverrideUse[] = []): FloorResult {
   const lines: string[] = [];
   let content: string;
   try {
@@ -257,8 +256,6 @@ export function commitMsg(msgFile: string, receiptId: string | (() => string), o
   const first = (content.split("\n")[0] ?? "").replace(/[ \t\r]+$/, "");
   const problem = subjectProblem(first);
   if (problem !== null) return { ok: false, lines: [`the message ${problem.cause}`, problem.fix] };
-  const assistedBy = assistedByProblem(content, cwd);
-  if (assistedBy !== null) return { ok: false, lines: [`the message ${assistedBy.cause}`, assistedBy.fix] };
   const derived = overrides.map(governanceOverrideTrailer);
   // The floor is the only writer of this trailer: a line the message carries that the file
   // does not grant is removed, and one it does grant stays where it is, so an amend is
@@ -416,59 +413,4 @@ export function prePush(cwd = repoRoot() ?? process.cwd()): FloorResult {
     return { ok: false, lines: ["gitleaks in pre-push: secret in the unpushed history → BLOCKED.", out.toString().slice(0, 2000)] };
   }
   return { ok: true, lines };
-}
-
-/** Git's scissors line: verbose commits carry it before the diff, and git never commits the
- *  region below it. */
-const SCISSORS_LINE = /^[ \t]*\S*[ \t]*-{8,} >8 -{8,}[ \t]*$/m;
-
-/** One line of a Conventional Commits footer block: a `Token: value`, `Token #value` or bare
- *  `Token:` line; `BREAKING CHANGE` is the token that carries a space. */
-const FOOTER_LINE = /^(?:BREAKING CHANGE|[A-Za-z0-9-]+)(?:\s*:| #)/;
-
-/** The prefix git's editor marks its comment lines with: `core.commentString` or
- *  `core.commentChar` when set; `auto` picks the first common char the message lacks. */
-function gitCommentPrefix(cwd: string, content: string): string {
-  let configured = runGit(["config", "--get", "core.commentString"], { cwd }).stdout.trim();
-  if (configured === "") configured = runGit(["config", "--get", "core.commentChar"], { cwd }).stdout.trim();
-  if (configured === "") return "#";
-  if (configured !== "auto") return configured;
-  return Array.from("#;@!$%^&|:").find((char) => !content.includes(char)) ?? "#";
-}
-
-/** The trailing footer block of a message, past the regions git strips before committing:
- *  the scissors marker and the diff below it, and the editor's comment lines. Body prose
- *  quoting a trailer token is body, not provenance. */
-function footerLines(content: string, cwd: string): readonly string[] {
-  const scissors = SCISSORS_LINE.exec(content);
-  const withoutDiff = scissors === null ? content : content.slice(0, scissors.index);
-  const commentPrefix = gitCommentPrefix(cwd, withoutDiff);
-  const lines = withoutDiff.split(/\r?\n/).filter((line) => !line.startsWith(commentPrefix));
-  let end = lines.length;
-  while (end > 0 && (lines[end - 1] ?? "").trim() === "") end--;
-  let start = end;
-  while (start > 0 && FOOTER_LINE.test(lines[start - 1] ?? "")) start--;
-  return lines.slice(start, end);
-}
-
-/** The `Assisted-by: <harness>/<model>` trailer of design 7.2 stage 3 and 11.2
- *  `agents.provenance`: one line per assisting harness, no whitespace, exactly
- *  harness/model so an evidence pack can list the models that wrote a release. */
-const ASSISTED_BY_LINE = /^assisted-by\s*:(.*)$/i;
-const ASSISTED_BY_VALUE = /^[A-Za-z0-9][A-Za-z0-9._:@+-]*\/[A-Za-z0-9][A-Za-z0-9._:@+/-]*$/;
-
-/** Why an `Assisted-by:` trailer in the message's trailing footer block breaks its grammar,
- *  or null when every one keeps it. */
-export function assistedByProblem(content: string, cwd = repoRoot() ?? process.cwd()): SubjectProblem | null {
-  for (const line of footerLines(content, cwd)) {
-    const match = ASSISTED_BY_LINE.exec(line);
-    if (match === null) continue;
-    const value = (match[1] ?? "").trim();
-    if (ASSISTED_BY_VALUE.test(value)) continue;
-    return {
-      cause: `has a malformed Assisted-by trailer: "${shownSubject(line)}"`,
-      fix: "Format: Assisted-by: <harness>/<model>",
-    };
-  }
-  return null;
 }

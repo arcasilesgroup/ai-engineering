@@ -17,8 +17,8 @@ One predicate, asked by two hooks, over the shape of a subject and its length:
 | the 50-character limit on the subject, from `AGENTS.md` | [`src/floor/index.ts:182`](../src/floor/index.ts#L182) |
 | the verdict both hooks share: the cause, and the fix it prints | [`src/floor/index.ts:197`](../src/floor/index.ts#L197) |
 | the subjects `ai-eng` writes for the commits it makes itself, cut to the same limit | [`src/floor/index.ts:225`](../src/floor/index.ts#L225) |
-| asked when a commit message is written | [`src/floor/index.ts:249`](../src/floor/index.ts#L249) |
-| asked again over the commits a push introduces | [`src/floor/index.ts:346`](../src/floor/index.ts#L346) |
+| asked when a commit message is written | [`src/floor/index.ts:248`](../src/floor/index.ts#L248) |
+| asked again over the commits a push introduces | [`src/floor/index.ts:343`](../src/floor/index.ts#L343) |
 
 The push asks about the commits that push introduces: the new tips, minus what the remote
 already has, minus the base the branch inherits, merge commits excepted. Judging the
@@ -52,27 +52,6 @@ invalidation commit and the requested-changes commit take their subject from one
 bounded subjects, so a branch name long enough to overflow the limit is cut rather than the
 refusal landing on the tooling. `tests/floor-gates.spec.ts` renders every entry of that table
 for a branch name that would not fit and asks both hooks.
-
-### The Assisted-by trailer
-
-Design 7.2 stage 3 and 11.2 `agents.provenance` require an `Assisted-by: <harness>/<model>`
-trailer on every agent commit. The `Assisted-by:` grammar is asked by `commit-msg` only
-([`src/floor/index.ts:462`](../src/floor/index.ts#L462)); `pre-push` asks the subject rule
-and does not re-ask the trailer grammar, so a commit arriving through a pipeline route with
-a malformed trailer is pushed unrefused. `commit-msg` accepts well-formed trailers in the
-message's trailing footer block, keeps them beside the `Receipt-Id:` and
-`Governance-Override:` trailers, and refuses a malformed footer trailer with
-`the message has a malformed Assisted-by trailer: "…"` followed by
-`Format: Assisted-by: <harness>/<model>`. The block is located after dropping what git
-strips before committing — the comment lines under the configured `core.commentChar` (or
-`core.commentString`, default `#`) and the verbose commit's scissors line with the diff
-below it — and accepts the `BREAKING CHANGE:` footer beside the `Token:` lines, so a
-malformed `Assisted-by:` above either is refused; a body line that merely quotes the
-trailer token is not a trailer and passes.
-`tests/commit-msg-fixtures.spec.ts` is the fixture
-matrix for Conventional Commits 1.0.0 and this trailer: the eleven types and scopes,
-breaking marks, the 50-character boundary, a subject without a type, valid and malformed
-`Assisted-by:` values, and body lines that quote the token.
 
 The shims that carry the hooks into a repository are
 [`templates/git-commit-msg.tpl:10`](../templates/git-commit-msg.tpl#L10) and its pre-push
