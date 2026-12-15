@@ -266,7 +266,7 @@ function blankLiterals(source: string): { code: string; strings: Map<number, Str
 }
 
 const TEST_IDENTIFIER = /(?<![A-Za-z0-9_$.])(?:test|it)\b/g;
-const MODIFIERS_WITH_ARGS = new Set(["each", "skipIf", "todoIf", "if"]);
+const MODIFIERS_WITH_ARGS = new Set(["each", "skipIf", "todoIf", "onlyIf", "if"]);
 const KNOWN_MODIFIERS = new Set([
   "only",
   "failing",

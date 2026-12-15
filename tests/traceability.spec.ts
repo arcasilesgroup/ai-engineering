@@ -688,6 +688,19 @@ describe("conformance.traceability: task and change scoping", () => {
     });
   });
 
+  test("[REQ-CONF-003] --task with --base refuses a blocking requirement the change adds without a test", () => {
+    const task = taskRecord({ specIds: ["REQ-FIX-001"] });
+    const added = { ...REQUIREMENT, id: "REQ-NEW-002", statement: "A new blocking sentence." };
+    const base = seededFiles({ "spec/tasks/V9-01.json": task }, [REQUIREMENT]);
+    const head = { "spec/requirements.json": requirementFile([REQUIREMENT, added]) };
+    withGitFixture(base, head, (root) => {
+      const { status, report } = runGate(root, { task: "V9-01", base: "HEAD~1" });
+      expect(status).toBe(1);
+      expect(report.coverage_scope).toBe("task");
+      expect(report.untested).toEqual(["REQ-NEW-002"]);
+    });
+  });
+
   test("[REQ-CONF-003] --base refuses a blocking requirement the change adds in spec/requirements.json without a test", () => {
     const added = { ...REQUIREMENT, id: "REQ-NEW-002", statement: "A new blocking sentence." };
     const base = seededFiles({}, [REQUIREMENT]);
@@ -824,6 +837,13 @@ describe("the test-title scanner", () => {
     const found = states(source);
     expect(found).toHaveLength(5);
     expect(found.every((test) => test.state === "active")).toBe(true);
+  });
+
+  test("[REQ-CONF-003] onlyIf condition arguments are skipped so its title is scanned as active", () => {
+    const found = states('test.onlyIf(true)("[REQ-ONE-001] onlyIf", () => {});\n');
+    expect(found).toHaveLength(1);
+    expect(found[0]?.state).toBe("active");
+    expect(found[0]?.citations).toEqual(["REQ-ONE-001"]);
   });
 
   test("[REQ-CONF-003] skip, todo, skipIf and todoIf are skipped states, not active", () => {

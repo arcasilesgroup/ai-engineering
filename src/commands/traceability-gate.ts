@@ -610,35 +610,18 @@ function requirementRecordsById(text: string): ReadonlyMap<string, string> | nul
   return records;
 }
 
-/** Which requirements refusal 1 refuses in this run: every blocking one by default; the
- *  open task's own on --task (design 26.7); the requirements the change touches on --base
- *  (a changed test file cites them, a changed file is one of their checked_by tests, or
- *  spec/requirements.json adds or edits them). */
-function coverageScope(
+function changedRequirementIds(
   root: string,
   requirements: readonly RequirementRecord[],
   tests: readonly TestCitation[],
-  task: TaskRecord | null,
   changes: ChangeSet,
   baseRef: string | undefined,
-  findings: GateFinding[],
-): { readonly scope: ReadonlySet<string> | undefined; readonly label: "all" | "task" | "changed" } {
-  if (task !== null) {
-    const known = new Set(requirements.map((requirement) => requirement.id));
-    for (const id of task.spec_ids) {
-      if (known.has(id)) continue;
-      findings.push(finding("unknown-requirement", `open task ${task.id} cites unknown requirement ${id}`, `spec/tasks/${task.id}.json`));
-    }
-    return { scope: new Set(task.spec_ids.filter((id) => known.has(id))), label: "task" };
-  }
-  if (!changes.hasChanges) return { scope: undefined, label: "all" };
+): Set<string> {
   const changedSet = new Set(changes.changed);
   const touched = new Set<string>();
   for (const test of tests) {
     if (changedSet.has(test.file)) for (const id of test.citations) touched.add(id);
   }
-  // A changed test file touches the requirements both versions cite: a citation the
-  // change removed was a proof this change took away.
   for (const file of changes.changed) {
     if (!file.endsWith(".spec.ts") || baseRef === undefined) continue;
     const old = isolatedGit(root, ["show", `${baseRef}:${file}`]);
@@ -660,6 +643,32 @@ function coverageScope(
       if (baseRecords === null || baseRecords.get(requirement.id) !== canonicalValue(requirement)) touched.add(requirement.id);
     }
   }
+  return touched;
+}
+
+/** Which requirements refusal 1 refuses in this run: every blocking one by default; the
+ *  open task's own on --task (design 26.7); the requirements the change touches on --base
+ *  (a changed test file cites them, a changed file is one of their checked_by tests, or
+ *  spec/requirements.json adds or edits them). */
+function coverageScope(
+  root: string,
+  requirements: readonly RequirementRecord[],
+  tests: readonly TestCitation[],
+  task: TaskRecord | null,
+  changes: ChangeSet,
+  baseRef: string | undefined,
+  findings: GateFinding[],
+): { readonly scope: ReadonlySet<string> | undefined; readonly label: "all" | "task" | "changed" } {
+  const touched = changes.hasChanges ? changedRequirementIds(root, requirements, tests, changes, baseRef) : new Set<string>();
+  if (task !== null) {
+    const known = new Set(requirements.map((requirement) => requirement.id));
+    for (const id of task.spec_ids) {
+      if (known.has(id)) continue;
+      findings.push(finding("unknown-requirement", `open task ${task.id} cites unknown requirement ${id}`, `spec/tasks/${task.id}.json`));
+    }
+    return { scope: new Set([...task.spec_ids, ...touched].filter((id) => known.has(id))), label: "task" };
+  }
+  if (!changes.hasChanges) return { scope: undefined, label: "all" };
   return { scope: touched, label: "changed" };
 }
 
