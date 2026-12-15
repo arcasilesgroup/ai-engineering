@@ -8,7 +8,6 @@ import { CHECK_CATALOGUE, checkMain } from "../src/commands/check.ts";
 import {
   MAX_SKILL_DESCRIPTION_LENGTH,
   MAX_SKILL_NAME_LENGTH,
-  SKILL_BODY_TOKEN_BUDGET,
   repositoryLicense,
   skillsLint,
   type SkillsLintReport,
@@ -302,8 +301,9 @@ describe("skills.lint failure modes", () => {
   });
 
   test("a body over the token budget fails, and one at the budget passes", () => {
+    // docs/cli.md: 10,000 tokens at one token per four bytes = 40,000 bytes.
     // The body keeps the blank line after the closing --- and its trailing newline: 2 bytes.
-    const budgetBytes = SKILL_BODY_TOKEN_BUDGET * 4;
+    const budgetBytes = 40_000;
     const over = fixtureReport({
       "skills/good-skill/SKILL.md": VALID_SKILL.replace(
         "Body text.\n",
@@ -311,7 +311,7 @@ describe("skills.lint failure modes", () => {
       ),
     });
     expect(rulesOf(over)).toEqual(["body-over-budget"]);
-    expect(over.findings[0]?.message).toContain(`budget is ${SKILL_BODY_TOKEN_BUDGET}`);
+    expect(over.findings[0]?.message).toContain("budget is 10000");
 
     const atBudget = fixtureReport({
       "skills/good-skill/SKILL.md": VALID_SKILL.replace(
