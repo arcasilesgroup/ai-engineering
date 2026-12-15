@@ -466,3 +466,36 @@ Status: Accepted · Date: 2026-12-14
 
 - **Keep outermost and special-case doctor:** the precedence would then be two rules in two places, and the hook path would still judge the host. Rejected.
 - **Nearest `.git`, full stop:** it makes the vendored checkout an ungoverned island, which is a governance hole rather than a convenience. Rejected.
+
+## D-021: The npm package carries the release binary for the host that packs it
+
+Status: Accepted · Date: 2026-12-14
+
+### Context
+
+Every governed tool call pays the npm entry, and the npm entry was source-only: `bin/ai-eng.js` started Bun to load the TypeScript module graph, 37-39 ms p50 and 40-42 ms p95 for `ai-eng chain PreToolUse`, of which about 35 ms was starting the program and 2.6 ms was the guards themselves. The compiled release binary already exists and is already built for eight targets, and calling it directly costs about 12 ms against the same work. Eight `ai-engineering-<target>` platform packages were tried and removed in 2.5.0: OIDC trusted publishing cannot create a package, so every publish died with ENEEDAUTH and every install warned 404.
+
+### Decision
+
+`prepack` runs `scripts/pack-binary.ts`, which compiles the packing host's release binary with `scripts/build.ts --target bun-<target>` and stages it in `prebuilt/` beside the stamp that names the version in `package.json`; `files` ships that folder. `bin/ai-eng.js` runs `prebuilt/ai-eng-<target>` when its stamp matches the manifest, and falls back to the source under Bun otherwise — including when the host cannot spawn or execute the binary (`run.error` or `SIGILL`) — so a machine whose target or CPU cannot run the packed binary runs slower, never wrong. `dist/` is still refused in an installed package: the tarball ships no `dist/`, so bytes there are from another build.
+
+On a machine where the package carries its binary and `ai-eng` on `PATH` resolves to that installed package's `bin/ai-eng.js` (never a transient `npx`/`bunx` or project-local `node_modules/.bin` copy), the hook lines `ai-eng init` writes call `prebuilt/ai-eng-<target>` by its quoted path, so a governed tool call starts no Bun at all; everywhere else they call `ai-eng`, and the launcher decides.
+
+`bun run bench` becomes a gate on CPU time over 200 calls:
+- Blocking in the required `check` job: 10 ms p95 for the chain in process (`bun run bench`) and 12 ms p95 for the chain over bare process start (`bun run bench --binary <path> --overhead-only`, comparing `chain PreToolUse` against `--version`), with a planted 20 ms delay failing the gate.
+- In a separate non-required CI job (`installed-speed`): the installed hook path's total ceiling is amended to 35 ms CPU p95 (`bun run bench --binary <path>`, read from each child's rusage), so runner startup variance never blocks PRs or releases while still printing the total and breakdown.
+
+The wall clock is printed and never asserted, because a wall-clock budget in the suite failed whenever the machine was busy. On Windows, whose process times tick every 15.6 ms, the gate reads the mean of the 200 calls instead of the p95.
+
+### Consequences
+
+- `ai-eng chain PreToolUse` through the installed hook line costs one compiled process instead of one Bun start plus the module graph.
+- On a Mac (arm64), the installed hook path measured 26.8, 26.9 and 31.1 ms CPU p95 over 200 calls: bare process start (`--version`) alone costs 12.6 ms at the median and 15.9 ms at p95, plus about 7 ms of chain. That fits the amended 35 ms installed-path ceiling and the 12 ms chain-over-bare-start gate. The 15 ms per-tool-call budget in design section 7.3 stays the v6 target; reaching it requires reducing compiled-binary startup cost, which this decision does not change.
+- The tarball grows from under 1 MB to about 42 MB packed, 94 MB unpacked, and `scripts/packed-binary.ts` holds those as budgets a reviewer can see being raised.
+- The binary is the one directory a supply chain can swap for stale bytes, so the stamp is checked twice: by the launcher before it runs anything, and by the package gate before a release publishes.
+
+### Alternatives considered
+
+- **One npm package per target, as optionalDependencies:** the 2.5.0 failure above. Rejected.
+- **All eight binaries in one tarball:** eight machines' worth of dead weight in every download. Rejected.
+- **No binary, keep the source:** the hook stays at 37-42 ms per tool call. Rejected.

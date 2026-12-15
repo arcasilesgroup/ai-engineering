@@ -12,19 +12,21 @@ import { isReDoSSafePattern } from "./shared-regex.ts";
  *  the binary executes — the governor running the repo's own code, in a client's CI
  *  (audit LOGIC-003). The bound is the OUTERMOST repository or declaration above the
  *  call, not the governing root: a nested repository's `.env` must not reach into its
- *  host's checkout either. */
-export function home(): string {
+ *  host's checkout either. A caller that already resolved its root from the payload hands
+ *  it in as `knownRoot`, so the walk starts at the call's tree instead of the process's
+ *  working directory; with no root handed in it starts where the process stands. */
+export function home(knownRoot?: string | null): string {
   const override = process.env.AI_ENG_HOME;
   if (override) {
-    const checkout = outermostCheckout();
+    const checkout = outermostCheckout(knownRoot ?? process.cwd());
     const resolved = resolve(override);
     if (checkout === null || !(resolved === checkout || resolved.startsWith(checkout + sep))) return override;
   }
   return join(homedir(), ".ai-engineering");
 }
 
-function outermostCheckout(): string | null {
-  let dir = resolve(process.cwd());
+function outermostCheckout(start: string): string | null {
+  let dir = resolve(start);
   let outermost: string | null = null;
   for (;;) {
     if (existsSync(join(dir, ".git")) || existsSync(configPath(dir))) outermost = dir;
@@ -137,8 +139,8 @@ export function governedRoots(root: string): string[] {
 /** The base every machine-side path hangs off — the canon mirrors, the carriers, the git
  *  template: AI_ENG_HOME when a test set it, otherwise the real physical home. A test
  *  install must never rewrite the REAL ~/.claude, ~/.omp, ~/.pi or ~/.config. */
-export function machineBase(): string {
-  return process.env.AI_ENG_HOME !== undefined ? home() : homedir();
+export function machineBase(knownRoot?: string | null): string {
+  return process.env.AI_ENG_HOME !== undefined ? home(knownRoot) : homedir();
 }
 
 /** Receipts live with the repo that governs the call. A repo that never declared
@@ -289,4 +291,3 @@ export function loadLocalRules(root?: string | null): LocalRuleConfig[] {
     return [];
   }
 }
-

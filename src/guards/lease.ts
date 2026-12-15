@@ -313,6 +313,7 @@ function writtenCheckouts(payload: Payload, root: string): string[] {
   } else {
     return [];
   }
+  if (dirs.length === 0) return [];
   const repository = commonDirOf(root);
   const checkouts = new Set<string>();
   for (const dir of dirs) {
@@ -326,8 +327,9 @@ function writtenCheckouts(payload: Payload, root: string): string[] {
 export function runLease(payload: Payload, root: string | null, now: number = Date.now()): GuardResult {
   const session = typeof payload.session_id === "string" ? payload.session_id.trim() : "";
   if (root === null || session === "") return undefined;
-  const minutes = leaseMinutes(root);
   const checkouts = writtenCheckouts(payload, root);
+  if (checkouts.length === 0) return undefined;
+  const minutes = leaseMinutes(root);
   const held = checkouts
     .map((checkout) => ({ checkout, lease: readLease(checkout) }))
     .find(({ lease }) => lease !== null && lease.session !== session && now - lease.ts < minutes * MINUTE_MS);

@@ -11,6 +11,7 @@
   "files": [
     "bin",
     "src",
+    "prebuilt",
     "skills",
     "agents",
     "generated",
@@ -29,7 +30,7 @@
   },
   "scripts": {
     "build": "bun scripts/build.ts",
-    "prepack": "bun scripts/chain-bundle.ts",
+    "prepack": "bun scripts/pack-binary.ts",
     "test": "bun test",
     "lint": "oxlint --deny-warnings src tests scripts packages --ignore-pattern 'tests/fixtures/verify-tiers/evals/**'",
     "a11y": "bun scripts/artifact-axe.ts",

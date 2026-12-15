@@ -617,10 +617,12 @@ function scanScript(script: string, cwd: string, typed: string): Mask {
   const expansions = expandedSegments(script);
   const bodies = expansions.flatMap((text) => inlineShellPrograms(text));
   // The line as written still carries every `$name` the shell may fill in; the expanded
-  // passes are the only ones that know which names the reader could not resolve.
+  // passes are the only ones that know which names the reader could not resolve. When an
+  // expansion is identical to `joined` and holds no `$` or backtick, scanning it again
+  // would repeat the exact same classification.
   const passes = [
     { text: joined, isExpanded: false },
-    ...expansions.map((text) => ({ text, isExpanded: true })),
+    ...expansions.filter((text) => text !== joined || /[$`]/.test(text)).map((text) => ({ text, isExpanded: true })),
     ...bodies.map((text) => ({ text, isExpanded: true })),
     ...bodies.flatMap(expandedSegments).map((text) => ({ text, isExpanded: true })),
   ];

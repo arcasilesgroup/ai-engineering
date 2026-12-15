@@ -43,17 +43,19 @@ function resultDigest(response: unknown): string {
   return createHash("sha256").update(text).digest("hex").slice(0, 16);
 }
 
-function stateFile(): string {
+/** Where the loop state lives: `repoRoot` is the root the chain resolved for the call, so
+ *  the machine home this path hangs off follows the call and not the process's cwd. */
+function stateFile(repoRoot?: string | null): string {
   // The session id is host-supplied (or the AI_ENG_SESSION environment), so the filename
   // is DERIVED, never the raw value: a session id of `../../../.claude/settings` would
   // otherwise make the first guarded call of the session overwrite a file in the user's
   // home — their editor settings, or the machine carrier itself.
-  return join(home(), "cache", "loop", `${createHash("sha256").update(sessionId()).digest("hex").slice(0, 32)}.json`);
+  return join(home(repoRoot), "cache", "loop", `${createHash("sha256").update(sessionId()).digest("hex").slice(0, 32)}.json`);
 }
 
-function loadState(): LoopState {
+function loadState(file: string): LoopState {
   try {
-    const parsed = JSON.parse(readFileSync(stateFile(), "utf8")) as Partial<LoopState>;
+    const parsed = JSON.parse(readFileSync(file, "utf8")) as Partial<LoopState>;
     return {
       recent: Array.isArray(parsed.recent) ? parsed.recent : [],
       failures: parsed.failures ?? {},
@@ -75,9 +77,8 @@ function callTime(payload: Payload): number | null {
   return null;
 }
 
-function saveState(state: LoopState): void {
+function saveState(file: string, state: LoopState): void {
   try {
-    const file = stateFile();
     mkdirSync(join(file, ".."), { recursive: true });
     writeFileSync(file, JSON.stringify(state));
   } catch {
@@ -104,24 +105,31 @@ function failed(payload: Payload): boolean {
   return false;
 }
 
-export function runLoopGuard(payload: Payload): GuardResult {
-  const verdicts = judgeLoop(payload, [{ root: null, limits: guardLimits() }]);
+export function runLoopGuard(payload: Payload, repoRoot?: string | null): GuardResult {
+  const verdicts = judgeLoop(payload, [{ root: null, limits: guardLimits(repoRoot) }], repoRoot);
   return verdicts[0] === undefined ? undefined : { deny: true, reason: verdicts[0].reason };
 }
 
 /** Judge the loop over every governed root: each root's own config supplies its limits
  *  against one shared state, so a denial belongs only to the roots whose thresholds were
  *  crossed and a nested root's looser limits never relax an ancestor's. */
-export function runLoopGuardForRoots(payload: Payload, roots: string[]): Array<{ root: string; reason: string }> {
-  return judgeLoop(payload, roots.map((root) => ({ root, limits: guardLimits(root) }))).flatMap(({ root, reason }) =>
-    root === null ? [] : [{ root, reason }],
-  );
+export function runLoopGuardForRoots(
+  payload: Payload,
+  roots: string[],
+  repoRoot?: string | null,
+): Array<{ root: string; reason: string }> {
+  return judgeLoop(
+    payload,
+    roots.map((root) => ({ root, limits: guardLimits(root) })),
+    repoRoot,
+  ).flatMap(({ root, reason }) => (root === null ? [] : [{ root, reason }]));
 }
 
-function judgeLoop(payload: Payload, scoped: LimitScope[]): LoopDenial[] {
+function judgeLoop(payload: Payload, scoped: LimitScope[], repoRoot?: string | null): LoopDenial[] {
   // Reading the same file or reporting progress twice is not a stuck loop; acting twice is.
   if (isReadOrControl(payload.tool_name)) return [];
-  const state = loadState();
+  const file = stateFile(repoRoot);
+  const state = loadState(file);
   const sig = loopSignature(payload);
 
   if (payload._event !== "PreToolUse") {
@@ -165,7 +173,7 @@ function judgeLoop(payload: Payload, scoped: LimitScope[]): LoopDenial[] {
       state.results[call] = digest;
       state.results = Object.fromEntries(Object.entries(state.results).slice(-SIGNATURES_KEPT));
     }
-    saveState(state);
+    saveState(file, state);
     return [];
   }
 
@@ -186,7 +194,7 @@ function judgeLoop(payload: Payload, scoped: LimitScope[]): LoopDenial[] {
     };
     state.delivered = Object.fromEntries(Object.entries(state.delivered).slice(-SIGNATURES_KEPT));
   }
-  saveState(state);
+  saveState(file, state);
   return verdicts;
 }
 

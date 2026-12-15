@@ -95,19 +95,20 @@ function markDevCheckout({ packageRoot }: Staged): void {
   writeFileSync(join(packageRoot, "scripts", "build.ts"), "// dev checkout marker\n");
 }
 
-/** What `bun run build` leaves beside the binary it wrote: the package version
- *  the compile read, in a file named after the artifact it vouches for. The
- *  launcher runs a dist binary only when its own stamp names the version in
- *  package.json, so a default version here is the "this binary is current" case. */
-function plantDist(
+/** A binary and the stamp that vouches for it, the way `bun run build` writes them: the
+ *  version the compile read, in a file named after the artifact. The launcher runs a
+ *  binary only when its own stamp names the version in package.json, so a default version
+ *  here is the "these bytes are current" case. `directory` is the one it travels in:
+ *  `dist` is what a checkout builds, `prebuilt` is what the tarball ships. */
+function plantBinary(
   { packageRoot }: Staged,
   name: string,
   output: string,
-  version: string | null = VERSION,
+  { directory = "dist", version = VERSION }: { directory?: string; version?: string | null } = {},
 ): void {
-  writeFakeExecutable(join(packageRoot, "dist", name), output);
+  writeFakeExecutable(join(packageRoot, directory, name), output);
   if (version === null) return;
-  writeFileSync(join(packageRoot, "dist", `BUILD-VERSION-${name.replace(/\.exe$/, "")}`), `${version}\n`);
+  writeFileSync(join(packageRoot, directory, `BUILD-VERSION-${name.replace(/\.exe$/, "")}`), `${version}\n`);
 }
 
 function writeFakeExecutable(path: string, output: string): void {
@@ -203,14 +204,110 @@ describe.skipIf(IS_WINDOWS)("published install", () => {
     });
   });
 
-  test("a dist build inside an installed package is never run — a tarball ships source only", () => {
+  test("a dist build inside an installed package is never run — the tarball ships no dist/", () => {
     const staged = stageLauncher("ai-eng-launcher-dist-");
     addRealSource(staged);
     // A real 3.3.1 binary once sat here and answered every command while the
-    // package said 3.4.1. The tarball ships no binary, so anything under dist/ is
+    // package said 3.4.1. The tarball ships prebuilt/, so anything under dist/ is
     // bytes this install cannot vouch for — even stamped with this very version.
-    plantDist(staged, `ai-eng-${TARGET}`, "from-dist");
-    plantDist(staged, "ai-eng", "from-dist-plain");
+    plantBinary(staged, `ai-eng-${TARGET}`, "from-dist");
+    plantBinary(staged, "ai-eng", "from-dist-plain");
+
+    expect(run(NODE, [staged.launcher, "--version"], bunOnlyPath(staged))).toEqual({
+      status: 0,
+      stdout: `ai-eng ${VERSION}\n`,
+      stderr: "",
+    });
+  });
+
+  test("runs the packaged binary for this host: the npm package ships one", () => {
+    const staged = stageLauncher("ai-eng-launcher-prebuilt-");
+    addRealSource(staged);
+    plantBinary(staged, `ai-eng-${TARGET}`, "from-prebuilt", { directory: "prebuilt" });
+
+    expect(run(NODE, [staged.launcher, "--version"], "")).toEqual({
+      status: 0,
+      stdout: "from-prebuilt --version\n",
+      stderr: "",
+    });
+  });
+
+  test("a packaged binary stamped with another version is stale bytes: the source runs", () => {
+    const staged = stageLauncher("ai-eng-launcher-prebuilt-stale-");
+    addRealSource(staged);
+    plantBinary(staged, `ai-eng-${TARGET}`, "from-stale-prebuilt", { directory: "prebuilt", version: "0.0.0" });
+
+    expect(run(NODE, [staged.launcher, "--version"], bunOnlyPath(staged))).toEqual({
+      status: 0,
+      stdout: `ai-eng ${VERSION}\n`,
+      stderr: "",
+    });
+  });
+
+  test("a packaged binary for another host is never executed: only this target's name is trusted", () => {
+    const staged = stageLauncher("ai-eng-launcher-prebuilt-other-host-");
+    addRealSource(staged);
+    // An install on another machine that shipped the wrong target must run the source,
+    // never bytes compiled for a different kernel.
+    const otherTarget = TARGET === "linux-x64" ? "darwin-arm64" : "linux-x64";
+    plantBinary(staged, `ai-eng-${otherTarget}`, "from-foreign-target", { directory: "prebuilt" });
+
+    expect(run(NODE, [staged.launcher, "--version"], bunOnlyPath(staged))).toEqual({
+      status: 0,
+      stdout: `ai-eng ${VERSION}\n`,
+      stderr: "",
+    });
+  });
+
+  test("a packaged binary with no stamp has unknown provenance: the source runs", () => {
+    const staged = stageLauncher("ai-eng-launcher-prebuilt-unstamped-");
+    addRealSource(staged);
+    plantBinary(staged, `ai-eng-${TARGET}`, "from-unstamped-prebuilt", { directory: "prebuilt", version: null });
+
+    expect(run(NODE, [staged.launcher, "--version"], bunOnlyPath(staged))).toEqual({
+      status: 0,
+      stdout: `ai-eng ${VERSION}\n`,
+      stderr: "",
+    });
+  });
+
+  test("a packaged binary with no target in its name is never run, even stamped", () => {
+    const staged = stageLauncher("ai-eng-launcher-prebuilt-generic-");
+    addRealSource(staged);
+    // Nothing in `ai-eng` says which kernel it was compiled for: only the host's target
+    // name is trusted in prebuilt/.
+    plantBinary(staged, "ai-eng", "from-generic-prebuilt", { directory: "prebuilt" });
+
+    expect(run(NODE, [staged.launcher, "--version"], bunOnlyPath(staged))).toEqual({
+      status: 0,
+      stdout: `ai-eng ${VERSION}\n`,
+      stderr: "",
+    });
+  });
+
+  test("a packaged binary this CPU cannot execute (SIGILL) hands the call to the source", () => {
+    const staged = stageLauncher("ai-eng-launcher-prebuilt-sigill-");
+    addRealSource(staged);
+    // The packed x64 build needs AVX2; a host without it kills the process with SIGILL
+    // before it reads a byte. Slower, never wrong: the source answers instead.
+    plantBinary(staged, `ai-eng-${TARGET}`, "unused", { directory: "prebuilt" });
+    const binary = join(staged.packageRoot, "prebuilt", `ai-eng-${TARGET}`);
+    writeFileSync(binary, "#!/bin/sh\nkill -ILL $$\n");
+    chmodSync(binary, 0o755);
+
+    expect(run(NODE, [staged.launcher, "--version"], bunOnlyPath(staged))).toEqual({
+      status: 0,
+      stdout: `ai-eng ${VERSION}\n`,
+      stderr: "",
+    });
+  });
+
+  test("a packaged binary this host cannot spawn (EACCES) hands the call to the source", () => {
+    const staged = stageLauncher("ai-eng-launcher-prebuilt-eacces-");
+    addRealSource(staged);
+    plantBinary(staged, `ai-eng-${TARGET}`, "from-nonexec-prebuilt", { directory: "prebuilt" });
+    const binary = join(staged.packageRoot, "prebuilt", `ai-eng-${TARGET}`);
+    chmodSync(binary, 0o644);
 
     expect(run(NODE, [staged.launcher, "--version"], bunOnlyPath(staged))).toEqual({
       status: 0,
@@ -226,7 +323,7 @@ describe.skipIf(IS_WINDOWS)("dev checkout", () => {
     const staged = stageLauncher("ai-eng-launcher-dev-");
     markDevCheckout(staged);
     addManifest(staged);
-    plantDist(staged, "ai-eng", "from-dist-plain");
+    plantBinary(staged, "ai-eng", "from-dist-plain");
 
     expect(run(NODE, [staged.launcher, "--version"], "")).toEqual({
       status: 0,
@@ -241,7 +338,7 @@ describe.skipIf(IS_WINDOWS)("dev checkout", () => {
     addRealSource(staged);
     // The incident: binary built at 3.3.1, package.json now 3.4.1, every command
     // answered 3.3.1 until the binary was moved out of the way.
-    plantDist(staged, "ai-eng", "from-stale-dist", "0.0.0");
+    plantBinary(staged, "ai-eng", "from-stale-dist", { version: "0.0.0" });
 
     expect(run(NODE, [staged.launcher, "--version"], bunOnlyPath(staged))).toEqual({
       status: 0,
@@ -270,11 +367,24 @@ describe.skipIf(IS_WINDOWS)("dev checkout", () => {
     });
   });
 
+  test("a checkout runs dist/ or the source, never a prebuilt/ a past pack left behind", () => {
+    const staged = stageLauncher("ai-eng-launcher-dev-prebuilt-");
+    markDevCheckout(staged);
+    addRealSource(staged);
+    plantBinary(staged, `ai-eng-${TARGET}`, "from-leftover-prebuilt", { directory: "prebuilt" });
+
+    expect(run(NODE, [staged.launcher, "--version"], bunOnlyPath(staged))).toEqual({
+      status: 0,
+      stdout: `ai-eng ${VERSION}\n`,
+      stderr: "",
+    });
+  });
+
   test("an unstamped dist build has unknown provenance: the source runs", () => {
     const staged = stageLauncher("ai-eng-launcher-dev-unstamped-");
     markDevCheckout(staged);
     addRealSource(staged);
-    plantDist(staged, "ai-eng", "from-unstamped-dist", null);
+    plantBinary(staged, "ai-eng", "from-unstamped-dist", { version: null });
 
     expect(run(NODE, [staged.launcher, "--version"], bunOnlyPath(staged))).toEqual({
       status: 0,
@@ -305,6 +415,19 @@ describe.skipIf(IS_WINDOWS)("dev checkout", () => {
       stdout: "",
       stderr: NO_BUN_ERROR,
     });
+  });
+
+  test("a dev dist binary that cannot be spawned reports the error instead of falling back", () => {
+    const staged = stageLauncher("ai-eng-launcher-dev-eacces-");
+    markDevCheckout(staged);
+    addRealSource(staged);
+    plantBinary(staged, "ai-eng", "from-nonexec-dist");
+    chmodSync(join(staged.packageRoot, "dist", "ai-eng"), 0o644);
+
+    const result = run(NODE, [staged.launcher, "--version"], bunOnlyPath(staged));
+    expect(result.status).toBe(1);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toContain("could not be executed");
   });
 });
 
@@ -347,8 +470,31 @@ describe.skipIf(IS_WINDOWS)("under bun", () => {
 
   test("a published install imports the source in-process and ignores a planted dist build", () => {
     const { staged, fakeBin } = stageUnderBun("ai-eng-launcher-bun-dist-");
-    plantDist(staged, `ai-eng-${TARGET}`, "from-dist");
-    plantDist(staged, "ai-eng", "from-dist-plain");
+    plantBinary(staged, `ai-eng-${TARGET}`, "from-dist");
+    plantBinary(staged, "ai-eng", "from-dist-plain");
+
+    expect(run(process.execPath, [staged.launcher, "--version"], fakeBin)).toEqual({
+      status: 0,
+      stdout: "from-in-process-import --version\n",
+      stderr: "",
+    });
+  });
+
+  test("a published install runs its own host's packaged binary before importing the source", () => {
+    const { staged, fakeBin } = stageUnderBun("ai-eng-launcher-bun-prebuilt-");
+    plantBinary(staged, `ai-eng-${TARGET}`, "from-prebuilt", { directory: "prebuilt" });
+
+    expect(run(process.execPath, [staged.launcher, "--version"], fakeBin)).toEqual({
+      status: 0,
+      stdout: "from-prebuilt --version\n",
+      stderr: "",
+    });
+  });
+
+  test("a published install whose packaged binary cannot be spawned imports the source in-process", () => {
+    const { staged, fakeBin } = stageUnderBun("ai-eng-launcher-bun-prebuilt-eacces-");
+    plantBinary(staged, `ai-eng-${TARGET}`, "from-nonexec-prebuilt", { directory: "prebuilt" });
+    chmodSync(join(staged.packageRoot, "prebuilt", `ai-eng-${TARGET}`), 0o644);
 
     expect(run(process.execPath, [staged.launcher, "--version"], fakeBin)).toEqual({
       status: 0,
@@ -364,7 +510,7 @@ test.skipIf(IS_WINDOWS)("argv through a symlink still launches (realpath invocat
   symlinkSync(staged.launcher, link);
   markDevCheckout(staged);
   addManifest(staged);
-  plantDist(staged, `ai-eng-${TARGET}`, "via-symlink");
+  plantBinary(staged, `ai-eng-${TARGET}`, "via-symlink");
 
   expect(run(NODE, [link, "--version"], "")).toEqual({
     status: 0,

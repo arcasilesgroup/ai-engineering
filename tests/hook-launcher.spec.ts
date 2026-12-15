@@ -2,14 +2,15 @@
 // Restricted execution policy a fresh laptop ships with: a bare `ai-eng` resolves to npm's
 // ai-eng.ps1, which that policy refuses to load (first-install probe, windows-latest, 3.0.0).
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { carrierFiles, hookLauncher, retireNpmPowerShellShim, withLauncher } from "../src/surfaces/adapters.ts";
 import { canonicalSurfaceId } from "../src/env.ts";
-import { mergeSharedText, stripSharedText } from "../src/install.ts";
+import { isOurs, mergeSharedText, portableHookText, stripSharedText } from "../src/install.ts";
 import { embeddedTemplate } from "../src/embed.ts";
+import { VERSION } from "../src/version.ts";
 import { envWithPath } from "./fixtures/fake-command.ts";
 
 const sandbox = mkdtempSync(join(tmpdir(), "hook-launcher-"));
@@ -63,6 +64,164 @@ describe("hookLauncher — the name a hook line calls", () => {
 
   test("on Windows with nothing on PATH yet falls back to the .cmd npm will write", () => {
     expect(hookLauncher("win32", "")).toBe("ai-eng.cmd");
+  });
+});
+
+/** An installed npm package's `prebuilt/ai-eng-<target>`, stamped with `version` the way
+ *  scripts/pack-binary.ts stages it, with its `bin/ai-eng.js` entry and a PATH directory
+ *  linking `ai-eng` to that entry (the global npm/bun layout). The executable echoes what
+ *  it was asked, so a hook line run through a shell proves which program it reached. */
+function packagedInstall(
+  name: string,
+  version: string | null = VERSION,
+  directory = "prebuilt",
+): { binary: string; launcher: string; bin: string } {
+  const pkg = join(sandbox, name, "lib", "node_modules", "ai-engineering");
+  const prebuilt = join(pkg, directory);
+  const pkgBin = join(pkg, "bin");
+  const bin = join(sandbox, name, "bin");
+  mkdirSync(prebuilt, { recursive: true });
+  mkdirSync(pkgBin, { recursive: true });
+  mkdirSync(bin, { recursive: true });
+  const binary = join(prebuilt, "ai-eng-linux-x64");
+  const launcher = join(pkgBin, "ai-eng.js");
+  writeFileSync(launcher, "#!/usr/bin/env bun\n");
+  chmodSync(launcher, 0o755);
+  symlinkSync(launcher, join(bin, "ai-eng"));
+  writeFileSync(binary, '#!/bin/sh\necho "packaged binary: $*"\n');
+  chmodSync(binary, 0o755);
+  if (version !== null) writeFileSync(join(prebuilt, "BUILD-VERSION-ai-eng-linux-x64"), `${version}\n`);
+  return { binary, launcher, bin };
+}
+
+/** The hook commands of a JSON settings template rendered for `launcher`. */
+function claudeCommands(launcher: string): string[] {
+  const settings = JSON.parse(withLauncher(embeddedTemplate("settings.claude.json.tpl"), launcher, true)) as {
+    hooks: Record<string, Array<{ hooks: Array<{ command: string }> }>>;
+  };
+  return Object.values(settings.hooks).flatMap((matchers) => matchers.flatMap((matcher) => matcher.hooks.map((hook) => hook.command)));
+}
+
+// POSIX only: a Windows path carries backslashes, and Windows hook lines keep the shim.
+describe.skipIf(process.platform === "win32")("the packaged binary — what an npm install's hook line calls (V0-05)", () => {
+  test("a stamped prebuilt binary that PATH resolves to this package is called by its quoted path", () => {
+    const installed = packagedInstall("npm-current");
+    expect(hookLauncher("darwin", installed.bin, installed.binary)).toBe(`'${installed.binary}'`);
+    expect(hookLauncher("linux", installed.bin, installed.binary)).toBe(`'${installed.binary}'`);
+  });
+
+  test("anything the launcher would not have run keeps the launcher", () => {
+    // Stale bytes, unknown provenance, a dist/ build, the source under Bun.
+    const stale = packagedInstall("npm-stale", "0.0.0");
+    const unstamped = packagedInstall("npm-unstamped", null);
+    const checkout = packagedInstall("checkout", VERSION, "dist");
+    expect(hookLauncher("linux", stale.bin, stale.binary)).toBe("ai-eng");
+    expect(hookLauncher("linux", unstamped.bin, unstamped.binary)).toBe("ai-eng");
+    expect(hookLauncher("linux", checkout.bin, checkout.binary)).toBe("ai-eng");
+    expect(hookLauncher("linux", stale.bin, process.execPath)).toBe("ai-eng");
+  });
+
+  test("a transient npx/bunx or shadowed package copy is never pinned into machine carriers", () => {
+    const globalInstall = packagedInstall("global-install");
+    const npxCache = packagedInstall("npx-cache");
+    const npxBin = join(sandbox, "npx-cache", "node_modules", ".bin");
+    mkdirSync(npxBin, { recursive: true });
+    symlinkSync(npxCache.launcher, join(npxBin, "ai-eng"));
+
+    // npx prepends .../_npx/<hash>/node_modules/.bin ahead of global PATH.
+    expect(hookLauncher("linux", `${npxBin}:${globalInstall.bin}`, npxCache.binary)).toBe("ai-eng");
+    // npx with no global install on PATH still resolves through node_modules/.bin.
+    expect(hookLauncher("linux", npxBin, npxCache.binary)).toBe("ai-eng");
+    // A second package copy running while global PATH resolves another copy keeps `ai-eng`.
+    expect(hookLauncher("linux", globalInstall.bin, npxCache.binary)).toBe("ai-eng");
+    // With no `ai-eng` on PATH at all, the carrier keeps `ai-eng`.
+    expect(hookLauncher("linux", "/usr/bin", globalInstall.binary)).toBe("ai-eng");
+  });
+
+  test("a path the shell or the JSON would have to escape keeps the launcher", () => {
+    const quoted = packagedInstall("it's-mine");
+    expect(hookLauncher("linux", quoted.bin, quoted.binary)).toBe("ai-eng");
+  });
+
+  test("Windows keeps its shim even beside a packaged binary", () => {
+    const npm = binDir("npm-packaged", ["ai-eng.cmd"]);
+    const installed = packagedInstall("npm-windows");
+    expect(hookLauncher("win32", npm, installed.binary)).toBe("ai-eng.cmd");
+  });
+
+  test("the rendered hook line runs the packaged binary, with no Windows status plumbing", () => {
+    const installed = packagedInstall("npm-rendered");
+    const commands = claudeCommands(hookLauncher("linux", installed.bin, installed.binary));
+    expect(commands.length).toBeGreaterThan(0);
+    for (const command of commands) {
+      expect(command).not.toContain("LASTEXITCODE");
+      const run = spawnSync("sh", ["-c", command], { encoding: "utf8" });
+      expect(run.status).toBe(0);
+      expect(run.stdout).toStartWith("packaged binary: chain ");
+    }
+  });
+
+  test("the binary-path line is still ours: same marker, same definition as the plain one", () => {
+    const installed = packagedInstall("npm-marker");
+    const launcher = hookLauncher("linux", installed.bin, installed.binary);
+    for (const command of claudeCommands(launcher)) expect(isOurs({ type: "command", command })).toBe(true);
+    for (const templateName of ["settings.copilot.json.tpl", "settings.agy.json.tpl"] as const) {
+      const original = embeddedTemplate(templateName);
+      const rendered = withLauncher(original, launcher);
+      expect(rendered).toContain(`command -v ${launcher} >/dev/null 2>&1`);
+      expect(rendered).not.toContain("command -v ai-eng ");
+      expect(portableHookText(rendered)).toBe(original);
+    }
+    const copilot = JSON.parse(withLauncher(embeddedTemplate("settings.copilot.json.tpl"), launcher)) as {
+      hooks: Record<string, Array<{ command: string }>>;
+    };
+    for (const entries of Object.values(copilot.hooks)) {
+      for (const entry of entries) expect(isOurs(entry)).toBe(true);
+    }
+    const agy = JSON.parse(withLauncher(embeddedTemplate("settings.agy.json.tpl"), launcher)) as {
+      "ai-eng-guard": Record<string, Array<{ hooks: Array<{ type: string; command: string }> }>>;
+    };
+    for (const matchers of Object.values(agy["ai-eng-guard"])) {
+      for (const matcher of matchers) {
+        for (const hook of matcher.hooks) expect(isOurs(hook)).toBe(true);
+      }
+    }
+  });
+
+  test("Copilot and agy probes check the packaged binary itself: runs with empty PATH and fails soft once removed", () => {
+    const installed = packagedInstall("npm-probe");
+    const launcher = hookLauncher("linux", installed.bin, installed.binary);
+    const copilot = JSON.parse(withLauncher(embeddedTemplate("settings.copilot.json.tpl"), launcher)) as {
+      hooks: Record<string, Array<{ command: string }>>;
+    };
+    const agy = JSON.parse(withLauncher(embeddedTemplate("settings.agy.json.tpl"), launcher)) as {
+      "ai-eng-guard": Record<string, Array<{ hooks: Array<{ command: string }> }>>;
+    };
+    const commands = [
+      ...Object.values(copilot.hooks).flatMap((entries) => entries.map((entry) => entry.command)),
+      ...Object.values(agy["ai-eng-guard"]).flatMap((matchers) => matchers.flatMap((matcher) => matcher.hooks.map((hook) => hook.command))),
+    ];
+    expect(commands.length).toBeGreaterThanOrEqual(4);
+
+    // GUI host whose PATH omits the global bin dir: the probe still finds the absolute binary and runs it.
+    for (const command of commands) {
+      const run = spawnSync("/bin/sh", ["-c", command], { encoding: "utf8", env: { PATH: "" } });
+      expect(run.status).toBe(0);
+      expect(run.stdout).toStartWith("packaged binary: chain ");
+    }
+
+    // Install moved/switched: old packaged binary is gone while another `ai-eng` sits on PATH.
+    // The probe must see the missing binary and fail soft (exit 0), never exit 127.
+    unlinkSync(installed.binary);
+    const replacementBin = binDir("replacement-ai-eng", []);
+    const replacement = join(replacementBin, "ai-eng");
+    writeFileSync(replacement, "#!/bin/sh\necho replacement\n");
+    chmodSync(replacement, 0o755);
+    for (const command of commands) {
+      const run = spawnSync("/bin/sh", ["-c", command], { encoding: "utf8", env: { PATH: replacementBin } });
+      expect(run.status).toBe(0);
+      expect(run.stdout).toBe("");
+    }
   });
 });
 

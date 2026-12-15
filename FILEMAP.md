@@ -83,7 +83,7 @@ scripts/                         Maintenance and release tooling, none of it on 
   agy-hook-proof.ts              Run the rendered agy hook line under cmd.exe on a Windows runner: absent allows with one reason line, present denies on stdout
   artifact-a11y.ts               The static accessibility gate: the part of WCAG 2.2 AA that markup alone can prove
   artifact-axe.ts                The browser gate `bun run a11y`: axe-core in system Chrome, keyboard, reflow, no script
-  bench-chain.ts                 `bun run bench`: the chain's p95 latency in a scratch repo; a measurement, never a gate
+  bench-chain.ts                 `bun run bench`: the chain's CPU budget, in process and through the installed command; a gate
   brand.ts                       The brand system compiled: brand/tokens.json into src/theme.ts, the CSS and the gallery
   build.ts                       The one build entry point: compile the binary to a scratch file and rename it into place
   chain-bundle.ts                Build the chain module the in-process hosts import, as one self-contained file
@@ -93,7 +93,9 @@ scripts/                         Maintenance and release tooling, none of it on 
   findings-signals.ts            Pure review-finding signal checks, tallies and round parsing for findings-check.ts
   first-install-probe.ts         The first-install judge: init every surface and run each written hook line in the host's shells
   mutation-plan.ts               The mutation campaign's budget judge: the measured ceiling, the estimate and the refusal that names both
+  pack-binary.ts                 Stage this host's release binary and its stamp in prebuilt/, which `prepack` then ships
   package-consumer-smoke.ts      Pack or take a tarball, install it in temp npm and Bun consumers, run `ai-eng --version`
+  packed-binary.ts               What the packed tarball may carry: one binary, its stamp, and the size budgets
   proof-cli-ux.sh                Sandbox proofs for the CLI experience gates: EVIDENCE lines, exit 0 only when all hold
   proof-cli.sh                   Every human verb and lane flow end to end, against a real binary in a bare repo
   proof-installed-ci.sh          The pipeline the governor installs into a repo, exercised on this commit's code: machine side, workflow, gate, pins
@@ -152,7 +154,7 @@ stryker.conf.mjs               Mutation testing: both campaigns, and what they m
   hooks.json                   Cursor's hook wiring, so the editor runs the chain like the other hosts
 .github/                       CI workflows, dependency and release automation, and the README image assets
 bin/
-  ai-eng.js                    The published entry point that starts src/cli.ts
+  ai-eng.js                    The published entry point: runs the stamped binary (prebuilt/ or dev dist/) or falls back to src/cli.ts under Bun
 brand/
   components.css               Style body spliced between the brand CSS markers
   components.js                The page script: scroll-spy, tabs, copy, filters, expand all

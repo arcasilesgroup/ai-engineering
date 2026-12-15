@@ -575,4 +575,70 @@ describe("Stop — the checkpoint guard reaches the harness event envelope", () 
       },
     });
   });
+
+  test.skipIf(process.platform === "win32")(
+    "non-blocking stdin preserves bytes drained before EAGAIN on delayed EOF and multi-chunk writes",
+    () => {
+      // Spawn `ai-eng chain PreToolUse` with fd 0 marked O_NONBLOCK so the first readSync
+      // drains buffered bytes and the next readSync hits EAGAIN before the writer finishes.
+      const runNonBlocking = (firstChunk: string, secondChunk: string) =>
+        spawnSync(
+          "python3",
+          [
+            "-c",
+            [
+              "import fcntl, os, subprocess, sys, time",
+              "first, second, exe, cli_path, cwd = sys.argv[1:6]",
+              "r, w = os.pipe()",
+              "fcntl.fcntl(r, fcntl.F_SETFL, fcntl.fcntl(r, fcntl.F_GETFL) | os.O_NONBLOCK)",
+              "os.write(w, first.encode('utf-8'))",
+              "proc = subprocess.Popen([exe, cli_path, 'chain', 'PreToolUse'], stdin=r, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd)",
+              "os.close(r)",
+              "time.sleep(0.2)",
+              "if second: os.write(w, second.encode('utf-8'))",
+              "os.close(w)",
+              "out, err = proc.communicate(timeout=15)",
+              "sys.stdout.buffer.write(out)",
+              "sys.stderr.buffer.write(err)",
+              "sys.exit(proc.returncode)",
+            ].join("\n"),
+            firstChunk,
+            secondChunk,
+            process.execPath,
+            cli,
+            scratch,
+          ],
+          { encoding: "utf8", env: { ...process.env, AI_ENG_HOME: machineHome, AI_ENG_NO_UPDATE_NOTICES: "1" } },
+        );
+
+      // Delayed EOF after a full deniable payload: dropping drained bytes on EAGAIN turns
+      // raw into "" and silently allows the call (fail-open bypass).
+      const denied = runNonBlocking(
+        JSON.stringify({
+          tool_name: "Bash",
+          tool_input: { command: "git commit --no-verify -m bypass" },
+          tool_use_id: "nonblock-deny",
+          session_id: "nonblock",
+          cwd: scratch,
+        }),
+        "",
+      );
+      expect(denied.status).toBe(2);
+      expect(denied.stderr).toContain("no-verify");
+
+      // Multi-chunk write split across the EAGAIN boundary: dropping the first chunk breaks
+      // JSON parsing and falsely denies a benign call.
+      const benign = JSON.stringify({
+        tool_name: "Bash",
+        tool_input: { command: "echo split-ok" },
+        tool_use_id: "nonblock-allow",
+        session_id: "nonblock",
+        cwd: scratch,
+      });
+      const splitAt = Math.floor(benign.length / 2);
+      const allowed = runNonBlocking(benign.slice(0, splitAt), benign.slice(splitAt));
+      expect(allowed.status).toBe(0);
+      expect(allowed.stderr).toBe("");
+    },
+  );
 });

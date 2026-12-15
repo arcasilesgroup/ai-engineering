@@ -252,7 +252,7 @@ export function runChain(rawPayload: Record<string, unknown>, event: string, opt
   // filename is DERIVED, never the raw session id: a host-supplied string with a
   // slash or `..` in it would put this write outside the cache directory.
   const dedup = deduplicable(payload) && event === "PreToolUse";
-  const cacheFile = join(home(), "cache", "verdicts", `${createHash("sha256").update(payload.session_id ?? "proc").digest("hex").slice(0, 32)}.json`);
+  const cacheFile = join(home(root), "cache", "verdicts", `${createHash("sha256").update(payload.session_id ?? "proc").digest("hex").slice(0, 32)}.json`);
   if (dedup) {
     const verdict = cachedVerdict(cacheFile, fp);
     if (verdict !== null) {
@@ -421,7 +421,9 @@ function dispatchGuard(name: GuardName, payload: Payload, ctx: ChainContext): Gu
     if (name === "loop") {
       // The loop state is shared while each governed root sets its own limits: the state
       // records the call once, and a denial belongs only to the roots whose thresholds were crossed.
-      const denials = runLoopGuardForRoots(payload, ctx.roots);
+      // `ctx.repoRoot` is the root the call resolved, which bounds the machine home the
+      // shared state lives under.
+      const denials = runLoopGuardForRoots(payload, ctx.roots, ctx.repoRoot);
       return denials.length > 0 ? { deny: true, denials } : undefined;
     }
     if (!ROOT_SCOPED.has(name)) {

@@ -46,8 +46,15 @@ export type ProtectedPaths = {
   governanceFile?: RegExp;
 };
 
-/** The binary's own file names: ai-eng under any of these is ai-eng, wherever it sits. */
+/** The binary's own file names: ai-eng under any of these — including the target-named
+ *  compiled release binaries (`prebuilt/ai-eng-<target>[.exe]`) — is ai-eng, wherever it sits. */
 const AI_ENG_COMMANDS = new Set(["ai-eng", "ai-eng.js", "ai-eng.cmd", "ai-eng.exe"]);
+const AI_ENG_TARGET_BINARY = /^ai-eng-(?:darwin|linux(?:-musl)?|windows)-[a-z0-9]+(?:\.exe)?$/;
+
+function isAiEngCommand(name: string): boolean {
+  const lower = name.toLowerCase();
+  return AI_ENG_COMMANDS.has(lower) || AI_ENG_TARGET_BINARY.test(lower);
+}
 /** The npm package, or its folder. The word is ai-eng only where a runtime or a package
  *  runner starts it (`npx ai-engineering@3 uninstall`, `bun node_modules/ai-engineering`):
  *  anywhere else it is the repo slug, a checkout folder, or what `npm view` looks up. */
@@ -74,7 +81,7 @@ function commandName(word: string): string {
 
 function isCliEntrypoint(word: string): boolean {
   const name = commandName(word);
-  return ["cli.ts", "cli.js"].includes(name) || AI_ENG_COMMANDS.has(name) || AI_ENG_PACKAGE.test(name);
+  return ["cli.ts", "cli.js"].includes(name.toLowerCase()) || isAiEngCommand(name) || AI_ENG_PACKAGE.test(name);
 }
 
 /** True when a word in `before` would start the entrypoint that follows: a runtime, a
@@ -215,7 +222,14 @@ const ATTACHED_OUTPUT = /^(?:-o.|-O.|--out=|--output=|--output-document=|--outfi
 const MAX_GLOB_MATCHES = 2000;
 const MAX_SHELL_DEPTH = 4;
 
-type ShellContext = { paths: ProtectedPaths; bases: string[]; isPowerShell: boolean };
+/** `parsed` is the caller's parse of one command line, reused only for that exact line. */
+type ShellContext = {
+  pathsOf: () => ProtectedPaths;
+  bases: string[];
+  isPowerShell: boolean;
+  repoRoot: string | null;
+  parsed?: { command: string; commands: ShellCommand[] | null };
+};
 
 /** The folder `cd` or `pushd` moves to, or undefined when it names none. */
 function cdTarget(args: string[]): string | undefined {
@@ -394,6 +408,9 @@ function loopVariableValues(value: string, loopVariables: Map<string, string[]>)
   return expanded;
 }
 
+const WHICH_SUBSTITUTION = /\$\(\s*(?:which|command\s+-v)\s+([^)\s]+)\s*\)/g;
+const expandWhich = (command: string): string => command.replace(WHICH_SUBSTITUTION, "$1");
+
 // ponytail: reads the shell the way bash does, segment by segment, and refuses what it
 // cannot read (decode → shell, curl | sh, <(…), eval, a computed verb or target) or what
 // names a governed path from a verb that is not a known reader. A general-purpose
@@ -407,9 +424,9 @@ function judgeShell(command: string, context: ShellContext, depth = 0): string |
   if (/\b(?:pwsh|powershell)(?:\.exe)?\b/i.test(command) && POWERSHELL_ENCODED.test(command)) return "an encoded PowerShell command hides what it runs";
   // One parse of the line, the reader every guard shares: a guard never tokenises the
   // shell a second time, so it cannot read a construct the next guard reads differently.
-  const commands = readCommands(command.replace(/\$\(\s*(?:which|command\s+-v)\s+([^)\s]+)\s*\)/g, "$1"));
+  const commands = context.parsed?.command === command ? context.parsed.commands : readCommands(expandWhich(command));
   if (commands === null) return "its quoting cannot be read, so neither can what it runs";
-  const scopes = createVariableScope([["HOME", machineBase()]]);
+  const scopes = createVariableScope([["HOME", machineBase(context.repoRoot)]]);
   const bases = [...context.bases];
   const parsed = commands.map((command) => {
     const { segment } = command;
@@ -463,8 +480,8 @@ function judgeShell(command: string, context: ShellContext, depth = 0): string |
   const names = (word: string, includesCheckpoints = true, isLiteral = false): string | null => {
     const candidates = pathCandidates(word, bases, isLiteral);
     if (candidates === null) return word;
-    const hit = candidates.find((candidate) => offendingTarget(context.paths, candidate, bases) !== null || (includesCheckpoints && CHECKPOINT_FILE.test(slashed(candidate))));
-    return hit ?? (isLiteral ? null : globNamesProtected(word, bases, context.paths));
+    const hit = candidates.find((candidate) => offendingTarget(context.pathsOf(), candidate, bases) !== null || (includesCheckpoints && CHECKPOINT_FILE.test(slashed(candidate))));
+    return hit ?? (isLiteral ? null : globNamesProtected(word, bases, context.pathsOf()));
   };
   const isRelative = (word: string): boolean => !isAbsolute(expandTilde(word)) && !word.startsWith("-");
   for (const [segmentIndex, { segment, plain, verbWord, writeTargets, inputs, verb, name, args, argIsExpanded }] of parsed.entries()) {
@@ -569,12 +586,12 @@ function judgeShell(command: string, context: ShellContext, depth = 0): string |
     const execProgram = (index: number): string => commandName(args.slice(index + 1).find((word) => !COMMAND_PREFIXES.has(commandName(word)) && !word.startsWith("-")) ?? "");
     const execCopies = name === "find" && args.some((arg, index) => /^-(?:exec|execdir|ok|okdir)$/.test(arg) && COPIERS.has(execProgram(index)));
     const copiesPackage = (COPIERS.has(name) || execCopies) && args.some((arg) => AI_ENG_PACKAGE.test(commandName(arg)));
-    const copiesBinary = args.some((arg) => AI_ENG_COMMANDS.has(commandName(arg))) || copiesPackage;
+    const copiesBinary = args.some((arg) => isAiEngCommand(commandName(arg))) || copiesPackage;
     if ((COPIERS.has(name) || isWriter || copiesBytesToFile || execCopies) && copiesBinary) {
       return "it copies or links the ai-eng binary, which would let its verbs run under another name";
     }
     const extractTo = extractionTarget(name, args);
-    if (extractTo !== null && (names(extractTo) !== null || (pathCandidates(extractTo, bases) ?? []).some((dir) => isAncestorOfProtected(context.paths, dir)))) {
+    if (extractTo !== null && (names(extractTo) !== null || (pathCandidates(extractTo, bases) ?? []).some((dir) => isAncestorOfProtected(context.pathsOf(), dir)))) {
       return `${name} extracts files into ${extractTo}, which holds what governs this session; extract somewhere else`;
     }
     const isForHeader = name === "for" && args.length >= 2 && /^[A-Za-z_]\w*$/.test(args[0]!) && args[1] === "in";
@@ -610,7 +627,7 @@ function judgeShell(command: string, context: ShellContext, depth = 0): string |
           const hit = names(path, name !== "git", isLiteral && !fromLoop.includes(path));
           if (hit !== null) return `${name} names ${hit}, which governs this session, and ${name} is not a read-only command`;
         }
-        if (isWriter && !workingDirs.includes(index) && (pathCandidates(arg, bases) ?? []).some((candidate) => isAncestorOfProtected(context.paths, candidate))) {
+        if (isWriter && !workingDirs.includes(index) && (pathCandidates(arg, bases) ?? []).some((candidate) => isAncestorOfProtected(context.pathsOf(), candidate))) {
           return `${name} acts on ${arg}, which contains what governs this session; name the files you mean`;
         }
       }
@@ -665,7 +682,7 @@ function judgeShell(command: string, context: ShellContext, depth = 0): string |
       // where the command only names the package (`npm view ai-engineering $FIELD`).
       const isUnknownVerb = !NAMES_THE_PACKAGE.has(name) && rest.some((arg) => /[$`]/.test(arg) || couldSpellGovernanceVerb(arg));
       const asBin = AI_ENG_PACKAGE.test(commandName(word)) && (index === verb.index || restrictedAiEngArgs(rest) || isUnknownVerb);
-      if (!AI_ENG_COMMANDS.has(commandName(word)) && !viaRuntime && !asBin) continue;
+      if (!isAiEngCommand(commandName(word)) && !viaRuntime && !asBin) continue;
       if (rest.some((arg) => /[$`]/.test(arg) || GLOB_CHARS.test(arg)) || plain.slice(0, index).some((before) => commandName(before) === "xargs")) {
         return "it runs ai-eng with arguments computed at run time";
       }
@@ -832,7 +849,7 @@ function restrictedCommand(command: ShellCommand, depth: number): boolean {
   if (depth > 4) return false;
   const executable = commandName(command.plain[command.verbIndex]?.original ?? "");
   const args = command.args.map((word) => word.value);
-  if (AI_ENG_COMMANDS.has(executable) || AI_ENG_PACKAGE.test(executable)) return restrictedAiEngArgs(args);
+  if (isAiEngCommand(executable) || AI_ENG_PACKAGE.test(executable)) return restrictedAiEngArgs(args);
   if (executable === "bun" || executable === "node") {
     const entrypoint = args.findIndex((word) => isCliEntrypoint(word));
     if (entrypoint >= 0) return restrictedAiEngArgs(args.slice(entrypoint + 1));
@@ -842,7 +859,7 @@ function restrictedCommand(command: ShellCommand, depth: number): boolean {
     if (flag >= 0) return isRestrictedCliCommand(args.slice(flag + 1).join(" "), depth + 1);
   }
   if (CLI_WRAPPERS.has(executable)) {
-    const invocation = args.findIndex((word) => AI_ENG_COMMANDS.has(commandName(word)));
+    const invocation = args.findIndex((word) => isAiEngCommand(commandName(word)));
     if (invocation >= 0) return restrictedAiEngArgs(args.slice(invocation + 1));
     const entrypoint = args.findIndex((word) => isCliEntrypoint(word));
     if (entrypoint >= 0) return restrictedAiEngArgs(args.slice(entrypoint + 1));
@@ -852,8 +869,7 @@ function restrictedCommand(command: ShellCommand, depth: number): boolean {
 
 // ponytail: this catches direct CLI calls and common wrappers; arbitrary shell code needs an OS sandbox, not more denylist shapes.
 function isRestrictedCliCommand(command: string, depth = 0): boolean {
-  const expanded = command.replace(/\$\(\s*(?:which|command\s+-v)\s+([^)\s]+)\s*\)/g, "$1");
-  return (readCommands(expanded) ?? []).some((parsed) => restrictedCommand(parsed, depth));
+  return (readCommands(expandWhich(command)) ?? []).some((parsed) => restrictedCommand(parsed, depth));
 }
 
 /** The carriers the registry declares for one scope, from the one table that knows where
@@ -956,15 +972,19 @@ export function protectedPaths(repoRoot: string | null, isUnderOverride = false)
   // The machine side is protected whether or not this call happens inside a governed
   // repo: the canon and its mirrors govern every session on this machine, and a repo-less
   // call is exactly the one an injected instruction would use to unprotect them (LEARNINGS R4).
-  const globalHome = join(home(), "");
-  literals.push(join(home(), "skills"));
-  literals.push(join(machineBase(), ".claude", "skills"));
-  literals.push(join(machineBase(), ".agents", "skills"));
-  literals.push(join(machineBase(), ".config", "opencode", "skill"));
-  literals.push(join(machineBase(), ".gemini", "config", "skills"));
-  literals.push(globalHome);
+  const aiHome = home(repoRoot);
+  const base = machineBase(repoRoot);
+  const globalHome = join(aiHome, "");
+  literals.push(
+    join(aiHome, "skills"),
+    join(base, ".claude", "skills"),
+    join(base, ".agents", "skills"),
+    join(base, ".config", "opencode", "skill"),
+    join(base, ".gemini", "config", "skills"),
+    globalHome,
+  );
   for (const carrier of [...MACHINE_CARRIER_PATHS, ...MACHINE_SCAN_DIRS, "machine.json", ".gitconfig", ".config/git/config"]) {
-    literals.push(join(machineBase(), carrier));
+    literals.push(join(base, carrier));
   }
   const governanceFile = isUnderOverride ? GOVERNANCE_FILE_UNDER_OVERRIDE : GOVERNANCE_FILE;
   if (!repoRoot) return { literals: literals.filter((p) => p.length > 0), specPinned: false, terminal: [], governanceFile };
@@ -1026,13 +1046,17 @@ export function protectedPaths(repoRoot: string | null, isUnderOverride = false)
   return { literals: literals.filter((p) => p.length > 0), specPinned, terminal, governanceFile };
 }
 
+function isWriterVerb(verb: string, args: readonly string[]): boolean {
+  return WRITERS[verb] === true || (verb === "sed" && args.includes("-i"));
+}
+
 /** The governed path one parsed command writes, or null: a redirect by where it points, a
  *  writer (`tee`, `rm`, a shell handed a script) by the paths it names, a heredoc by what
  *  its body says. */
 function writesIn(paths: ProtectedPaths, shellCommand: ShellCommand): string | null {
   const verb = commandName(shellCommand.plain[shellCommand.verbIndex]?.original ?? "");
   const args = shellCommand.args.map((word) => word.value);
-  if (WRITERS[verb] === true || (verb === "sed" && args.includes("-i"))) {
+  if (isWriterVerb(verb, args)) {
     // What the command only reads (the script it runs, the folder it serves) is not
     // written: judge the rest of the command.
     const reads = readOperands(verb, args).map((index) => index + shellCommand.verbIndex + 1);
@@ -1164,7 +1188,8 @@ function governedFileReason(target: string): string {
 }
 
 export function runSelfProtect(payload: Payload, repoRoot: string | null, isUnderOverride = false): GuardResult {
-  const paths = protectedPaths(repoRoot, isUnderOverride);
+  let resolvedPaths: ProtectedPaths | null = null;
+  const pathsOf = (): ProtectedPaths => (resolvedPaths ??= protectedPaths(repoRoot, isUnderOverride));
   const args = payload.tool_input;
   const cwd = typeof payload["cwd"] === "string" && payload["cwd"].length > 0 ? payload["cwd"] : null;
   const activeRoot = cwd === null ? null : effectiveRepoRoot(cwd);
@@ -1175,7 +1200,7 @@ export function runSelfProtect(payload: Payload, repoRoot: string | null, isUnde
   const targets = [args["file_path"] ?? args["path"], ...(Array.isArray(args["file_paths"]) ? args["file_paths"] : [])];
   for (const target of targets) {
     if (typeof target !== "string" || target.length === 0) continue;
-    if (offendingTarget(paths, target, bases)) return { deny: true, reason: governedFileReason(target) };
+    if (offendingTarget(pathsOf(), target, bases)) return { deny: true, reason: governedFileReason(target) };
   }
   const rawCommand = args["command"];
   if (typeof rawCommand === "string" && rawCommand.length > 0) {
@@ -1192,10 +1217,12 @@ export function runSelfProtect(payload: Payload, repoRoot: string | null, isUnde
       } catch {
         return { deny: true, reason: "this command carries a patch whose files cannot be read safely. Use well-formed *** Begin Patch / *** End Patch blocks." };
       }
-      const governed = patched.find((target) => offendingTarget(paths, target, bases) !== null);
+      const governed = patched.find((target) => offendingTarget(pathsOf(), target, bases) !== null);
       if (governed !== undefined) return { deny: true, reason: governedFileReason(governed) };
     }
-    if (isRestrictedCliCommand(command)) {
+    const expandedWhich = expandWhich(command);
+    const parsedInitial = readCommands(expandedWhich);
+    if ((parsedInitial ?? []).some((parsed) => restrictedCommand(parsed, 0))) {
       return {
         deny: true,
         reason: "this command invokes a governance-changing or internal ai-eng verb. Run it from outside the governed agent session.",
@@ -1231,7 +1258,7 @@ export function runSelfProtect(payload: Payload, repoRoot: string | null, isUnde
       return current;
     };
     const canon = (text: string, base: string): string => {
-      const expanded = text.replace(/(^|[\s"'=])~\//g, `$1${machineBase()}/`);
+      const expanded = text.includes("~/") ? text.replace(/(^|[\s"'=])~\//g, `$1${machineBase(repoRoot)}/`) : text;
       // Only a path that starts at a `/`: the tail of `.git/hooks/x` is not `/hooks/x`, and
       // on Windows rewriting it as one turns its `/` into `\`, hiding it from the relative rewrite.
       const absolute = expanded.replace(/(?<![\w.@+-])(\/[\w.@+-]+)+/g, (m) => canonPath(m));
@@ -1241,41 +1268,51 @@ export function runSelfProtect(payload: Payload, repoRoot: string | null, isUnde
       // path token against the repo root and the shell's cwd before judging.
       return absolute.replace(RELATIVE_PATH, (match, lead: string, token: string) => `${lead}${canonPath(join(base, token))}`);
     };
-    const canonicalPaths: ProtectedPaths = {
-      literals: paths.literals.map((p) => {
-        try {
-          return realpathSync(p);
-        } catch {
-          return p;
-        }
-      }),
-      specPinned: paths.specPinned,
-      ...(paths.governanceFile === undefined ? {} : { governanceFile: paths.governanceFile }),
-      // The same canon as the literals: an absolute entry left in its raw form never
-      // matches a command whose path tokens were rewritten above. The relative form is
-      // left alone on purpose — realpathSync would resolve it against the process cwd,
-      // not against the repo being judged.
-      terminal: paths.terminal.map((p) => {
-        if (!isAbsolute(p)) return p;
-        try {
-          return realpathSync(p);
-        } catch {
-          return p;
-        }
-      }),
+    let resolvedCanonicalPaths: ProtectedPaths | null = null;
+    const canonicalPathsOf = (): ProtectedPaths => {
+      if (resolvedCanonicalPaths !== null) return resolvedCanonicalPaths;
+      const paths = pathsOf();
+      resolvedCanonicalPaths = {
+        literals: paths.literals.map((p) => {
+          try {
+            return realpathSync(p);
+          } catch {
+            return p;
+          }
+        }),
+        specPinned: paths.specPinned,
+        ...(paths.governanceFile === undefined ? {} : { governanceFile: paths.governanceFile }),
+        // The same canon as the literals: an absolute entry left in its raw form never
+        // matches a command whose path tokens were rewritten above. The relative form is
+        // left alone on purpose — realpathSync would resolve it against the process cwd,
+        // not against the repo being judged.
+        terminal: paths.terminal.map((p) => {
+          if (!isAbsolute(p)) return p;
+          try {
+            return realpathSync(p);
+          } catch {
+            return p;
+          }
+        }),
+      };
+      return resolvedCanonicalPaths;
     };
+    const normalizedCommand = normalizeRedirects(command);
     for (const base of bases) {
-      const expandedCommand = canon(normalizeRedirects(command), base);
+      const expandedCommand = canon(normalizedCommand, base);
+      const commands = expandedCommand === expandedWhich ? (parsedInitial ?? []) : (readCommands(expandedCommand) ?? []);
       // Heredoc bodies come with their command in this one parse, so the text below needs
       // no second splitter and no re-joining of the lines a heredoc spans.
-      for (const shellCommand of readCommands(expandedCommand) ?? []) {
+      for (const shellCommand of commands) {
         if (restrictedCommand(shellCommand, 0)) {
           return {
             deny: true,
             reason: "this command invokes a governance-changing or internal ai-eng verb. Run it from outside the governed agent session.",
           };
         }
-        const found = writesTo(canonicalPaths, shellCommand);
+        const verb = commandName(shellCommand.plain[shellCommand.verbIndex]?.original ?? "");
+        if (shellCommand.writes.length === 0 && !isWriterVerb(verb, shellCommand.args.map((word) => word.value))) continue;
+        const found = writesTo(canonicalPathsOf(), shellCommand);
         if (found) {
           return {
             deny: true,
@@ -1284,7 +1321,7 @@ export function runSelfProtect(payload: Payload, repoRoot: string | null, isUnde
         }
       }
     }
-    const unreadable = judgeShell(command, { paths, bases, isPowerShell });
+    const unreadable = judgeShell(command, { pathsOf, bases, isPowerShell, repoRoot, parsed: { command, commands: parsedInitial } });
     if (unreadable !== null) {
       return {
         deny: true,

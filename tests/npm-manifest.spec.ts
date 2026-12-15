@@ -1,9 +1,11 @@
-// The npm contract for a source-only package. The eight `ai-engineering-<target>`
-// optionalDependencies that shipped through 2.5.0 never existed on the registry:
-// OIDC trusted publishing cannot create a package (npm: "Package must exist"), so
-// their publish always died with ENEEDAUTH, every release failed at `release.yml:245`,
-// and every install warned 404. The runtime replaces the binaries — engines.bun is
-// the requirement v0.13.0 carried as `requires-python`.
+// The npm contract for a package that ships one compiled binary and the source beside it.
+// The eight `ai-engineering-<target>` optionalDependencies that shipped through 2.5.0
+// never existed on the registry: OIDC trusted publishing cannot create a package (npm:
+// "Package must exist"), so their publish always died with ENEEDAUTH, every release failed
+// at `release.yml:245`, and every install warned 404. So the binary travels inside this
+// package (prebuilt/, for the host that packs it) and engines.bun stays the requirement a
+// machine of another target needs to run the source — the v0.13.0 requires-python contract,
+// in npm terms.
 import { test, expect } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
@@ -59,6 +61,7 @@ test("the manifest declares the Bun executable and exact runtime contract", () =
   expect(pkg.files).toEqual([
     "bin",
     "src",
+    "prebuilt",
     "skills",
     "agents",
     "generated",
@@ -70,7 +73,7 @@ test("the manifest declares the Bun executable and exact runtime contract", () =
 });
 
 // The web floor is a separate package on purpose: `ai-eng` carries two runtime
-// dependencies and a p95 under three milliseconds, and a browser engine inside it would
+// dependencies and a p95 of a few milliseconds, and a browser engine inside it would
 // charge every Go, Rust and Python repository for a check about the web. Two oracles hold
 // that: the import graph the bundler resolves from every src file, and the artifact the
 // bundler emits. The first names the file that reached for the engine; the second proves
@@ -116,7 +119,7 @@ test("the governor ships no browser engine: the bundle it builds carries none of
   }
 });
 
-test("the source-only package declares no optional platform dependencies", () => {
+test("the package declares no optional platform dependencies", () => {
   expect(pkg.optionalDependencies).toBeUndefined();
 });
 
@@ -135,22 +138,23 @@ test("npm's packed runtime includes every launcher, source, and embedded asset f
     .sort();
 
   // The chain bundle is ignored by git and still packed: `files` names it, and the
-  // prepack script rebuilds it before every real pack.
+  // prepack script rebuilds it before every real pack, inside the compile that also
+  // stages the binary (scripts/pack-binary.ts runs scripts/build.ts).
   expect(files).toContain("generated/chain/ai-eng-chain.ts");
-  expect(pkg.scripts?.["prepack"]).toBe("bun scripts/chain-bundle.ts");
+  expect(pkg.scripts?.["prepack"]).toBe("bun scripts/pack-binary.ts");
 
   expect(actualRuntimeFiles).toEqual(expectedRuntimeFiles);
   expect(files.filter((path) => path === "package.json")).toEqual(["package.json"]);
   expect(files.filter((path) => path.startsWith("dist/"))).toEqual([]);
   expect(files.filter((path) => path === "scripts/build.ts")).toEqual([]);
-});
+}, 60_000);
 
 test("skills ship in npm and packs do not", () => {
   expect(packedFiles().filter((path) => path.startsWith("skills/"))).toEqual(
     repositoryPaths(filesBelow(join(root, "skills"))),
   );
   expect(packedFiles().filter((path) => path.startsWith("packs/"))).toEqual([]);
-});
+}, 60_000);
 
 test("test-only eval fixtures are absent from the npm package", () => {
   expect(
@@ -160,7 +164,7 @@ test("test-only eval fixtures are absent from the npm package", () => {
         path.startsWith("tests/fixtures/verify-tiers/evals/"),
     ),
   ).toEqual([]);
-});
+}, 60_000);
 
 test("ai-code-review's review and debt workflows live in ai-verify", () => {
   expect(existsSync(join(root, "skills", "ai-code-review"))).toBe(false);

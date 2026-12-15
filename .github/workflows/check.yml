@@ -59,6 +59,18 @@ jobs:
       # (dist/ is gitignored).
       - name: Build the binary the contract runner executes
         run: bun run build
+      # The hook's budget, as a gate and not a printout, on CPU time because wall clock
+      # failed the suite whenever the machine was busy. The required job blocks on what
+      # this change controls: the chain in process (10 ms CPU p95) and the chain's own
+      # overhead over bare process start (12 ms CPU p95) on the staged npm binary. The
+      # total installed-path ceiling (35 ms, process start included) runs in its own
+      # non-required job below so runner startup variance never blocks PRs or releases.
+      - name: Speed gate — the chain's CPU budget
+        run: bun run bench
+      - name: Stage the binary the npm package ships
+        run: bun scripts/pack-binary.ts
+      - name: Speed gate — chain over bare start (12 ms CPU budget)
+        run: bun run bench --binary prebuilt/ai-eng-linux-x64 --overhead-only
       # After update installs init.templateDir, any later `git init` in this job
       # (including G20's re-run of bun test) inherits floor shims that look up
       # `ai-eng` on PATH. The binary lives at dist/ai-eng — put that directory on
@@ -142,6 +154,21 @@ jobs:
       # suite is not part of `bun test` for the same reason the gate above is not.
       - name: web-floor, measured on one sound page and one page per defect
         run: bun run web-floor:test
+
+  # The installed hook path's total CPU ceiling (35 ms p95, process start included), on
+  # its own non-required job so runner startup variance never blocks PRs or releases while
+  # still printing and asserting the full breakdown (D-020).
+  installed-speed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: npm install -g bun@1.4.4
+      - run: bun install --frozen-lockfile
+      - name: Stage the binary the npm package ships
+        run: bun scripts/pack-binary.ts
+      - name: Speed gate — installed hook path (35 ms CPU p95 ceiling)
+        run: bun run bench --binary prebuilt/ai-eng-linux-x64
 
   # The two gates that need an external account (SONAR_TOKEN, SNYK_TOKEN). A fork PR is
   # handed no secret, and a job-level `if` cannot read one, so the tokens are probed in

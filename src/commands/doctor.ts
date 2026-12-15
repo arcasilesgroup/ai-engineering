@@ -16,8 +16,8 @@ import {
   type DenyLedger,
   type ReceiptSummary,
 } from "../receipts.ts";
-import { EXIT_STATUS_DEFAULT, isOurs, parseLock } from "../install.ts";
-import { SURFACES, machineCarrier, repoCarrier, carrierDefinition, carrierFiles, carrierPath, hookLauncher, isOnPath, surfaceEnforcement, surfaceStanding, type Surface } from "../surfaces/adapters.ts";
+import { EXIT_STATUS_DEFAULT, PACKAGED_BINARY_CALL, isOurs, parseLock, portableHookText } from "../install.ts";
+import { SURFACES, machineCarrier, repoCarrier, carrierDefinition, carrierFiles, carrierPath, hookLauncher, isOnPath, packagedBinaryStamp, surfaceEnforcement, surfaceStanding, type Surface } from "../surfaces/adapters.ts";
 import { machineStateUnavailable, readMachineState } from "../surfaces/machine-state.ts";
 import { declaredStorageState, hasWebFloorConfig, refuseText, webFloorStanding } from "./init-shared.ts";
 import { FLOOR_HOOKS } from "../floor/hooks.ts";
@@ -578,9 +578,10 @@ function checkSurfaces(root: string | null, surfaces: string[], isVerbose: boole
         if (drift) status = "warn";
         parts.push(drift ? `machine carrier ~/${machine.path} is NOT the one this binary ships → ai-eng update` : `machine carrier ~/${machine.path} matches the binary`);
       } else {
-        // A Windows install calls the .cmd/.exe shim by name (adapters.ts hookLauncher).
+        // A Windows install calls the .cmd/.exe shim by name, and an npm install on POSIX
+        // calls the packaged binary by path (adapters.ts hookLauncher).
         const text = readFileSync(absolute, "utf8");
-        const ours = /ai-eng(?:\.cmd|\.exe)? chain /.test(text);
+        const ours = /ai-eng chain /.test(portableHookText(text));
         if (!ours) status = "warn";
         parts.push(ours ? `machine carrier ~/${machine.path} carries the ai-eng entries` : `machine carrier ~/${machine.path} has no ai-eng entries → ai-eng update`);
         // A Windows render names one shim. Swap npm for bun (or back) and that name is gone:
@@ -590,6 +591,28 @@ function checkSurfaces(root: string | null, surfaces: string[], isVerbose: boole
           if (isOnPath(launcher) || !isOnPath(current)) continue;
           status = status === "fail" ? "fail" : "warn";
           parts.push(`machine carrier ~/${machine.path} calls ${launcher}, which is not on PATH; this PATH runs ${current} → ai-eng update`);
+        }
+        // The packaged binary goes with its package: uninstalled, superseded by a newer
+        // install, or pinned to a different package copy, every hook line naming it drifts
+        // or errors while the file still looks like ours.
+        for (const binary of new Set([...text.matchAll(PACKAGED_BINARY_CALL)].map((match) => match[1]!))) {
+          if (!existsSync(binary)) {
+            status = status === "fail" ? "fail" : "warn";
+            parts.push(`machine carrier ~/${machine.path} calls ${binary}, which no longer exists → ai-eng update`);
+            continue;
+          }
+          const stamp = packagedBinaryStamp(binary);
+          if (stamp !== VERSION) {
+            status = status === "fail" ? "fail" : "warn";
+            parts.push(
+              `machine carrier ~/${machine.path} calls ${binary}, stamped ${stamp ?? "none"} instead of ${VERSION} → ai-eng update`,
+            );
+            continue;
+          }
+          if (current.startsWith("'") && current !== `'${binary}'`) {
+            status = status === "fail" ? "fail" : "warn";
+            parts.push(`machine carrier ~/${machine.path} calls ${binary}, not this install's ${current} → ai-eng update`);
+          }
         }
       }
     }

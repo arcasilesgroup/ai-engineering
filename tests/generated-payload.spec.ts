@@ -26,7 +26,7 @@ test("nothing generated is committed, and generated/ is ignored", () => {
   expect(git(["check-ignore", "generated/chain/ai-eng-chain.ts"]).trim()).toBe("generated/chain/ai-eng-chain.ts");
 });
 
-test("the bundle script prints nothing on success: as prepack, its stdout lands inside `npm pack --json`", () => {
+test("the bundle script prints nothing on success: it runs inside `npm pack`, whose stdout is JSON", () => {
   expect(execFileSync(process.execPath, ["scripts/chain-bundle.ts"], { cwd: root, encoding: "utf8" })).toBe("");
 });
 
