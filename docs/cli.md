@@ -94,10 +94,11 @@ refuses:
 
 1. a blocking requirement with no citing test;
 2. a test citing an unknown requirement id;
-3. a cited test that is skipped with `.skip`, `.todo`, `skipIf` or `todoIf`, or marked
-   `[unverified]` or `[not_applicable]` right after its requirement citations, without a recorded
-   reason (a `[unverified: reason]` or `[not_applicable: reason]` marker, `reason: …` in the title,
-   or a `reason:` comment on the test's line or the line above);
+3. a cited test that is skipped with `.skip`, `.todo`, `skipIf`, `todoIf`, `if`, `runIf` or
+   `onlyIf` on `test` or `it`, or inside an enclosing `describe` carrying one of those modifiers,
+   or marked `[unverified]` or `[not_applicable]` right after its requirement citations, without a
+   recorded reason (a `[unverified: reason]` or `[not_applicable: reason]` marker, `reason: …` in
+   the title, or a `reason:` comment on the test's line or the line above);
 4. a requirement citing a design section or decision that does not exist;
 5. with both `--task <id>` and `--base <ref>`, a changed file that belongs to no requirement of the open task;
 6. a public command, flag or schema in the code that `spec/contracts.json` does not declare;

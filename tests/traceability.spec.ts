@@ -391,6 +391,33 @@ describe("conformance.traceability: the seven refusals", () => {
     });
   });
 
+  test("[REQ-CONF-003] refusal 3: conditional test modifiers and skipped suites fail without a reason", () => {
+    const conditional = [
+      'test.if(false)("[REQ-FIX-001] if", () => {});',
+      'test.runIf(false)("[REQ-FIX-001] runIf", () => {});',
+      'test.onlyIf(false)("[REQ-FIX-001] onlyIf", () => {});',
+      "",
+    ].join("\n");
+    withFixture(seededFiles({ "tests/fixture.spec.ts": conditional }), (root) => {
+      const { status, report } = runGate(root);
+      expect(status).toBe(1);
+      expect(findingsOf(report, "unrecorded-skip")).toHaveLength(3);
+      expect(report.untested).toEqual(["REQ-FIX-001"]);
+    });
+    const suite = [
+      'describe.skipIf(true)("skipped suite", () => {',
+      '  test("[REQ-FIX-001] guarded", () => {});',
+      "});",
+      "",
+    ].join("\n");
+    withFixture(seededFiles({ "tests/fixture.spec.ts": suite }), (root) => {
+      const { status, report } = runGate(root);
+      expect(status).toBe(1);
+      expect(findingsOf(report, "unrecorded-skip")).toHaveLength(1);
+      expect(report.untested).toEqual(["REQ-FIX-001"]);
+    });
+  });
+
   test("[REQ-CONF-003] refusal 3: marker-like prose in a title does not change a test's state", () => {
     const tests = 'test("[REQ-FIX-001] prose mentions [skipped] and [unverified] and [not_applicable]", () => {});\n';
     withFixture(seededFiles({ "tests/fixture.spec.ts": tests }), (root) => {
@@ -839,11 +866,37 @@ describe("the test-title scanner", () => {
     expect(found.every((test) => test.state === "active")).toBe(true);
   });
 
-  test("[REQ-CONF-003] onlyIf condition arguments are skipped so its title is scanned as active", () => {
-    const found = states('test.onlyIf(true)("[REQ-ONE-001] onlyIf", () => {});\n');
-    expect(found).toHaveLength(1);
-    expect(found[0]?.state).toBe("active");
-    expect(found[0]?.citations).toEqual(["REQ-ONE-001"]);
+  test("[REQ-CONF-003] conditional test modifiers mark cited tests skipped and keep their citations", () => {
+    const found = states(
+      [
+        'test.onlyIf(true)("[REQ-ONE-001] onlyIf", () => {});',
+        'test.if(false)("[REQ-TWO-002] if", () => {});',
+        'test.runIf(false)("[REQ-THREE-003] runIf", () => {});',
+        "",
+      ].join("\n"),
+    );
+    expect(found).toHaveLength(3);
+    expect(found.every((test) => test.state === "skipped")).toBe(true);
+    expect(found.map((test) => test.citations)).toEqual([["REQ-ONE-001"], ["REQ-TWO-002"], ["REQ-THREE-003"]]);
+  });
+
+  test("[REQ-CONF-003] a cited test inside describe.skipIf or describe.skip is skipped, including nested suites", () => {
+    const source = [
+      'describe.skipIf(true)("skipped suite", () => {',
+      '  test("inner", () => {});',
+      '  describe.skip("nested", () => {',
+      '    it("[REQ-TWO-002] deeply skipped", () => {});',
+      "  });",
+      "});",
+      'describe("plain suite", () => {',
+      '  test("[REQ-THREE-003] active", () => {});',
+      "});",
+      "",
+    ].join("\n");
+    const found = states(source);
+    expect(found).toHaveLength(3);
+    expect(found.map((test) => test.state)).toEqual(["skipped", "skipped", "active"]);
+    expect(found[2]?.citations).toEqual(["REQ-THREE-003"]);
   });
 
   test("[REQ-CONF-003] skip, todo, skipIf and todoIf are skipped states, not active", () => {

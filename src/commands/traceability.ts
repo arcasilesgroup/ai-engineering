@@ -6,8 +6,9 @@
 // with their offsets preserved, then looks for real `test(...)` / `it(...)` calls in the
 // remaining code. A title that looks like a test inside another string, comment or regex
 // therefore never counts, and every call form Bun accepts (`only`, `failing`,
-// `concurrent`, `each`, `skip`, `todo`, `skipIf`, `todoIf`, `if`) is recognised by its
-// modifiers rather than by one fragile expression.
+// `concurrent`, `each`, `skip`, `todo`, `skipIf`, `todoIf`, `if`, `runIf`, `onlyIf`) is
+// recognised by its modifiers rather than by one fragile expression, with enclosing skip
+// modifiers on `describe` carrying into the tests inside.
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -266,7 +267,8 @@ function blankLiterals(source: string): { code: string; strings: Map<number, Str
 }
 
 const TEST_IDENTIFIER = /(?<![A-Za-z0-9_$.])(?:test|it)\b/g;
-const MODIFIERS_WITH_ARGS = new Set(["each", "skipIf", "todoIf", "onlyIf", "if"]);
+const DESCRIBE_IDENTIFIER = /(?<![A-Za-z0-9_$.])describe\b/g;
+const MODIFIERS_WITH_ARGS = new Set(["each", "skipIf", "todoIf", "onlyIf", "if", "runIf"]);
 const KNOWN_MODIFIERS = new Set([
   "only",
   "failing",
@@ -277,10 +279,11 @@ const KNOWN_MODIFIERS = new Set([
   "skipIf",
   "todoIf",
   "if",
+  "runIf",
   "each",
   "onlyIf",
 ]);
-const SKIP_MODIFIERS = new Set(["skip", "todo", "skipIf", "todoIf"]);
+const SKIP_MODIFIERS = new Set(["skip", "todo", "skipIf", "todoIf", "if", "runIf", "onlyIf"]);
 const STATE_MARKER = /^(?:\s*\[REQ-[A-Z]+-\d{3}\])*\s*\[(unverified|not_applicable)(?:\s*:\s*([^\]]*))?\]/i;
 const TITLE_REASON = /\breason:\s*(\S[^\n]*)/i;
 
@@ -295,6 +298,50 @@ function skipBalanced(code: string, open: number): number {
     }
   }
   return code.length;
+}
+
+function readModifiers(code: string, from: number): { readonly modifiers: readonly string[]; readonly cursor: number; readonly isCall: boolean } {
+  let cursor = from;
+  const modifiers: string[] = [];
+  for (;;) {
+    while (cursor < code.length && /\s/.test(code[cursor] ?? "")) cursor += 1;
+    if (code[cursor] !== ".") return { modifiers, cursor, isCall: true };
+    const nameMatch = /^\.([A-Za-z_$][A-Za-z0-9_$]*)/.exec(code.slice(cursor));
+    if (nameMatch === null) return { modifiers, cursor, isCall: false };
+    const modifier = nameMatch[1] ?? "";
+    if (!KNOWN_MODIFIERS.has(modifier)) return { modifiers, cursor, isCall: false };
+    modifiers.push(modifier);
+    cursor += nameMatch[0].length;
+    while (cursor < code.length && /\s/.test(code[cursor] ?? "")) cursor += 1;
+    if (MODIFIERS_WITH_ARGS.has(modifier) && code[cursor] === "(") {
+      cursor = skipBalanced(code, cursor);
+    }
+  }
+}
+
+type DescribeRange = {
+  readonly open: number;
+  readonly close: number;
+  readonly isSkipped: boolean;
+};
+
+function describeRanges(code: string): readonly DescribeRange[] {
+  const ranges: DescribeRange[] = [];
+  for (const match of code.matchAll(DESCRIBE_IDENTIFIER)) {
+    const start = match.index;
+    if (start === undefined) continue;
+    const parsed = readModifiers(code, start + match[0].length);
+    if (!parsed.isCall) continue;
+    let cursor = parsed.cursor;
+    while (cursor < code.length && /\s/.test(code[cursor] ?? "")) cursor += 1;
+    if (code[cursor] !== "(") continue;
+    ranges.push({
+      open: cursor,
+      close: skipBalanced(code, cursor),
+      isSkipped: parsed.modifiers.some((modifier) => SKIP_MODIFIERS.has(modifier)),
+    });
+  }
+  return ranges;
 }
 
 /** A reason recorded inside the title (`[not_applicable: …]` or `reason: …`) or in a
@@ -323,34 +370,14 @@ function recordedReason(title: string, markerReason: string | undefined, sourceL
 export function scanTestSource(file: string, source: string): TestCitation[] {
   const { code, strings } = blankLiterals(source);
   const lines = source.split("\n");
+  const describes = describeRanges(code);
   const found: TestCitation[] = [];
   for (const match of code.matchAll(TEST_IDENTIFIER)) {
     const start = match.index;
     if (start === undefined) continue;
-    let cursor = start + match[0].length;
-    const modifiers: string[] = [];
-    let isTestCall = true;
-    for (;;) {
-      while (cursor < code.length && /\s/.test(code[cursor] ?? "")) cursor += 1;
-      if (code[cursor] !== ".") break;
-      const nameMatch = /^\.([A-Za-z_$][A-Za-z0-9_$]*)/.exec(code.slice(cursor));
-      if (nameMatch === null) {
-        isTestCall = false;
-        break;
-      }
-      const modifier = nameMatch[1] ?? "";
-      if (!KNOWN_MODIFIERS.has(modifier)) {
-        isTestCall = false;
-        break;
-      }
-      modifiers.push(modifier);
-      cursor += nameMatch[0].length;
-      while (cursor < code.length && /\s/.test(code[cursor] ?? "")) cursor += 1;
-      if (MODIFIERS_WITH_ARGS.has(modifier) && code[cursor] === "(") {
-        cursor = skipBalanced(code, cursor);
-      }
-    }
-    if (!isTestCall) continue;
+    const parsed = readModifiers(code, start + match[0].length);
+    if (!parsed.isCall) continue;
+    let cursor = parsed.cursor;
     while (cursor < code.length && /\s/.test(code[cursor] ?? "")) cursor += 1;
     if (code[cursor] !== "(") continue;
     cursor += 1;
@@ -362,8 +389,10 @@ export function scanTestSource(file: string, source: string): TestCitation[] {
     const citations = [...title.matchAll(CITATION_PATTERN)].map((citation) => citation[1] ?? "").filter((id) => id !== "");
     const marker = STATE_MARKER.exec(title);
     const declared = marker?.[1]?.toLowerCase() as TestState | undefined;
-    const isSkipped = modifiers.some((modifier) => SKIP_MODIFIERS.has(modifier));
-    const state: TestState = declared ?? (isSkipped ? "skipped" : "active");
+    const isSkipped =
+      parsed.modifiers.some((modifier) => SKIP_MODIFIERS.has(modifier)) ||
+      describes.some((range) => range.isSkipped && start > range.open && start < range.close);
+    const state: TestState = isSkipped ? "skipped" : (declared ?? "active");
     const reason = state === "active" ? null : recordedReason(title, marker?.[2], lines, line);
     found.push({ file, line, title, citations, state, reason });
   }
