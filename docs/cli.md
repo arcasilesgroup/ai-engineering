@@ -146,8 +146,8 @@ The fact list and the marker each one is read from:
 | `iac.kubernetes` | a YAML file whose top-level keys carry both `apiVersion` and `kind` |
 | `iac.dockerfile` | a `Dockerfile*` |
 | `cloud.azure` | a `Microsoft.*` resource type, an `azurerm_*`/`azapi_*` Terraform resource or provider, `bicepconfig.json`, `staticwebapp.config.json` |
-| `cloud.aws` | an `AWS::*` resource type, an `aws_*` Terraform resource or provider, `samconfig.toml`, `cdk.json` |
-| `cloud.gcp` | a `google_*` Terraform resource or provider, `app.yaml`, a Functions Framework dependency |
+| `cloud.aws` | an `AWS::*` resource type, an `aws_*` Terraform resource, data source or provider, `samconfig.toml`, `cdk.json` |
+| `cloud.gcp` | a `google_*` Terraform resource, data source or provider, `app.yaml`, a Functions Framework dependency |
 | `cloud.target.azure-functions` | `host.json` plus function code (`function.json`, `[FunctionName]`, `app.http(`, a Python trigger) |
 | `cloud.target.logic-apps` | a `workflow.json` |
 | `cloud.target.container-apps` | a `Microsoft.App/*` or `azurerm_container_app` resource and a `Dockerfile` |
