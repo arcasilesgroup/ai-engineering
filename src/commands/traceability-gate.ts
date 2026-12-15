@@ -548,7 +548,7 @@ function sourceFiles(directory: string, extensions: readonly string[]): string[]
       if (entry.isDirectory()) return sourceFiles(path, extensions);
       return entry.isFile() && extensions.some((extension) => entry.name.endsWith(extension)) ? [path] : [];
     })
-    .sort();
+    .sort((left, right) => left.localeCompare(right));
 }
 
 /** The public surface the code exposes: verbs and flags declared by the command tree,
@@ -607,7 +607,7 @@ function canonicalValue(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonicalValue).join(",")}]`;
   if (isRecord(value)) {
     return `{${Object.keys(value)
-      .sort()
+      .sort((left, right) => left.localeCompare(right))
       .map((key) => `${JSON.stringify(key)}:${canonicalValue(value[key])}`)
       .join(",")}}`;
   }

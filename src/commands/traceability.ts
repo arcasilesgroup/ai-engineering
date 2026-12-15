@@ -168,7 +168,7 @@ function specFiles(directory: string): string[] {
       if (entry.isDirectory()) return specFiles(path);
       return entry.isFile() && entry.name.endsWith(".spec.ts") ? [path] : [];
     })
-    .sort();
+    .sort((left, right) => left.localeCompare(right));
 }
 
 type StringLiteral = { readonly value: string };
