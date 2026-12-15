@@ -29,6 +29,8 @@ const TREE_DESCRIPTIONS: Record<string, string> = {
   "src/commands/config.ts": "`ai-eng config`: add or remove surfaces, or switch the CI provider",
   "src/commands/check.ts": "`ai-eng check run`: run conformance.traceability, write its conformance.json artefact and return a gate exit code",
   "src/commands/check-result.ts": "The check-result record of platform-contracts v1, field for field, and the tool stamp every check writes",
+  "src/commands/detect-facts.ts": "The fact reader behind `ai-eng detect`: a bounded, link-refusing walk and the marker tables of design 8.3",
+  "src/commands/detect.ts": "`ai-eng detect`: the project profile, one fact per line with the file that proves it, or one JSON document",
   "src/commands/contract.ts": "`ai-eng contract suggest`: AGENTS.md lines argued by refusals that repeat across sessions, printed and never written",
   "src/commands/traceability.ts": "The requirement record, the test-title scanner and which blocking requirements have an active citing test",
   "src/commands/traceability-gate.ts": "The seven refusals of conformance.traceability, the design-lock hash check and the conformance report it builds",

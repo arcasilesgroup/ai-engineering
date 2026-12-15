@@ -135,6 +135,13 @@ export const MACHINE_VERBS: readonly VerbEntry[] = [
     ],
     note: "conformance.traceability reads spec/requirements.json, spec/tasks/, the test titles that cite a requirement id, spec/design.lock against the design document, spec/contracts.json against the code, and with --base the diff. It refuses a blocking requirement with no test, a test citing an unknown id, a citation skipped by .skip/.todo/skipIf/todoIf/if/runIf/onlyIf on test or it or an enclosing describe or marked unverified/not_applicable with no recorded reason, a requirement citing a missing design section or decision, a changed file the open task does not cover, an undeclared public command, flag or schema, an unallowed new core module or dependency, and a missing or mismatched design lock. Exit 1 means a refusal; exit 2 means the command or the record file is wrong.",
   },
+  {
+    verb: "detect",
+    description: "the project's facts, each with the file that proves it",
+    usage: "ai-eng detect [--json]",
+    flags: [{ flag: "--json", helps: "print one JSON document on stdout: the project's facts, schema urn:ai-eng:detect:1" }],
+    note: "Reads the tree at the repository root and prints only the facts a file proves: no configuration is needed, no project code runs and no network path is resolved. A fact with no file behind it is not printed. `.ai-engineering/config.toml` is read only for the two declarations design 8.3 puts there: `customer = \"<id>\"` and `[facts] \"project.has-bff\" = true`.",
+  },
 ];
 
 /** Every verb, in help order: the menu, the help and the refusal all read this list. */

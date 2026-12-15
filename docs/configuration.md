@@ -10,6 +10,7 @@ default. You edit it by hand; the chain reads it and never writes it.
 | `[guards]` | the loop thresholds, the command-scope policy and your own injection rules |
 | `[gc]` | what `ai-eng doctor --gc` keeps, and how long receipts live |
 | `[git]`, `[work]`, `[notices]` | commented out: worktree folder, lane limits, update notice |
+| `customer`, `[facts]` | what the tree cannot prove, read by [`ai-eng detect`](cli.md#ai-eng-detect---json): `customer = "<id>"` and `"project.has-bff" = true` |
 
 The **command-scope policy** is four octal digits: system, external, network and workspace.
 Each digit adds read (4), write (2) and execute (1). The default, `4667`, allows system
