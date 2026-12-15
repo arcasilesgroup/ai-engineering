@@ -3,6 +3,7 @@
 // valid and invalid subjects, and the `Assisted-by: <harness>/<model>` trailer.
 
 import { afterEach, describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,6 +21,16 @@ function messageFile(content: string): string {
   const path = join(root, "COMMIT_EDITMSG");
   writeFileSync(path, content);
   return path;
+}
+
+function repoWithCommentConfig(key: string, value: string): string {
+  const root = mkdtempSync(join(tmpdir(), "ai-eng-commit-msg-repo-"));
+  scratchRoots.push(root);
+  const init = spawnSync("git", ["init", "-q"], { cwd: root, encoding: "utf8" });
+  if (init.status !== 0) throw new Error(`git init failed: ${init.stderr}`);
+  const config = spawnSync("git", ["config", key, value], { cwd: root, encoding: "utf8" });
+  if (config.status !== 0) throw new Error(`git config failed: ${config.stderr}`);
+  return root;
 }
 
 const VALID_SUBJECTS = [
@@ -230,6 +241,54 @@ describe("commit-msg fixture matrix — the Assisted-by trailer", () => {
 
     expect(result.ok).toBe(false);
     expect(result.lines[0]).toBe('the message has a malformed Assisted-by trailer: "Assisted-by:no-slash"');
+  });
+
+  test("a malformed trailer above git's scissors and verbose diff region is still refused", () => {
+    const before =
+      "feat(floor): keep provenance honest\n\n"
+      + "Assisted-by: claude-code\n\n"
+      + "# Please enter the commit message for your changes.\n"
+      + "# ------------------------ >8 ------------------------\n"
+      + "# Do not modify or remove the line above.\n"
+      + "# Everything below it will be ignored.\n"
+      + "diff --git a/one.txt b/one.txt\n"
+      + "index 1234567..89abcde 100644\n"
+      + "--- a/one.txt\n"
+      + "+++ b/one.txt\n"
+      + "@@ -0,0 +1 @@\n"
+      + "+one\n";
+    const path = messageFile(before);
+
+    const result = commitMsg(path, "abc12345");
+
+    expect(result.ok).toBe(false);
+    expect(result.lines[0]).toBe('the message has a malformed Assisted-by trailer: "Assisted-by: claude-code"');
+  });
+
+  test("a malformed trailer above comment lines under a configured comment char is still refused", () => {
+    const repo = repoWithCommentConfig("core.commentChar", ";");
+    const before =
+      "feat(floor): keep provenance honest\n\n"
+      + "Assisted-by: claude-code\n\n"
+      + "; Please enter the commit message for your changes.\n"
+      + "; Lines starting with ';' will be ignored.\n";
+    const path = messageFile(before);
+
+    const result = commitMsg(path, "abc12345", [], repo);
+
+    expect(result.ok).toBe(false);
+    expect(result.lines[0]).toBe('the message has a malformed Assisted-by trailer: "Assisted-by: claude-code"');
+  });
+
+  test("a valid trailer beside comment lines under a configured comment string passes", () => {
+    const repo = repoWithCommentConfig("core.commentString", "//");
+    const before =
+      "feat(floor): record who assisted\n\n"
+      + "Assisted-by: claude-code/claude-opus-5-5\n\n"
+      + "// Please enter the commit message for your changes.\n";
+    const path = messageFile(before);
+
+    expect(commitMsg(path, "abc12345", [], repo)).toEqual({ ok: true, lines: [] });
   });
 
   const MALFORMED = [

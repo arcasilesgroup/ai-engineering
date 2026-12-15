@@ -101,7 +101,7 @@ export async function floor(hook: string, msgFile?: string): Promise<number> {
         ? createHash("sha256").update(`${new Date().toISOString()}:floor`).digest("hex").slice(0, 8)
         : receiptId(receipt);
     };
-    const result = commitMsg(msgFile, mintReceiptId, overrides);
+    const result = commitMsg(msgFile, mintReceiptId, overrides, root);
     writeHookOutput(result);
     return result.ok ? 0 : 1;
   }
