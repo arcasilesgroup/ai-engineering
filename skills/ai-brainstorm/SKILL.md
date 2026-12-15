@@ -6,7 +6,7 @@ description: >-
   feature/component/behavior. Do not use as a preflight for Direct/light work with a clear outcome.
   An aligned build goes to
   /ai-orchestrator; external evidence goes to /ai-research.
-license: MIT
+license: Apache-2.0
 ---
 
 # ai-brainstorm — interrogate until shared understanding, then design

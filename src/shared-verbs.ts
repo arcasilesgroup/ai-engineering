@@ -125,15 +125,15 @@ export const MACHINE_VERBS: readonly VerbEntry[] = [
   },
   {
     verb: "check",
-    description: "run conformance.traceability and name each refusal",
+    description: "run a registered check: conformance.traceability or skills.lint",
     usage: "ai-eng check run [--json] [--task <id>] [--base <ref>] [--out <path>] <check-id>",
     flags: [
-      { flag: "--json", helps: "print the conformance report (counts, refusals and record) as JSON" },
+      { flag: "--json", helps: "print the check's report as JSON: the conformance report or the skills.lint report" },
       { flag: "--task", helps: "the open task: its requirements must have tests, and changed files must belong to it" },
       { flag: "--base", helps: "the git ref the change is measured against: uncovers changed files and new growth" },
       { flag: "--out", helps: "where conformance.json is written (default .ai-engineering/cache/conformance.json)" },
     ],
-    note: "conformance.traceability reads spec/requirements.json, spec/tasks/, the test titles that cite a requirement id, spec/design.lock against the design document, spec/contracts.json against the code, and with --base the diff. It refuses a blocking requirement with no test, a test citing an unknown id, a citation skipped by .skip/.todo/skipIf/todoIf/if/runIf/onlyIf on test or it or an enclosing describe or marked unverified/not_applicable with no recorded reason, a requirement citing a missing design section or decision, a changed file the open task does not cover, an undeclared public command, flag or schema, an unallowed new core module or dependency, and a missing or mismatched design lock. Exit 1 means a refusal; exit 2 means the command or the record file is wrong.",
+    note: "conformance.traceability reads spec/requirements.json, spec/tasks/, the test titles that cite a requirement id, spec/design.lock against the design document, spec/contracts.json against the code, and with --base the diff. It refuses a blocking requirement with no test, a test citing an unknown id, a citation skipped by .skip/.todo/skipIf/todoIf/if/runIf/onlyIf on test or it or an enclosing describe or marked unverified/not_applicable with no recorded reason, a requirement citing a missing design section or decision, a changed file the open task does not cover, an undeclared public command, flag or schema, an unallowed new core module or dependency, and a missing or mismatched design lock. skills.lint reads every skills/*/SKILL.md and exits 1 on a bad frontmatter, a malformed or over-long name, an empty or over-long description, a missing SKILL.md, a body over the token budget, or a licence header that disagrees with the repository's. Exit 0 means the check passed; exit 2 means the command or the record file is wrong.",
   },
   {
     verb: "detect",

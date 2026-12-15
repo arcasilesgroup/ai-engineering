@@ -17,7 +17,7 @@ src/                             The governor: the CLI, the chain of guards, the
   cli.ts                         Raw argv and the prompts for what is missing; every human verb gets a line in --help
   commands/                      One module per CLI verb
     check-result.ts              The check-result record of platform-contracts v1, field for field, and the tool stamp every check writes
-    check.ts                     `ai-eng check run`: run conformance.traceability, write its conformance.json artefact and return a gate exit code
+    check.ts                     `ai-eng check run`: the check catalogue, conformance.traceability with its conformance.json artefact, skills.lint, and an exit code a gate can read
     config-ci.ts                 The CI half of `ai-eng config`: the [ci].provider rewrite and the gate file swapped with it
     config.ts                    `ai-eng config`: add or remove surfaces, or switch the CI provider
     contract.ts                  `ai-eng contract suggest`: AGENTS.md lines argued by refusals that repeat across sessions, printed and never written
@@ -26,6 +26,7 @@ src/                             The governor: the CLI, the chain of guards, the
     doctor.ts                    `ai-eng doctor`: the check registry, a real adversarial payload and measured latency
     init-shared.ts               The install entries for one surface set, shared by init and update so the two never disagree
     init.ts                      `ai-eng init`: install the governor in this repository, asking about the machine side first
+    skills-lint.ts               `skills.lint`: SKILL.md frontmatter, name and description limits, body token budget and licence-header sweep
     traceability-gate.ts         The seven refusals of conformance.traceability, the design-lock hash check and the conformance report it builds
     traceability.ts              The requirement record, the test-title scanner and which blocking requirements have an active citing test
     uninstall.ts                 `ai-eng uninstall`: two scopes, sweeping every file the lock declares ai-eng's

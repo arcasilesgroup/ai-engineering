@@ -26,6 +26,7 @@ ai-eng git pre-commit                       # the pre-commit, commit-msg and pre
 ai-eng wrap test --base64 <encoded command> # run tests, print only the failures
 ai-eng worktree new <branch>                # start a lane checkout (also: list, merge, rm, request-changes)
 ai-eng check run conformance.traceability   # refuse the seven traceability failures and check the design lock
+ai-eng check run skills.lint                # check SKILL.md headers, name, description and body budget
 ai-eng detect --json                        # the project's facts, each with the file that proves it
 ```
 
@@ -210,3 +211,26 @@ credential never reaches the output. A linked worktree keeps its `.git/config` o
 tree, so no `forge.*` fact is printed there. Folders that hold copies of other trees
 (`node_modules`, `vendor`, `dist`, `build`, `.git`, …) and this tool's own `.ai-engineering`
 state are not walked; `config.toml` is read directly by path for its two declarations.
+
+## `ai-eng check run skills.lint`
+
+`ai-eng check run skills.lint` validates every `skills/<name>/SKILL.md` against design 24.1
+S6. It exits 1 when any of these fails, and 0 when every skill passes:
+
+1. the directory has no `SKILL.md`;
+2. the frontmatter block is missing or cannot be parsed;
+3. `name` is missing, longer than 64 characters, or uses anything but lowercase letters,
+   digits and hyphens, or does not match its directory;
+4. `description` is missing, empty, or longer than 1,024 characters;
+5. `license` is missing or does not equal the repository's `license` declared in
+   `package.json`;
+6. the body after the frontmatter is over the 10,000-token budget (bytes ÷ 4, the same
+   estimate `bun run tokens` uses).
+
+When `package.json` declares no readable `license`, the check assumes none and fails with a
+`repository-license-missing` finding on `package.json` instead of judging skills against a
+licence the repository never declared.
+
+`--json` prints one document with `check`, `skill_count`, `passing_count`, `findings` (each
+with `rule`, `severity`, `message`, `file`) and `outcome`. The human run prints one summary
+line and one line per finding.

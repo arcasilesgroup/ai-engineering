@@ -5,7 +5,7 @@ description: >-
   findings. Trigger: milestone security audits, "security review", "find security bugs", or
   "pen-test". Reports real impact, not theory. Not for one change's security review (the
   security-audit lane of /ai-verify), runtime diagnosis (/ai-debug) or diff correctness (/ai-verify).
-license: MIT
+license: Apache-2.0
 ---
 
 # ai-security — six-phase security audit with adversarial validation

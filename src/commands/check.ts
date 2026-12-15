@@ -1,16 +1,18 @@
-// `ai-eng check run`: the conformance checks. `conformance.traceability` is the one
-// this milestone wires: it refuses the seven things of design 26.3 and verifies the
-// design's SHA-256 against spec/design.lock. Every run writes its `conformance.json`
-// artefact (default `.ai-engineering/cache/conformance.json`, or `--out <path>`).
+// `ai-eng check run`: the registered checks. `conformance.traceability` refuses the seven
+// things of design 26.3 and verifies the design's SHA-256 against spec/design.lock; every
+// run writes its `conformance.json` artefact (default `.ai-engineering/cache/conformance.json`,
+// or `--out <path>`). `skills.lint` checks the shipped SKILL.md headers and budgets.
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { repoRoot } from "../env.ts";
 import { verbUsage } from "../shared-verbs.ts";
+import { skillsLint, type SkillsLintReport } from "./skills-lint.ts";
 import { loadRequirements } from "./traceability.ts";
 import { runTraceabilityGate, type ConformanceReport, type GateOptions } from "./traceability-gate.ts";
 
 const TRACEABILITY = "conformance.traceability";
+const SKILLS_LINT = "skills.lint";
 const DEFAULT_ARTIFACT = join(".ai-engineering", "cache", "conformance.json");
 
 export type CheckOptions = {
@@ -40,7 +42,7 @@ function writeArtifact(root: string, path: string, report: ConformanceReport): s
   }
 }
 
-function writeReport(report: ConformanceReport, json: boolean): void {
+function writeTraceabilityReport(report: ConformanceReport, json: boolean): void {
   if (json) {
     process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
     return;
@@ -55,23 +57,18 @@ function writeReport(report: ConformanceReport, json: boolean): void {
   }
 }
 
-/** Exit 1 when the gate refuses, 2 when the command or the record file is wrong. */
-export function checkMain(args: readonly string[], options: CheckOptions): number {
-  if (args[0] !== "run" || args.length !== 2) {
-    process.stderr.write(`${verbUsage("check")}\n`);
-    return 2;
+function writeSkillsReport(report: SkillsLintReport, json: boolean): void {
+  if (json) {
+    process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+    return;
   }
-  const checkId = args[1] ?? "";
-  if (checkId !== TRACEABILITY) {
-    process.stderr.write(`unknown check: ${checkId}\n`);
-    process.stderr.write(`${verbUsage("check")}\n`);
-    return 2;
+  process.stdout.write(`${report.skill_count} skills, ${report.passing_count} passing, ${report.findings.length} findings\n`);
+  for (const finding of report.findings) {
+    process.stdout.write(`${finding.file}: ${finding.rule}: ${finding.message}\n`);
   }
-  const root = repoRoot();
-  if (root === null) {
-    process.stderr.write("ai-eng check: not in a repository\n");
-    return 2;
-  }
+}
+
+function runTraceability(root: string, options: CheckOptions): number {
   const loaded = loadRequirements(root);
   if (loaded.issues.length > 0) {
     for (const issue of loaded.issues) process.stderr.write(`${issue}\n`);
@@ -89,6 +86,41 @@ export function checkMain(args: readonly string[], options: CheckOptions): numbe
     process.stderr.write(`${writeError}\n`);
     return 2;
   }
-  writeReport(report, options.json);
+  writeTraceabilityReport(report, options.json);
   return report.outcome === "pass" ? 0 : 1;
+}
+
+function runSkillsLint(root: string, options: CheckOptions): number {
+  const report = skillsLint(root);
+  writeSkillsReport(report, options.json);
+  return report.outcome === "pass" ? 0 : 1;
+}
+
+type CheckRunner = (root: string, options: CheckOptions) => number;
+
+/** Every check `ai-eng check run` knows, in help order, with the runner its id dispatches to. */
+export const CHECK_CATALOGUE: readonly { readonly id: string; readonly run: CheckRunner }[] = [
+  { id: TRACEABILITY, run: runTraceability },
+  { id: SKILLS_LINT, run: runSkillsLint },
+];
+
+/** Exit 1 when a check refuses, 2 when the command or the record file is wrong. */
+export function checkMain(args: readonly string[], options: CheckOptions): number {
+  if (args[0] !== "run" || args.length !== 2) {
+    process.stderr.write(`${verbUsage("check")}\n`);
+    return 2;
+  }
+  const checkId = args[1] ?? "";
+  const entry = CHECK_CATALOGUE.find((candidate) => candidate.id === checkId);
+  if (entry === undefined) {
+    process.stderr.write(`unknown check: ${checkId}\n`);
+    process.stderr.write(`${verbUsage("check")}\n`);
+    return 2;
+  }
+  const root = repoRoot();
+  if (root === null) {
+    process.stderr.write("ai-eng check: not in a repository\n");
+    return 2;
+  }
+  return entry.run(root, options);
 }
