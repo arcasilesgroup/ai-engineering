@@ -385,7 +385,7 @@ describe("doctor · the canon and the lock", () => {
     expect(row(await doctor(), "canon")).toContain("✓");
   });
 
-  test("an intact canon is ok; an edited skill drifts; a skill of your own is named but not held against it; an extra in a shipped folder is stale", async () => {
+  test("an intact canon is ok; a skill of your own is named but not held against it", async () => {
     const { home } = healthy();
     let run = await doctor();
     expect(row(run, "canon")).toContain("✓");
@@ -397,9 +397,14 @@ describe("doctor · the canon and the lock", () => {
     expect(row(run, "canon")).toContain("✓");
     expect(detail(run, "canon")).toContain("1 not ours (left alone)");
     expect(detail(run, "canon")).toContain("0 drift");
+  });
 
+  test("an edited skill drifts, and an extra in a shipped folder is stale", async () => {
+    const { home } = healthy();
+    mkdirSync(join(home, "skills", "my-own-skill"), { recursive: true });
+    writeFileSync(join(home, "skills", "my-own-skill", "SKILL.md"), "# somebody else's\n");
     writeFileSync(join(home, "skills", "ai-debug", "SKILL.md"), "# edited by hand\n");
-    run = await doctor();
+    let run = await doctor();
     expect(row(run, "canon")).toContain("▲");
     expect(detail(run, "canon")).toContain("1 drift");
 
