@@ -31,7 +31,7 @@ export const CPU_BUDGET_MS = 10;
 /** What the chain adds over a bare process start (`chain PreToolUse` minus `--version`):
  *  the part this change controls on the compiled binary. */
 export const CHAIN_OVER_BARE_BUDGET_MS = 12;
-/** The amended installed-hook ceiling (V0-05, D-020): `ai-eng chain PreToolUse` from the
+/** The amended installed-hook ceiling (V0-05, D-021): `ai-eng chain PreToolUse` from the
  *  installed package, process start included (measured 26.8–31.1 ms CPU p95, with bare
  *  process start alone at 12.6 ms median / 15.9 ms p95). */
 export const INSTALLED_CPU_BUDGET_MS = 35;
