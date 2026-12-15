@@ -28,9 +28,12 @@ const VALID_SKILL = [
   "",
 ].join("\n");
 
-function checkout(files: Record<string, string>): string {
+const APACHE_MANIFEST = JSON.stringify({ name: "fixture", license: "Apache-2.0" });
+
+function checkout(files: Record<string, string>, manifest: string | null = APACHE_MANIFEST): string {
   const root = mkdtempSync(join(tmpdir(), "ai-eng-skills-lint-"));
   writeFileSync(join(root, ".git"), "");
+  if (manifest !== null) writeFileSync(join(root, "package.json"), manifest);
   for (const [path, content] of Object.entries(files)) {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     writeFileSync(join(root, path), content);
@@ -72,8 +75,11 @@ function eng(cwd: string, args: string[]): { status: number | null; stdout: stri
   return { status: run.status, stdout: run.stdout ?? "", stderr: run.stderr ?? "" };
 }
 
-function fixtureReport(files: Record<string, string>): SkillsLintReport {
-  const root = checkout(files);
+function fixtureReport(
+  files: Record<string, string>,
+  manifest: string | null = APACHE_MANIFEST,
+): SkillsLintReport {
+  const root = checkout(files, manifest);
   try {
     const run = inProcess(root, ["run", "skills.lint"], true);
     expect(run.stderr).toBe("");
@@ -262,17 +268,37 @@ describe("skills.lint failure modes", () => {
     expect(rulesOf(report)).toEqual(["license-missing"]);
   });
 
-  test("the expected licence is read from package.json", () => {
-    const root = checkout({
-      "package.json": JSON.stringify({ name: "fixture", license: "MIT" }),
-      "skills/good-skill/SKILL.md": VALID_SKILL.replace("license: Apache-2.0", "license: MIT"),
-    });
+  test("an MIT repository with MIT skills passes", () => {
+    const root = checkout(
+      { "skills/good-skill/SKILL.md": VALID_SKILL.replace("license: Apache-2.0", "license: MIT") },
+      JSON.stringify({ name: "fixture", license: "MIT" }),
+    );
     try {
       expect(repositoryLicense(root)).toBe("MIT");
       expect(skillsLint(root).outcome).toBe("pass");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  test("a repository that declares no licence fails clearly instead of assuming one", () => {
+    const undeclared = fixtureReport(
+      { "skills/good-skill/SKILL.md": VALID_SKILL },
+      JSON.stringify({ name: "fixture" }),
+    );
+    expect(undeclared.outcome).toBe("fail");
+    expect(undeclared.findings).toEqual([
+      {
+        rule: "repository-license-missing",
+        severity: "error",
+        message: "package.json declares no license; skills cannot be checked against the repository's",
+        file: "package.json",
+      },
+    ]);
+
+    const withoutManifest = fixtureReport({ "skills/good-skill/SKILL.md": VALID_SKILL }, null);
+    expect(withoutManifest.outcome).toBe("fail");
+    expect(rulesOf(withoutManifest)).toEqual(["repository-license-missing"]);
   });
 
   test("a body over the token budget fails, and one at the budget passes", () => {

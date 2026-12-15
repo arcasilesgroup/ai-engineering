@@ -12,8 +12,6 @@ export const MAX_SKILL_DESCRIPTION_LENGTH = 1024;
 export const SKILL_BODY_TOKEN_BUDGET = 10_000;
 /** The token estimate scripts/tokens.ts already uses: one token per four bytes. */
 const BYTES_PER_TOKEN = 4;
-/** What a repository that declares no licence in package.json is held to. */
-export const DEFAULT_REPOSITORY_LICENSE = "Apache-2.0";
 const SKILL_NAME_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 export type SkillFinding = {
@@ -117,15 +115,15 @@ export function parseSkillFrontmatter(content: string): FrontmatterResult {
   };
 }
 
-/** The repository's own licence, read from package.json; Apache-2.0 when absent. */
-export function repositoryLicense(root: string): string {
+/** The repository's own licence, read from package.json; null when none is declared. */
+export function repositoryLicense(root: string): string | null {
   try {
     const parsed = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { license?: unknown };
     if (typeof parsed.license === "string" && parsed.license.trim() !== "") return parsed.license.trim();
   } catch {
-    // A fixture without a package.json still has a known repository licence.
+    // A missing or unparsable manifest declares no licence either.
   }
-  return DEFAULT_REPOSITORY_LICENSE;
+  return null;
 }
 
 function skillDirectories(root: string): string[] {
@@ -224,6 +222,22 @@ function lintSkill(
 export function skillsLint(root: string): SkillsLintReport {
   const expectedLicense = repositoryLicense(root);
   const directories = skillDirectories(root);
+  if (expectedLicense === null) {
+    return {
+      check: "skills.lint",
+      skill_count: directories.length,
+      passing_count: 0,
+      findings: [
+        {
+          rule: "repository-license-missing",
+          severity: "error",
+          message: "package.json declares no license; skills cannot be checked against the repository's",
+          file: "package.json",
+        },
+      ],
+      outcome: "fail",
+    };
+  }
   const findings: SkillFinding[] = [];
   const failing = new Set<string>();
   for (const directory of directories) {

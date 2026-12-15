@@ -9,17 +9,24 @@ import { citedRequirementIds, loadRequirements, traceabilityReport } from "./tra
 const TRACEABILITY = "conformance.traceability";
 const SKILLS_LINT = "skills.lint";
 
-/** Every check `ai-eng check run` knows, in help order. */
-export const CHECK_CATALOGUE = [
-  {
-    id: TRACEABILITY,
-    summary: "names each blocking requirement with no citing test",
-  },
-  {
-    id: SKILLS_LINT,
-    summary: "validates every SKILL.md frontmatter, body budget and licence header",
-  },
-] as const;
+type CheckRunner = (root: string, json: boolean) => number;
+
+function runTraceability(root: string, json: boolean): number {
+  const loaded = loadRequirements(root);
+  if (loaded.issues.length > 0) {
+    for (const issue of loaded.issues) process.stderr.write(`${issue}\n`);
+    return 2;
+  }
+  const report = traceabilityReport(loaded.requirements, citedRequirementIds(root));
+  writeTraceabilityReport(report, json);
+  return report.outcome === "pass" ? 0 : 1;
+}
+
+function runSkillsLint(root: string, json: boolean): number {
+  const report = skillsLint(root);
+  writeSkillsReport(report, json);
+  return report.outcome === "pass" ? 0 : 1;
+}
 
 function writeTraceabilityReport(report: ReturnType<typeof traceabilityReport>, json: boolean): void {
   if (json) {
@@ -45,6 +52,12 @@ function writeSkillsReport(report: SkillsLintReport, json: boolean): void {
   }
 }
 
+/** Every check `ai-eng check run` knows, in help order, with the runner its id dispatches to. */
+export const CHECK_CATALOGUE: readonly { readonly id: string; readonly run: CheckRunner }[] = [
+  { id: TRACEABILITY, run: runTraceability },
+  { id: SKILLS_LINT, run: runSkillsLint },
+];
+
 /** Exit 1 when a check refuses, 2 when the command or the record file is wrong. */
 export function checkMain(args: readonly string[], options: { readonly json: boolean }): number {
   if (args[0] !== "run" || args.length !== 2) {
@@ -52,7 +65,8 @@ export function checkMain(args: readonly string[], options: { readonly json: boo
     return 2;
   }
   const checkId = args[1] ?? "";
-  if (!CHECK_CATALOGUE.some((entry) => entry.id === checkId)) {
+  const entry = CHECK_CATALOGUE.find((candidate) => candidate.id === checkId);
+  if (entry === undefined) {
     process.stderr.write(`unknown check: ${checkId}\n`);
     process.stderr.write(`${verbUsage("check")}\n`);
     return 2;
@@ -62,17 +76,5 @@ export function checkMain(args: readonly string[], options: { readonly json: boo
     process.stderr.write("ai-eng check: not in a repository\n");
     return 2;
   }
-  if (checkId === SKILLS_LINT) {
-    const report = skillsLint(root);
-    writeSkillsReport(report, options.json);
-    return report.outcome === "pass" ? 0 : 1;
-  }
-  const loaded = loadRequirements(root);
-  if (loaded.issues.length > 0) {
-    for (const issue of loaded.issues) process.stderr.write(`${issue}\n`);
-    return 2;
-  }
-  const report = traceabilityReport(loaded.requirements, citedRequirementIds(root));
-  writeTraceabilityReport(report, options.json);
-  return report.outcome === "pass" ? 0 : 1;
+  return entry.run(root, options.json);
 }
