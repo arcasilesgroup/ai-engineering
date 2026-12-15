@@ -1,32 +1,174 @@
-// conformance.traceability names each blocking requirement no test title cites.
+// conformance.traceability, design 26.3: the seven refusals, the design lock and the
+// seeded set. Every refusal has one planted fixture that turns it red, and the seeded
+// fixture passes. The record shape is asserted field by field against platform-contracts
+// v1 (`schemas/records/check-result.schema.json`).
 import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
-import { checkMain } from "../src/commands/check.ts";
-import {
-  citedRequirementIds,
-  loadRequirements,
-  traceabilityReport,
-  type RequirementLevel,
-  type RequirementRecord,
-} from "../src/commands/traceability.ts";
+import { checkMain, type CheckOptions } from "../src/commands/check.ts";
+import { CHECK_RESULT_SCHEMA } from "../src/commands/check-result.ts";
+import { loadRequirements, scanTestSource } from "../src/commands/traceability.ts";
+import type { ConformanceReport, GateFinding } from "../src/commands/traceability-gate.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "src", "cli.ts");
 
-type Report = {
-  check: string;
-  requirement_count: number;
-  blocking_count: number;
-  tested_count: number;
-  untested: string[];
-  outcome: string;
+type Files = Record<string, string>;
+
+const DESIGN = [
+  "# v6 design (traceability fixture)",
+  "",
+  "## 7. The pipeline",
+  "### 7.2 The eight stages",
+  "",
+  "## 22. Decisions",
+  "| DV31 | who runs stage 5 |",
+  "| DV37 | the traceability gate |",
+  "",
+  "## 26. Conformance",
+  "### 26.2 The four layers",
+  "### 26.3 L1: traceability",
+  "",
+].join("\n");
+
+const REQUIREMENT = {
+  id: "REQ-FIX-001",
+  statement: "A blocking sentence the fixture proves.",
+  level: "blocking",
+  source: { sections: ["7.2"], decisions: [], tests: [] },
+  checked_by: [],
+  applies_to: ["ai-engineering"],
+  since: "6.0.0",
 };
 
-function eng(cwd: string, args: string[]): { status: number | null; stdout: string; stderr: string } {
+const ADVISORY = {
+  ...REQUIREMENT,
+  id: "REQ-FIX-002",
+  statement: "An advisory sentence no test cites.",
+  level: "advisory",
+};
+
+const CITES_FIX = 'test("[REQ-FIX-001] the fixture proves its sentence", () => {});\n';
+const DESIGN_HASH = createHash("sha256").update(DESIGN).digest("hex");
+
+function designFiles(design = DESIGN): Files {
+  const sha256 = createHash("sha256").update(design).digest("hex");
+  return {
+    "docs/v6/design.md": design,
+    "spec/design.lock": `${JSON.stringify({ path: "docs/v6/design.md", algorithm: "sha256", sha256 }, null, 2)}\n`,
+  };
+}
+
+function requirementFile(requirements: readonly unknown[]): string {
+  return `${JSON.stringify({ requirements }, null, 2)}\n`;
+}
+
+function seededFiles(overrides: Files = {}, requirements: readonly unknown[] = [REQUIREMENT]): Files {
+  return {
+    ...designFiles(),
+    "spec/requirements.json": requirementFile(requirements),
+    "tests/fixture.spec.ts": CITES_FIX,
+    ...overrides,
+  };
+}
+
+function writeTree(root: string, files: Files): void {
+  for (const [path, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), content);
+  }
+}
+
+/** A plain fixture checkout: a `.git` marker plus the files, with no repository history. */
+function checkout(files: Files): string {
+  const root = mkdtempSync(join(tmpdir(), "ai-eng-traceability-"));
+  writeTree(root, { ".git": "", ...files });
+  return root;
+}
+
+function gitRun(cwd: string, args: readonly string[]): void {
+  const done = spawnSync(
+    "git",
+    ["-c", "user.name=Traceability Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", ...args],
+    { cwd, encoding: "utf8", env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } },
+  );
+  if (done.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${done.stderr}`);
+}
+
+/** A fixture repository with a base commit and a head commit, so --base has history. */
+function gitCheckout(base: Files, head: Files): string {
+  const root = mkdtempSync(join(tmpdir(), "ai-eng-traceability-git-"));
+  writeTree(root, base);
+  gitRun(root, ["init", "-q"]);
+  gitRun(root, ["add", "-A"]);
+  gitRun(root, ["commit", "-q", "-m", "base"]);
+  writeTree(root, head);
+  gitRun(root, ["add", "-A"]);
+  gitRun(root, ["commit", "-q", "-m", "head"]);
+  return root;
+}
+
+function inProcess(cwd: string, args: readonly string[], options: CheckOptions): { status: number; stdout: string; stderr: string } {
+  const out: string[] = [];
+  const err: string[] = [];
+  const writeOut = process.stdout.write.bind(process.stdout);
+  const writeErr = process.stderr.write.bind(process.stderr);
+  const previousCwd = process.cwd();
+  process.stdout.write = ((chunk: unknown) => (out.push(String(chunk)), true)) as typeof process.stdout.write;
+  process.stderr.write = ((chunk: unknown) => (err.push(String(chunk)), true)) as typeof process.stderr.write;
+  try {
+    process.chdir(cwd);
+    return { status: checkMain(args, options), stdout: out.join(""), stderr: err.join("") };
+  } finally {
+    process.chdir(previousCwd);
+    process.stdout.write = writeOut;
+    process.stderr.write = writeErr;
+  }
+}
+
+/** Run the gate on a fixture through checkMain and return its parsed report. */
+function runGate(root: string, options: Partial<CheckOptions> = {}): { status: number; report: ConformanceReport; stderr: string } {
+  const run = inProcess(root, ["run", "conformance.traceability"], { json: true, ...options });
+  expect(run.stderr).toBe("");
+  const report = JSON.parse(run.stdout) as ConformanceReport;
+  expect(run.status).toBe(report.outcome === "pass" ? 0 : 1);
+  return { status: run.status, report, stderr: run.stderr };
+}
+
+function withFixture(
+  files: Files,
+  assertion: (root: string) => void,
+): void {
+  const root = checkout(files);
+  try {
+    assertion(root);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+function withGitFixture(base: Files, head: Files, assertion: (root: string) => void): void {
+  const root = gitCheckout(base, head);
+  try {
+    assertion(root);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+function rulesOf(report: ConformanceReport): string[] {
+  return report.findings.map((finding) => finding.rule);
+}
+
+function findingsOf(report: ConformanceReport, rule: string): GateFinding[] {
+  return report.findings.filter((finding) => finding.rule === rule);
+}
+
+function eng(cwd: string, args: readonly string[]): { status: number | null; stdout: string; stderr: string } {
   const home = mkdtempSync(join(tmpdir(), "ai-eng-check-home-"));
   const run = spawnSync(process.execPath, [CLI, ...args], {
     cwd,
@@ -42,323 +184,620 @@ function eng(cwd: string, args: string[]): { status: number | null; stdout: stri
   };
 }
 
-function writeFixture(requirements: unknown, spec: string): string {
-  return checkout({ "spec/requirements.json": recordFile(requirements), "tests/sample.spec.ts": spec });
+// platform-contracts v1, schemas/records/check-result.schema.json: the required fields,
+// the outcome enum and the finding keys. The emitted record must match this and nothing
+// else, because the schema sets additionalProperties: false.
+const RECORD_KEYS = ["check", "command", "durationMs", "exitCode", "findings", "outcome", "schema", "startedAt", "tool"] as const;
+const OUTCOMES = new Set(["pass", "fail", "fixed", "unverified", "skipped", "not_applicable"]);
+const FINDING_KEYS = new Set(["rule", "severity", "message", "file", "line", "column"]);
+
+function expectRecordShape(record: ConformanceReport["record"]): void {
+  expect(Object.keys(record).sort()).toEqual([...RECORD_KEYS].sort());
+  expect(record.schema).toBe(CHECK_RESULT_SCHEMA);
+  expect(record.check).toBe("conformance.traceability");
+  expect(record.command.startsWith("ai-eng check run")).toBe(true);
+  expect(Object.keys(record.tool).sort()).toEqual(["name", "version"]);
+  expect(record.tool.name).toBe("ai-eng");
+  expect(record.tool.version.length).toBeGreaterThan(0);
+  expect(OUTCOMES.has(record.outcome)).toBe(true);
+  expect(Number.isInteger(record.exitCode)).toBe(true);
+  expect(Number.isInteger(record.durationMs)).toBe(true);
+  expect(record.durationMs).toBeGreaterThanOrEqual(0);
+  expect(record.startedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/);
+  for (const finding of record.findings) {
+    expect(finding.message.length).toBeGreaterThan(0);
+    for (const key of Object.keys(finding)) expect(FINDING_KEYS.has(key)).toBe(true);
+  }
 }
 
-/** Runs the check on a fixture whose expected outcome is written by hand from design 26.3. */
-function runFixture(requirements: unknown, spec: string): Report {
-  const root = writeFixture(requirements, spec);
-  const run = eng(root, ["check", "run", "--json", "conformance.traceability"]);
-  rmSync(root, { recursive: true, force: true });
-  expect(run.stderr).toBe("");
-  const report = JSON.parse(run.stdout) as Report;
-  expect(run.status).toBe(report.outcome === "pass" ? 0 : 1);
-  return report;
-}
+describe("conformance.traceability: the seeded set passes", () => {
+  test("[REQ-CONF-003] a seeded set where every blocking requirement has a citing test passes", () => {
+    withFixture(seededFiles({}, [REQUIREMENT, ADVISORY]), (root) => {
+      const { status, report } = runGate(root);
+      expect(status).toBe(0);
+      expect(report.outcome).toBe("pass");
+      expect(report.findings).toEqual([]);
+      expect(report.requirement_count).toBe(2);
+      expect(report.blocking_count).toBe(1);
+      expect(report.tested_count).toBe(1);
+      expect(report.untested).toEqual([]);
+      expect(report.orphans).toEqual([]);
+      expect(report.coverage_scope).toBe("all");
+      expect(report.design).toEqual({ path: "docs/v6/design.md", sha256: DESIGN_HASH, outcome: "match" });
+      expectRecordShape(report.record);
+      expect(report.record.outcome).toBe("pass");
+      expect(report.record.exitCode).toBe(0);
+      expect(report.record.findings).toEqual([]);
 
-const BLOCKING = {
-  id: "REQ-FIXTURE-001",
-  statement: "AI Engineering asks no model.",
-  level: "blocking",
-  source: { sections: ["7"], decisions: [], tests: [] },
-  checked_by: [],
-  applies_to: ["ai-engineering"],
-  since: "6.0.0",
-};
-
-const ADVISORY = {
-  ...BLOCKING,
-  id: "REQ-FIXTURE-002",
-  statement: "Stop runs only the checks whose inputs changed.",
-  level: "advisory",
-};
-
-describe("conformance.traceability", () => {
-  test("[REQ-CONF-003] conformance.traceability names each blocking requirement with no citing test", () => {
-    const seeded = JSON.parse(readFileSync(join(ROOT, "spec", "requirements.json"), "utf8")) as {
-      requirements: { id: string; level: string }[];
-    };
-    const blocking = seeded.requirements.filter((item) => item.level === "blocking").map((item) => item.id);
-
-    const run = eng(ROOT, ["check", "run", "--json", "conformance.traceability"]);
-    expect(run.stderr).toBe("");
-    const report = JSON.parse(run.stdout) as Report;
-
-    expect(report.check).toBe("conformance.traceability");
-    expect(report.requirement_count).toBe(seeded.requirements.length);
-    expect(report.blocking_count).toBe(blocking.length);
-    expect(report.tested_count + report.untested.length).toBe(blocking.length);
-    expect(report.untested.every((id) => blocking.includes(id))).toBe(true);
-    for (const cited of ["REQ-CONF-001", "REQ-CONF-002", "REQ-CONF-003", "REQ-CONF-004", "REQ-TASK-001"]) {
-      expect(report.untested).not.toContain(cited);
-    }
-    expect(report.outcome).toBe(report.untested.length === 0 ? "pass" : "fail");
-    expect(run.status).toBe(report.outcome === "pass" ? 0 : 1);
+      const artifact = JSON.parse(readFileSync(join(root, ".ai-engineering", "cache", "conformance.json"), "utf8")) as ConformanceReport;
+      expect(artifact).toEqual(report);
+    });
   });
 
-  test("a cited blocking requirement passes, and an uncited advisory one does not fail the check", () => {
-    const report = runFixture([BLOCKING, ADVISORY], 'test("[REQ-FIXTURE-001] asks no model", () => {});\n');
-    expect(report.untested).toEqual([]);
-    expect(report.outcome).toBe("pass");
-    expect(report.requirement_count).toBe(2);
-    expect(report.blocking_count).toBe(1);
-  });
-
-  test("an uncited blocking requirement is the only id named", () => {
-    const report = runFixture([BLOCKING, ADVISORY], 'test("covers something else", () => {});\n');
-    expect(report.untested).toEqual(["REQ-FIXTURE-001"]);
-    expect(report.outcome).toBe("fail");
-  });
-
-  test("a double-quoted title with an apostrophe still cites its requirement", () => {
-    const spec = ['test("[REQ-FIXTURE-001] the design\'s hash matches", () => {});', ""].join("\n");
-    const report = runFixture([BLOCKING], spec);
-    expect(report.untested).toEqual([]);
-    expect(report.outcome).toBe("pass");
-  });
-
-  test("a backtick title with an apostrophe and a double quote still cites its requirement", () => {
-    const spec = ['it(`[REQ-FIXTURE-001] the payload\'s "shape" holds`, () => {});', ""].join("\n");
-    const report = runFixture([BLOCKING], spec);
-    expect(report.untested).toEqual([]);
-    expect(report.outcome).toBe("pass");
-  });
-
-  test("test.only counts as a citing test", () => {
-    const spec = ['test.only("[REQ-FIXTURE-001] asks no model", () => {});', ""].join("\n");
-    const report = runFixture([BLOCKING], spec);
-    expect(report.untested).toEqual([]);
-    expect(report.outcome).toBe("pass");
-  });
-
-  test("test.each, test.failing and test.concurrent titles are cited", () => {
-    const spec = [
-      "test.each([",
-      '  ["a", 1],',
-      '  ["b", 2],',
-      '])("[REQ-FIXTURE-001] covers %s", () => {});',
-      'it.each([1, 2])("[REQ-FIXTURE-001] takes %i", () => {});',
-      'test.failing("[REQ-FIXTURE-001] fails as expected", () => {});',
-      'it.failing("[REQ-FIXTURE-001] fails as expected", () => {});',
-      'test.concurrent("[REQ-FIXTURE-001] runs concurrently", async () => {});',
-      'it.concurrent("[REQ-FIXTURE-001] runs concurrently", async () => {});',
-      "",
-    ].join("\n");
-    const report = runFixture([BLOCKING], spec);
-    expect(report.untested).toEqual([]);
-    expect(report.outcome).toBe("pass");
-  });
-
-  test("test.todo, test.skip, test.skipIf, test.todoIf and their it forms leave the requirement untested", () => {
-    const spec = [
-      'test.todo("[REQ-FIXTURE-001] asks no model");',
-      'it.todo("[REQ-FIXTURE-001] asks no model");',
-      'test.skip("[REQ-FIXTURE-001] asks no model", () => {});',
-      'it.skip("[REQ-FIXTURE-001] asks no model", () => {});',
-      'test.skipIf(true)("[REQ-FIXTURE-001] asks no model", () => {});',
-      'it.skipIf(true)("[REQ-FIXTURE-001] asks no model", () => {});',
-      'test.todoIf(true)("[REQ-FIXTURE-001] asks no model", () => {});',
-      'it.todoIf(true)("[REQ-FIXTURE-001] asks no model", () => {});',
-      "",
-    ].join("\n");
-    const report = runFixture([BLOCKING], spec);
-    expect(report.untested).toEqual(["REQ-FIXTURE-001"]);
-    expect(report.outcome).toBe("fail");
-  });
-
-  test("a quoted snippet that looks like a test title is not a citation", () => {
-    const spec = [
-      'const example = \'test("[REQ-FIXTURE-001] inside a string")\';',
-      'const other = "it(\\"[REQ-FIXTURE-001] inside a string\\")";',
-      "",
-    ].join("\n");
-    const report = runFixture([BLOCKING], spec);
-    expect(report.untested).toEqual(["REQ-FIXTURE-001"]);
-    expect(report.outcome).toBe("fail");
-  });
-
-  test("a citation inside a split() call is not a test title", () => {
-    const spec = ['const parts = "x".split("[REQ-FIXTURE-001]");', ""].join("\n");
-    const report = runFixture([BLOCKING], spec);
-    expect(report.untested).toEqual(["REQ-FIXTURE-001"]);
-    expect(report.outcome).toBe("fail");
-  });
-
-  test("a commented-out test does not cite its requirement", () => {
-    const spec = ['// test("[REQ-FIXTURE-001] asks no model", () => {});', ""].join("\n");
-    const report = runFixture([BLOCKING], spec);
-    expect(report.untested).toEqual(["REQ-FIXTURE-001"]);
-    expect(report.outcome).toBe("fail");
-  });
-
-  test("a member call named test is not a test title", () => {
-    const spec = [
-      'const ID_PATTERN = /^[A-Z]+$/;',
-      'expect(ID_PATTERN.test("[REQ-FIXTURE-001]")).toBe(true);',
-      "",
-    ].join("\n");
-    const report = runFixture([BLOCKING], spec);
-    expect(report.untested).toEqual(["REQ-FIXTURE-001"]);
-    expect(report.outcome).toBe("fail");
-  });
-
-  test("a test inside a block comment is not a test title", () => {
-    const spec = [
-      '/* test("[REQ-FIXTURE-001] disabled for now", () => {}); */',
-      "/*",
-      'test("[REQ-FIXTURE-001] also disabled", () => {});',
-      "*/",
-      "",
-    ].join("\n");
-    const report = runFixture([BLOCKING], spec);
-    expect(report.untested).toEqual(["REQ-FIXTURE-001"]);
-    expect(report.outcome).toBe("fail");
-  });
-
-  test("a block comment that opens after code is still a comment", () => {
-    const spec = [
-      "const retries = 3; /*",
-      'test("[REQ-FIXTURE-001] disabled", () => {});',
-      "*/",
-      "",
-    ].join("\n");
-    const report = runFixture([BLOCKING], spec);
-    expect(report.untested).toEqual(["REQ-FIXTURE-001"]);
-    expect(report.outcome).toBe("fail");
-  });
-
-  test("an unknown check id exits 2", () => {
-    const run = eng(ROOT, ["check", "run", "conformance.missing"]);
-    expect(run.status).toBe(2);
-    expect(run.stderr).toContain("unknown check: conformance.missing");
-    expect(run.stdout).toBe("");
-  });
-
-  test("a requirement with an empty statement exits 2", () => {
-    const root = writeFixture([{ ...BLOCKING, statement: "" }], 'test("nothing", () => {});\n');
-    const run = eng(root, ["check", "run", "--json", "conformance.traceability"]);
-    rmSync(root, { recursive: true, force: true });
-    expect(run.status).toBe(2);
-    expect(run.stderr).toContain("statement");
-    expect(run.stdout).toBe("");
+  test("--out writes the artefact where it is told and the command records itself", () => {
+    withFixture(seededFiles(), (root) => {
+      const out = join(root, "proof", "conformance.json");
+      const run = inProcess(root, ["run", "conformance.traceability"], { json: true, out });
+      expect(run.status).toBe(0);
+      const artifact = JSON.parse(readFileSync(out, "utf8")) as ConformanceReport;
+      expect(artifact.outcome).toBe("pass");
+      expect(artifact.record.command).toContain(`--out ${out}`);
+      expect(artifact.record.command).toContain("conformance.traceability");
+    });
   });
 });
 
-// The same check called in process. The suite above proves the CLI wiring end to end;
-// these cases prove the module's own decisions, and an in-process call is what the
-// coverage report can see at all.
-
-function record(id: string, level: RequirementLevel = "blocking"): RequirementRecord {
-  return {
-    id,
-    statement: "AI Engineering asks no model.",
-    level,
-    source: { sections: ["26.3"], decisions: [], tests: [] },
-    checked_by: [],
-    applies_to: ["ai-engineering"],
-    since: "6.0.0",
-  };
-}
-
-function checkout(files: Record<string, string>): string {
-  const root = mkdtempSync(join(tmpdir(), "ai-eng-trace-in-process-"));
-  writeFileSync(join(root, ".git"), "");
-  for (const [path, content] of Object.entries(files)) {
-    mkdirSync(dirname(join(root, path)), { recursive: true });
-    writeFileSync(join(root, path), content);
-  }
-  return root;
-}
-
-function recordFile(requirements: unknown): string {
-  return `${JSON.stringify({ requirements }, null, 2)}\n`;
-}
-
-function inProcess(
-  cwd: string,
-  args: readonly string[],
-  json: boolean,
-): { status: number; stdout: string; stderr: string } {
-  const out: string[] = [];
-  const err: string[] = [];
-  const writeOut = process.stdout.write.bind(process.stdout);
-  const writeErr = process.stderr.write.bind(process.stderr);
-  const previousCwd = process.cwd();
-  process.stdout.write = ((chunk: unknown) => (out.push(String(chunk)), true)) as typeof process.stdout.write;
-  process.stderr.write = ((chunk: unknown) => (err.push(String(chunk)), true)) as typeof process.stderr.write;
-  try {
-    process.chdir(cwd);
-    return { status: checkMain(args, { json }), stdout: out.join(""), stderr: err.join("") };
-  } finally {
-    process.chdir(previousCwd);
-    process.stdout.write = writeOut;
-    process.stderr.write = writeErr;
-  }
-}
-
-describe("checkMain, called in process", () => {
-  test("the human report counts the records and names each untested blocking requirement", () => {
-    const root = checkout({
-      "spec/requirements.json": recordFile([BLOCKING]),
-      "tests/sample.spec.ts": 'test("covers something else", () => {});\n',
+describe("conformance.traceability: the seven refusals", () => {
+  test("[REQ-CONF-003] refusal 1: a blocking requirement with no citing test fails and is named", () => {
+    withFixture(seededFiles({ "tests/fixture.spec.ts": 'test("covers something else", () => {});\n' }), (root) => {
+      const { status, report } = runGate(root);
+      expect(status).toBe(1);
+      expect(report.outcome).toBe("fail");
+      expect(report.untested).toEqual(["REQ-FIX-001"]);
+      expect(report.tested_count).toBe(0);
+      const findings = findingsOf(report, "untested-requirement");
+      expect(findings).toHaveLength(1);
+      expect(findings[0]?.message).toContain("REQ-FIX-001");
+      expect(report.record.outcome).toBe("fail");
+      expect(report.record.exitCode).toBe(1);
     });
-    const run = inProcess(root, ["run", "conformance.traceability"], false);
-    rmSync(root, { recursive: true, force: true });
-    expect(run.stderr).toBe("");
-    expect(run.stdout).toBe("1 requirements, 0 blocking tested, 1 blocking untested\nREQ-FIXTURE-001\n");
-    expect(run.status).toBe(1);
   });
 
-  test("--json prints the report of design 26.3 and exits 0 when every blocking requirement is cited", () => {
-    const root = checkout({
-      "spec/requirements.json": recordFile([BLOCKING]),
-      "tests/sample.spec.ts": 'test("[REQ-FIXTURE-001] asks no model", () => {});\n',
+  test("[REQ-DEC-037] refusal 1 refuses a merge when a blocking requirement loses its test, while an uncited advisory one passes", () => {
+    withFixture(seededFiles({}, [REQUIREMENT, ADVISORY]), (root) => {
+      expect(runGate(root).status).toBe(0);
     });
-    const run = inProcess(root, ["run", "conformance.traceability"], true);
-    rmSync(root, { recursive: true, force: true });
-    expect(JSON.parse(run.stdout)).toEqual({
-      check: "conformance.traceability",
-      requirement_count: 1,
-      blocking_count: 1,
-      tested_count: 1,
-      untested: [],
-      outcome: "pass",
+    withFixture(seededFiles({ "tests/fixture.spec.ts": "// no test at all\n" }, [REQUIREMENT, ADVISORY]), (root) => {
+      const { status, report } = runGate(root);
+      expect(status).toBe(1);
+      expect(report.untested).toEqual(["REQ-FIX-001"]);
     });
-    expect(run.stderr).toBe("");
-    expect(run.status).toBe(0);
+  });
+
+  test("[REQ-CONF-003] refusal 2: a test citing an unknown requirement id is an orphan and fails", () => {
+    const tests = `${CITES_FIX}test("[REQ-NOPE-001] an orphan proof", () => {});\n`;
+    withFixture(seededFiles({ "tests/orphan.spec.ts": tests }), (root) => {
+      const { status, report } = runGate(root);
+      expect(status).toBe(1);
+      expect(report.orphans).toEqual(["REQ-NOPE-001"]);
+      const findings = findingsOf(report, "unknown-requirement");
+      expect(findings).toHaveLength(1);
+      expect(findings[0]?.message).toContain("REQ-NOPE-001");
+      expect(findings[0]?.file).toBe("tests/orphan.spec.ts");
+      expect(findings[0]?.line).toBe(2);
+    });
+  });
+
+  test("[REQ-CONF-003] refusal 2: an unknown id is reported even when the real requirement is covered", () => {
+    const tests = `${CITES_FIX}test("[REQ-GHOST-999] typo", () => {});\n`;
+    withFixture(seededFiles({ "tests/typo.spec.ts": tests }), (root) => {
+      const { report } = runGate(root);
+      expect(report.untested).toEqual([]);
+      expect(report.orphans).toEqual(["REQ-GHOST-999"]);
+      expect(rulesOf(report)).toEqual(["unknown-requirement"]);
+    });
+  });
+
+  test("[REQ-CONF-003] refusal 3: a skipped citation with no recorded reason fails", () => {
+    const tests = `${CITES_FIX}test.skip("[REQ-FIX-001] skipped proof", () => {});\n`;
+    withFixture(seededFiles({ "tests/skipped.spec.ts": tests }), (root) => {
+      const { status, report } = runGate(root);
+      expect(status).toBe(1);
+      expect(report.untested).toEqual([]);
+      const findings = findingsOf(report, "unrecorded-skip");
+      expect(findings).toHaveLength(1);
+      expect(findings[0]?.message).toContain("skipped");
+      expect(findings[0]?.message).toContain("REQ-FIX-001");
+      expect(findings[0]?.file).toBe("tests/skipped.spec.ts");
+      expect(findings[0]?.line).toBe(2);
+    });
+  });
+
+  test("[REQ-CONF-003] refusal 3: todo, skipIf, todoIf and their it forms are refused without a reason", () => {
+    const forms = [
+      'test.todo("[REQ-FIX-001] todo proof");',
+      'it.todo("[REQ-FIX-001] it todo proof");',
+      'test.skip("[REQ-FIX-001] skip proof", () => {});',
+      'it.skip("[REQ-FIX-001] it skip proof", () => {});',
+      'test.skipIf(true)("[REQ-FIX-001] skipIf proof", () => {});',
+      'it.skipIf(true)("[REQ-FIX-001] it skipIf proof", () => {});',
+      'test.todoIf(true)("[REQ-FIX-001] todoIf proof", () => {});',
+      'it.todoIf(true)("[REQ-FIX-001] it todoIf proof", () => {});',
+    ];
+    const tests = `${CITES_FIX}${forms.join("\n")}\n`;
+    withFixture(seededFiles({ "tests/skipped-forms.spec.ts": tests }), (root) => {
+      const { report } = runGate(root);
+      expect(findingsOf(report, "unrecorded-skip")).toHaveLength(forms.length);
+    });
+  });
+
+  test("[REQ-CONF-003] refusal 3: a skipped citation with a recorded reason is not refused, but never counts as coverage", () => {
+    const tests = `${CITES_FIX}test.skip("[REQ-FIX-001] skipped proof [skipped: tracked in #12]", () => {});\n`;
+    withFixture(seededFiles({ "tests/skipped.spec.ts": tests }), (root) => {
+      const { status, report } = runGate(root);
+      expect(status).toBe(0);
+      expect(findingsOf(report, "unrecorded-skip")).toEqual([]);
+    });
+    const onlySkipped = 'test.skip("[REQ-FIX-001] skipped proof", () => {}); // reason: waiting on the API\n';
+    withFixture(seededFiles({ "tests/fixture.spec.ts": onlySkipped }), (root) => {
+      const { report } = runGate(root);
+      expect(findingsOf(report, "unrecorded-skip")).toEqual([]);
+      expect(report.untested).toEqual(["REQ-FIX-001"]);
+    });
+  });
+
+  test("[REQ-CONF-003] refusal 3: a not_applicable citation without a reason fails, and with one it passes", () => {
+    const missing = `${CITES_FIX}test("[REQ-FIX-001] [not_applicable] needs a browser", () => {});\n`;
+    withFixture(seededFiles({ "tests/not-applicable.spec.ts": missing }), (root) => {
+      const { status, report } = runGate(root);
+      expect(status).toBe(1);
+      const findings = findingsOf(report, "unrecorded-skip");
+      expect(findings).toHaveLength(1);
+      expect(findings[0]?.message).toContain("not_applicable");
+    });
+    const recorded = `${CITES_FIX}test("[REQ-FIX-001] [not_applicable: applies only to a browser]", () => {});\n`;
+    withFixture(seededFiles({ "tests/not-applicable.spec.ts": recorded }), (root) => {
+      const { status, report } = runGate(root);
+      expect(status).toBe(0);
+      expect(findingsOf(report, "unrecorded-skip")).toEqual([]);
+    });
+  });
+
+  test("[REQ-CONF-003] refusal 3: an unverified citation without a reason fails, and with one it passes", () => {
+    const missing = `${CITES_FIX}test("[REQ-FIX-001] [unverified] no harness yet", () => {});\n`;
+    withFixture(seededFiles({ "tests/unverified.spec.ts": missing }), (root) => {
+      expect(findingsOf(runGate(root).report, "unrecorded-skip")).toHaveLength(1);
+    });
+    const recorded = `${CITES_FIX}test("[REQ-FIX-001] [unverified: no harness yet]", () => {});\n`;
+    withFixture(seededFiles({ "tests/unverified.spec.ts": recorded }), (root) => {
+      expect(findingsOf(runGate(root).report, "unrecorded-skip")).toEqual([]);
+    });
+  });
+
+  test("[REQ-CONF-003] refusal 4: a requirement citing a missing design section or decision fails", () => {
+    const requirement = {
+      ...REQUIREMENT,
+      source: { sections: ["7.2", "99.9"], decisions: ["DV37", "DV999"], tests: [] },
+    };
+    withFixture(seededFiles({}, [requirement]), (root) => {
+      const { status, report } = runGate(root);
+      expect(status).toBe(1);
+      const findings = findingsOf(report, "missing-source");
+      expect(findings).toHaveLength(2);
+      expect(findings.map((finding) => finding.message).join(" ")).toContain("99.9");
+      expect(findings.map((finding) => finding.message).join(" ")).toContain("DV999");
+    });
+    const valid = { ...REQUIREMENT, source: { sections: ["7.2"], decisions: ["DV37"], tests: [] } };
+    withFixture(seededFiles({}, [valid]), (root) => {
+      expect(runGate(root).status).toBe(0);
+    });
+  });
+
+  test("[REQ-CONF-003] refusal 5: a changed file that belongs to no requirement of the open task fails", () => {
+    const task = taskRecord({ outputsFiles: ["src/allowed.ts"] });
+    const base = seededFiles({
+      "spec/tasks/V9-01.json": task,
+      "src/allowed.ts": "export const allowed = 1;\n",
+    });
+    const head = {
+      "src/allowed.ts": "export const allowed = 2;\n",
+      "src/forbidden.ts": "export const forbidden = true;\n",
+    };
+    withGitFixture(base, head, (root) => {
+      const { status, report } = runGate(root, { task: "V9-01", base: "HEAD~1" });
+      expect(status).toBe(1);
+      expect(report.coverage_scope).toBe("task");
+      expect(report.task).toBe("V9-01");
+      expect(report.base).toBe("HEAD~1");
+      expect(report.untested).toEqual([]);
+      const findings = findingsOf(report, "uncovered-file");
+      expect(findings).toHaveLength(1);
+      expect(findings[0]?.message).toContain("src/forbidden.ts");
+    });
+  });
+
+  test("[REQ-CONF-003] refusal 5: a changed file the open task declares passes", () => {
+    const task = taskRecord({ outputsFiles: ["src/allowed.ts", "src/soon.ts"] });
+    const base = seededFiles({
+      "spec/tasks/V9-01.json": task,
+      "src/allowed.ts": "export const allowed = 1;\n",
+    });
+    const head = {
+      "src/allowed.ts": "export const allowed = 2;\n",
+      "src/soon.ts": "export const soon = true;\n",
+    };
+    withGitFixture(base, head, (root) => {
+      const { status, report } = runGate(root, { task: "V9-01", base: "HEAD~1" });
+      expect(status).toBe(0);
+      expect(findingsOf(report, "uncovered-file")).toEqual([]);
+    });
+  });
+
+  test("[REQ-CONF-003] refusal 6: an undeclared public command, flag or schema fails", () => {
+    const verbs = [
+      "export const VERBS = [",
+      "  {",
+      '    verb: "check",',
+      '    usage: "ai-eng check run [--json] <check-id>",',
+      "    flags: [",
+      '      { flag: "--json", helps: "print the report as JSON" },',
+      "    ],",
+      "  },",
+      "];",
+      "",
+    ].join("\n");
+    const contracts = (commands: Record<string, string[]>, schemas: string[]): string =>
+      `${JSON.stringify({ source: { package: "fixture" }, commands, schemas }, null, 2)}\n`;
+    const code = {
+      "src/shared-verbs.ts": verbs,
+      "src/emit.ts": 'export const RECORD = "arcasiles.check-result/v1";\n',
+    };
+    const files = (nextContracts: string): Files => seededFiles({ ...code, "spec/contracts.json": nextContracts });
+
+    withFixture(files(contracts({ check: ["--json"] }, ["arcasiles.check-result/v1"])), (root) => {
+      expect(runGate(root).status).toBe(0);
+    });
+    withFixture(files(contracts({}, ["arcasiles.check-result/v1"])), (root) => {
+      const report = runGate(root).report;
+      const findings = findingsOf(report, "undeclared-contract");
+      expect(findings).toHaveLength(1);
+      expect(findings[0]?.message).toContain('command "check"');
+    });
+    withFixture(files(contracts({ check: [] }, ["arcasiles.check-result/v1"])), (root) => {
+      const findings = findingsOf(runGate(root).report, "undeclared-contract");
+      expect(findings).toHaveLength(1);
+      expect(findings[0]?.message).toContain('flag "--json"');
+    });
+    withFixture(files(contracts({ check: ["--json"] }, [])), (root) => {
+      const findings = findingsOf(runGate(root).report, "undeclared-contract");
+      expect(findings).toHaveLength(1);
+      expect(findings[0]?.message).toContain("arcasiles.check-result/v1");
+      expect(findings[0]?.file).toBe("src/emit.ts");
+    });
+    withFixture(files("{ not json"), (root) => {
+      const { status, report } = runGate(root);
+      expect(status).toBe(1);
+      expect(findingsOf(report, "contract-declaration-invalid")).toHaveLength(1);
+    });
+  });
+
+  test("[REQ-CONF-003] refusal 7: a new core module or a new dependency no requirement allows fails", () => {
+    const base = seededFiles({
+      "package.json": `${JSON.stringify({ name: "fixture", dependencies: { present: "1.0.0" } }, null, 2)}\n`,
+      "src/commands/run.ts": "export const run = 1;\n",
+    });
+    const head = {
+      "package.json": `${JSON.stringify({ name: "fixture", dependencies: { present: "1.0.0", "left-pad": "1.3.0" } }, null, 2)}\n`,
+      "src/core/thing.ts": "export const thing = 1;\n",
+      "src/commands/extra.ts": "export const extra = 1;\n",
+    };
+    withGitFixture(base, head, (root) => {
+      const { status, report } = runGate(root, { base: "HEAD~1" });
+      expect(status).toBe(1);
+      const findings = findingsOf(report, "unallowed-growth");
+      expect(findings).toHaveLength(2);
+      const messages = findings.map((finding) => finding.message).join(" ");
+      expect(messages).toContain("src/core");
+      expect(messages).toContain("left-pad");
+      expect(messages).not.toContain("src/commands");
+    });
+    const allowing = { ...REQUIREMENT, checked_by: ["module:src/core", "dep:left-pad"] };
+    const allowingBase = seededFiles(
+      {
+        "package.json": `${JSON.stringify({ name: "fixture", dependencies: { present: "1.0.0" } }, null, 2)}\n`,
+      },
+      [allowing],
+    );
+    const allowingHead = {
+      "package.json": `${JSON.stringify({ name: "fixture", dependencies: { present: "1.0.0", "left-pad": "1.3.0" } }, null, 2)}\n`,
+      "src/core/thing.ts": "export const thing = 1;\n",
+    };
+    withGitFixture(allowingBase, allowingHead, (root) => {
+      const { status, report } = runGate(root, { base: "HEAD~1" });
+      expect(status).toBe(0);
+      expect(findingsOf(report, "unallowed-growth")).toEqual([]);
+    });
+  });
+});
+
+describe("conformance.traceability: the design lock fails closed", () => {
+  function withoutLock(files: Files): Files {
+    const { "spec/design.lock": _removed, ...rest } = files;
+    return rest;
+  }
+
+  test("[REQ-CONF-001] a missing spec/design.lock fails closed and never passes", () => {
+    withFixture(withoutLock(seededFiles()), (root) => {
+      const { status, report } = runGate(root);
+      expect(status).toBe(1);
+      expect(report.outcome).toBe("fail");
+      expect(report.design.outcome).toBe("missing-lock");
+      const findings = findingsOf(report, "design-lock-missing");
+      expect(findings).toHaveLength(1);
+      expect(findings[0]?.message).toContain("spec/design.lock");
+    });
+  });
+
+  test("[REQ-CONF-001] a malformed or escaping design lock fails closed", () => {
+    withFixture(seededFiles({ "spec/design.lock": "{ not json" }), (root) => {
+      const { status, report } = runGate(root);
+      expect(status).toBe(1);
+      expect(report.design.outcome).toBe("invalid");
+      expect(findingsOf(report, "design-lock-invalid")).toHaveLength(1);
+    });
+    const escaping = `${JSON.stringify({ path: "../outside.md", algorithm: "sha256", sha256: "a".repeat(64) })}\n`;
+    withFixture(seededFiles({ "spec/design.lock": escaping }), (root) => {
+      const { status, report } = runGate(root);
+      expect(status).toBe(1);
+      expect(report.design.outcome).toBe("invalid");
+      expect(findingsOf(report, "design-lock-invalid")).toHaveLength(1);
+    });
+  });
+
+  test("[REQ-CONF-001] a missing design document fails closed even when the lock names it", () => {
+    const { "docs/v6/design.md": _removed, ...rest } = seededFiles();
+    withFixture(rest, (root) => {
+      const { status, report } = runGate(root);
+      expect(status).toBe(1);
+      expect(report.design.outcome).toBe("missing");
+      const findings = findingsOf(report, "design-missing");
+      expect(findings).toHaveLength(1);
+      expect(findings[0]?.message).toContain("docs/v6/design.md");
+    });
+  });
+
+  test("[REQ-CONF-001] a design document whose hash moved fails with the mismatch named", () => {
+    withFixture(seededFiles({ "docs/v6/design.md": `${DESIGN}tampered\n` }), (root) => {
+      const { status, report } = runGate(root);
+      expect(status).toBe(1);
+      expect(report.design.outcome).toBe("mismatch");
+      const findings = findingsOf(report, "design-hash-mismatch");
+      expect(findings).toHaveLength(1);
+      expect(findings[0]?.message).toContain("docs/v6/design.md");
+    });
+  });
+});
+
+describe("conformance.traceability: task and change scoping", () => {
+  test("[REQ-CONF-003] --task narrows refusal 1 to the open task's own requirements", () => {
+    const untested = { ...REQUIREMENT, id: "REQ-FIX-002", statement: "A second blocking sentence." };
+    const taskOnCovered = taskRecord({ specIds: ["REQ-FIX-001"] });
+    withFixture(seededFiles({ "spec/tasks/V9-01.json": taskOnCovered }, [REQUIREMENT, untested]), (root) => {
+      const { status, report } = runGate(root, { task: "V9-01" });
+      expect(status).toBe(0);
+      expect(report.untested).toEqual([]);
+      expect(report.coverage_scope).toBe("task");
+    });
+    const taskOnUntested = taskRecord({ specIds: ["REQ-FIX-002"] });
+    withFixture(seededFiles({ "spec/tasks/V9-01.json": taskOnUntested }, [REQUIREMENT, untested]), (root) => {
+      const { status, report } = runGate(root, { task: "V9-01" });
+      expect(status).toBe(1);
+      expect(report.untested).toEqual(["REQ-FIX-002"]);
+    });
+  });
+
+  test("[REQ-CONF-003] a missing open task fails closed", () => {
+    withFixture(seededFiles(), (root) => {
+      const { status, report } = runGate(root, { task: "V9-99" });
+      expect(status).toBe(1);
+      expect(findingsOf(report, "missing-task")).toHaveLength(1);
+    });
+  });
+
+  test("[REQ-CONF-003] a task citing an unknown requirement fails", () => {
+    const task = taskRecord({ specIds: ["REQ-FIX-001", "REQ-NOPE-404"] });
+    withFixture(seededFiles({ "spec/tasks/V9-01.json": task }), (root) => {
+      const { status, report } = runGate(root, { task: "V9-01" });
+      expect(status).toBe(1);
+      expect(findingsOf(report, "unknown-requirement").some((finding) => finding.message.includes("REQ-NOPE-404"))).toBe(true);
+    });
+  });
+
+  test("[REQ-CONF-003] --base narrows refusal 1 to requirements the changed tests touch", () => {
+    const base = seededFiles({}, [
+      REQUIREMENT,
+      { ...REQUIREMENT, id: "REQ-FIX-002", statement: "Second blocking sentence." },
+    ]);
+    const baseFiles = {
+      ...base,
+      "tests/fixture.spec.ts": `${CITES_FIX}test("[REQ-FIX-002] second proof", () => {});\n`,
+    };
+    const head = {
+      "tests/fixture.spec.ts": `${CITES_FIX}test("second proof lost its citation", () => {});\n`,
+    };
+    withGitFixture(baseFiles, head, (root) => {
+      const { status, report } = runGate(root, { base: "HEAD~1" });
+      expect(status).toBe(1);
+      expect(report.coverage_scope).toBe("changed");
+      expect(report.untested).toEqual(["REQ-FIX-002"]);
+    });
+  });
+
+  test("[REQ-CONF-003] an unresolvable base ref fails closed", () => {
+    withFixture(seededFiles(), (root) => {
+      const { status, report } = runGate(root, { base: "origin/does-not-exist" });
+      expect(status).toBe(1);
+      expect(findingsOf(report, "git-diff-unavailable")).toHaveLength(1);
+    });
+  });
+});
+
+describe("conformance.traceability: the CLI", () => {
+  test("[REQ-CONF-003] --json prints the report and the record, and the exit code matches the outcome", () => {
+    withFixture(seededFiles(), (root) => {
+      const run = eng(root, ["check", "run", "--json", "conformance.traceability"]);
+      expect(run.stderr).toBe("");
+      expect(run.status).toBe(0);
+      const report = JSON.parse(run.stdout) as ConformanceReport;
+      expect(report.check).toBe("conformance.traceability");
+      expect(report.outcome).toBe("pass");
+      expectRecordShape(report.record);
+    });
+    withFixture(seededFiles({ "tests/fixture.spec.ts": "test(\"nothing cited\", () => {});\n" }), (root) => {
+      const run = eng(root, ["check", "run", "--json", "conformance.traceability"]);
+      expect(run.status).toBe(1);
+      const report = JSON.parse(run.stdout) as ConformanceReport;
+      expect(report.untested).toEqual(["REQ-FIX-001"]);
+      expectRecordShape(report.record);
+      expect(report.record.exitCode).toBe(1);
+    });
+  });
+
+  test("[REQ-CONF-003] flags reach the gate through the CLI: --task, --base and --out", () => {
+    const task = taskRecord({ outputsFiles: ["src/allowed.ts"] });
+    const base = seededFiles({
+      "spec/tasks/V9-01.json": task,
+      "src/allowed.ts": "export const allowed = 1;\n",
+    });
+    const head = { "src/forbidden.ts": "export const forbidden = true;\n" };
+    withGitFixture(base, head, (root) => {
+      const out = join(root, "proof.json");
+      const run = eng(root, ["check", "run", "--json", "--task", "V9-01", "--base", "HEAD~1", "--out", out, "conformance.traceability"]);
+      expect(run.status).toBe(1);
+      const report = JSON.parse(run.stdout) as ConformanceReport;
+      expect(report.task).toBe("V9-01");
+      expect(report.base).toBe("HEAD~1");
+      expect(report.coverage_scope).toBe("task");
+      expect(findingsOf(report, "uncovered-file").map((finding) => finding.message).join(" ")).toContain("src/forbidden.ts");
+      expect(report.record.command).toContain("--task V9-01");
+      expect(JSON.parse(readFileSync(out, "utf8"))).toEqual(report);
+    });
+  });
+
+  test("[REQ-CONF-003] the human report prints the requirement count, each untested id and each other refusal", () => {
+    const tests = 'test("[REQ-NOPE-001] orphan", () => {});\n';
+    withFixture(seededFiles({ "tests/fixture.spec.ts": tests }), (root) => {
+      const run = inProcess(root, ["run", "conformance.traceability"], { json: false });
+      expect(run.status).toBe(1);
+      const lines = run.stdout.split("\n");
+      expect(lines[0]).toBe("1 requirements, 0 blocking tested, 1 blocking untested");
+      expect(lines).toContain("REQ-FIX-001");
+      expect(run.stdout).toContain("unknown-requirement:");
+    });
+  });
+
+  test("an unknown check id exits 2 without reading the record file", () => {
+    const run = inProcess(ROOT, ["run", "conformance.missing"], { json: true });
+    expect(run.status).toBe(2);
+    expect(run.stderr).toContain("unknown check: conformance.missing");
+    expect(run.stdout).toBe("");
   });
 
   test("a missing check id prints the usage of the check verb and exits 2", () => {
-    const run = inProcess(ROOT, ["run"], false);
-    expect(run.stdout).toBe("");
+    const run = inProcess(ROOT, ["run"], { json: false });
+    expect(run.status).toBe(2);
     expect(run.stderr).toContain("ai-eng check run");
-    expect(run.status).toBe(2);
-  });
-
-  test("a check id the CLI does not register exits 2 without reading the record file", () => {
-    const run = inProcess(ROOT, ["run", "conformance.missing"], false);
     expect(run.stdout).toBe("");
-    expect(run.stderr).toContain("unknown check: conformance.missing");
-    expect(run.status).toBe(2);
   });
 
-  test("a record the schema refuses prints each issue and exits 2", () => {
-    const root = checkout({
-      "spec/requirements.json": recordFile([{ ...BLOCKING, since: "6.0" }]),
-      "tests/sample.spec.ts": "",
+  test("a requirement record the schema refuses prints each issue and exits 2", () => {
+    withFixture(seededFiles({}, [{ ...REQUIREMENT, since: "6.0" }]), (root) => {
+      const run = inProcess(root, ["run", "conformance.traceability"], { json: true });
+      expect(run.status).toBe(2);
+      expect(run.stdout).toBe("");
+      expect(run.stderr).toContain("requirements[0].since must be a major.minor.patch version");
     });
-    const run = inProcess(root, ["run", "conformance.traceability"], true);
-    rmSync(root, { recursive: true, force: true });
-    expect(run.stdout).toBe("");
-    expect(run.stderr).toContain("requirements[0].since must be a major.minor.patch version");
-    expect(run.status).toBe(2);
   });
 });
 
-describe("the requirement file and the citation scan, called in process", () => {
+describe("the test-title scanner", () => {
+  function states(source: string): { title: string; state: string; reason: string | null; citations: string[] }[] {
+    return scanTestSource("tests/sample.spec.ts", source).map((test) => ({
+      title: test.title,
+      state: test.state,
+      reason: test.reason,
+      citations: [...test.citations],
+    }));
+  }
+
+  test("[REQ-CONF-003] only, failing, concurrent and each forms count as active tests", () => {
+    const source = [
+      'test.only("[REQ-ONE-001] only", () => {});',
+      'test.failing("[REQ-ONE-001] failing", () => {});',
+      'test.concurrent("[REQ-ONE-001] concurrent", async () => {});',
+      'test.each([1, 2])("[REQ-ONE-001] each %i", () => {});',
+      'it.each([1, 2])("[REQ-ONE-001] it each %i", () => {});',
+      "",
+    ].join("\n");
+    const found = states(source);
+    expect(found).toHaveLength(5);
+    expect(found.every((test) => test.state === "active")).toBe(true);
+  });
+
+  test("[REQ-CONF-003] skip, todo, skipIf and todoIf are skipped states, not active", () => {
+    const source = [
+      'test.skip("[REQ-ONE-001] skip", () => {});',
+      'test.todo("[REQ-ONE-001] todo");',
+      'test.skipIf(true)("[REQ-ONE-001] skipIf", () => {});',
+      'test.todoIf(true)("[REQ-ONE-001] todoIf", () => {});',
+      "",
+    ].join("\n");
+    const found = states(source);
+    expect(found).toHaveLength(4);
+    expect(found.every((test) => test.state === "skipped")).toBe(true);
+  });
+
+  test("[REQ-CONF-003] a quoted snippet, a comment, a split call and a regex member call are not citations", () => {
+    const source = [
+      'const example = \'test("[REQ-ONE-001] inside a string")\';',
+      'const other = "it(\\"[REQ-TWO-002] inside a string\\")";',
+      'const parts = "x".split("[REQ-THREE-003]");',
+      "const seen = /x/.test(\"[REQ-FOUR-004]\");",
+      '// test("[REQ-FIVE-005] commented out", () => {});',
+      '/* test("[REQ-SIX-006] block comment", () => {}); */',
+      "const retries = 3; /*",
+      'test("[REQ-SEVEN-007] inside a block comment", () => {});',
+      "*/",
+      "",
+    ].join("\n");
+    expect(states(source)).toEqual([]);
+  });
+
+  test("[REQ-CONF-003] a double-quoted or backtick title with apostrophes still cites", () => {
+    const source = [
+      'test("[REQ-ONE-001] the design\'s hash matches", () => {});',
+      'it(`[REQ-TWO-002] the payload\'s "shape" holds`, () => {});',
+      "",
+    ].join("\n");
+    expect(states(source).map((test) => test.citations)).toEqual([["REQ-ONE-001"], ["REQ-TWO-002"]]);
+  });
+
+  test("[REQ-CONF-003] a reason in a comment on the test's line or the line above is recorded", () => {
+    const source = [
+      "// reason: waiting on the upstream fix",
+      'test.skip("[REQ-ONE-001] skipped above", () => {});',
+      'test.skip("[REQ-ONE-001] skipped beside", () => {}); // reason: tracked in #7',
+      "",
+    ].join("\n");
+    const found = states(source);
+    expect(found).toHaveLength(2);
+    expect(found.every((test) => test.reason !== null)).toBe(true);
+  });
+});
+
+describe("the requirement file and the scan, called in process", () => {
   test("a file the loader cannot use is refused by name, with no records", () => {
-    const cases: readonly [Record<string, string>, string][] = [
+    const cases: readonly [Files, string][] = [
       [{}, "spec/requirements.json is missing"],
       [{ "spec/requirements.json": "{ not json" }, "spec/requirements.json is not JSON"],
       [
@@ -369,57 +808,45 @@ describe("the requirement file and the citation scan, called in process", () => 
     ];
     for (const [files, issue] of cases) {
       const root = checkout(files);
-      expect(loadRequirements(root)).toEqual({ requirements: [], issues: [issue] });
-      rmSync(root, { recursive: true, force: true });
+      try {
+        expect(loadRequirements(root)).toEqual({ requirements: [], issues: [issue] });
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
     }
   });
 
   test("a repeated id is refused by position and the repeat is not loaded", () => {
-    const root = checkout({ "spec/requirements.json": recordFile([BLOCKING, BLOCKING]) });
-    const loaded = loadRequirements(root);
-    rmSync(root, { recursive: true, force: true });
-    expect(loaded.issues).toEqual(["requirements[1].id repeats REQ-FIXTURE-001"]);
-  });
-
-  test("only a test title in a .spec.ts file under tests/, at any depth, cites a requirement", () => {
-    const root = checkout({
-      "tests/one.spec.ts": [
-        'test("[REQ-ONE-001] top level", () => {});',
-        "/*",
-        'test("[REQ-BLOCKED-006] commented out", () => {});',
-        "*/",
-        "",
-      ].join("\n"),
-      "tests/nested/two.spec.ts": [
-        'it("[REQ-TWO-002] nested", () => {});',
-        'const seen = /x/.test("[REQ-MEMBER-003]");',
-        "",
-      ].join("\n"),
-      "tests/notes.md": 'test("[REQ-NOT-A-SPEC-004] prose", () => {});\n',
-      "spec/elsewhere.spec.ts": 'test("[REQ-OUTSIDE-005] not under tests", () => {});\n',
-    });
-    expect([...citedRequirementIds(root)].sort()).toEqual(["REQ-ONE-001", "REQ-TWO-002"]);
-    rmSync(root, { recursive: true, force: true });
-  });
-
-  test("a checkout with no tests directory cites nothing", () => {
-    const root = checkout({ "spec/requirements.json": recordFile([BLOCKING]) });
-    expect(citedRequirementIds(root).size).toBe(0);
-    rmSync(root, { recursive: true, force: true });
-  });
-
-  test("only blocking records can leave the report failing; advisory and unverified ones never do", () => {
-    const report = traceabilityReport(
-      [record("REQ-ONE-001"), record("REQ-TWO-002", "advisory"), record("REQ-THREE-003", "unverified")],
-      new Set(["REQ-TWO-002"]),
-    );
-    expect(report).toEqual({
-      check: "conformance.traceability",
-      requirement_count: 3,
-      blocking_count: 1,
-      tested_count: 0,
-      untested: ["REQ-ONE-001"],
-      outcome: "fail",
-    });
+    const root = checkout({ "spec/requirements.json": requirementFile([REQUIREMENT, REQUIREMENT]) });
+    try {
+      expect(loadRequirements(root).issues).toEqual(["requirements[1].id repeats REQ-FIX-001"]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
+
+function taskRecord(overrides: { id?: string; specIds?: string[]; outputsFiles?: string[] } = {}): string {
+  const id = overrides.id ?? "V9-01";
+  return `${JSON.stringify(
+    {
+      id,
+      title: "Fixture task",
+      milestone: "V9",
+      role: "implementer",
+      why: "A fixture task for refusal 5.",
+      spec_ids: overrides.specIds ?? ["REQ-FIX-001"],
+      inputs: {
+        sections: ["7.2"],
+        files: ["spec/requirements.json", "spec/tasks/", "tests/"],
+        commands: [],
+      },
+      outputs: { files: overrides.outputsFiles ?? ["src/allowed.ts"], records: ["check-result"] },
+      acceptance: ["the fixture passes"],
+      depends_on: [],
+      done_when: "the fixture passes",
+    },
+    null,
+    2,
+  )}\n`;
+}

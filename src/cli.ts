@@ -191,7 +191,13 @@ const verbMain: Record<string, () => number | Promise<number>> = {
   },
   update: () => updateMain({ yes: flags.yes === true }),
   work: () => workMain(flags._.slice(1).map(String), { json: flags.json === true, ...(typeof flags.until === "string" ? { until: flags.until } : {}) }),
-  check: () => checkMain(flags._.slice(1).map(String), { json: flags.json === true }),
+  check: () =>
+    checkMain(flags._.slice(1).map(String), {
+      json: flags.json === true,
+      ...(typeof flags.task === "string" ? { task: flags.task } : {}),
+      ...(typeof flags.base === "string" ? { base: flags.base } : {}),
+      ...(typeof flags.out === "string" ? { out: flags.out } : {}),
+    }),
   contract: () => contractMain(flags._.slice(1).map(String)),
   uninstall: () => uninstallMain(),
 };

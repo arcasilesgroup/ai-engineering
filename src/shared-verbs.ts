@@ -125,10 +125,15 @@ export const MACHINE_VERBS: readonly VerbEntry[] = [
   },
   {
     verb: "check",
-    description: "run conformance.traceability and name untested requirements",
-    usage: "ai-eng check run [--json] <check-id>",
-    flags: [{ flag: "--json", helps: "print the requirement count and the untested ids as JSON" }],
-    note: "conformance.traceability reads spec/requirements.json and the test titles that cite a requirement id. It exits 1 when a blocking requirement has no citing test, and names each one. Exit 0 means every blocking requirement is cited.",
+    description: "run conformance.traceability and name each refusal",
+    usage: "ai-eng check run [--json] [--task <id>] [--base <ref>] [--out <path>] <check-id>",
+    flags: [
+      { flag: "--json", helps: "print the conformance report (counts, refusals and record) as JSON" },
+      { flag: "--task", helps: "the open task: its requirements must have tests, and changed files must belong to it" },
+      { flag: "--base", helps: "the git ref the change is measured against: uncovers changed files and new growth" },
+      { flag: "--out", helps: "where conformance.json is written (default .ai-engineering/cache/conformance.json)" },
+    ],
+    note: "conformance.traceability reads spec/requirements.json, spec/tasks/, the test titles that cite a requirement id, spec/design.lock against the design document, spec/contracts.json against the code, and with --base the diff. It refuses a blocking requirement with no test, a test citing an unknown id, a skipped or unverified citation with no recorded reason, a requirement citing a missing design section or decision, a changed file the open task does not cover, an undeclared public command, flag or schema, an unallowed new core module or dependency, and a missing or mismatched design lock. Exit 1 means a refusal; exit 2 means the command or the record file is wrong.",
   },
 ];
 

@@ -1,0 +1,28 @@
+{
+  "source": {
+    "package": "@arcasiles/platform-contracts",
+    "version": "1.0.0",
+    "commit": "c59fd9286788be31298bd3de6a26eb9d35c8e5a1",
+    "schemas": [
+      "schemas/records/check-result.schema.json",
+      "schemas/common/check-outcome.schema.json",
+      "schemas/common/finding-severity.schema.json"
+    ],
+    "notes": "platform-contracts v1 declares the record and event schemas; the command tree is the one of design 7.8 and 17.3 until platform-contracts declares it (V2-18). Every public verb and flag the code exposes and every schema id src/ emits must appear here (design 26.3 refusal 6)."
+  },
+  "commands": {
+    "init": ["--yes", "--global", "--surface", "--ci"],
+    "doctor": ["--gc", "--verbose", "--json"],
+    "config": ["--add", "--remove", "--ci"],
+    "update": ["--yes"],
+    "work": ["--json", "--until"],
+    "contract": [],
+    "uninstall": [],
+    "chain": ["--surface"],
+    "git": [],
+    "wrap": [],
+    "worktree": ["--force"],
+    "check": ["--json", "--task", "--base", "--out"]
+  },
+  "schemas": ["arcasiles.check-result/v1"]
+}

@@ -16,14 +16,16 @@ src/                             The governor: the CLI, the chain of guards, the
     mod.ts                       The dispatcher: the event-to-guards table, the verdict cache and one process per call
   cli.ts                         Raw argv and the prompts for what is missing; every human verb gets a line in --help
   commands/                      One module per CLI verb
-    check.ts                     `ai-eng check run`: one seeded check, its result, and an exit code a gate can read
+    check-result.ts              The check-result record of platform-contracts v1, field for field, and the tool stamp every check writes
+    check.ts                     `ai-eng check run`: run conformance.traceability, write its conformance.json artefact and return a gate exit code
     config-ci.ts                 The CI half of `ai-eng config`: the [ci].provider rewrite and the gate file swapped with it
     config.ts                    `ai-eng config`: add or remove surfaces, or switch the CI provider
     contract.ts                  `ai-eng contract suggest`: AGENTS.md lines argued by refusals that repeat across sessions, printed and never written
     doctor.ts                    `ai-eng doctor`: the check registry, a real adversarial payload and measured latency
     init-shared.ts               The install entries for one surface set, shared by init and update so the two never disagree
     init.ts                      `ai-eng init`: install the governor in this repository, asking about the machine side first
-    traceability.ts              Which blocking requirements a test title cites, and which still have none
+    traceability-gate.ts         The seven refusals of conformance.traceability, the design-lock hash check and the conformance report it builds
+    traceability.ts              The requirement record, the test-title scanner and which blocking requirements have an active citing test
     uninstall.ts                 `ai-eng uninstall`: two scopes, sweeping every file the lock declares ai-eng's
     update-binary.ts             The binary half of `ai-eng update`: one registry read, the install delegated to the package manager
     update.ts                    `ai-eng update`: the binary first, then the machine and this repository brought up to date

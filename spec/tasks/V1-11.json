@@ -10,17 +10,39 @@
   ],
   "inputs": {
     "sections": [
-      "26.2"
+      "17.3",
+      "26.2",
+      "26.3"
     ],
     "files": [
       "spec/requirements.json",
-      "spec/tasks/"
+      "spec/tasks/",
+      "spec/design.lock",
+      "docs/v6/design.md",
+      "tests/"
     ],
     "commands": []
   },
   "outputs": {
-    "files": [],
-    "records": []
+    "files": [
+      "src/commands/check.ts",
+      "src/commands/check-result.ts",
+      "src/commands/traceability.ts",
+      "src/commands/traceability-gate.ts",
+      "src/cli.ts",
+      "src/shared-verbs.ts",
+      "tests/traceability.spec.ts",
+      "spec/contracts.json",
+      ".github/workflows/check.yml",
+      ".changeset/",
+      "docs/cli.md",
+      "FILEMAP.md",
+      "scripts/filemap.ts"
+    ],
+    "records": [
+      "check-result",
+      "conformance"
+    ]
   },
   "acceptance": [
     "the gate fails on a requirement with no test, on a test citing an unknown ID and on a skipped citation, and passes on the seeded set"
