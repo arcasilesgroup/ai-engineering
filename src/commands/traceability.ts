@@ -153,7 +153,7 @@ export function loadRequirements(root: string): LoadedRequirements {
 }
 
 /** Every `.spec.ts` file under tests/, at any depth, sorted for a stable report. */
-export function specFiles(directory: string): string[] {
+function specFiles(directory: string): string[] {
   let entries;
   try {
     entries = readdirSync(directory, { withFileTypes: true });
@@ -303,12 +303,17 @@ function recordedReason(title: string, markerReason: string | undefined, sourceL
   if (markerReason !== undefined && markerReason.trim() !== "") return markerReason.trim();
   const inTitle = TITLE_REASON.exec(title);
   if (inTitle?.[1] !== undefined && inTitle[1].trim() !== "") return inTitle[1].trim();
-  for (const candidate of [line - 1, line - 2]) {
-    const text = sourceLines[candidate];
-    if (text === undefined) continue;
-    const comment = text.indexOf("//");
-    if (comment === -1) continue;
-    const match = TITLE_REASON.exec(text.slice(comment));
+  const ownLine = sourceLines[line - 1];
+  if (ownLine !== undefined) {
+    const comment = ownLine.indexOf("//");
+    if (comment !== -1) {
+      const match = TITLE_REASON.exec(ownLine.slice(comment));
+      if (match?.[1] !== undefined && match[1].trim() !== "") return match[1].trim();
+    }
+  }
+  const aboveLine = sourceLines[line - 2];
+  if (aboveLine !== undefined && aboveLine.trimStart().startsWith("//")) {
+    const match = TITLE_REASON.exec(aboveLine.slice(aboveLine.indexOf("//")));
     if (match?.[1] !== undefined && match[1].trim() !== "") return match[1].trim();
   }
   return null;
@@ -358,7 +363,7 @@ export function scanTestSource(file: string, source: string): TestCitation[] {
     const marker = STATE_MARKER.exec(title);
     const declared = marker?.[1]?.toLowerCase() as TestState | undefined;
     const isSkipped = modifiers.some((modifier) => SKIP_MODIFIERS.has(modifier));
-    const state: TestState = declared === "unverified" || declared === "not_applicable" ? declared : isSkipped ? "skipped" : "active";
+    const state: TestState = declared ?? (isSkipped ? "skipped" : "active");
     const reason = state === "active" ? null : recordedReason(title, marker?.[2], lines, line);
     found.push({ file, line, title, citations, state, reason });
   }
@@ -376,17 +381,6 @@ export function scanTests(root: string): TestCitation[] {
   return tests;
 }
 
-/** Requirement ids cited by an active test title under tests/. A skipped, todo,
- *  unverified or not_applicable citation never counts as proof. */
-export function citedRequirementIds(root: string): Set<string> {
-  const cited = new Set<string>();
-  for (const test of scanTests(root)) {
-    if (test.state !== "active") continue;
-    for (const id of test.citations) cited.add(id);
-  }
-  return cited;
-}
-
 /** The coverage facts of one requirement set: blocking ids with no active citing test,
  *  restricted to `scope` when a task or a change narrows what this run refuses. */
 export function coverage(requirements: readonly RequirementRecord[], tests: readonly TestCitation[], scope?: ReadonlySet<string>): {
@@ -402,6 +396,6 @@ export function coverage(requirements: readonly RequirementRecord[], tests: read
   const blocking = requirements.filter((requirement) => requirement.level === "blocking");
   const scoped = scope === undefined ? blocking : blocking.filter((requirement) => scope.has(requirement.id));
   const untested = scoped.filter((requirement) => !activeCitations.has(requirement.id)).map((requirement) => requirement.id);
-  const testedCount = blocking.filter((requirement) => activeCitations.has(requirement.id)).length;
-  return { blockingCount: blocking.length, testedCount, untested };
+  const testedCount = scoped.filter((requirement) => activeCitations.has(requirement.id)).length;
+  return { blockingCount: scoped.length, testedCount, untested };
 }

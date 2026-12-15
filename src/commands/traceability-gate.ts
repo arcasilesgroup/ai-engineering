@@ -584,9 +584,36 @@ function contractFindings(surface: CodeSurface, contracts: Contracts): readonly 
   return findings;
 }
 
+function canonicalValue(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalValue).join(",")}]`;
+  if (isRecord(value)) {
+    return `{${Object.keys(value)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${canonicalValue(value[key])}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
+function requirementRecordsById(text: string): ReadonlyMap<string, string> | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!isRecord(parsed) || !Array.isArray(parsed.requirements)) return null;
+  const records = new Map<string, string>();
+  for (const value of parsed.requirements) {
+    if (isRecord(value) && typeof value.id === "string") records.set(value.id, canonicalValue(value));
+  }
+  return records;
+}
+
 /** Which requirements refusal 1 refuses in this run: every blocking one by default; the
  *  open task's own on --task (design 26.7); the requirements the change touches on --base
- *  (a changed test file cites them or a changed file is one of their checked_by tests). */
+ *  (a changed test file cites them, a changed file is one of their checked_by tests, or
+ *  spec/requirements.json adds or edits them). */
 function coverageScope(
   root: string,
   requirements: readonly RequirementRecord[],
@@ -624,6 +651,13 @@ function coverageScope(
     for (const entry of requirement.checked_by) {
       if (!entry.startsWith("test:")) continue;
       if (changedSet.has(entry.slice("test:".length).replace(/^\.\//, ""))) touched.add(requirement.id);
+    }
+  }
+  if (changedSet.has("spec/requirements.json") && baseRef !== undefined) {
+    const baseFile = isolatedGit(root, ["show", `${baseRef}:spec/requirements.json`]);
+    const baseRecords = baseFile.status === 0 ? requirementRecordsById(baseFile.stdout) : null;
+    for (const requirement of requirements) {
+      if (baseRecords === null || baseRecords.get(requirement.id) !== canonicalValue(requirement)) touched.add(requirement.id);
     }
   }
   return { scope: touched, label: "changed" };

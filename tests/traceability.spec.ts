@@ -374,6 +374,40 @@ describe("conformance.traceability: the seven refusals", () => {
     });
   });
 
+  test("[REQ-CONF-003] refusal 3: an inline reason on one skipped test does not excuse the next", () => {
+    const tests = [
+      CITES_FIX.trimEnd(),
+      'test.skip("[REQ-FIX-001] a", () => {}); // reason: tracked in #7',
+      'test.skip("[REQ-FIX-001] b", () => {});',
+      "// reason: waiting on the API",
+      'test.skip("[REQ-FIX-001] c", () => {});',
+      "",
+    ].join("\n");
+    withFixture(seededFiles({ "tests/skipped.spec.ts": tests }), (root) => {
+      const findings = findingsOf(runGate(root).report, "unrecorded-skip");
+      expect(findings).toHaveLength(1);
+      expect(findings[0]?.message).toContain("skipped");
+      expect(findings[0]?.line).toBe(3);
+    });
+  });
+
+  test("[REQ-CONF-003] refusal 3: a [skipped] title marker is a skipped citation, never coverage", () => {
+    const missing = 'test("[REQ-FIX-001] [skipped] waits on API", () => {});\n';
+    withFixture(seededFiles({ "tests/fixture.spec.ts": missing }), (root) => {
+      const { status, report } = runGate(root);
+      expect(status).toBe(1);
+      expect(findingsOf(report, "unrecorded-skip")).toHaveLength(1);
+      expect(report.untested).toEqual(["REQ-FIX-001"]);
+    });
+    const recorded = 'test("[REQ-FIX-001] [skipped: tracked in #7] waits on API", () => {});\n';
+    withFixture(seededFiles({ "tests/fixture.spec.ts": recorded }), (root) => {
+      const { status, report } = runGate(root);
+      expect(status).toBe(1);
+      expect(findingsOf(report, "unrecorded-skip")).toEqual([]);
+      expect(report.untested).toEqual(["REQ-FIX-001"]);
+    });
+  });
+
   test("[REQ-CONF-003] refusal 4: a requirement citing a missing design section or decision fails", () => {
     const requirement = {
       ...REQUIREMENT,
@@ -633,6 +667,59 @@ describe("conformance.traceability: task and change scoping", () => {
     });
   });
 
+  test("[REQ-CONF-003] a scoped run counts only the requirements inside its scope", () => {
+    const untested = { ...REQUIREMENT, id: "REQ-FIX-002", statement: "A second blocking sentence." };
+    const task = taskRecord({ specIds: ["REQ-FIX-001"] });
+    withFixture(seededFiles({ "spec/tasks/V9-01.json": task }, [REQUIREMENT, untested]), (root) => {
+      const { report } = runGate(root, { task: "V9-01" });
+      expect(report.coverage_scope).toBe("task");
+      expect(report.blocking_count).toBe(1);
+      expect(report.tested_count).toBe(1);
+      expect(report.untested).toEqual([]);
+    });
+  });
+
+  test("[REQ-CONF-003] a changed-scope run counts touched requirements and keeps untouched ones exempt", () => {
+    const seededUntested = { ...REQUIREMENT, id: "REQ-FIX-002", statement: "Seeded and not yet built." };
+    const base = seededFiles({}, [REQUIREMENT, seededUntested]);
+    const head = { "tests/fixture.spec.ts": `${CITES_FIX}test("[REQ-FIX-001] another proof", () => {});\n` };
+    withGitFixture(base, head, (root) => {
+      const { status, report } = runGate(root, { base: "HEAD~1" });
+      expect(status).toBe(0);
+      expect(report.coverage_scope).toBe("changed");
+      expect(report.blocking_count).toBe(1);
+      expect(report.tested_count).toBe(1);
+      expect(report.untested).toEqual([]);
+    });
+  });
+
+  test("[REQ-CONF-003] --base refuses a blocking requirement the change adds in spec/requirements.json without a test", () => {
+    const added = { ...REQUIREMENT, id: "REQ-NEW-002", statement: "A new blocking sentence." };
+    const base = seededFiles({}, [REQUIREMENT]);
+    const head = {
+      "spec/requirements.json": requirementFile([REQUIREMENT, added]),
+      "src/thing.ts": "export const thing = 1;\n",
+    };
+    withGitFixture(base, head, (root) => {
+      const { status, report } = runGate(root, { base: "HEAD~1" });
+      expect(status).toBe(1);
+      expect(report.coverage_scope).toBe("changed");
+      expect(report.untested).toEqual(["REQ-NEW-002"]);
+      expect(findingsOf(report, "untested-requirement").map((finding) => finding.message).join(" ")).toContain("REQ-NEW-002");
+    });
+  });
+
+  test("[REQ-CONF-003] --base refuses a requirement the change edits to blocking without a test", () => {
+    const advisory = { ...REQUIREMENT, id: "REQ-FIX-002", statement: "Was advisory.", level: "advisory" };
+    const base = seededFiles({}, [REQUIREMENT, advisory]);
+    const head = { "spec/requirements.json": requirementFile([REQUIREMENT, { ...advisory, level: "blocking" }]) };
+    withGitFixture(base, head, (root) => {
+      const { status, report } = runGate(root, { base: "HEAD~1" });
+      expect(status).toBe(1);
+      expect(report.untested).toEqual(["REQ-FIX-002"]);
+    });
+  });
+
   test("[REQ-CONF-003] an unresolvable base ref fails closed", () => {
     withFixture(seededFiles(), (root) => {
       const { status, report } = runGate(root, { base: "origin/does-not-exist" });
@@ -792,6 +879,26 @@ describe("the test-title scanner", () => {
     const found = states(source);
     expect(found).toHaveLength(2);
     expect(found.every((test) => test.reason !== null)).toBe(true);
+  });
+
+  test("[REQ-CONF-003] an inline reason on one skipped test does not carry to the next test", () => {
+    const source = [
+      'test.skip("[REQ-ONE-001] a", () => {}); // reason: tracked in #7',
+      'test.skip("[REQ-TWO-002] b", () => {});',
+      "",
+    ].join("\n");
+    expect(states(source).map((test) => test.reason)).toEqual(["tracked in #7", null]);
+  });
+
+  test("[REQ-CONF-003] a [skipped] title marker records the skipped state and its reason", () => {
+    const source = [
+      'test("[REQ-ONE-001] [skipped] waits on API", () => {});',
+      'test("[REQ-TWO-002] [skipped: tracked in #7] waits on API", () => {});',
+      "",
+    ].join("\n");
+    const found = states(source);
+    expect(found.map((test) => test.state)).toEqual(["skipped", "skipped"]);
+    expect(found.map((test) => test.reason)).toEqual([null, "tracked in #7"]);
   });
 });
 
