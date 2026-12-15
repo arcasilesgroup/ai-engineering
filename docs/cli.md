@@ -145,7 +145,7 @@ The fact list and the marker each one is read from:
 | `iac.kustomize` | `kustomization.yaml` / `kustomization.yml` |
 | `iac.kubernetes` | a YAML file whose top-level keys carry both `apiVersion` and `kind` |
 | `iac.dockerfile` | a `Dockerfile*` |
-| `cloud.azure` | a `Microsoft.*` resource type, an `azurerm_*`/`azapi_*` Terraform resource or provider, `bicepconfig.json`, `staticwebapp.config.json`, `host.json` |
+| `cloud.azure` | a `Microsoft.*` resource type, an `azurerm_*`/`azapi_*` Terraform resource or provider, `bicepconfig.json`, `staticwebapp.config.json` |
 | `cloud.aws` | an `AWS::*` resource type, an `aws_*` Terraform resource or provider, `samconfig.toml`, `cdk.json` |
 | `cloud.gcp` | a `google_*` Terraform resource or provider, `app.yaml`, a Functions Framework dependency |
 | `cloud.target.azure-functions` | `host.json` plus function code (`function.json`, `[FunctionName]`, `app.http(`, a Python trigger) |
@@ -160,7 +160,7 @@ The fact list and the marker each one is read from:
 | `cloud.target.ecs` | an `AWS::ECS::TaskDefinition` or `aws_ecs_task_definition` resource and a `Dockerfile` |
 | `cloud.target.eks` | an `AWS::EKS::Cluster` or `aws_eks_cluster` resource |
 | `cloud.target.app-runner` | an `AWS::AppRunner::Service` or `aws_apprunner_service` resource |
-| `cloud.target.api-gateway` | an `AWS::ApiGateway*` resource, an `aws_apigateway*_api` resource, or a `google_api_gateway_*`/`google_apigee_*` resource |
+| `cloud.target.api-gateway` | an `AWS::ApiGateway*` resource, an `aws_api_gateway_*` or `aws_apigateway*_api` resource, or a `google_api_gateway_*`/`google_apigee_*` resource |
 | `cloud.target.cloud-run-functions` | an `@google-cloud/functions-framework` or `functions-framework` dependency |
 | `cloud.target.cloud-run` | a `google_cloud_run_*` resource and a `Dockerfile` |
 | `cloud.target.gke` | a `google_container_cluster` resource |

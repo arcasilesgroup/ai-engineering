@@ -39,6 +39,7 @@ const SKIPPED_FILES = new Set([
 const MAX_DEPTH = 10;
 const MAX_FILES = 20_000;
 const MAX_READ_BYTES = 256 * 1024;
+const FIXED_MARKER_PATHS = new Set([".git/config", ".ai-engineering/config.toml"]);
 /** Every list of evidence files is capped here: the first files in sorted order, so a
  *  repository with 300 Terraform files still prints a readable line. */
 const MAX_EVIDENCE = 5;
@@ -59,6 +60,20 @@ function baseOf(relativePath: string): string {
 
 function onDisk(root: string, relativePath: string): string {
   return join(root, ...relativePath.split("/"));
+}
+
+function pathCrossesLink(root: string, relativePath: string): boolean {
+  let current = root;
+  for (const component of relativePath.split("/")) {
+    if (component === "") continue;
+    current = join(current, component);
+    try {
+      if (lstatSync(current).isSymbolicLink()) return true;
+    } catch {
+      return true;
+    }
+  }
+  return false;
 }
 
 function scanTree(root: string): Tree {
@@ -98,10 +113,12 @@ function scanTree(root: string): Tree {
     if (known !== undefined) return known;
     let value: string | null = null;
     try {
-      const stat = lstatSync(onDisk(root, relativePath));
-      if (stat.isFile() && stat.size <= MAX_READ_BYTES && stat.size <= budget) {
-        value = readFileSync(onDisk(root, relativePath), "utf8");
-        budget -= stat.size;
+      const fullPath = onDisk(root, relativePath);
+      const isFixedMarker = FIXED_MARKER_PATHS.has(relativePath);
+      const stat = pathCrossesLink(root, relativePath) ? null : lstatSync(fullPath);
+      if (stat !== null && stat.isFile() && stat.size <= MAX_READ_BYTES && (isFixedMarker || stat.size <= budget)) {
+        value = readFileSync(fullPath, "utf8");
+        if (!isFixedMarker) budget -= stat.size;
       }
     } catch {
       value = null;
@@ -370,8 +387,22 @@ const COMPOSE_FILE = /^(?:docker-)?compose(?:\.[\w-]+)?\.ya?ml$/i;
 
 // ---- language facts ----------------------------------------------------------------
 
-const KOTLIN_GRADLE_PLUGIN = /org\.jetbrains\.kotlin|kotlin\("|id\("kotlin|kotlin-android|com\.android\.(?:application|library)/;
+const KOTLIN_GRADLE_PLUGIN_ID = /^(?:org\.jetbrains\.kotlin(?:[.-][\w.-]+)?|kotlin(?:[.-][\w.-]+)?|com\.android\.(?:application|library))$/;
 const GRADLE_FILE = /^(?:build|settings)\.gradle(?:\.kts)?$/;
+const KOTLIN_SHORTHAND_PLUGIN = /^(?:jvm|android|multiplatform|js|native|wasm|plugin\.[\w.-]+)$/;
+
+function appliesGradlePlugin(text: string, isPlugin: (id: string) => boolean): boolean {
+  const declared = /(?:\bid\s*\(?\s*|\bapply\s+plugin\s*:\s*|\bapply\s*\(\s*plugin\s*=\s*)["']([^"']+)["']/g;
+  for (const match of text.matchAll(declared)) {
+    if (isPlugin(match[1] ?? "")) return true;
+  }
+  const shorthand = /\bkotlin\s*\(\s*["']([^"']+)["']/g;
+  for (const match of text.matchAll(shorthand)) {
+    const name = match[1] ?? "";
+    if (KOTLIN_SHORTHAND_PLUGIN.test(name) && isPlugin(`kotlin.${name}`)) return true;
+  }
+  return false;
+}
 
 function readLanguages(tree: Tree, facts: FactList): void {
   const tsconfigs = filesWhere(tree, (_path, base) => base === "tsconfig.json");
@@ -388,7 +419,9 @@ function readLanguages(tree: Tree, facts: FactList): void {
   // Java and Kotlin share the Gradle files: the Kotlin plugin in one of them is what
   // makes that file Kotlin's evidence instead of Java's.
   const gradle = filesWhere(tree, (_path, base) => GRADLE_FILE.test(base));
-  const kotlinGradle = gradle.filter((file) => KOTLIN_GRADLE_PLUGIN.test(tree.text(file) ?? ""));
+  const kotlinGradle = gradle.filter((file) =>
+    appliesGradlePlugin(tree.text(file) ?? "", (id) => KOTLIN_GRADLE_PLUGIN_ID.test(id)),
+  );
   facts.add("language.kotlin", [
     ...kotlinGradle,
     ...filesWhere(tree, (path) => path.endsWith(".kt")),
@@ -497,8 +530,8 @@ function readProjectFacts(tree: Tree, facts: FactList, deps: readonly Dependency
     ...filesWhere(
       tree,
       (path, base) =>
-        /^(?:build|settings)\.gradle(?:\.kts)?$/.test(base) &&
-        /com\.android\.application/.test(tree.text(path) ?? ""),
+        GRADLE_FILE.test(base) &&
+        appliesGradlePlugin(tree.text(path) ?? "", (id) => id === "com.android.application"),
     ),
   ]);
 
@@ -619,7 +652,38 @@ type CloudTarget = {
 };
 
 const AZURE_FUNCTION_APP = /Microsoft\.Web\/sites/i;
-const AZURE_KIND_FUNCTION_APP = /functionapp/i;
+
+function jsonHasAppServiceSite(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(jsonHasAppServiceSite);
+  const record = asRecord(value);
+  if (
+    typeof record["type"] === "string" &&
+    AZURE_FUNCTION_APP.test(record["type"]) &&
+    !/functionapp/i.test(typeof record["kind"] === "string" ? record["kind"] : "")
+  ) {
+    return true;
+  }
+  return Object.values(record).some(jsonHasAppServiceSite);
+}
+
+function hasAppServiceSite(text: string): boolean {
+  if (!AZURE_FUNCTION_APP.test(text)) return false;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    const site = /Microsoft\.Web\/sites/gi;
+    for (let match = site.exec(text); match !== null; match = site.exec(text)) {
+      const after = text.slice(match.index + match[0].length);
+      const next = after.search(/Microsoft\.Web\/sites/i);
+      const entry = next < 0 ? after : after.slice(0, next);
+      const kind = /["']?kind["']?\s*[:=]\s*["']?([A-Za-z0-9,_-]+)/i.exec(entry)?.[1] ?? "";
+      if (!/functionapp/i.test(kind)) return true;
+    }
+    return false;
+  }
+  return jsonHasAppServiceSite(parsed);
+}
 
 const CLOUD_TARGETS: readonly CloudTarget[] = [
   // Azure (design 9.7.3)
@@ -633,7 +697,7 @@ const CLOUD_TARGETS: readonly CloudTarget[] = [
   {
     id: "cloud.target.app-service",
     matches: [
-      (text) => (AZURE_FUNCTION_APP.test(text) && !AZURE_KIND_FUNCTION_APP.test(text)) || /azure(?:rm)?_(?:linux_|windows_)?web_app|azurerm_app_service/.test(text),
+      (text) => hasAppServiceSite(text) || /azure(?:rm)?_(?:linux_|windows_)?web_app|azurerm_app_service/.test(text),
     ],
   },
   { id: "cloud.target.api-management", matches: [anyOf(/Microsoft\.ApiManagement\/service/, /resource\s+"azurerm_api_management"/)] },
@@ -659,7 +723,7 @@ const CLOUD_TARGETS: readonly CloudTarget[] = [
     matches: [
       anyOf(
         /AWS::ApiGatewayV?2?::(?:RestApi|Api|HttpApi|DomainName|Stage)/,
-        /resource\s+"aws_apigatewayv?2?_(?:rest_)?api"/,
+        /resource\s+"aws_(?:api_gateway_[a-z0-9_]+|apigatewayv?2?_(?:rest_)?api)"/,
         /resource\s+"google_api_gateway_[a-z0-9_]+"/,
         /resource\s+"google_apigee_[a-z0-9_]+"/,
       ),

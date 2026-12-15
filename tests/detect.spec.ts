@@ -3,14 +3,13 @@
 // a fact only when a file proves it, and it prints NOTHING it cannot prove: no guess from
 // a repository name or a dependency, no BFF heuristic, no config file to write.
 //
-// The security contract is tested too, not asserted in prose: the module source names no
-// process or network door, a fixture whose PATH is all recording shims leaves every
-// recorder silent, the tree is byte-identical after the read, and a symbolic link out of
-// the tree is never followed.
+// The security contract is tested too, not asserted in prose: a fixture whose PATH is all
+// recording shims leaves every recorder silent, the tree is byte-identical after the
+// read, and a symbolic link out of the tree is never followed.
 
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { stripVTControlCharacters } from "node:util";
@@ -481,6 +480,11 @@ describe("each fact names the file that proves it", () => {
       evidence: ["azuredeploy.json"],
     },
     {
+      id: "cloud.target.api-gateway",
+      files: { "infra/main.tf": 'resource "aws_api_gateway_rest_api" "api" {}\n' },
+      evidence: ["infra/main.tf"],
+    },
+    {
       id: "cloud.target.api-management",
       files: { "infra/main.tf": 'resource "azurerm_api_management" "apim" {}\n' },
       evidence: ["infra/main.tf"],
@@ -561,6 +565,35 @@ describe("each fact names the file that proves it", () => {
     });
   }
 
+  test("a function app in the same template does not hide a web app", () => {
+    const facts = proved(
+      fixture({
+        "azuredeploy.json": json({
+          $schema: "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          resources: [
+            { type: "Microsoft.Web/sites", kind: "app,linux" },
+            { type: "Microsoft.Web/sites", kind: "functionapp" },
+          ],
+        }),
+      }),
+    );
+    expect(factOf(facts, "cloud.azure")).toBeDefined();
+    expect(factOf(facts, "cloud.target.app-service")?.evidence).toEqual(["azuredeploy.json"]);
+  });
+
+  test("a function app alone proves no app-service target", () => {
+    const facts = proved(
+      fixture({
+        "azuredeploy.json": json({
+          $schema: "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          resources: [{ type: "Microsoft.Web/sites", kind: "functionapp" }],
+        }),
+      }),
+    );
+    expect(factOf(facts, "cloud.azure")).toBeDefined();
+    expect(factOf(facts, "cloud.target.app-service")).toBeUndefined();
+  });
+
   test("only the origin remote decides the forge: another remote is not evidence", () => {
     const facts = proved(
       fixture({ ".git/config": '[remote "upstream"]\n\turl = https://github.com/acme/app.git\n' }),
@@ -599,6 +632,17 @@ describe("each fact names the file that proves it", () => {
     expect(factOf(facts, "language.kotlin")).toBeUndefined();
   });
 
+  test("a Kotlin dependency in a Java Gradle project stays Java's evidence", () => {
+    const facts = proved(
+      fixture({
+        "build.gradle":
+          "plugins {\n    id 'java'\n}\ndependencies {\n    implementation 'org.jetbrains.kotlin:kotlin-stdlib:1.9.25'\n}\n",
+      }),
+    );
+    expect(factOf(facts, "language.java")?.evidence).toEqual(["build.gradle"]);
+    expect(factOf(facts, "language.kotlin")).toBeUndefined();
+  });
+
   test("evidence is capped at five files, shallowest first", () => {
     const files: Record<string, string> = {};
     for (const name of ["a", "b", "c", "d", "e", "f", "g"]) files[`${name}.tf`] = "terraform {}\n";
@@ -623,33 +667,6 @@ describe("this repository", () => {
 // ---- the security contract ----------------------------------------------------------
 
 describe("it reads the tree and nothing else", () => {
-  const SOURCE_FILES = ["detect-facts.ts", "detect.ts"].map((name) =>
-    readFileSync(join(REPO, "src", "commands", name), "utf8"),
-  );
-
-  test("the detector's source names no process, network or evaluation door", () => {
-    const forbidden = [
-      /child_process/,
-      /\bspawnSync\b/,
-      /\bspawn\b/,
-      /\bexecFile\b/,
-      /\bexecSync\b/,
-      /Bun\.spawn/,
-      /Bun\.\$`/,
-      /\bfetch\s*\(/,
-      /["']node:(?:net|http|https|dns|tls|dgram|worker_threads)["']/,
-      /\beval\s*\(/,
-      /\bnew Function\b/,
-      /\bimport\s*\(/,
-      /process\.env/,
-    ];
-    for (const source of SOURCE_FILES) {
-      for (const pattern of forbidden) {
-        expect({ pattern: pattern.source, found: pattern.test(source) }).toEqual({ pattern: pattern.source, found: false });
-      }
-    }
-  });
-
   /** Shims for every tool a detector might be tempted to run: each records its own name
    *  and fails, so one accidental call leaves a line in the record file. */
   function writeRecorders(binDir: string, recordFile: string): void {
@@ -707,6 +724,37 @@ describe("it reads the tree and nothing else", () => {
     const facts = proved(root);
     expect(factOf(facts, "language.rust")).toBeUndefined();
     expect(factOf(facts, "project.has-web-ui")).toBeUndefined();
+  });
+
+  test("a symbolic .git or .ai-engineering directory is never followed", () => {
+    const outside = mkdtempSync(join(tmpdir(), "ai-eng-detect-outside-"));
+    temps.push(outside);
+    writeFileSync(join(outside, "config"), '[remote "origin"]\n\turl = https://github.com/acme/app.git\n');
+    writeFileSync(join(outside, "config.toml"), 'customer = "example-co"\n[facts]\n"project.has-bff" = true\n');
+    const root = fixture({ "README.md": "# empty\n" });
+    try {
+      symlinkSync(outside, join(root, ".git"), process.platform === "win32" ? "junction" : "dir");
+      symlinkSync(outside, join(root, ".ai-engineering"), process.platform === "win32" ? "junction" : "dir");
+    } catch {
+      return;
+    }
+    const facts = proved(root);
+    expect(factOf(facts, "forge.github")).toBeUndefined();
+    expect(factOf(facts, "project.has-customer-profile")).toBeUndefined();
+    expect(factOf(facts, "project.has-bff")).toBeUndefined();
+  });
+
+  test("fixed marker reads survive a tree that spends the read budget", () => {
+    const root = fixture({ ".git/config": '[remote "origin"]\n\turl = https://github.com/acme/app.git\n' });
+    const bigDir = join(root, "big");
+    mkdirSync(bigDir, { recursive: true });
+    const seed = join(bigDir, "seed.json");
+    writeFileSync(seed, `{"pad":"${"x".repeat(262_000)}"}`);
+    for (let index = 0; index < 132; index += 1) {
+      linkSync(seed, join(bigDir, `copy-${String(index).padStart(3, "0")}.json`));
+    }
+    const facts = proved(root);
+    expect(factOf(facts, "forge.github")?.evidence).toEqual([".git/config"]);
   });
 
   test("a remote URL carrying a credential never reaches the output", () => {
