@@ -181,6 +181,7 @@ docs/
     design.md                  The v6 design: the specification spec/design.lock hashes and spec/requirements.json cites
   history/                     Records, never rewritten: the early blueprint, the recap, the learnings log
 spec/
+  contracts.json               The public commands, flags and schemas the gate checks the code against
   design.lock                  The SHA-256 of docs/v6/design.md, so conformance.drift can tell the design moved
   requirements.json            Every requirement record: id, statement, level, design source and the check that proves it
   tasks/                       One brief per task, <ID>.json, the task record design 25.1 defines

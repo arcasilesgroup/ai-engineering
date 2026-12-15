@@ -89,8 +89,8 @@ output is unchanged.
 
 `ai-eng check run conformance.traceability` is the gate of design 26.3. It reads
 `spec/requirements.json`, the test titles under `tests/`, `spec/design.lock` against the design
-document it names, `spec/contracts.json` against the code, and with `--base <ref>` the diff. It
-refuses:
+document it names, `spec/contracts.json` against the code, `spec/tasks/<id>.json` with `--task
+<id>`, and with `--base <ref>` the diff. It refuses:
 
 1. a blocking requirement with no citing test;
 2. a test citing an unknown requirement id;
