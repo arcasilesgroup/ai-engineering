@@ -160,33 +160,41 @@ export function isChainReceipt(event: string): boolean {
   return !/^(git-|commit-msg|spec-)/.test(event);
 }
 
-/** The gate classes doctor reports latency for (design 7.3), limited to those whose
- *  writers emit receipts in this version. Every class is always present in the report,
- *  even with no samples, so a reader never mistakes an absent class for a fast one. */
+/** The design 7.3 gate classes doctor reports latency for. Every class is always
+ *  present in the report, even with no samples, so a reader never mistakes an absent
+ *  class for a fast one. */
 export type GateClassId =
   | "per-tool-call"
+  | "session-start"
+  | "session-end"
   | "stop"
   | "commit"
-  | "unclassified";
+  | "push";
 
 /** The classes in the order the JSON prints them. */
 export const GATE_CLASS_IDS: readonly GateClassId[] = [
   "per-tool-call",
+  "session-start",
+  "session-end",
   "stop",
   "commit",
-  "unclassified",
+  "push",
 ];
 
-/** Which class a receipt's own fields place it in. `surface: "wrap"` is the wrapped
- *  runner's own duration (a test run, seconds), not a hook gate, so it never lands in
- *  per-tool-call even though it writes a PostToolUse event. */
-export function gateClassOf(receipt: Pick<Receipt, "event" | "surface">): GateClassId {
+/** Which design 7.3 gate class a receipt's own fields place it in, or null when it is
+ *  not a gate sample: `surface: "wrap"` is the wrapped runner's own duration (a test
+ *  run, seconds), not a hook gate, even though it writes a PostToolUse event, and an
+ *  unknown event belongs to no class. */
+export function gateClassOf(receipt: Pick<Receipt, "event" | "surface">): GateClassId | null {
   const event = typeof receipt.event === "string" ? receipt.event : "";
-  if (receipt.surface === "wrap") return "unclassified";
+  if (receipt.surface === "wrap") return null;
   if (event === "PreToolUse" || event === "PostToolUse" || event === "UserPromptSubmit") return "per-tool-call";
+  if (event === "SessionStart") return "session-start";
+  if (event === "SessionEnd") return "session-end";
   if (event === "Stop") return "stop";
   if (event === "git-pre-commit" || event === "git-commit-msg") return "commit";
-  return "unclassified";
+  if (event === "git-pre-push") return "push";
+  return null;
 }
 
 /** One class's observed latency: the count the numbers came from, and nulls — never
@@ -219,9 +227,9 @@ function isSyntheticProbe(receipt: Receipt): boolean {
 }
 
 /** Per-gate-class latency over every receipt the store holds: the observed p50 and p95
- *  (nearest-rank, milliseconds) and the sample count each was computed from. A receipt
- *  whose latency_ms is not a finite non-negative number is skipped, and a class with
- *  no sample keeps its key with nulls. */
+ *  (nearest-rank, milliseconds) and the sample count each was computed from. Receipts
+ *  outside the gate classes and those whose latency_ms is not a finite non-negative
+ *  number are skipped, and a class with no sample keeps its key with nulls. */
 export function gateClassLatencies(dir: string | null): GateClassLatencyReport {
   const receipts = dir === null ? [] : readReceipts(dir);
   const latencies = new Map<GateClassId, number[]>(GATE_CLASS_IDS.map((id) => [id, []]));
@@ -232,7 +240,9 @@ export function gateClassLatencies(dir: string | null): GateClassLatencyReport {
     if (isSyntheticProbe(receipt)) continue;
     receipts_read += 1;
     if (typeof receipt.latency_ms !== "number" || !Number.isFinite(receipt.latency_ms) || receipt.latency_ms < 0) continue;
-    latencies.get(gateClassOf(receipt))!.push(receipt.latency_ms);
+    const gateClass = gateClassOf(receipt);
+    if (gateClass === null) continue;
+    latencies.get(gateClass)!.push(receipt.latency_ms);
   }
   const gate_classes = {} as Record<GateClassId, GateClassLatency>;
   for (const id of GATE_CLASS_IDS) {

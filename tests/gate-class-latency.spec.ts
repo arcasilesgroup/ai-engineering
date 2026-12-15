@@ -79,21 +79,24 @@ describe("nearestRank", () => {
 });
 
 describe("gateClassOf", () => {
-  test("maps every receipt event its writer emits to its design gate class", () => {
+  test("maps every design 7.3 gate receipt to its class", () => {
     expect(gateClassOf({ event: "PreToolUse", surface: "claude-code" })).toBe("per-tool-call");
     expect(gateClassOf({ event: "PostToolUse", surface: "cursor" })).toBe("per-tool-call");
     expect(gateClassOf({ event: "UserPromptSubmit", surface: "claude-code" })).toBe("per-tool-call");
+    expect(gateClassOf({ event: "SessionStart", surface: "claude-code" })).toBe("session-start");
+    expect(gateClassOf({ event: "SessionEnd", surface: "claude-code" })).toBe("session-end");
     expect(gateClassOf({ event: "Stop", surface: "claude-code" })).toBe("stop");
     expect(gateClassOf({ event: "git-pre-commit", surface: "git" })).toBe("commit");
     expect(gateClassOf({ event: "git-commit-msg", surface: "git" })).toBe("commit");
+    expect(gateClassOf({ event: "git-pre-push", surface: "git" })).toBe("push");
   });
 
-  test("a wrapped runner, an event with no receipt writer, and unknown events are unclassified", () => {
-    expect(gateClassOf({ event: "PostToolUse", surface: "wrap" })).toBe("unclassified");
-    expect(gateClassOf({ event: "SessionStart", surface: "claude-code" })).toBe("unclassified");
-    expect(gateClassOf({ event: "SessionEnd", surface: "claude-code" })).toBe("unclassified");
-    expect(gateClassOf({ event: "git-pre-push", surface: "git" })).toBe("unclassified");
-    expect(gateClassOf({ event: "SomethingElse", surface: "claude-code" })).toBe("unclassified");
+  test("a wrapped runner, a dead event alias, and unknown events belong to no gate class", () => {
+    expect(gateClassOf({ event: "PostToolUse", surface: "wrap" })).toBeNull();
+    expect(gateClassOf({ event: "pre-commit", surface: "git" })).toBeNull();
+    expect(gateClassOf({ event: "commit-msg", surface: "git" })).toBeNull();
+    expect(gateClassOf({ event: "pre-push", surface: "git" })).toBeNull();
+    expect(gateClassOf({ event: "SomethingElse", surface: "claude-code" })).toBeNull();
   });
 });
 
@@ -120,20 +123,26 @@ describe("gateClassLatencies", () => {
       receipt("PreToolUse", 30),
       receipt("PostToolUse", 40),
       receipt("UserPromptSubmit", 50),
+      receipt("SessionStart", 60),
+      receipt("SessionEnd", 25),
       receipt("Stop", 72),
       receipt("Stop", 78),
       receipt("git-pre-commit", 90),
       receipt("git-commit-msg", 35),
+      receipt("git-pre-push", 120),
     ]);
     const report = gateClassLatencies(dir);
-    expect(report.receipts_read).toBe(9);
+    expect(report.receipts_read).toBe(12);
     expect(report.gate_classes["per-tool-call"]).toEqual({ samples: 5, p50_ms: 30, p95_ms: 50 });
+    expect(report.gate_classes["session-start"]).toEqual({ samples: 1, p50_ms: 60, p95_ms: 60 });
+    expect(report.gate_classes["session-end"]).toEqual({ samples: 1, p50_ms: 25, p95_ms: 25 });
     expect(report.gate_classes.stop).toEqual({ samples: 2, p50_ms: 78, p95_ms: 78 });
     expect(report.gate_classes.commit).toEqual({ samples: 2, p50_ms: 90, p95_ms: 90 });
-    expect(Object.keys(report.gate_classes)).toEqual(["per-tool-call", "stop", "commit", "unclassified"]);
+    expect(report.gate_classes.push).toEqual({ samples: 1, p50_ms: 120, p95_ms: 120 });
+    expect(Object.keys(report.gate_classes)).toEqual(["per-tool-call", "session-start", "session-end", "stop", "commit", "push"]);
   });
 
-  test("doctor's synthetic probe and forged latencies are not samples", () => {
+  test("doctor's synthetic probe, forged latencies, and non-gate receipts are not samples", () => {
     const dir = tempDir("ai-eng-gate-probe-");
     writeReceipts(dir, [
       receipt("PreToolUse", 1, { session_id: "doctor-1740000000000" }),
@@ -141,10 +150,14 @@ describe("gateClassLatencies", () => {
       receipt("PreToolUse", -5),
       { ...receipt("PreToolUse", 40), latency_ms: "fast" },
       { ...receipt("PreToolUse", 40), latency_ms: null },
+      receipt("PostToolUse", 500, { surface: "wrap" }),
+      receipt("SomethingElse", 70),
       null,
     ]);
     const report = gateClassLatencies(dir);
+    expect(report.receipts_read).toBe(6);
     expect(report.gate_classes["per-tool-call"]).toEqual({ samples: 1, p50_ms: 40, p95_ms: 40 });
+    expect(Object.keys(report.gate_classes)).toEqual(["per-tool-call", "session-start", "session-end", "stop", "commit", "push"]);
   });
 });
 
@@ -205,9 +218,12 @@ describe("ai-eng doctor --json", () => {
     expect(Array.isArray(document.checks)).toBe(true);
     expect(document.checks.every((c) => typeof c.name === "string" && typeof c.detail === "string")).toBe(true);
     expect(document.receipts_read).toBe(4);
-    expect(Object.keys(document.gate_classes)).toEqual([...GATE_CLASS_IDS]);
+    expect(Object.keys(document.gate_classes)).toEqual(["per-tool-call", "session-start", "session-end", "stop", "commit", "push"]);
     expect(document.gate_classes["per-tool-call"]).toEqual({ samples: 3, p50_ms: 20, p95_ms: 30 });
     expect(document.gate_classes.stop).toEqual({ samples: 1, p50_ms: 72, p95_ms: 72 });
+    expect(document.gate_classes["session-start"]).toEqual({ samples: 0, p50_ms: null, p95_ms: null });
+    expect(document.gate_classes["session-end"]).toEqual({ samples: 0, p50_ms: null, p95_ms: null });
+    expect(document.gate_classes.push).toEqual({ samples: 0, p50_ms: null, p95_ms: null });
   });
 
   test("empty receipt history prints the same structure with explicit nulls", async () => {
@@ -216,7 +232,7 @@ describe("ai-eng doctor --json", () => {
     const document = JSON.parse(run.out) as DoctorDocument;
     expect(document.schema).toBe(DOCTOR_JSON_SCHEMA);
     expect(document.receipts_read).toBe(0);
-    expect(Object.keys(document.gate_classes)).toEqual([...GATE_CLASS_IDS]);
+    expect(Object.keys(document.gate_classes)).toEqual(["per-tool-call", "session-start", "session-end", "stop", "commit", "push"]);
     for (const id of GATE_CLASS_IDS) {
       expect(document.gate_classes[id]).toEqual({ samples: 0, p50_ms: null, p95_ms: null });
     }

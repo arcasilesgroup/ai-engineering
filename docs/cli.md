@@ -52,32 +52,35 @@ its fields are:
 | `generated_at` | ISO-8601 time the document was produced |
 | `healthy` | `true` when no check has status `fail` (the same condition as exit 0) |
 | `checks` | one entry per doctor check: `{ name, status: "ok"\|"warn"\|"fail", detail }` |
-| `receipts_read` | how many parsed receipt objects were read for the latency numbers (see below) |
-| `gate_classes` | one entry per reported gate class (see below), always present: `{ samples, p50_ms, p95_ms }` |
+| `receipts_read` | how many parsed receipt objects were read for the latency report (see below) |
+| `gate_classes` | one entry per design 7.3 gate class (see below), always present: `{ samples, p50_ms, p95_ms }` |
 
 Latency fields are in milliseconds; `p50_ms` and `p95_ms` are nearest-rank percentiles (the same
 arithmetic `ai-eng doctor` already used: sort ascending, take index `floor(q * samples)`, clamped to
 the last sample). `samples` is the number of receipts the two numbers were computed from. A class
 with no samples prints `samples: 0` with `p50_ms: null` and `p95_ms: null` — never 0.
 
-Gate classes come from the receipt's own `event` and `surface` fields, nothing else, and only
-classes that write receipts in this version are reported:
+Gate classes come from the receipt's own `event` and `surface` fields, nothing else:
 
 | Class | Receipt events | Design 7.3 ceiling |
 |---|---|---|
 | `per-tool-call` | `PreToolUse`, `PostToolUse`, `UserPromptSubmit` (not `surface: "wrap"`) | 15 ms |
+| `session-start` | `SessionStart` | 100 ms |
+| `session-end` | `SessionEnd` | — |
 | `stop` | `Stop` | 20 s |
 | `commit` | `git-pre-commit`, `git-commit-msg` | 1 s |
-| `unclassified` | any other event, and a `surface: "wrap"` receipt (the wrapped runner's own duration, not a hook gate) | — |
+| `push` | `git-pre-push` | 2 s |
 
-`session-start` (100 ms) and `session-end` are not reported: `ai-eng chain SessionStart` and
-`SessionEnd` write no receipts in this version. `push` (2 s) is not reported either, because the
-pre-push floor writes no receipt. None of the three has a `gate_classes` entry yet.
+`ai-eng chain SessionStart` and `SessionEnd` write no receipts in this version, so `session-start`
+and `session-end` report `samples: 0` with `p50_ms: null` and `p95_ms: null` until such receipts
+exist. The pre-push floor writes no receipt either, so `push` reports the same nulls when no
+`git-pre-push` receipts are present.
 
 `receipts_read` counts every parsed receipt object the store holds, whatever its age (the folder is
 not filtered by the retention window), except `summary.json`, `denies.json`, doctor's own synthetic
 chain-test probe (which measures an in-process call, not a hook), and files that cannot be parsed.
-A receipt whose `latency_ms` is not a finite non-negative number still counts in `receipts_read`
-but is excluded from its class's samples; the synthetic probe is excluded from both. That is why
-the class sample counts can sum to less than `receipts_read`. The human `ai-eng doctor` output is
-unchanged.
+A receipt whose `latency_ms` is not a finite non-negative number, and a receipt that falls in no
+design 7.3 gate class (a `surface: "wrap"` receipt, or an event outside the table), still counts
+in `receipts_read` but is excluded from the samples; the synthetic probe is excluded from both.
+That is why the class sample counts can sum to less than `receipts_read`. The human `ai-eng doctor`
+output is unchanged.
