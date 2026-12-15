@@ -389,6 +389,7 @@ const COMPOSE_FILE = /^(?:docker-)?compose(?:\.[\w-]+)?\.ya?ml$/i;
 
 const KOTLIN_GRADLE_PLUGIN_ID = /^(?:org\.jetbrains\.kotlin(?:[.-][\w.-]+)?|kotlin(?:[.-][\w.-]+)?|com\.android\.(?:application|library))$/;
 const GRADLE_FILE = /^(?:build|settings)\.gradle(?:\.kts)?$/;
+const GRADLE_BUILD_FILE = /^build\.gradle(?:\.kts)?$/;
 const KOTLIN_SHORTHAND_PLUGIN = /^(?:jvm|android|multiplatform|js|native|wasm|plugin\.[\w.-]+)$/;
 
 function normalizeCatalogName(name: string): string {
@@ -415,17 +416,56 @@ function conventionalPluginId(alias: string): string {
   return android === null ? "" : `com.android.${android[1] ?? ""}`;
 }
 
+function withoutGradleComments(text: string): string {
+  let result = "";
+  let quote = "";
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index] ?? "";
+    const next = text[index + 1] ?? "";
+    if (quote !== "") {
+      result += char;
+      if (char === "\\") {
+        result += next;
+        index += 1;
+      } else if (char === quote) {
+        quote = "";
+      }
+      continue;
+    }
+    if (char === "'" || char === "\"") {
+      quote = char;
+      result += char;
+      continue;
+    }
+    if (char === "/" && next === "/") {
+      while (index < text.length && text[index] !== "\n") index += 1;
+      result += "\n";
+      continue;
+    }
+    if (char === "/" && next === "*") {
+      index += 2;
+      while (index < text.length && !(text[index] === "*" && text[index + 1] === "/")) index += 1;
+      index += 1;
+      result += " ";
+      continue;
+    }
+    result += char;
+  }
+  return result;
+}
+
 function appliedGradlePlugins(text: string, catalog: ReadonlyMap<string, string>): string[] {
+  const source = withoutGradleComments(text);
   const ids: string[] = [];
   const declared = /(?:\bid\s*\(?\s*|\bapply\s+plugin\s*:\s*|\bapply\s*\(\s*plugin\s*=\s*)["']([^"']+)["']/g;
-  for (const match of text.matchAll(declared)) ids.push(match[1] ?? "");
+  for (const match of source.matchAll(declared)) ids.push(match[1] ?? "");
   const shorthand = /\bkotlin\s*\(\s*["']([^"']+)["']/g;
-  for (const match of text.matchAll(shorthand)) {
+  for (const match of source.matchAll(shorthand)) {
     const name = match[1] ?? "";
     if (KOTLIN_SHORTHAND_PLUGIN.test(name)) ids.push(`kotlin.${name}`);
   }
   const aliases = /\balias\s*\(\s*libs\.plugins\.([A-Za-z0-9_.]+)\s*\)/g;
-  for (const match of text.matchAll(aliases)) {
+  for (const match of source.matchAll(aliases)) {
     const alias = match[1] ?? "";
     const id = catalog.get(normalizeCatalogName(alias)) ?? conventionalPluginId(alias);
     if (id !== "") ids.push(id);
@@ -459,7 +499,7 @@ function readLanguages(tree: Tree, facts: FactList): void {
   ]);
   facts.add("language.java", [
     ...filesWhere(tree, (_path, base) => base === "pom.xml"),
-    ...gradle.filter((file) => !kotlinGradle.includes(file)),
+    ...gradle.filter((file) => GRADLE_BUILD_FILE.test(baseOf(file)) && !kotlinGradle.includes(file)),
   ]);
 
   facts.add("language.swift", [
@@ -597,7 +637,7 @@ type Markers = {
   readonly iacDocuments: readonly TextDocument[];
 };
 
-const ARM_SCHEMA = /deploymentTemplate\.json/;
+const ARM_SCHEMA = /deploymenttemplate\.json/i;
 
 function isArmTemplate(tree: Tree, path: string, base: string): boolean {
   if (!/\.json$/i.test(base)) return false;
@@ -688,7 +728,7 @@ type CloudTarget = {
   readonly needsDockerfile?: true;
 };
 
-const AZURE_FUNCTION_APP = /Microsoft\.Web\/sites/i;
+const AZURE_SITE_TYPE = /^Microsoft\.Web\/sites$/i;
 
 function jsonHasAppServiceSite(value: unknown, depth: number): boolean {
   if (depth > 8) return false;
@@ -696,7 +736,7 @@ function jsonHasAppServiceSite(value: unknown, depth: number): boolean {
   const record = asRecord(value);
   if (
     typeof record["type"] === "string" &&
-    AZURE_FUNCTION_APP.test(record["type"]) &&
+    AZURE_SITE_TYPE.test(record["type"]) &&
     !/functionapp/i.test(typeof record["kind"] === "string" ? record["kind"] : "")
   ) {
     return true;
@@ -707,16 +747,17 @@ function jsonHasAppServiceSite(value: unknown, depth: number): boolean {
 }
 
 function hasAppServiceSite(text: string): boolean {
-  if (!AZURE_FUNCTION_APP.test(text)) return false;
+  const sites = [...text.matchAll(/Microsoft\.Web\/sites(?![\w/])/gi)];
+  if (sites.length === 0) return false;
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
   } catch {
-    const site = /Microsoft\.Web\/sites/gi;
-    for (let match = site.exec(text); match !== null; match = site.exec(text)) {
-      const after = text.slice(match.index + match[0].length);
-      const next = after.search(/Microsoft\.Web\/sites/i);
-      const entry = next < 0 ? after : after.slice(0, next);
+    for (let index = 0; index < sites.length; index += 1) {
+      const match = sites[index];
+      if (match === undefined) continue;
+      const next = sites[index + 1]?.index;
+      const entry = text.slice((match.index ?? 0) + match[0].length, next ?? text.length);
       const kind = /["']?kind["']?\s*[:=]\s*["']?([A-Za-z0-9,_-]+)/i.exec(entry)?.[1] ?? "";
       if (!/functionapp/i.test(kind)) return true;
     }

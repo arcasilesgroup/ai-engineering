@@ -445,6 +445,17 @@ describe("each fact names the file that proves it", () => {
       evidence: ["azuredeploy.json"],
     },
     {
+      id: "iac.arm",
+      files: {
+        "subscription.json": json({
+          $schema: "https://schema.management.azure.com/schemas/2018-05-01/subscriptionDeploymentTemplate.json#",
+          contentVersion: "1.0.0.0",
+          resources: [],
+        }),
+      },
+      evidence: ["subscription.json"],
+    },
+    {
       id: "iac.cloudformation",
       files: { "template.yaml": "AWSTemplateFormatVersion: '2010-09-09'\nResources:\n  Bucket:\n    Type: AWS::S3::Bucket\n" },
       evidence: ["template.yaml"],
@@ -614,6 +625,29 @@ describe("each fact names the file that proves it", () => {
     expect(factOf(facts, "cloud.target.app-service")).toBeUndefined();
   });
 
+  test("a function app with child resources proves no app-service target", () => {
+    const armFacts = proved(
+      fixture({
+        "azuredeploy.json": json({
+          $schema: "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          resources: [
+            { type: "Microsoft.Web/sites", kind: "functionapp" },
+            { type: "Microsoft.Web/sites/config", name: "site/appsettings" },
+          ],
+        }),
+      }),
+    );
+    expect(factOf(armFacts, "cloud.target.app-service")).toBeUndefined();
+
+    const bicepFacts = proved(
+      fixture({
+        "main.bicep":
+          "resource fn 'Microsoft.Web/sites@2023-01-01' = {\n  name: 'fn'\n  kind: 'functionapp'\n}\nresource settings 'Microsoft.Web/sites/config@2023-01-01' = {\n  name: 'fn/appsettings'\n}\n",
+      }),
+    );
+    expect(factOf(bicepFacts, "cloud.target.app-service")).toBeUndefined();
+  });
+
   test("only the origin remote decides the forge: another remote is not evidence", () => {
     const facts = proved(
       fixture({ ".git/config": '[remote "upstream"]\n\turl = https://github.com/acme/app.git\n' }),
@@ -661,6 +695,29 @@ describe("each fact names the file that proves it", () => {
     );
     expect(factOf(facts, "language.java")?.evidence).toEqual(["build.gradle"]);
     expect(factOf(facts, "language.kotlin")).toBeUndefined();
+  });
+
+  test("a settings Gradle file is not Java's evidence", () => {
+    const facts = proved(
+      fixture({
+        "build.gradle.kts": 'plugins {\n    kotlin("jvm") version "2.0.0"\n}\n',
+        "settings.gradle.kts": 'rootProject.name = "app"\n',
+      }),
+    );
+    expect(factOf(facts, "language.kotlin")?.evidence).toEqual(["build.gradle.kts"]);
+    expect(factOf(facts, "language.java")).toBeUndefined();
+  });
+
+  test("a commented-out plugin does not prove Kotlin or a mobile app", () => {
+    const facts = proved(
+      fixture({
+        "build.gradle":
+          "plugins {\n    id 'java'\n}\n// id 'org.jetbrains.kotlin.jvm' version '1.9.0'\n/* alias(libs.plugins.android.application) */\n",
+      }),
+    );
+    expect(factOf(facts, "language.java")?.evidence).toEqual(["build.gradle"]);
+    expect(factOf(facts, "language.kotlin")).toBeUndefined();
+    expect(factOf(facts, "project.has-mobile-app")).toBeUndefined();
   });
 
   test("a Kotlin version-catalog alias is Kotlin's evidence, not Java's", () => {
