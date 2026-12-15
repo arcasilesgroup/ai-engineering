@@ -61,7 +61,8 @@ jobs:
       # conformance.traceability (design 26.3): the seven refusals, the design-lock
       # SHA-256 and, with --base, the changed files of the open task. On a branch carrying
       # a task id the gate is scoped to that task's requirements (design 26.7); elsewhere
-      # it refuses every requirement the changed tests touch. The artefact is uploaded
+      # it refuses every requirement the changed tests touch and every requirement the diff
+      # adds or edits in spec/requirements.json. The artefact is uploaded
       # whether the gate passes or refuses, because a refusal is evidence too.
       - name: Traceability gate (conformance.traceability)
         env:

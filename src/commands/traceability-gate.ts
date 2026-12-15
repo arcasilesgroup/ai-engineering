@@ -120,7 +120,7 @@ function normalizePath(path: string): string {
 /** A repository-relative path that cannot leave the repository. */
 function isSafeRelativePath(path: string): boolean {
   if (path.trim() === "" || isAbsolute(path)) return false;
-  return path.split("/").every((segment) => segment !== ".." && segment !== "");
+  return path.split(/[\\/]/).every((segment) => segment !== ".." && segment !== "");
 }
 
 type DesignFacts = {

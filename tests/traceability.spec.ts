@@ -332,7 +332,7 @@ describe("conformance.traceability: the seven refusals", () => {
   });
 
   test("[REQ-CONF-003] refusal 3: a skipped citation with a recorded reason is not refused, but never counts as coverage", () => {
-    const tests = `${CITES_FIX}test.skip("[REQ-FIX-001] skipped proof [skipped: tracked in #12]", () => {});\n`;
+    const tests = `${CITES_FIX}test.skip("[REQ-FIX-001] skipped proof reason: tracked in #12", () => {});\n`;
     withFixture(seededFiles({ "tests/skipped.spec.ts": tests }), (root) => {
       const { status, report } = runGate(root);
       expect(status).toBe(0);
@@ -391,20 +391,13 @@ describe("conformance.traceability: the seven refusals", () => {
     });
   });
 
-  test("[REQ-CONF-003] refusal 3: a [skipped] title marker is a skipped citation, never coverage", () => {
-    const missing = 'test("[REQ-FIX-001] [skipped] waits on API", () => {});\n';
-    withFixture(seededFiles({ "tests/fixture.spec.ts": missing }), (root) => {
+  test("[REQ-CONF-003] refusal 3: marker-like prose in a title does not change a test's state", () => {
+    const tests = 'test("[REQ-FIX-001] prose mentions [skipped] and [unverified] and [not_applicable]", () => {});\n';
+    withFixture(seededFiles({ "tests/fixture.spec.ts": tests }), (root) => {
       const { status, report } = runGate(root);
-      expect(status).toBe(1);
-      expect(findingsOf(report, "unrecorded-skip")).toHaveLength(1);
-      expect(report.untested).toEqual(["REQ-FIX-001"]);
-    });
-    const recorded = 'test("[REQ-FIX-001] [skipped: tracked in #7] waits on API", () => {});\n';
-    withFixture(seededFiles({ "tests/fixture.spec.ts": recorded }), (root) => {
-      const { status, report } = runGate(root);
-      expect(status).toBe(1);
+      expect(status).toBe(0);
       expect(findingsOf(report, "unrecorded-skip")).toEqual([]);
-      expect(report.untested).toEqual(["REQ-FIX-001"]);
+      expect(report.untested).toEqual([]);
     });
   });
 
@@ -579,13 +572,15 @@ describe("conformance.traceability: the design lock fails closed", () => {
       expect(report.design.outcome).toBe("invalid");
       expect(findingsOf(report, "design-lock-invalid")).toHaveLength(1);
     });
-    const escaping = `${JSON.stringify({ path: "../outside.md", algorithm: "sha256", sha256: "a".repeat(64) })}\n`;
-    withFixture(seededFiles({ "spec/design.lock": escaping }), (root) => {
-      const { status, report } = runGate(root);
-      expect(status).toBe(1);
-      expect(report.design.outcome).toBe("invalid");
-      expect(findingsOf(report, "design-lock-invalid")).toHaveLength(1);
-    });
+    for (const path of ["../outside.md", "..\\outside.md"]) {
+      const escaping = `${JSON.stringify({ path, algorithm: "sha256", sha256: "a".repeat(64) })}\n`;
+      withFixture(seededFiles({ "spec/design.lock": escaping }), (root) => {
+        const { status, report } = runGate(root);
+        expect(status).toBe(1);
+        expect(report.design.outcome).toBe("invalid");
+        expect(findingsOf(report, "design-lock-invalid")).toHaveLength(1);
+      });
+    }
   });
 
   test("[REQ-CONF-001] a missing design document fails closed even when the lock names it", () => {
@@ -890,15 +885,21 @@ describe("the test-title scanner", () => {
     expect(states(source).map((test) => test.reason)).toEqual(["tracked in #7", null]);
   });
 
-  test("[REQ-CONF-003] a [skipped] title marker records the skipped state and its reason", () => {
-    const source = [
-      'test("[REQ-ONE-001] [skipped] waits on API", () => {});',
-      'test("[REQ-TWO-002] [skipped: tracked in #7] waits on API", () => {});',
+  test("[REQ-CONF-003] marker-like prose leaves a plain test active and a declared marker after the citation sets its state", () => {
+    const prose = [
+      'test("[REQ-ONE-001] prose mentions [unverified] and [not_applicable]", () => {});',
+      'test("[REQ-TWO-002] prose mentions [skipped] too", () => {});',
       "",
     ].join("\n");
-    const found = states(source);
-    expect(found.map((test) => test.state)).toEqual(["skipped", "skipped"]);
-    expect(found.map((test) => test.reason)).toEqual([null, "tracked in #7"]);
+    expect(states(prose).map((test) => test.state)).toEqual(["active", "active"]);
+    const declared = [
+      'test("[REQ-ONE-001] [not_applicable] needs a browser", () => {});',
+      'test("[REQ-TWO-002] [unverified: no harness yet]", () => {});',
+      "",
+    ].join("\n");
+    const found = states(declared);
+    expect(found.map((test) => test.state)).toEqual(["not_applicable", "unverified"]);
+    expect(found.map((test) => test.reason)).toEqual([null, "no harness yet"]);
   });
 });
 

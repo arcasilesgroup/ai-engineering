@@ -281,7 +281,7 @@ const KNOWN_MODIFIERS = new Set([
   "onlyIf",
 ]);
 const SKIP_MODIFIERS = new Set(["skip", "todo", "skipIf", "todoIf"]);
-const STATE_MARKER = /\[(skipped|unverified|not_applicable)(?:\s*:\s*([^\]]*))?\]/i;
+const STATE_MARKER = /^(?:\s*\[REQ-[A-Z]+-\d{3}\])*\s*\[(unverified|not_applicable)(?:\s*:\s*([^\]]*))?\]/i;
 const TITLE_REASON = /\breason:\s*(\S[^\n]*)/i;
 
 function skipBalanced(code: string, open: number): number {

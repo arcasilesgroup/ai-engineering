@@ -94,9 +94,10 @@ refuses:
 
 1. a blocking requirement with no citing test;
 2. a test citing an unknown requirement id;
-3. a cited test that is `skipped`, `[unverified]` or `[not_applicable]` without a recorded reason
-   (a `[not_applicable: reason]` marker, `reason: …` in the title, or a `reason:` comment on the
-   test's line or the line above);
+3. a cited test that is skipped with `.skip`, `.todo`, `skipIf` or `todoIf`, or marked
+   `[unverified]` or `[not_applicable]` right after its requirement citations, without a recorded
+   reason (a `[unverified: reason]` or `[not_applicable: reason]` marker, `reason: …` in the title,
+   or a `reason:` comment on the test's line or the line above);
 4. a requirement citing a design section or decision that does not exist;
 5. with `--task <id>`, a changed file that belongs to no requirement of the open task;
 6. a public command, flag or schema in the code that `spec/contracts.json` does not declare;
@@ -107,7 +108,8 @@ refuses:
 A missing, unreadable or malformed `spec/design.lock`, a missing design document and a SHA-256
 mismatch all fail closed: the gate never passes on absence. `--task <id>` narrows refusal 1 to the
 task's own requirements; `--base <ref>` without `--task` narrows it to the requirements the changed
-tests touch. Every run writes its `conformance.json` artefact (default
+tests touch and the requirements the diff adds or edits in `spec/requirements.json`. Every run
+writes its `conformance.json` artefact (default
 `.ai-engineering/cache/conformance.json`, or `--out <path>`); `--json` prints that same document,
 whose `record` field is the `arcasiles.check-result/v1` record of `platform-contracts` v1
 (`schemas/records/check-result.schema.json`). Exit 1 means a refusal; exit 2 means the command or
