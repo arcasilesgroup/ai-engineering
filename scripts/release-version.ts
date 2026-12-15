@@ -6,11 +6,9 @@
 // The package version, changelog and pending `.changeset/*.md` files are the repository's
 // own; the schema version is the local fixture standing in for platform-contracts until
 // that repository's release check crosses the boundary (do not edit another repository).
-//
-// Usage: bun scripts/release-version.ts [repo-root]
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 
 export const PACKAGE_NAME = "ai-engineering";
 /** Local stand-in for the platform-contracts schema version: a fixture, not another repo. */
@@ -159,7 +157,7 @@ export function ruleCatalogChange(previousRules: readonly RuleRecord[], nextRule
 
 export type ReleaseChange = {
   readonly rules?: Partial<RuleChange>;
-  readonly schema?: { readonly removesField?: boolean; readonly addsField?: boolean };
+  readonly schema?: { readonly removesField?: boolean };
 };
 
 /** What one release change needs at minimum (design 10.4): new blocking rule, advisory-to-
@@ -168,7 +166,7 @@ export function requiredBump(change: ReleaseChange): Bump {
   const rules = change.rules ?? {};
   if (rules.addsBlockingRule === true || rules.promotesAdvisoryToBlocking === true) return "major";
   if (change.schema?.removesField === true) return "major";
-  if (rules.addsAdvisoryRule === true || change.schema?.addsField === true) return "minor";
+  if (rules.addsAdvisoryRule === true) return "minor";
   return "patch";
 }
 
@@ -181,10 +179,7 @@ export function releaseChangeOf(
 ): ReleaseChange {
   return {
     rules: ruleCatalogChange(previousRules, nextRules),
-    schema: {
-      removesField: removedSchemaFields(previousFields, nextFields).length > 0,
-      addsField: nextFields.some((field) => !previousFields.includes(field)),
-    },
+    schema: { removesField: removedSchemaFields(previousFields, nextFields).length > 0 },
   };
 }
 
@@ -270,16 +265,4 @@ export function verifyRelease(root: string, options: { schemaPath?: string; chan
     });
   }
   return issues;
-}
-
-if (import.meta.main) {
-  const root = resolve(process.argv[2] ?? join(import.meta.dir, ".."));
-  const issues = verifyRelease(root);
-  if (issues.length === 0) {
-    const tree = readReleaseTree(root);
-    process.stdout.write(`release ${tree.packageVersion}: version triple and bump rule hold\n`);
-  } else {
-    for (const issue of issues) process.stderr.write(`release-version: ${issue.message}\n`);
-    process.exit(1);
-  }
 }

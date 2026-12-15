@@ -1,5 +1,5 @@
 ---
-"ai-engineering": major
+"ai-engineering": patch
 ---
 
 The release and commit tests of design 24.2 S10 and S11 now guard the version triple and the commit grammar. `scripts/release-version.ts` and `tests/release-version.spec.ts` assert that `package.json`, `CHANGELOG.md` and the local platform-contracts schema fixture name one SemVer 2.0.0 version, and that a changeset adding or promoting a blocking rule, or removing a schema field, declares at least a major bump; the repository's own `4.0.0` artifacts are the fixtures and each scenario synthesizes its changeset in a scratch tree, and the schema version is the local fixture standing in for `platform-contracts` until that cross-repository check is wired. `tests/commit-msg-fixtures.spec.ts` is the fixture matrix for Conventional Commits 1.0.0: the eleven types, scopes, breaking marks, length boundary, subjects without a type, and valid `Assisted-by: <harness>/<model>` trailers accepted and preserved beside `Receipt-Id:` and a repeated assisted-by trailer. `bun run version-packages` now also syncs `tests/fixtures/release/platform-contracts.schema.json` to the package version so the live release triple holds on the Version Packages PR.
