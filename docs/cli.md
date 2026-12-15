@@ -38,3 +38,41 @@ add to AGENTS.md by hand. A suggestion carries no verbatim quote on purpose: a r
 guard and the tool that refused, never the command or the prompt, so the ledger keeps no PII and no
 secrets, and the receipt ids a suggestion names are the evidence. In a repo no guard governs there
 is nothing to read, and the verb says so instead of blaming thin evidence.
+
+## `ai-eng doctor --json`
+
+`ai-eng doctor --json` prints one JSON document on stdout instead of the human frame, and exits as
+the human run does (0 when no check failed, 2 when one did). The schema is `urn:ai-eng:doctor:1`;
+its fields are:
+
+| Field | Meaning |
+|---|---|
+| `schema` | `"urn:ai-eng:doctor:1"` — the version of this document |
+| `version` | the running `ai-eng` version |
+| `generated_at` | ISO-8601 time the document was produced |
+| `healthy` | `true` when no check has status `fail` (the same condition as exit 0) |
+| `checks` | one entry per doctor check: `{ name, status: "ok"\|"warn"\|"fail", detail }` |
+| `receipts_read` | how many receipt files on disk the latency numbers were read from |
+| `gate_classes` | one entry per gate class, always present: `{ samples, p50_ms, p95_ms }` |
+
+Latency fields are in milliseconds; `p50_ms` and `p95_ms` are nearest-rank percentiles (the same
+arithmetic `ai-eng doctor` already used: sort ascending, take index `floor(q * samples)`, clamped to
+the last sample). `samples` is the number of receipts the two numbers were computed from. A class
+with no samples prints `samples: 0` with `p50_ms: null` and `p95_ms: null` — never 0.
+
+Gate classes come from the receipt's own `event` and `surface` fields, nothing else:
+
+| Class | Receipt events | Design 7.3 ceiling |
+|---|---|---|
+| `per-tool-call` | `PreToolUse`, `PostToolUse`, `UserPromptSubmit` (not `surface: "wrap"`) | 15 ms |
+| `session-start` | `SessionStart` | 100 ms |
+| `session-end` | `SessionEnd` | — |
+| `stop` | `Stop` | 20 s |
+| `commit` | `git-pre-commit`, `git-commit-msg` | 1 s |
+| `push` | `git-pre-push` (no receipt writer yet, so always null today) | 2 s |
+| `unclassified` | any other event, and a `surface: "wrap"` receipt (the wrapped runner's own duration, not a hook gate) | — |
+
+Every receipt file the store holds is read (`receipts_read`), bounded by the receipts retention
+window; doctor's own synthetic chain-test probe is excluded, since it measures an in-process call,
+and so is a receipt whose `latency_ms` is not a finite non-negative number. That is why the class
+sample counts can sum to less than `receipts_read`. The human `ai-eng doctor` output is unchanged.

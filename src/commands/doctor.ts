@@ -10,10 +10,12 @@ import { isolatedGit, personalGit } from "../git/run.ts";
 import { repoRoot, loadConfig, home, governanceGap, enabledSurfaces, receiptsDir } from "../env.ts";
 import {
   gcReceipts,
+  gateClassLatencies,
   RECEIPT_HEALTH_WINDOW_DAYS,
   receiptsTtlDays,
   summarizeReceipts,
   type DenyLedger,
+  type GateClassLatencyReport,
   type ReceiptSummary,
 } from "../receipts.ts";
 import { EXIT_STATUS_DEFAULT, PACKAGED_BINARY_CALL, isOurs, parseLock, portableHookText } from "../install.ts";
@@ -31,6 +33,11 @@ export type CheckResult = { readonly name: string; readonly status: "ok" | "warn
 const CEILING_MS = 50;
 const FRICTION_BUDGET_PER_1000 = 50;
 const MIN_FRICTION_SAMPLE = 10;
+
+/** The version of the JSON document `ai-eng doctor --json` prints; its fields and the
+ *  gate-class mapping are documented in docs/cli.md. Bump the number when a field is
+ *  removed or changes meaning. */
+export const DOCTOR_JSON_SCHEMA = "urn:ai-eng:doctor:1";
 
 
 function checkAgents(root: string | null): CheckResult {
@@ -833,7 +840,7 @@ function checkBehaviors(root: string | null): CheckResult {
   return { name: "behaviors", status: "ok", detail: "no behaviors declared" };
 }
 
-async function runChecks(cwd = process.cwd(), isVerbose = false): Promise<{ results: CheckResult[]; fail: boolean }> {
+async function runChecks(cwd = process.cwd(), isVerbose = false): Promise<{ results: CheckResult[]; fail: boolean; gateLatencies: GateClassLatencyReport }> {
   const root = repoRoot(cwd);
   const gap = governanceGap(root);
   const surfaces = gap === null ? enabledSurfaces() : [];
@@ -850,6 +857,7 @@ async function runChecks(cwd = process.cwd(), isVerbose = false): Promise<{ resu
   results.push(checkChainTest(gap));
   const dir = receiptsDir(root);
   const receiptSummary = summarizeReceipts(dir ?? undefined);
+  const gateLatencies = gateClassLatencies(dir);
   results.push(checkReceipts(dir, receiptSummary));
   results.push(checkFriction(receiptSummary));
   results.push(checkOverrides(root));
@@ -863,7 +871,7 @@ async function runChecks(cwd = process.cwd(), isVerbose = false): Promise<{ resu
   const killTest = await checkKillTest(surfaces);
   if (killTest) results.push(killTest);
   results.push(checkBehaviors(root));
-  return { results, fail: results.some((r) => r.status === "fail") };
+  return { results, fail: results.some((r) => r.status === "fail"), gateLatencies };
 }
 
 /** The files whose citation protects an artifact from gc. spec.html, plan.html and
@@ -1125,7 +1133,7 @@ function lintBehavior(content: string, folder: string): string | null {
   return null;
 }
 
-export async function doctorMain(flags: { gc?: boolean; verbose?: boolean; cwd?: string }): Promise<number> {
+export async function doctorMain(flags: { gc?: boolean; verbose?: boolean; json?: boolean; cwd?: string }): Promise<number> {
   if (flags.gc) {
     const spin = ui.spinner();
     spin.start("Collecting old files");
@@ -1133,6 +1141,22 @@ export async function doctorMain(flags: { gc?: boolean; verbose?: boolean; cwd?:
     spin.stop();
     for (const line of lines) process.stdout.write(`${line}\n`);
     return 0;
+  }
+  if (flags.json === true) {
+    // One document on stdout and no frame: a reader can pipe doctor into jq. The exit
+    // code still mirrors the human run (2 when a check failed).
+    const { results, fail, gateLatencies } = await runChecks(flags.cwd, flags.verbose === true);
+    const document = {
+      schema: DOCTOR_JSON_SCHEMA,
+      version: VERSION,
+      generated_at: new Date().toISOString(),
+      healthy: !fail,
+      checks: results.map((r) => ({ name: r.name, status: r.status, detail: r.detail })),
+      receipts_read: gateLatencies.receipts_read,
+      gate_classes: gateLatencies.gate_classes,
+    };
+    process.stdout.write(`${JSON.stringify(document, null, 2)}\n`);
+    return fail ? 2 : 0;
   }
   const root = repoRoot(flags.cwd) ?? flags.cwd ?? process.cwd();
   ui.frame(ui.frameTitle("doctor", basename(root), VERSION));

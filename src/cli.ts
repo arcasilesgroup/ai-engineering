@@ -181,7 +181,7 @@ const verbMain: Record<string, () => number | Promise<number>> = {
   wrap: () => wrapMain(process.argv.slice(3).map(String)),
   worktree: () => worktreeMain(flags._.slice(1).map(String), flags.force === true),
   init: () => initMain({ yes: flags.yes === true, global: flags.global === true, surface: surfaceList, ...(typeof flags.ci === "string" ? { ci: flags.ci } : {}) }),
-  doctor: () => doctorMain({ gc: flags.gc === true, verbose: flags.verbose === true }),
+  doctor: () => doctorMain({ gc: flags.gc === true, verbose: flags.verbose === true, json: flags.json === true }),
   config: () => {
     const configFlags: { add?: string; remove?: string; ci?: string } = {};
     if (typeof flags.add === "string") configFlags.add = flags.add;

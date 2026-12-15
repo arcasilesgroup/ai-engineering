@@ -79,7 +79,7 @@ const plain = (text: string): string => stripVTControlCharacters(text);
 /** doctorMain writes through clack, which writes to process.stdout — so both the
  *  stream and console.log are captured, and the ANSI a real terminal would show is
  *  stripped: the assertion is about the words, not the paint. */
-async function doctor(flags: { gc?: boolean; verbose?: boolean; cwd?: string } = {}): Promise<Run> {
+async function doctor(flags: { gc?: boolean; verbose?: boolean; json?: boolean; cwd?: string } = {}): Promise<Run> {
   const chunks: string[] = [];
   const stdout = spyOn(process.stdout, "write").mockImplementation(((chunk: unknown) => {
     chunks.push(String(chunk));
@@ -254,6 +254,19 @@ describe("doctor · a repo where everything is green", () => {
     expect(run.out).not.toContain("checkpoint gate");
     expect(run.out).not.toContain("checkpoint-gate-report");
     expect(run.out).not.toContain("plant-workflow");
+  });
+
+  test("--json prints one document and still exits 0 on a healthy repo, with no frame", async () => {
+    healthy();
+    const run = await doctor({ json: true });
+    expect(run.code).toBe(0);
+    expect(run.out.trimStart().startsWith("{")).toBe(true);
+    expect(run.out).not.toContain("Chain verified.");
+    const document = JSON.parse(run.out) as { schema: string; healthy: boolean; gate_classes: Record<string, { samples: number }> };
+    expect(document.schema).toBe("urn:ai-eng:doctor:1");
+    expect(document.healthy).toBe(true);
+    expect(document.gate_classes["per-tool-call"]?.samples).toBe(0);
+    expect(Object.keys(document.gate_classes)).toContain("push");
   });
 
   test("a warn is not a failure: warnings alone return 0 under an Attention block", async () => {

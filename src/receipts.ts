@@ -160,6 +160,97 @@ export function isChainReceipt(event: string): boolean {
   return !/^(git-|commit-msg|spec-)/.test(event);
 }
 
+/** The gate classes doctor reports latency for (design 7.3). Every class is always
+ *  present in the report, even with no samples, so a reader never mistakes an absent
+ *  class for a fast one. */
+export type GateClassId =
+  | "per-tool-call"
+  | "session-start"
+  | "session-end"
+  | "stop"
+  | "commit"
+  | "push"
+  | "unclassified";
+
+/** The classes in the order the JSON prints them. */
+export const GATE_CLASS_IDS: readonly GateClassId[] = [
+  "per-tool-call",
+  "session-start",
+  "session-end",
+  "stop",
+  "commit",
+  "push",
+  "unclassified",
+];
+
+/** Which class a receipt's own fields place it in. `surface: "wrap"` is the wrapped
+ *  runner's own duration (a test run, seconds), not a hook gate, so it never lands in
+ *  per-tool-call even though it writes a PostToolUse event. */
+export function gateClassOf(receipt: Pick<Receipt, "event" | "surface">): GateClassId {
+  const event = typeof receipt.event === "string" ? receipt.event : "";
+  if (receipt.surface === "wrap") return "unclassified";
+  if (event === "PreToolUse" || event === "PostToolUse" || event === "UserPromptSubmit") return "per-tool-call";
+  if (event === "SessionStart") return "session-start";
+  if (event === "SessionEnd") return "session-end";
+  if (event === "Stop") return "stop";
+  if (event === "git-pre-commit" || event === "git-commit-msg" || event === "pre-commit" || event === "commit-msg") return "commit";
+  if (event === "git-pre-push" || event === "pre-push") return "push";
+  return "unclassified";
+}
+
+/** One class's observed latency: the count the numbers came from, and nulls — never
+ *  0 — when nothing was sampled. */
+export type GateClassLatency = {
+  samples: number;
+  p50_ms: number | null;
+  p95_ms: number | null;
+};
+
+export type GateClassLatencyReport = {
+  /** Receipt files read for latency, doctor's own synthetic probe excluded. */
+  receipts_read: number;
+  gate_classes: Record<GateClassId, GateClassLatency>;
+};
+
+/** Nearest-rank percentile over a list sorted ascending: index floor(q * n), clamped
+ *  to the last sample — the arithmetic the receipts summary has always used. Null
+ *  when there is no sample to rank. */
+export function nearestRank(sorted: readonly number[], q: number): number | null {
+  if (sorted.length === 0) return null;
+  return sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] ?? null;
+}
+
+/** doctor's own chain test writes a receipt so a repo with no history still proves the
+ *  chain: it measures an in-process call, not the hook a host pays for, so it is not a
+ *  latency sample of any gate class. */
+function isSyntheticProbe(receipt: Receipt): boolean {
+  return typeof receipt.session_id === "string" && receipt.session_id.startsWith("doctor-");
+}
+
+/** Per-gate-class latency over every receipt the store holds: the observed p50 and p95
+ *  (nearest-rank, milliseconds) and the sample count each was computed from. A receipt
+ *  whose latency_ms is not a finite non-negative number is skipped, and a class with
+ *  no sample keeps its key with nulls. */
+export function gateClassLatencies(dir: string | null): GateClassLatencyReport {
+  const receipts = dir === null ? [] : readReceipts(dir);
+  const latencies = new Map<GateClassId, number[]>(GATE_CLASS_IDS.map((id) => [id, []]));
+  let receipts_read = 0;
+  for (const written of receipts as unknown[]) {
+    if (typeof written !== "object" || written === null) continue;
+    const receipt = written as Receipt;
+    if (isSyntheticProbe(receipt)) continue;
+    receipts_read += 1;
+    if (typeof receipt.latency_ms !== "number" || !Number.isFinite(receipt.latency_ms) || receipt.latency_ms < 0) continue;
+    latencies.get(gateClassOf(receipt))!.push(receipt.latency_ms);
+  }
+  const gate_classes = {} as Record<GateClassId, GateClassLatency>;
+  for (const id of GATE_CLASS_IDS) {
+    const samples = latencies.get(id)!.sort((a, b) => a - b);
+    gate_classes[id] = { samples: samples.length, p50_ms: nearestRank(samples, 0.5), p95_ms: nearestRank(samples, 0.95) };
+  }
+  return { receipts_read, gate_classes };
+}
+
 /** The running aggregate one receipt folds into. Kept as a plain record so the fold
  *  is a small function of its own: `summarizeReceipts` keeps the scan (which files,
  *  which window) and `tallyReceipt` keeps the arithmetic, and neither carries the
@@ -193,8 +284,7 @@ function tallyReceipt(receipt: Receipt, tally: ReceiptTally): void {
     tally.per.per_tool[tool] = (tally.per.per_tool[tool] ?? 0) + 1;
     tally.per.per_surface[surface] = (tally.per.per_surface[surface] ?? 0) + 1;
   }
-  const isSyntheticProbe = typeof receipt.session_id === "string" && receipt.session_id.startsWith("doctor-");
-  if (isChainReceipt(receipt.event) && !isSyntheticProbe) {
+  if (isChainReceipt(receipt.event) && !isSyntheticProbe(receipt)) {
     tally.friction_calls += 1;
     if (receipt.outcome === "deny") tally.friction_denies += 1;
     if (receipt.false_positive === true) tally.false_positives += 1;
@@ -274,7 +364,7 @@ function emptyTally(): ReceiptTally {
 function summaryOf(tally: ReceiptTally): ReceiptSummary {
   const { latencies } = tally;
   latencies.sort((a, b) => a - b);
-  const pick = (q: number) => (latencies.length ? latencies[Math.min(latencies.length - 1, Math.floor(q * latencies.length))]! : 0);
+  const pick = (q: number) => nearestRank(latencies, q) ?? 0;
   const deniesPer1000 = tally.friction_calls > 0 ? Math.round((tally.friction_denies / tally.friction_calls) * 1000) : 0;
   return {
     total: tally.total,
