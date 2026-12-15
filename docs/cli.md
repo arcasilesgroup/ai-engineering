@@ -26,6 +26,7 @@ ai-eng git pre-commit                       # the pre-commit, commit-msg and pre
 ai-eng wrap test --base64 <encoded command> # run tests, print only the failures
 ai-eng worktree new <branch>                # start a lane checkout (also: list, merge, rm, request-changes)
 ai-eng check run conformance.traceability   # name every blocking requirement no test title cites
+ai-eng check run skills.lint                # validate every SKILL.md header, body budget and licence
 ai-eng detect --json                        # the project's facts, each with the file that proves it
 ```
 
@@ -177,3 +178,22 @@ credential never reaches the output. A linked worktree keeps its `.git/config` o
 tree, so no `forge.*` fact is printed there. Folders that hold copies of other trees
 (`node_modules`, `vendor`, `dist`, `build`, `.git`, …) and this tool's own `.ai-engineering`
 state are not walked; `config.toml` is read directly by path for its two declarations.
+
+## `ai-eng check run skills.lint`
+
+`ai-eng check run skills.lint` validates every `skills/<name>/SKILL.md` against design 24.1
+S6. It exits 1 when any of these fails, and 0 when every skill passes:
+
+1. the directory has no `SKILL.md`;
+2. the frontmatter block is missing or cannot be parsed;
+3. `name` is missing, longer than 64 characters, or uses anything but lowercase letters,
+   digits and hyphens, or does not match its directory;
+4. `description` is missing, empty, or longer than 1,024 characters;
+5. `license` is missing or does not equal the repository's `license` in `package.json`
+   (`Apache-2.0`);
+6. the body after the frontmatter is over the 10,000-token budget (bytes ÷ 4, the same
+   estimate `bun run tokens` uses).
+
+`--json` prints one document with `check`, `skill_count`, `passing_count`, `findings` (each
+with `rule`, `severity`, `message`, `file`) and `outcome`. The human run prints one summary
+line and one line per finding.

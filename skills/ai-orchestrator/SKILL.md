@@ -1,7 +1,7 @@
 ---
 name: ai-orchestrator
 description: Build a whole feature end-to-end through subagents. It plans gated checkpoints, then one resumed builder writes the tests, implements, and runs verify. One fresh reviewer checks the diff. A UI gate runs only when the checkpoint has one. The human reviews the app at the end. Use when the user says "build X", "orchestrate X", "/ai-orchestrator <feature>", or asks to resume an orchestrated feature.
-license: MIT
+license: Apache-2.0
 ---
 
 # Orchestrator

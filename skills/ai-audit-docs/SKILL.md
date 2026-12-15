@@ -4,7 +4,7 @@ description: >-
   Audits docs against repo state for dead links, false claims, stale versions, and nonexistent
   commands. Input: paths or default docs/, README.md, AGENTS.md. Output: ranked findings only;
   no auto-fix. Trigger: "audit docs", "verify docs", or "documentation review".
-license: MIT
+license: Apache-2.0
 ---
 
 # Audit docs against repo reality
