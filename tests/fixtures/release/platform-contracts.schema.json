@@ -3,7 +3,7 @@
   "$id": "https://schemas.arcasiles.dev/platform-contracts/event/v4",
   "title": "Local platform-contracts schema fixture for the release version test",
   "description": "Stands in for the platform-contracts schema version until its release check is wired across repositories. The release test reads this version and required fields; it is not the external contract's source of truth.",
-  "version": "4.0.0",
+  "version": "5.0.0",
   "type": "object",
   "required": ["specversion", "schema", "id", "time", "source", "type", "subject", "data"],
   "properties": {
