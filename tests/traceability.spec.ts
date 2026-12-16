@@ -627,21 +627,52 @@ describe("conformance.traceability: the seven refusals", () => {
     });
   });
 
-  test("[REQ-CONF-003] refusal 5: an added task output passes and counts as a declared output", () => {
+  test("[REQ-CONF-003] refusal 5: an added task output is a widened scope and cannot authorize its own file", () => {
     const baseTask = taskRecord({ outputsFiles: ["src/allowed.ts"] });
-    const headTask = taskRecord({ outputsFiles: ["src/allowed.ts", "src/extra.ts"] });
+    const headTask = taskRecord({ outputsFiles: ["src/allowed.ts", "src/commands/"] });
+    const base = seededFiles({
+      "spec/tasks/V9-01.json": baseTask,
+      "src/allowed.ts": "export const allowed = 1;\n",
+      "src/commands/check.ts": "export const check = 1;\n",
+    });
+    const head = {
+      "spec/tasks/V9-01.json": headTask,
+      "src/commands/evil.ts": "export const evil = 1;\n",
+    };
+    withGitFixture(base, head, (root) => {
+      const { status, report } = runGate(root, { task: "V9-01", base: "HEAD~1" });
+      expect(status).toBe(1);
+      const widened = findingsOf(report, "widened-task-scope");
+      expect(widened).toHaveLength(1);
+      expect(widened[0]?.message).toContain("outputs.files");
+      expect(widened[0]?.message).toContain("src/commands/");
+      expect(findingsOf(report, "uncovered-file").some((item) => item.message.includes("src/commands/evil.ts"))).toBe(true);
+      expect(findingsOf(report, "unallowed-growth")).toEqual([]);
+    });
+  });
+
+  test("[REQ-CONF-003] refusal 5: an added task output already allowed by the base task is not a widening", () => {
+    const baseTask = taskRecord({
+      inputsFiles: ["spec/requirements.json", "tests/"],
+      outputsFiles: ["src/allowed.ts"],
+    });
+    const headTask = taskRecord({
+      inputsFiles: ["spec/requirements.json", "tests/"],
+      outputsFiles: ["src/allowed.ts", "tests/**"],
+    });
     const base = seededFiles({
       "spec/tasks/V9-01.json": baseTask,
       "src/allowed.ts": "export const allowed = 1;\n",
     });
     const head = {
       "spec/tasks/V9-01.json": headTask,
-      "src/extra.ts": "export const extra = 1;\n",
+      "tests/fixture.spec.ts": `${CITES_FIX}// changed\n`,
     };
     withGitFixture(base, head, (root) => {
       const { status, report } = runGate(root, { task: "V9-01", base: "HEAD~1" });
       expect(status).toBe(0);
-      expect(report.findings).toEqual([]);
+      expect(findingsOf(report, "widened-task-scope")).toEqual([]);
+      expect(findingsOf(report, "uncovered-file")).toEqual([]);
     });
   });
 

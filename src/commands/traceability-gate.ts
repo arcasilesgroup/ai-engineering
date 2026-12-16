@@ -367,11 +367,11 @@ function allowedTaskPatterns(taskId: string, task: TaskRecord, requirements: rea
 }
 
 /** Read the open task. With --base the base commit's task record is the authority for
- *  inputs, so a pull request cannot widen inputs.files to cover its changes; an added input
- *  pattern not already covered by a base pattern is refused on its own. Head outputs never
- *  fail and still count as declared outputs for refusal 5. A task record absent from base but
- *  present in head may land as a task-record change, with its inputs, outputs and spec_ids left
- *  empty so it cannot authorize code changes in the same pull request. */
+ *  refusal 5, so a pull request cannot widen its own inputs.files or outputs.files to cover
+ *  its changes: any added input or output pattern not already allowed by the base task is
+ *  refused as widened-task-scope, and head task changes never expand the allow-list. A task
+ *  record absent from base but present in head may land as a task-record change, authorizing
+ *  only its own spec/tasks/<id>.json and no code changes in the same pull request. */
 function readTask(root: string, taskId: string, baseRef: string | undefined, requirements: readonly RequirementRecord[]): TaskRead {
   const path = `spec/tasks/${taskId}.json`;
   if (!/^[A-Za-z0-9-]+$/.test(taskId)) {
@@ -406,11 +406,13 @@ function readTask(root: string, taskId: string, baseRef: string | undefined, req
       finding("widened-task-scope", `task ${taskId} widens inputs.files with "${pattern}" against base ${baseRef}`, path),
     );
   }
-  const task: TaskRecord = {
-    ...base.task,
-    outputs: { files: [...new Set([...base.task.outputs.files, ...headOutputs])] },
-  };
-  return { task, findings };
+  for (const pattern of headOutputs) {
+    if (patternsCover(pattern, baseAllowed)) continue;
+    findings.push(
+      finding("widened-task-scope", `task ${taskId} widens outputs.files with "${pattern}" against base ${baseRef}`, path),
+    );
+  }
+  return { task: base.task, findings };
 }
 
 /** Representative file paths the added pattern admits, so a base pattern covers it only
