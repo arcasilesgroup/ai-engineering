@@ -354,16 +354,41 @@ type TaskRead = {
   readonly findings: readonly GateFinding[];
 };
 
-function allowedTaskPatterns(taskId: string, task: TaskRecord, requirements: readonly RequirementRecord[]): readonly string[] {
+type RequirementChecks = Pick<RequirementRecord, "id" | "checked_by">;
+
+function checkedByTestPatterns(requirement: RequirementChecks): readonly string[] {
+  return requirement.checked_by
+    .filter((entry) => entry.startsWith("test:"))
+    .map((entry) => entry.slice("test:".length));
+}
+
+function allowedTaskPatterns(taskId: string, task: TaskRecord, requirements: readonly RequirementChecks[]): readonly string[] {
   const patterns = new Set<string>([...task.inputs.files, ...task.outputs.files, `spec/tasks/${taskId}.json`]);
   for (const id of task.spec_ids) {
     const requirement = requirements.find((candidate) => candidate.id === id);
     if (requirement === undefined) continue;
-    for (const entry of requirement.checked_by) {
-      if (entry.startsWith("test:")) patterns.add(entry.slice("test:".length));
-    }
+    for (const pattern of checkedByTestPatterns(requirement)) patterns.add(pattern);
   }
   return [...patterns];
+}
+
+function readBaseRequirements(root: string, baseRef: string): readonly RequirementChecks[] {
+  const shown = isolatedGit(root, ["show", `${baseRef}:spec/requirements.json`]);
+  if (shown.status !== 0) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(shown.stdout);
+  } catch {
+    return [];
+  }
+  if (!isRecord(parsed) || !Array.isArray(parsed.requirements)) return [];
+  const records: RequirementChecks[] = [];
+  for (const value of parsed.requirements) {
+    if (!isRecord(value) || typeof value.id !== "string" || !Array.isArray(value.checked_by)) continue;
+    if (value.checked_by.some((entry) => typeof entry !== "string")) continue;
+    records.push({ id: value.id, checked_by: value.checked_by });
+  }
+  return records;
 }
 
 /** Read the open task. With --base the base commit's task record is the authority for
@@ -372,7 +397,13 @@ function allowedTaskPatterns(taskId: string, task: TaskRecord, requirements: rea
  *  refused as widened-task-scope, and head task changes never expand the allow-list. A task
  *  record absent from base but present in head may land as a task-record change, authorizing
  *  only its own spec/tasks/<id>.json and no code changes in the same pull request. */
-function readTask(root: string, taskId: string, baseRef: string | undefined, requirements: readonly RequirementRecord[]): TaskRead {
+function readTask(
+  root: string,
+  taskId: string,
+  baseRef: string | undefined,
+  requirements: readonly RequirementRecord[],
+  baseRequirements: readonly RequirementChecks[],
+): TaskRead {
   const path = `spec/tasks/${taskId}.json`;
   if (!/^[A-Za-z0-9-]+$/.test(taskId)) {
     return { task: null, findings: [finding("missing-task", `the open task id ${JSON.stringify(taskId)} is not a task id`, path)] };
@@ -399,7 +430,7 @@ function readTask(root: string, taskId: string, baseRef: string | undefined, req
   if (head.finding !== null) findings.push(head.finding);
   const headInputs = head.task?.inputs.files ?? [];
   const headOutputs = head.task?.outputs.files ?? [];
-  const baseAllowed = allowedTaskPatterns(taskId, base.task, requirements);
+  const baseAllowed = allowedTaskPatterns(taskId, base.task, baseRequirements);
   for (const pattern of headInputs) {
     if (patternsCover(pattern, baseAllowed)) continue;
     findings.push(
@@ -411,6 +442,17 @@ function readTask(root: string, taskId: string, baseRef: string | undefined, req
     findings.push(
       finding("widened-task-scope", `task ${taskId} widens outputs.files with "${pattern}" against base ${baseRef}`, path),
     );
+  }
+  const headById = new Map(requirements.map((requirement) => [requirement.id, requirement]));
+  for (const id of base.task.spec_ids) {
+    const headRequirement = headById.get(id);
+    if (headRequirement === undefined) continue;
+    for (const pattern of checkedByTestPatterns(headRequirement)) {
+      if (patternsCover(pattern, baseAllowed)) continue;
+      findings.push(
+        finding("widened-task-scope", `requirement ${id} widens checked_by with "test:${pattern}" against base ${baseRef}`, "spec/requirements.json"),
+      );
+    }
   }
   return { task: base.task, findings };
 }
@@ -559,7 +601,7 @@ function readChanges(root: string, baseRef: string | undefined): { readonly chan
   };
 }
 
-function uncoveredFiles(taskId: string, task: TaskRecord, requirements: readonly RequirementRecord[], changed: readonly string[]): readonly GateFinding[] {
+function uncoveredFiles(taskId: string, task: TaskRecord, requirements: readonly RequirementChecks[], changed: readonly string[]): readonly GateFinding[] {
   const allowed = allowedTaskPatterns(taskId, task, requirements);
   return changed
     .filter((file) => !allowed.some((pattern) => patternMatches(pattern, file)))
@@ -849,7 +891,9 @@ export function runTraceabilityGate(root: string, options: GateOptions = {}): Ga
   findings.push(...changeRead.findings);
   const changes = changeRead.changes;
 
-  const taskRead = options.task === undefined ? null : readTask(root, options.task, changes.hasChanges ? options.base : undefined, requirements);
+  const taskBaseRef = changes.hasChanges ? options.base : undefined;
+  const authorityRequirements = taskBaseRef === undefined ? requirements : readBaseRequirements(root, taskBaseRef);
+  const taskRead = options.task === undefined ? null : readTask(root, options.task, taskBaseRef, requirements, authorityRequirements);
   const task = taskRead?.task ?? null;
   if (taskRead !== null) findings.push(...taskRead.findings);
 
@@ -863,7 +907,7 @@ export function runTraceabilityGate(root: string, options: GateOptions = {}): Ga
     .map((requirement) => requirement.id)
     .sort((left, right) => left.localeCompare(right));
 
-  if (task !== null && changes.hasChanges) findings.push(...uncoveredFiles(options.task ?? task.id, task, requirements, changes.changed));
+  if (task !== null && changes.hasChanges) findings.push(...uncoveredFiles(options.task ?? task.id, task, authorityRequirements, changes.changed));
   findings.push(...growthFindings(root, requirements, changes));
   findings.push(...citations.findings);
 

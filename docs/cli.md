@@ -122,14 +122,15 @@ and dependency branches `changeset-release/*`, `dependabot/*` and `renovate/*`, 
 changed-scope without `--task`; a pull request whose base commit cannot be resolved to something
 other than HEAD fails closed.
 
-With `--task <id>` and `--base <ref>`, the base commit's task record is the authority for
-refusal 5: its `inputs.files`, its `outputs.files` and the `test:` paths of its `spec_ids` are the
-allowed set. A head task record that adds an input or output pattern not already covered by that
-base set fails with `widened-task-scope`, and head task changes never expand the allowed set, so a
-pull request cannot authorize its own changes by widening its task record. A task record that
-exists only in head may land as a task-record change, but its inputs, outputs and `spec_ids` are
-left empty, so it authorizes only `spec/tasks/<id>.json` and no code changes in the same pull
-request.
+With `--task <id>` and `--base <ref>`, the base commit is the authority for refusal 5: the base
+task record's `inputs.files` and `outputs.files`, together with the `test:` paths its `spec_ids`
+name in the base commit's `spec/requirements.json`, form the allowed set. A head task record or
+head `spec/requirements.json` that adds an input, output or `checked_by` test pattern not already
+covered by that base set fails with `widened-task-scope`, and head changes never expand the allowed
+set, so a pull request cannot authorize its own changes by widening its task record or a
+requirement's `checked_by`. A task record that exists only in head may land as a task-record
+change, but its inputs, outputs and `spec_ids` are left empty, so it authorizes only
+`spec/tasks/<id>.json` and no code changes in the same pull request.
 
 A missing, unreadable or malformed `spec/design.lock`, a missing design document and a SHA-256
 mismatch all fail closed: the gate never passes on absence. Without flags, refusal 1 covers every

@@ -709,14 +709,14 @@ describe("conformance.traceability: the seven refusals", () => {
   });
 
   test("[REQ-CONF-003] refusal 5: an added input pattern covered by a base spec_id's checked_by test is not a widening", () => {
-    const requirement = { ...REQUIREMENT, checked_by: ["test:tests/authorized.spec.ts"] };
+    const requirement = { ...REQUIREMENT, checked_by: ["test:docs/proof.md"] };
     const baseTask = taskRecord({
       inputsFiles: ["spec/requirements.json", "tests/"],
       outputsFiles: ["src/allowed.ts"],
       specIds: ["REQ-FIX-001"],
     });
     const headTask = taskRecord({
-      inputsFiles: ["spec/requirements.json", "tests/", "tests/authorized.spec.ts"],
+      inputsFiles: ["spec/requirements.json", "tests/", "docs/proof.md"],
       outputsFiles: ["src/allowed.ts"],
       specIds: ["REQ-FIX-001"],
     });
@@ -729,13 +729,39 @@ describe("conformance.traceability: the seven refusals", () => {
     );
     const head = {
       "spec/tasks/V9-01.json": headTask,
-      "tests/authorized.spec.ts": 'test("[REQ-FIX-001] authorized", () => {});\n',
+      "docs/proof.md": "proof\n",
     };
     withGitFixture(base, head, (root) => {
       const { status, report } = runGate(root, { task: "V9-01", base: "HEAD~1" });
       expect(status).toBe(0);
       expect(findingsOf(report, "widened-task-scope")).toEqual([]);
       expect(findingsOf(report, "uncovered-file")).toEqual([]);
+    });
+  });
+
+  test("[REQ-CONF-003] refusal 5: a head checked_by addition is a widened scope and cannot authorize files", () => {
+    const requirement = { ...REQUIREMENT, checked_by: [] as string[] };
+    const widenedRequirement = { ...requirement, checked_by: ["test:**"] };
+    const baseTask = taskRecord({ specIds: ["REQ-FIX-001"] });
+    const base = seededFiles(
+      {
+        "spec/tasks/V9-01.json": baseTask,
+        "src/allowed.ts": "export const allowed = 1;\n",
+      },
+      [requirement],
+    );
+    const head = {
+      "spec/requirements.json": requirementFile([widenedRequirement]),
+      "src/anything.ts": "export const anything = 1;\n",
+    };
+    withGitFixture(base, head, (root) => {
+      const { status, report } = runGate(root, { task: "V9-01", base: "HEAD~1" });
+      expect(status).toBe(1);
+      const widened = findingsOf(report, "widened-task-scope");
+      expect(widened).toHaveLength(1);
+      expect(widened[0]?.message).toContain("checked_by");
+      expect(widened[0]?.message).toContain("test:**");
+      expect(findingsOf(report, "uncovered-file").some((item) => item.message.includes("src/anything.ts"))).toBe(true);
     });
   });
 
