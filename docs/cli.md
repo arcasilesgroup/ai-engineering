@@ -97,16 +97,33 @@ document it names, `spec/contracts.json` against the code, `spec/tasks/<id>.json
 1. a blocking requirement with no citing test;
 2. a test citing an unknown requirement id;
 3. a cited test that is skipped with `.skip`, `.todo`, `skipIf`, `todoIf`, `if`, `runIf` or
-   `onlyIf` on `test` or `it`, or inside an enclosing `describe` carrying one of those modifiers,
-   or marked `[unverified]` or `[not_applicable]` right after its requirement citations, without a
-   recorded reason (a `[unverified: reason]` or `[not_applicable: reason]` marker, `reason: …` in
-   the title, or a `reason:` comment on the test's line or the line above);
+   `onlyIf` on `test` or `it`, or the disabled `xdescribe`, `xit` or `xtest` forms, or inside an
+   enclosing `describe` or `xdescribe` carrying one of those modifiers, or marked `[unverified]`
+   or `[not_applicable]` right after its requirement citations, without a recorded reason (a
+   `[unverified: reason]` or `[not_applicable: reason]` marker, `reason: …` in the title, or a
+   `reason:` comment on the test's line or the line above); a `test.failing` is `unverified` and
+   never proves a requirement;
 4. a requirement citing a design section or decision that does not exist;
 5. with both `--task <id>` and `--base <ref>`, a changed file that belongs to no requirement of the open task;
 6. a public command, flag or schema in the code that `spec/contracts.json` does not declare;
 7. with `--base`, a new core module under `src/` or a new dependency in `package.json` that no
    requirement allows (allowed by naming `module:src/<name>` or `dep:<package>` in a requirement's
    `checked_by`).
+
+Requirement levels follow design 26.3 and 11.1: `blocking` requires a citing test and refuses the
+merge, `advisory` is counted and does not block, and `unverified` is a requirement whose check
+cannot run yet. A full-scope run refuses only `blocking` requirements and reports the `unverified`
+count and ids in `unverified_count` and `unverified`; it never counts them as tested or green.
+The seeded `spec/requirements.json` marks the 21 requirements that have no citing test yet as
+`unverified`, so a full-scope run passes and reports them honestly. CI runs the full-scope gate on
+every push to the default branch; pull requests run the changed-scope gate with `--task` and the
+pull request's base sha.
+
+With `--task <id>` and `--base <ref>`, the task record is read from `<ref>:spec/tasks/<id>.json`,
+not the working tree, so a pull request cannot widen its own `inputs.files`; a head task record
+that adds file patterns relative to the base task fails with `widened-task-scope` (and its outputs
+still count as declared outputs, so an added output is one coherent finding rather than also an
+`uncovered-file`).
 
 A missing, unreadable or malformed `spec/design.lock`, a missing design document and a SHA-256
 mismatch all fail closed: the gate never passes on absence. Without flags, refusal 1 covers every

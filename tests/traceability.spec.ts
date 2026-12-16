@@ -5,14 +5,14 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { checkMain, type CheckOptions } from "../src/commands/check.ts";
 import { CHECK_RESULT_SCHEMA } from "../src/commands/check-result.ts";
 import { loadRequirements, scanTestSource } from "../src/commands/traceability.ts";
-import type { ConformanceReport, GateFinding } from "../src/commands/traceability-gate.ts";
+import { runTraceabilityGate, type ConformanceReport, type GateFinding } from "../src/commands/traceability-gate.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "src", "cli.ts");
@@ -222,6 +222,8 @@ describe("conformance.traceability: the seeded set passes", () => {
       expect(report.blocking_count).toBe(1);
       expect(report.tested_count).toBe(1);
       expect(report.untested).toEqual([]);
+      expect(report.unverified_count).toBe(0);
+      expect(report.unverified).toEqual([]);
       expect(report.orphans).toEqual([]);
       expect(report.coverage_scope).toBe("all");
       expect(report.design).toEqual({ path: "docs/v6/design.md", sha256: DESIGN_HASH, outcome: "match" });
@@ -233,6 +235,40 @@ describe("conformance.traceability: the seeded set passes", () => {
       const artifact = JSON.parse(readFileSync(join(root, ".ai-engineering", "cache", "conformance.json"), "utf8")) as ConformanceReport;
       expect(artifact).toEqual(report);
     });
+  });
+
+  test("[REQ-CONF-003] an unverified requirement is reported honestly and never counted as tested or refused", () => {
+    const pending = { ...REQUIREMENT, id: "REQ-FIX-003", statement: "A sentence whose check cannot run yet.", level: "unverified" };
+    withFixture(seededFiles({}, [REQUIREMENT, pending]), (root) => {
+      const { status, report } = runGate(root);
+      expect(status).toBe(0);
+      expect(report.outcome).toBe("pass");
+      expect(report.blocking_count).toBe(1);
+      expect(report.tested_count).toBe(1);
+      expect(report.untested).toEqual([]);
+      expect(report.unverified_count).toBe(1);
+      expect(report.unverified).toEqual(["REQ-FIX-003"]);
+      expect(report.findings).toEqual([]);
+    });
+  });
+
+  test("[REQ-CONF-003] the real seeded spec/requirements.json passes a full-scope run and reports its unverified count", () => {
+    const { report } = runTraceabilityGate(ROOT);
+    const loaded = loadRequirements(ROOT);
+    const expectedUnverified = loaded.requirements
+      .filter((requirement) => requirement.level === "unverified")
+      .map((requirement) => requirement.id)
+      .sort((left, right) => left.localeCompare(right));
+    expect(loaded.issues).toEqual([]);
+    expect(expectedUnverified.length).toBeGreaterThan(0);
+    expect(report.outcome).toBe("pass");
+    expect(report.findings).toEqual([]);
+    expect(report.requirement_count).toBe(28);
+    expect(report.blocking_count).toBe(7);
+    expect(report.tested_count).toBe(7);
+    expect(report.untested).toEqual([]);
+    expect(report.unverified_count).toBe(expectedUnverified.length);
+    expect(report.unverified).toEqual(expectedUnverified);
   });
 
   test("--out writes the artefact where it is told and the command records itself", () => {
@@ -419,6 +455,64 @@ describe("conformance.traceability: the seven refusals", () => {
     });
   });
 
+  test("[REQ-CONF-003] refusal 3: xdescribe hides no coverage, whether or not the disabled suite records a reason", () => {
+    const withoutReason = [
+      'xdescribe("[REQ-FIX-001] disabled suite", () => {',
+      '  test("[REQ-FIX-001] inside xdescribe", () => {});',
+      "});",
+      "",
+    ].join("\n");
+    withFixture(seededFiles({ "tests/fixture.spec.ts": withoutReason }), (root) => {
+      const { status, report } = runGate(root);
+      expect(status).toBe(1);
+      expect(findingsOf(report, "unrecorded-skip")).toHaveLength(1);
+      expect(report.untested).toEqual(["REQ-FIX-001"]);
+    });
+    const withReason = [
+      'xdescribe("[REQ-FIX-001] disabled suite", () => {',
+      '  test("[REQ-FIX-001] inside xdescribe", () => {}); // reason: waits on the browser harness',
+      "});",
+      "",
+    ].join("\n");
+    withFixture(seededFiles({ "tests/fixture.spec.ts": withReason }), (root) => {
+      const { report } = runGate(root);
+      expect(findingsOf(report, "unrecorded-skip")).toEqual([]);
+      expect(report.untested).toEqual(["REQ-FIX-001"]);
+    });
+  });
+
+  test("[REQ-CONF-003] refusal 3: xit and xtest are skipped forms and never count as coverage", () => {
+    for (const [form, source] of [
+      ["xit", 'xit("[REQ-FIX-001] xit proof", () => {});\n'],
+      ["xtest", 'xtest("[REQ-FIX-001] xtest proof", () => {});\n'],
+    ] as const) {
+      withFixture(seededFiles({ "tests/fixture.spec.ts": source }), (root) => {
+        const { status, report } = runGate(root);
+        expect(status, form).toBe(1);
+        expect(findingsOf(report, "unrecorded-skip"), form).toHaveLength(1);
+        expect(report.untested, form).toEqual(["REQ-FIX-001"]);
+      });
+    }
+  });
+
+  test("[REQ-CONF-003] refusal 3: test.failing is unverified, never active coverage", () => {
+    const withoutReason = 'test.failing("[REQ-FIX-001] expected to fail", () => {});\n';
+    withFixture(seededFiles({ "tests/fixture.spec.ts": withoutReason }), (root) => {
+      const { status, report } = runGate(root);
+      expect(status).toBe(1);
+      expect(report.untested).toEqual(["REQ-FIX-001"]);
+      const findings = findingsOf(report, "unrecorded-skip");
+      expect(findings).toHaveLength(1);
+      expect(findings[0]?.message).toContain("unverified");
+    });
+    const withReason = 'test.failing("[REQ-FIX-001] expected to fail reason: tracked in #42", () => {});\n';
+    withFixture(seededFiles({ "tests/fixture.spec.ts": withReason }), (root) => {
+      const { report } = runGate(root);
+      expect(findingsOf(report, "unrecorded-skip")).toEqual([]);
+      expect(report.untested).toEqual(["REQ-FIX-001"]);
+    });
+  });
+
   test("[REQ-CONF-003] refusal 3: marker-like prose in a title does not change a test's state", () => {
     const tests = 'test("[REQ-FIX-001] prose mentions [skipped] and [unverified] and [not_applicable]", () => {});\n';
     withFixture(seededFiles({ "tests/fixture.spec.ts": tests }), (root) => {
@@ -484,6 +578,53 @@ describe("conformance.traceability: the seven refusals", () => {
     withGitFixture(base, head, (root) => {
       const { status, report } = runGate(root, { task: "V9-01", base: "HEAD~1" });
       expect(status).toBe(0);
+      expect(findingsOf(report, "uncovered-file")).toEqual([]);
+    });
+  });
+
+  test("[REQ-CONF-003] refusal 5: a PR cannot widen its own task inputs.files against the base task record", () => {
+    const baseTask = taskRecord({ inputsFiles: ["spec/requirements.json", "tests/"], outputsFiles: ["src/allowed.ts"] });
+    const headTask = taskRecord({
+      inputsFiles: ["spec/requirements.json", "tests/", "src/elsewhere/"],
+      outputsFiles: ["src/allowed.ts"],
+    });
+    const base = seededFiles({
+      "spec/tasks/V9-01.json": baseTask,
+      "src/allowed.ts": "export const allowed = 1;\n",
+    });
+    const head = {
+      "spec/tasks/V9-01.json": headTask,
+      "src/elsewhere/evil.ts": "export const evil = 1;\n",
+    };
+    withGitFixture(base, head, (root) => {
+      const { status, report } = runGate(root, { task: "V9-01", base: "HEAD~1" });
+      expect(status).toBe(1);
+      const widened = findingsOf(report, "widened-task-scope");
+      expect(widened).toHaveLength(1);
+      expect(widened[0]?.message).toContain("inputs.files");
+      expect(widened[0]?.message).toContain("src/elsewhere/");
+      expect(findingsOf(report, "uncovered-file").some((item) => item.message.includes("src/elsewhere/evil.ts"))).toBe(true);
+    });
+  });
+
+  test("[REQ-CONF-003] refusal 5: a widened task output is one widened finding, not an uncovered file", () => {
+    const baseTask = taskRecord({ outputsFiles: ["src/allowed.ts"] });
+    const headTask = taskRecord({ outputsFiles: ["src/allowed.ts", "src/extra.ts"] });
+    const base = seededFiles({
+      "spec/tasks/V9-01.json": baseTask,
+      "src/allowed.ts": "export const allowed = 1;\n",
+    });
+    const head = {
+      "spec/tasks/V9-01.json": headTask,
+      "src/extra.ts": "export const extra = 1;\n",
+    };
+    withGitFixture(base, head, (root) => {
+      const { status, report } = runGate(root, { task: "V9-01", base: "HEAD~1" });
+      expect(status).toBe(1);
+      const widened = findingsOf(report, "widened-task-scope");
+      expect(widened).toHaveLength(1);
+      expect(widened[0]?.message).toContain("outputs.files");
+      expect(widened[0]?.message).toContain("src/extra.ts");
       expect(findingsOf(report, "uncovered-file")).toEqual([]);
     });
   });
@@ -854,7 +995,7 @@ describe("conformance.traceability: the CLI", () => {
       const run = inProcess(root, ["run", "conformance.traceability"], { json: false });
       expect(run.status).toBe(1);
       const lines = run.stdout.split("\n");
-      expect(lines[0]).toBe("1 requirements, 0 blocking tested, 1 blocking untested");
+      expect(lines[0]).toBe("1 requirements, 0 blocking tested, 1 blocking untested, 0 unverified");
       expect(lines).toContain("REQ-FIX-001");
       expect(run.stdout).toContain("unknown-requirement:");
     });
@@ -894,7 +1035,7 @@ describe("the test-title scanner", () => {
     }));
   }
 
-  test("[REQ-CONF-003] only, failing, concurrent and each forms count as active tests", () => {
+  test("[REQ-CONF-003] only, concurrent and each forms count as active tests, while test.failing is unverified", () => {
     const source = [
       'test.only("[REQ-ONE-001] only", () => {});',
       'test.failing("[REQ-ONE-001] failing", () => {});',
@@ -905,7 +1046,24 @@ describe("the test-title scanner", () => {
     ].join("\n");
     const found = states(source);
     expect(found).toHaveLength(5);
-    expect(found.every((test) => test.state === "active")).toBe(true);
+    expect(found.map((test) => test.state)).toEqual(["active", "unverified", "active", "active", "active"]);
+  });
+
+  test("[REQ-CONF-003] xdescribe, xit and xtest are skipped forms, including tests nested inside xdescribe", () => {
+    const source = [
+      'xdescribe("disabled suite", () => {',
+      '  test("[REQ-ONE-001] in xdescribe", () => {});',
+      '  describe("nested", () => {',
+      '    it("[REQ-TWO-002] nested in xdescribe", () => {});',
+      "  });",
+      "});",
+      'xit("[REQ-THREE-003] xit", () => {});',
+      'xtest("[REQ-FOUR-004] xtest", () => {});',
+      "",
+    ].join("\n");
+    const found = states(source);
+    expect(found).toHaveLength(4);
+    expect(found.every((test) => test.state === "skipped")).toBe(true);
   });
 
   test("[REQ-CONF-003] conditional test modifiers mark cited tests skipped and keep their citations", () => {
@@ -1049,7 +1207,130 @@ describe("the requirement file and the scan, called in process", () => {
   });
 });
 
-function taskRecord(overrides: { id?: string; specIds?: string[]; outputsFiles?: string[] } = {}): string {
+const WORKFLOW_PATH = join(ROOT, ".github", "workflows", "check.yml");
+const TRACEABILITY_STEP_NAME = "Traceability gate (conformance.traceability)";
+
+function traceabilityStepScript(): string {
+  const workflow = Bun.YAML.parse(readFileSync(WORKFLOW_PATH, "utf8")) as {
+    jobs?: Record<string, { steps?: Array<{ name?: string; run?: string }> }>;
+  };
+  const steps = Object.values(workflow.jobs ?? {}).flatMap((job) => job.steps ?? []);
+  const step = steps.find((candidate) => candidate.name === TRACEABILITY_STEP_NAME);
+  if (step?.run === undefined) throw new Error(`${TRACEABILITY_STEP_NAME} step not found in check.yml`);
+  return step.run;
+}
+
+function runTraceabilityStep(input: {
+  readonly tasks: readonly string[];
+  readonly headRef: string;
+  readonly eventName: string;
+  readonly baseRef?: string;
+  readonly eventBefore?: string;
+  readonly defaultBranch?: string;
+}): { readonly status: number | null; readonly stderr: string; readonly cliArgs: readonly string[]; readonly baseSha: string; readonly headSha: string } {
+  const root = mkdtempSync(join(tmpdir(), "ai-eng-traceability-step-"));
+  const bin = join(root, "bin");
+  const argsPath = join(root, "bun-args.txt");
+  const scriptPath = join(root, "step.sh");
+  try {
+    mkdirSync(join(root, "spec", "tasks"), { recursive: true });
+    mkdirSync(bin, { recursive: true });
+    for (const id of input.tasks) writeFileSync(join(root, "spec", "tasks", `${id}.json`), "{}\n");
+    gitRun(root, ["init", "-q"]);
+    gitRun(root, ["add", "-A"]);
+    gitRun(root, ["commit", "-q", "-m", "base"]);
+    const baseSha = (spawnSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).stdout ?? "").trim();
+    writeFileSync(join(root, "README.md"), "head\n");
+    gitRun(root, ["add", "-A"]);
+    gitRun(root, ["commit", "-q", "-m", "head"]);
+    const headSha = (spawnSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).stdout ?? "").trim();
+    writeFileSync(join(bin, "bun"), "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$FAKE_BUN_ARGS\"\n", { mode: 0o755 });
+    writeFileSync(scriptPath, traceabilityStepScript());
+    const eventBefore = input.eventBefore === "HEAD" ? headSha : (input.eventBefore ?? "");
+    const run = spawnSync("bash", ["-e", scriptPath], {
+      cwd: root,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH ?? ""}`,
+        FAKE_BUN_ARGS: argsPath,
+        EVENT_NAME: input.eventName,
+        HEAD_REF: input.headRef,
+        BASE_REF: input.baseRef ?? baseSha,
+        EVENT_BEFORE: eventBefore,
+        DEFAULT_BRANCH: input.defaultBranch ?? "main",
+      },
+    });
+    const cliArgs = existsSync(argsPath)
+      ? readFileSync(argsPath, "utf8")
+          .trim()
+          .split("\n")
+          .filter((line) => line !== "")
+      : [];
+    return { status: run.status, stderr: run.stderr ?? "", cliArgs, baseSha, headSha };
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+describe("check.yml: the traceability step scopes the gate truthfully", () => {
+  test("push to the default branch runs the full-scope gate with no --base or --task", () => {
+    const run = runTraceabilityStep({
+      tasks: ["V1-11"],
+      headRef: "main",
+      eventName: "push",
+      eventBefore: "0000000000000000000000000000000000000000",
+    });
+    expect(run.status).toBe(0);
+    expect(run.cliArgs).toEqual(["src/cli.ts", "check", "run", "--json", "conformance.traceability"]);
+  });
+
+  test("a pull request measures against its base sha and binds the branch task on a word boundary", () => {
+    const run = runTraceabilityStep({
+      tasks: ["V1-01", "V1-01b", "V1-11"],
+      headRef: "fm/aie-v1-01b-binaries",
+      eventName: "pull_request",
+    });
+    expect(run.status).toBe(0);
+    expect(run.baseSha).not.toBe(run.headSha);
+    expect(run.cliArgs).toEqual(["src/cli.ts", "check", "run", "--json", "--base", run.baseSha, "--task", "V1-01b", "conformance.traceability"]);
+  });
+
+  test("prefix collision: v2-100 never binds V2-10 and v1-01b never binds V1-01", () => {
+    const bare = runTraceabilityStep({ tasks: ["V2-10"], headRef: "fm/v2-100-cleanup", eventName: "pull_request" });
+    expect(bare.status).toBe(1);
+    expect(bare.stderr).toContain("maps to no task");
+    const exact = runTraceabilityStep({ tasks: ["V2-10", "V2-100"], headRef: "fm/v2-100-cleanup", eventName: "pull_request" });
+    expect(exact.status).toBe(0);
+    expect(exact.cliArgs).toContain("V2-100");
+    expect(exact.cliArgs).not.toContain("V2-10");
+    const longer = runTraceabilityStep({ tasks: ["V1-01", "V1-01b"], headRef: "fm/v1-01b-binaries", eventName: "pull_request" });
+    expect(longer.status).toBe(0);
+    expect(longer.cliArgs).toContain("V1-01b");
+    expect(longer.cliArgs).not.toContain("V1-01");
+  });
+
+  test("a pull request branch that maps to no task fails with an actionable message instead of skipping --task", () => {
+    const run = runTraceabilityStep({ tasks: ["V1-11"], headRef: "feature/no-task", eventName: "pull_request" });
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain("maps to no task");
+    expect(run.stderr).toContain("feature/no-task");
+    expect(run.cliArgs).toEqual([]);
+  });
+
+  test("a push to another branch never diffs HEAD against HEAD", () => {
+    const run = runTraceabilityStep({
+      tasks: ["V1-11"],
+      headRef: "fm/aie-v1-11-traceability-audit-fixes",
+      eventName: "push",
+      eventBefore: "HEAD",
+    });
+    expect(run.status).toBe(0);
+    expect(run.cliArgs).toEqual(["src/cli.ts", "check", "run", "--json", "conformance.traceability"]);
+  });
+});
+
+function taskRecord(overrides: { id?: string; specIds?: string[]; inputsFiles?: string[]; outputsFiles?: string[] } = {}): string {
   const id = overrides.id ?? "V9-01";
   return `${JSON.stringify(
     {
@@ -1061,7 +1342,7 @@ function taskRecord(overrides: { id?: string; specIds?: string[]; outputsFiles?:
       spec_ids: overrides.specIds ?? ["REQ-FIX-001"],
       inputs: {
         sections: ["7.2"],
-        files: ["spec/requirements.json", "spec/tasks/", "tests/"],
+        files: overrides.inputsFiles ?? ["spec/requirements.json", "spec/tasks/", "tests/"],
         commands: [],
       },
       outputs: { files: overrides.outputsFiles ?? ["src/allowed.ts"], records: ["check-result"] },

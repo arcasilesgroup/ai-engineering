@@ -48,7 +48,7 @@ function writeTraceabilityReport(report: ConformanceReport, json: boolean): void
     return;
   }
   process.stdout.write(
-    `${report.requirement_count} requirements, ${report.tested_count} blocking tested, ${report.untested.length} blocking untested\n`,
+    `${report.requirement_count} requirements, ${report.tested_count} blocking tested, ${report.untested.length} blocking untested, ${report.unverified_count} unverified\n`,
   );
   for (const id of report.untested) process.stdout.write(`${id}\n`);
   for (const finding of report.findings) {

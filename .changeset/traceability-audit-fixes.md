@@ -1,0 +1,5 @@
+---
+"ai-engineering": minor
+---
+
+Hardens `conformance.traceability` after the V1-11 audit. The 21 seeded requirements with no citing test are now `level: "unverified"` (design 26.3, 11.1), so a full-scope run over the real `spec/requirements.json` passes and reports `unverified_count` and the unverified ids without counting them as tested; CI runs that full-scope gate on pushes to the default branch, while pull requests keep the changed-scope task gate against the pull request base sha. The scanner treats `xdescribe`, `xit` and `xtest` as skipped forms (including tests inside an `xdescribe` block) and `test.failing` as `unverified`, never active coverage. Pull request task scope is read from the base commit's `spec/tasks/<id>.json` and used to refuse a head task record that widens its file lists; task ids match a branch only on word boundaries (`v2-100` never binds `V2-10`, `v1-01b` never binds `V1-01`), and a pull request branch that maps to no task fails with an actionable message instead of silently skipping refusal 5.

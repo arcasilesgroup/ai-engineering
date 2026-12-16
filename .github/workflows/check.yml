@@ -59,38 +59,62 @@ jobs:
       - name: Architecture
         run: bun run arch
       # conformance.traceability (design 26.3): the seven refusals and the design-lock
-      # SHA-256. Refusal 5 runs only with both --task and --base. On a branch carrying a
-      # task id the gate is scoped to that task's requirements plus every requirement the
-      # change touches (design 26.7); elsewhere --base uses the change-touched scope alone.
-      # The change-touched scope covers requirements cited by changed tests, requirements
-      # added or edited in spec/requirements.json in the diff, and requirements whose
-      # checked_by test: path changed. A pull request measures against its base sha; a push
-      # measures against the merge-base with the default branch (event.before is only the
-      # previous branch tip, not main). The artefact is uploaded whether the gate passes or
-      # refuses, because a refusal is evidence too.
+      # SHA-256. Refusal 5 runs only with both --task and --base. On a pull request the
+      # branch must name its task id on a word boundary (v2-100 never binds V2-10 and
+      # v1-01b never binds V1-01); a pull request branch that maps to no task fails
+      # rather than silently skipping --task. The gate is scoped to that task's
+      # requirements plus every requirement the change touches (design 26.7) against the
+      # pull request's base sha. A push to the default branch runs the full-scope gate
+      # (no --base/--task) so the whole seeded requirement set is checked. A push to any
+      # other branch measures against event.before or the merge-base with the default
+      # branch, never HEAD itself. The change-touched scope covers requirements cited by
+      # changed tests, requirements added or edited in spec/requirements.json in the diff,
+      # and requirements whose checked_by test: path changed. The artefact is uploaded
+      # whether the gate passes or refuses, because a refusal is evidence too.
       - name: Traceability gate (conformance.traceability)
         env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_BEFORE: ${{ github.event.before }}
           BASE_REF: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
           HEAD_REF: ${{ github.event_name == 'pull_request' && github.head_ref || github.ref_name }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
           head="$(printf '%s' "$HEAD_REF" | tr '[:upper:]' '[:lower:]')"
+          # Map every non-alphanumeric character to '-' and pad the ends so a task id only
+          # matches on word boundaries, then prefer the longest matching id.
+          normalized="-$(printf '%s' "$head" | tr -c 'a-z0-9' '-')-"
           task=""
           for file in spec/tasks/*.json; do
+            [ -e "$file" ] || continue
             id="$(basename "$file" .json)"
             lower_id="$(printf '%s' "$id" | tr '[:upper:]' '[:lower:]')"
-            case "$head" in
-              *"$lower_id"*) task="$id"; break ;;
+            case "$normalized" in
+              *"-${lower_id}-"*)
+                if [ "${#id}" -gt "${#task}" ]; then task="$id"; fi
+                ;;
             esac
           done
-          base="$BASE_REF"
-          if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ] || ! git rev-parse --verify -q "$base^{commit}" >/dev/null; then
-            base="$(git merge-base "origin/$DEFAULT_BRANCH" HEAD 2>/dev/null || git rev-parse "origin/$DEFAULT_BRANCH" 2>/dev/null || git rev-parse HEAD)"
-          fi
-          args=(check run --json --base "$base")
-          if [ -n "$task" ]; then
-            args+=(--task "$task")
+          args=(check run --json)
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            if [ -z "$task" ]; then
+              echo "error: branch '$HEAD_REF' maps to no task in spec/tasks/*.json; rename the branch to include its task id (for example fm/aie-v1-11-...)" >&2
+              exit 1
+            fi
+            base="$BASE_REF"
+            if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ] || ! git rev-parse --verify -q "$base^{commit}" >/dev/null; then
+              base="$(git merge-base "origin/$DEFAULT_BRANCH" HEAD 2>/dev/null || git rev-parse "origin/$DEFAULT_BRANCH" 2>/dev/null || git rev-parse HEAD)"
+            fi
+            args+=(--base "$base" --task "$task")
+          elif [ "$HEAD_REF" != "$DEFAULT_BRANCH" ]; then
+            base="$EVENT_BEFORE"
+            if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ] || ! git rev-parse --verify -q "$base^{commit}" >/dev/null; then
+              base="$(git merge-base "origin/$DEFAULT_BRANCH" HEAD 2>/dev/null || git rev-parse "origin/$DEFAULT_BRANCH" 2>/dev/null || true)"
+            fi
+            if [ -n "$base" ] && [ "$base" != "$(git rev-parse HEAD)" ]; then
+              args+=(--base "$base")
+              if [ -n "$task" ]; then args+=(--task "$task"); fi
+            fi
           fi
           bun src/cli.ts "${args[@]}" conformance.traceability
       - name: Upload conformance.json

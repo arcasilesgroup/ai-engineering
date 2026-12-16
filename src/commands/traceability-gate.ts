@@ -57,6 +57,8 @@ export type ConformanceReport = {
   readonly blocking_count: number;
   readonly tested_count: number;
   readonly untested: readonly string[];
+  readonly unverified_count: number;
+  readonly unverified: readonly string[];
   readonly orphans: readonly string[];
   readonly findings: readonly GateFinding[];
   readonly coverage_scope: "all" | "task" | "changed";
@@ -303,27 +305,102 @@ function citationFindings(requirements: readonly RequirementRecord[], tests: rea
   return { findings, orphans: [...orphanIds].sort((left, right) => left.localeCompare(right)) };
 }
 
-function readTask(root: string, taskId: string): { readonly task: TaskRecord | null; readonly finding: GateFinding | null } {
-  const path = `spec/tasks/${taskId}.json`;
-  if (!/^[A-Za-z0-9-]+$/.test(taskId)) {
-    return { task: null, finding: finding("missing-task", `the open task id ${JSON.stringify(taskId)} is not a task id`, path) };
+function parseTaskRecord(value: unknown, taskId: string, path: string): { readonly task: TaskRecord | null; readonly finding: GateFinding | null } {
+  if (!isRecord(value)) {
+    return { task: null, finding: finding("missing-task", `open task ${taskId} at ${path} is not a task record`, path) };
+  }
+  const specIds = stringList(value.spec_ids);
+  const inputs = isRecord(value.inputs) ? stringList(value.inputs.files) : null;
+  const outputs = isRecord(value.outputs) ? stringList(value.outputs.files) : null;
+  if (typeof value.id !== "string" || specIds === null || inputs === null || outputs === null) {
+    return { task: null, finding: finding("missing-task", `open task ${taskId} at ${path} lacks id, spec_ids, inputs.files or outputs.files`, path) };
+  }
+  return { task: { id: value.id, spec_ids: specIds, inputs: { files: inputs }, outputs: { files: outputs } }, finding: null };
+}
+
+function readWorkingTask(root: string, taskId: string, path: string): { readonly found: boolean; readonly task: TaskRecord | null; readonly finding: GateFinding | null } {
+  let text: string;
+  try {
+    text = readFileSync(join(root, "spec", "tasks", `${taskId}.json`), "utf8");
+  } catch {
+    return { found: false, task: null, finding: null };
   }
   let parsed: unknown;
   try {
-    parsed = JSON.parse(readFileSync(join(root, "spec", "tasks", `${taskId}.json`), "utf8"));
+    parsed = JSON.parse(text);
   } catch {
-    return { task: null, finding: finding("missing-task", `open task ${taskId} is missing or unreadable at ${path}`, path) };
+    return { found: true, task: null, finding: finding("missing-task", `open task ${taskId} at ${path} is not a task record`, path) };
   }
-  if (!isRecord(parsed)) {
-    return { task: null, finding: finding("missing-task", `open task ${taskId} at ${path} is not a task record`, path) };
+  return { found: true, ...parseTaskRecord(parsed, taskId, path) };
+}
+
+function readBaseTask(root: string, taskId: string, baseRef: string, path: string): { readonly found: boolean; readonly task: TaskRecord | null; readonly finding: GateFinding | null } {
+  const shown = isolatedGit(root, ["show", `${baseRef}:${path}`]);
+  if (shown.status !== 0) return { found: false, task: null, finding: null };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(shown.stdout);
+  } catch {
+    return { found: true, task: null, finding: finding("missing-task", `open task ${taskId} at ${path} in ${baseRef} is not a task record`, path) };
   }
-  const specIds = stringList(parsed.spec_ids);
-  const inputs = isRecord(parsed.inputs) ? stringList(parsed.inputs.files) : null;
-  const outputs = isRecord(parsed.outputs) ? stringList(parsed.outputs.files) : null;
-  if (typeof parsed.id !== "string" || specIds === null || inputs === null || outputs === null) {
-    return { task: null, finding: finding("missing-task", `open task ${taskId} at ${path} lacks id, spec_ids, inputs.files or outputs.files`, path) };
+  return { found: true, ...parseTaskRecord(parsed, taskId, path) };
+}
+
+type TaskRead = {
+  readonly task: TaskRecord | null;
+  readonly findings: readonly GateFinding[];
+};
+
+/** Read the open task. With --base the base commit's task record is the authority, so a
+ *  pull request cannot widen its own inputs.files to cover its changes; a wider file list
+ *  in the head task record is refused on its own, while head outputs still count as declared
+ *  outputs for refusal 5 so a task adding an output gets one coherent finding. */
+function readTask(root: string, taskId: string, baseRef: string | undefined): TaskRead {
+  const path = `spec/tasks/${taskId}.json`;
+  if (!/^[A-Za-z0-9-]+$/.test(taskId)) {
+    return { task: null, findings: [finding("missing-task", `the open task id ${JSON.stringify(taskId)} is not a task id`, path)] };
   }
-  return { task: { id: parsed.id, spec_ids: specIds, inputs: { files: inputs }, outputs: { files: outputs } }, finding: null };
+  if (baseRef === undefined) {
+    const head = readWorkingTask(root, taskId, path);
+    if (!head.found) {
+      return { task: null, findings: [finding("missing-task", `open task ${taskId} is missing or unreadable at ${path}`, path)] };
+    }
+    return { task: head.task, findings: head.finding === null ? [] : [head.finding] };
+  }
+  const base = readBaseTask(root, taskId, baseRef, path);
+  if (!base.found) {
+    return {
+      task: null,
+      findings: [
+        finding("missing-task", `open task ${taskId} is missing from base ${baseRef} at ${path}; a task record cannot authorize the change that adds it`, path),
+      ],
+    };
+  }
+  if (base.task === null) return { task: null, findings: base.finding === null ? [] : [base.finding] };
+  const head = readWorkingTask(root, taskId, path);
+  const findings: GateFinding[] = [];
+  if (head.finding !== null) findings.push(head.finding);
+  const headInputs = head.task?.inputs.files ?? [];
+  const headOutputs = head.task?.outputs.files ?? [];
+  const baseInputs = new Set(base.task.inputs.files);
+  const baseOutputs = new Set(base.task.outputs.files);
+  for (const pattern of headInputs) {
+    if (baseInputs.has(pattern)) continue;
+    findings.push(
+      finding("widened-task-scope", `task ${taskId} widens inputs.files with "${pattern}" against base ${baseRef}`, path),
+    );
+  }
+  for (const pattern of headOutputs) {
+    if (baseOutputs.has(pattern)) continue;
+    findings.push(
+      finding("widened-task-scope", `task ${taskId} widens outputs.files with "${pattern}" against base ${baseRef}`, path),
+    );
+  }
+  const task: TaskRecord = {
+    ...base.task,
+    outputs: { files: [...new Set([...base.task.outputs.files, ...headOutputs])] },
+  };
+  return { task, findings };
 }
 
 /** Convert one task-file pattern to a matcher. A trailing `/` is a folder prefix; `*`
@@ -728,19 +805,23 @@ export function runTraceabilityGate(root: string, options: GateOptions = {}): Ga
   const tests = scanTests(root);
   const citations = citationFindings(requirements, tests);
 
-  const taskRead = options.task === undefined ? null : readTask(root, options.task);
-  const task = taskRead?.task ?? null;
-  if (taskRead?.finding !== null && taskRead?.finding !== undefined) findings.push(taskRead.finding);
-
   const changeRead = readChanges(root, options.base);
   findings.push(...changeRead.findings);
   const changes = changeRead.changes;
+
+  const taskRead = options.task === undefined ? null : readTask(root, options.task, changes.hasChanges ? options.base : undefined);
+  const task = taskRead?.task ?? null;
+  if (taskRead !== null) findings.push(...taskRead.findings);
 
   const scope = coverageScope(root, requirements, tests, task, changes, options.base, findings);
   const covered = coverage(requirements, tests, scope.scope);
   for (const id of covered.untested) {
     findings.push(finding("untested-requirement", `blocking requirement ${id} has no citing test`, "spec/requirements.json"));
   }
+  const unverified = requirements
+    .filter((requirement) => requirement.level === "unverified")
+    .map((requirement) => requirement.id)
+    .sort((left, right) => left.localeCompare(right));
 
   if (task !== null && changes.hasChanges) findings.push(...uncoveredFiles(task, requirements, changes.changed));
   findings.push(...growthFindings(root, requirements, changes));
@@ -769,6 +850,8 @@ export function runTraceabilityGate(root: string, options: GateOptions = {}): Ga
     blocking_count: covered.blockingCount,
     tested_count: covered.testedCount,
     untested: covered.untested,
+    unverified_count: unverified.length,
+    unverified,
     orphans: citations.orphans,
     findings: ordered,
     coverage_scope: scope.label,

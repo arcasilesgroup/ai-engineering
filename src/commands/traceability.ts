@@ -7,8 +7,9 @@
 // remaining code. A title that looks like a test inside another string, comment or regex
 // therefore never counts, and every call form Bun accepts (`only`, `failing`,
 // `concurrent`, `each`, `skip`, `todo`, `skipIf`, `todoIf`, `if`, `runIf`, `onlyIf`) is
-// recognised by its modifiers rather than by one fragile expression, with enclosing skip
-// modifiers on `describe` carrying into the tests inside.
+// recognised by its modifiers rather than by one fragile expression. The x-forms Bun
+// exports (`xdescribe`, `xit`, `xtest`) are skipped forms, enclosing `xdescribe`/`describe.skip`
+// suites carry into the tests inside, and `test.failing` is `unverified`, never active coverage.
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -266,8 +267,8 @@ function blankLiterals(source: string): { code: string; strings: Map<number, Str
   return { code: code.join(""), strings };
 }
 
-const TEST_IDENTIFIER = /(?<![A-Za-z0-9_$.])(?:test|it)\b/g;
-const DESCRIBE_IDENTIFIER = /(?<![A-Za-z0-9_$.])describe\b/g;
+const TEST_IDENTIFIER = /(?<![A-Za-z0-9_$.])(x?test|x?it)\b/g;
+const DESCRIBE_IDENTIFIER = /(?<![A-Za-z0-9_$.])x?describe\b/g;
 const MODIFIERS_WITH_ARGS = new Set(["each", "skipIf", "todoIf", "onlyIf", "if", "runIf"]);
 const KNOWN_MODIFIERS = new Set([
   "only",
@@ -338,7 +339,7 @@ function describeRanges(code: string): readonly DescribeRange[] {
     ranges.push({
       open: cursor,
       close: skipBalanced(code, cursor),
-      isSkipped: parsed.modifiers.some((modifier) => SKIP_MODIFIERS.has(modifier)),
+      isSkipped: match[0].startsWith("x") || parsed.modifiers.some((modifier) => SKIP_MODIFIERS.has(modifier)),
     });
   }
   return ranges;
@@ -390,9 +391,11 @@ export function scanTestSource(file: string, source: string): TestCitation[] {
     const marker = STATE_MARKER.exec(title);
     const declared = marker?.[1]?.toLowerCase() as TestState | undefined;
     const isSkipped =
+      match[0].startsWith("x") ||
       parsed.modifiers.some((modifier) => SKIP_MODIFIERS.has(modifier)) ||
       describes.some((range) => range.isSkipped && start > range.open && start < range.close);
-    const state: TestState = isSkipped ? "skipped" : (declared ?? "active");
+    const isFailing = parsed.modifiers.includes("failing");
+    const state: TestState = isSkipped ? "skipped" : isFailing ? "unverified" : (declared ?? "active");
     const reason = state === "active" ? null : recordedReason(title, marker?.[2], lines, line);
     found.push({ file, line, title, citations, state, reason });
   }

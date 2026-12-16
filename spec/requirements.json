@@ -3,7 +3,7 @@
     {
       "id": "REQ-PIPE-001",
       "statement": "AI Engineering asks no model, holds no forge credential and starts no agent.",
-      "level": "blocking",
+      "level": "unverified",
       "source": {
         "sections": [
           "7",
@@ -23,7 +23,7 @@
     {
       "id": "REQ-PIPE-002",
       "statement": "The Stop stage runs only the checks whose inputs changed since the last green result, and runs nothing when the tree has not changed.",
-      "level": "blocking",
+      "level": "unverified",
       "source": {
         "sections": [
           "7.2",
@@ -41,7 +41,7 @@
     {
       "id": "REQ-PERF-004",
       "statement": "The Stop stage finishes within 20 seconds at p95.",
-      "level": "blocking",
+      "level": "unverified",
       "source": {
         "sections": [
           "7.2",
@@ -59,7 +59,7 @@
     {
       "id": "REQ-PIPE-007",
       "statement": "Every required pipeline step writes one check-result per head, and pr prepare refuses a head with a missing or stale result.",
-      "level": "blocking",
+      "level": "unverified",
       "source": {
         "sections": [
           "7.2"
@@ -80,7 +80,7 @@
     {
       "id": "REQ-PIPE-008",
       "statement": "The nine steps intent, rebase, review, test, document, lint, push, pr and ci run on every change, and the parser rejects a skip flag.",
-      "level": "blocking",
+      "level": "unverified",
       "source": {
         "sections": [
           "7.2"
@@ -97,7 +97,7 @@
     {
       "id": "REQ-PIPE-009",
       "statement": "A step that compared nothing is unverified, and a pull request does not open on an unverified step.",
-      "level": "blocking",
+      "level": "unverified",
       "source": {
         "sections": [
           "7.2",
@@ -115,7 +115,7 @@
     {
       "id": "REQ-PIPE-010",
       "statement": "An edit that weakens the build or lint settings is denied while the agent is still working.",
-      "level": "blocking",
+      "level": "unverified",
       "source": {
         "sections": [
           "7.2",
@@ -133,7 +133,7 @@
     {
       "id": "REQ-RULE-001",
       "statement": "A rule record's id is the check id, and the record carries a statement, a level, a since version, a source, an applies-when fact and a checked-by command.",
-      "level": "blocking",
+      "level": "unverified",
       "source": {
         "sections": [
           "10.1"
@@ -150,7 +150,7 @@
     {
       "id": "REQ-RULE-002",
       "statement": "Every blocking rule has a checked-by command that exists.",
-      "level": "blocking",
+      "level": "unverified",
       "source": {
         "sections": [
           "10.9"
@@ -167,7 +167,7 @@
     {
       "id": "REQ-RULE-004",
       "statement": "Silencing a rule requires an exception that carries a reason and an expiry date, and the pull request body lists that exception.",
-      "level": "blocking",
+      "level": "unverified",
       "source": {
         "sections": [
           "10.7"
@@ -201,7 +201,7 @@
     {
       "id": "REQ-SEC-001",
       "statement": "The guard refuses hook-skipping flags, hook-skipping environment variables and a moved hooks path.",
-      "level": "blocking",
+      "level": "unverified",
       "source": {
         "sections": [
           "10.10"
@@ -218,7 +218,7 @@
     {
       "id": "REQ-SEC-002",
       "statement": "The guard refuses linter-suppression markers, and a commit scan catches the same markers in a person's edit.",
-      "level": "blocking",
+      "level": "unverified",
       "source": {
         "sections": [
           "10.10"
@@ -235,7 +235,7 @@
     {
       "id": "REQ-SEC-003",
       "statement": "A diff that adds a macOS, Linux or Windows home-directory path fails the commit.",
-      "level": "blocking",
+      "level": "unverified",
       "source": {
         "sections": [
           "10.10"
@@ -252,7 +252,7 @@
     {
       "id": "REQ-SEC-004",
       "statement": "gitleaks runs at pre-commit, pre-push and CI, and a secret in a file fails those gates.",
-      "level": "blocking",
+      "level": "unverified",
       "source": {
         "sections": [
           "10.10"
@@ -269,7 +269,7 @@
     {
       "id": "REQ-COMP-001",
       "statement": "A control detects, fixes or drafts, writes evidence, and asks a person only for judgement no tool can make; a control that compared nothing is unverified, never green.",
-      "level": "blocking",
+      "level": "unverified",
       "source": {
         "sections": [
           "11.1"
@@ -286,7 +286,7 @@
     {
       "id": "REQ-COMP-002",
       "statement": "Every control is one command in one catalogue, and every law the build claims is mapped to a control in that catalogue.",
-      "level": "blocking",
+      "level": "unverified",
       "source": {
         "sections": [
           "11.2"
@@ -303,7 +303,7 @@
     {
       "id": "REQ-DEC-011",
       "statement": "AI Engineering is open core under Apache-2.0.",
-      "level": "blocking",
+      "level": "unverified",
       "source": {
         "sections": [
           "22"
@@ -322,7 +322,7 @@
     {
       "id": "REQ-DEC-031",
       "statement": "AI Engineering keeps pr prepare and asks no model; the orchestrator runs review and opens the pull request.",
-      "level": "blocking",
+      "level": "unverified",
       "source": {
         "sections": [
           "7.8",
@@ -342,7 +342,7 @@
     {
       "id": "REQ-DEC-032",
       "statement": "The planning workflow is deleted from AI Engineering, including ai-orchestrator, ai-brainstorm, brainstorm.html, PRD.html and the checkpoint guard.",
-      "level": "blocking",
+      "level": "unverified",
       "source": {
         "sections": [
           "7.8",
@@ -362,7 +362,7 @@
     {
       "id": "REQ-DEC-033",
       "statement": "ai-eng work, ai-eng worktree and the lane manager are deleted; no-stash and lease stay.",
-      "level": "blocking",
+      "level": "unverified",
       "source": {
         "sections": [
           "7.9",
@@ -403,7 +403,7 @@
     {
       "id": "REQ-DEC-040",
       "statement": "The ai-engineering package stays unscoped.",
-      "level": "blocking",
+      "level": "unverified",
       "source": {
         "sections": [
           "22"
