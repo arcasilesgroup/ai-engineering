@@ -1,0 +1,36 @@
+{
+  "id": "V1-01b",
+  "title": "Names and binaries: ai-eng",
+  "milestone": "V1",
+  "role": "implementer",
+  "why": "Every binary answers --version with its full product name and --help --json with its whole command tree; V1-03's checked-by commands resolve in that tree.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "1.2"
+    ],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      "src/version.ts",
+      "src/cli.ts",
+      "src/shared-verbs.ts",
+      "tests/cli-identity.spec.ts",
+      "tests/launcher.spec.ts",
+      "tests/package-consumer.spec.ts",
+      "scripts/package-consumer-smoke.ts",
+      "docs/cli.md",
+      ".changeset/"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "ai-eng --version prints Arcasiles AI Engineering <version> and ai-eng --help --json prints the whole command tree as JSON"
+  ],
+  "depends_on": [
+    "V1-01"
+  ],
+  "done_when": "ai-eng --version prints Arcasiles AI Engineering <version> and ai-eng --help --json prints the whole command tree as JSON"
+}
