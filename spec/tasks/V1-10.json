@@ -12,11 +12,27 @@
       "10.4",
       "24.2"
     ],
-    "files": [],
+    "files": [
+      "tests/fixtures/release/platform-contracts.schema.json",
+      ".github/workflows/version.yml",
+      ".no-mistakes.yaml",
+      "CONTRIBUTING.md",
+      "FILEMAP.md",
+      "package.json",
+      "scripts/filemap.ts",
+      "tests/ci-template-pins.spec.ts"
+    ],
     "commands": []
   },
   "outputs": {
-    "files": [],
+    "files": [
+      "scripts/release-version.ts",
+      "scripts/sync-release-fixture.ts",
+      "tests/release-version.spec.ts",
+      "tests/commit-msg-fixtures.spec.ts",
+      "tests/fixtures/release/platform-contracts.schema.json",
+      ".changeset/version-commit-tests.md"
+    ],
     "records": []
   },
   "acceptance": [
