@@ -7,7 +7,8 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ALL_VERBS, HUMAN_VERBS, MACHINE_VERBS } from "../src/shared-verbs.ts";
+import { ALL_VERBS, HUMAN_VERBS, MACHINE_VERBS, renderHelpJson } from "../src/shared-verbs.ts";
+import { versionLine } from "../src/version.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "src", "cli.ts");
@@ -144,3 +145,25 @@ describe("what the identity flags leave unchanged", () => {
     });
   });
 });
+
+describe("the renderers the binary prints", () => {
+  test("versionLine uses the full product name and package.json version", () => {
+    expect(versionLine()).toBe(`Arcasiles AI Engineering ${PACKAGE_VERSION}`);
+  });
+
+  test("renderHelpJson answers the documented tree the binary prints", () => {
+    const direct = JSON.parse(renderHelpJson()) as CommandTree;
+    expect(direct.product).toBe("Arcasiles AI Engineering");
+    expect(direct.binaries).toEqual(["ai-eng"]);
+    expect(direct.version).toBe(PACKAGE_VERSION);
+    expect(direct.flags.map((flag) => flag.name)).toEqual(["--version", "--help"]);
+    expect(direct.commands.map((command) => command.name)).toEqual([...ALL_VERBS]);
+    expect(direct).toEqual(treeFromBinary());
+  });
+});
+
+function treeFromBinary(): CommandTree {
+  const run = eng(["--help", "--json"]);
+  expect(run.status).toBe(0);
+  return JSON.parse(run.stdout) as CommandTree;
+}
