@@ -1595,7 +1595,7 @@ describe("check.yml: the traceability step scopes the gate truthfully", () => {
         tasks: ["V1-11"],
         headRef: item.headRef,
         eventName: "pull_request",
-        headRepo: item.headRepo,
+        ...(item.headRepo === undefined ? {} : { headRepo: item.headRepo }),
         prAuthor: item.prAuthor,
         actor: item.actor,
       });

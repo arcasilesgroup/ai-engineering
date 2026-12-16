@@ -14,7 +14,9 @@
 //
 // What this module reads is the repository it is handed, never the process's cwd:
 // spec/requirements.json, spec/tasks/*.json, tests/**/*.spec.ts, spec/design.lock,
-// docs/v6/design.md, spec/contracts.json, src/** and (with --base) the git diff.
+// docs/v6/design.md, spec/contracts.json, src/** and (with --base) the git diff. With
+// --task and --base it also reads spec/tasks/<id>.json and spec/requirements.json from
+// the base commit, which are the authority for refusal 5.
 
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
