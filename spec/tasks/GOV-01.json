@@ -1,0 +1,28 @@
+{
+  "id": "GOV-01",
+  "title": "Governance sync: ai-engineering 5.0.0",
+  "milestone": "GOV",
+  "role": "implementer",
+  "why": "Sync this repository's ai-engineering governance lock, overrides template, and own-gate CI version pin to the published 5.0.0 release.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "7.5"
+    ],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      ".ai-engineering/ai-eng.lock",
+      ".ai-engineering/overrides.toml",
+      ".github/workflows/ai-eng-check.yml"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    ".ai-engineering/ai-eng.lock and .ai-engineering/overrides.toml match ai-eng 5.0.0 and .github/workflows/ai-eng-check.yml pins AI_ENG_VERSION to v5.0.0"
+  ],
+  "depends_on": [],
+  "done_when": ".ai-engineering/ai-eng.lock and .ai-engineering/overrides.toml match ai-eng 5.0.0 and .github/workflows/ai-eng-check.yml pins AI_ENG_VERSION to v5.0.0"
+}
