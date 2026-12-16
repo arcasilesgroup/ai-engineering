@@ -652,6 +652,7 @@ describe("conformance.traceability: the seven refusals", () => {
       { baseInputs: ["spec/requirements.json", "tests/", "skills/*/SKILL.md"], extra: "skills/foo/SKILL.md", file: "skills/foo/SKILL.md", content: "name: foo\n" },
       { baseInputs: ["spec/requirements.json", "tests/", "skills/*"], extra: "skills/demo", file: "skills/demo", content: "demo\n" },
       { baseInputs: ["spec/requirements.json", "tests/", "src/*.ts"], extra: "src/example.ts", file: "src/example.ts", content: "export const example = 1;\n" },
+      { baseInputs: ["spec/requirements.json", "tests/"], extra: "src/allowed.ts", file: "src/allowed.ts", content: "export const allowed = 2;\n" },
     ];
     for (const item of cases) {
       const baseTask = taskRecord({ inputsFiles: item.baseInputs, outputsFiles: ["src/allowed.ts"] });
@@ -674,6 +675,51 @@ describe("conformance.traceability: the seven refusals", () => {
         expect(findingsOf(report, "uncovered-file"), item.extra).toEqual([]);
       });
     }
+  });
+
+  test("[REQ-CONF-003] refusal 5: an added input pattern covered by a base spec_id's checked_by test is not a widening", () => {
+    const requirement = { ...REQUIREMENT, checked_by: ["test:tests/authorized.spec.ts"] };
+    const baseTask = taskRecord({
+      inputsFiles: ["spec/requirements.json", "tests/"],
+      outputsFiles: ["src/allowed.ts"],
+      specIds: ["REQ-FIX-001"],
+    });
+    const headTask = taskRecord({
+      inputsFiles: ["spec/requirements.json", "tests/", "tests/authorized.spec.ts"],
+      outputsFiles: ["src/allowed.ts"],
+      specIds: ["REQ-FIX-001"],
+    });
+    const base = seededFiles(
+      {
+        "spec/tasks/V9-01.json": baseTask,
+        "src/allowed.ts": "export const allowed = 1;\n",
+      },
+      [requirement],
+    );
+    const head = {
+      "spec/tasks/V9-01.json": headTask,
+      "tests/authorized.spec.ts": 'test("[REQ-FIX-001] authorized", () => {});\n',
+    };
+    withGitFixture(base, head, (root) => {
+      const { status, report } = runGate(root, { task: "V9-01", base: "HEAD~1" });
+      expect(status).toBe(0);
+      expect(findingsOf(report, "widened-task-scope")).toEqual([]);
+      expect(findingsOf(report, "uncovered-file")).toEqual([]);
+    });
+  });
+
+  test("[REQ-CONF-003] refusal 5: a task record whose id mismatches its file cannot authorize another task", () => {
+    const base = seededFiles({ "src/allowed.ts": "export const allowed = 1;\n" });
+    const head = {
+      "spec/tasks/V9-01.json": taskRecord({ id: "V9-02", inputsFiles: [], outputsFiles: [] }),
+      "spec/tasks/V9-02.json": taskRecord({ id: "V9-02", inputsFiles: [], outputsFiles: [] }),
+    };
+    withGitFixture(base, head, (root) => {
+      const { status, report } = runGate(root, { task: "V9-01", base: "HEAD~1" });
+      expect(status).toBe(1);
+      expect(findingsOf(report, "missing-task")).toHaveLength(1);
+      expect(report.task).toBeNull();
+    });
   });
 
   test("[REQ-CONF-003] refusal 5: a task record added only in head may land alone", () => {
