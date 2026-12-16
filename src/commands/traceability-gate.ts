@@ -351,10 +351,12 @@ type TaskRead = {
   readonly findings: readonly GateFinding[];
 };
 
-/** Read the open task. With --base the base commit's task record is the authority, so a
- *  pull request cannot widen its own inputs.files to cover its changes; a wider file list
- *  in the head task record is refused on its own, while head outputs still count as declared
- *  outputs for refusal 5 so a task adding an output gets one coherent finding. */
+/** Read the open task. With --base the base commit's task record is the authority for
+ *  inputs, so a pull request cannot widen inputs.files to cover its changes; an added input
+ *  pattern not already covered by a base pattern is refused on its own. Head outputs never
+ *  fail and still count as declared outputs for refusal 5. A task record absent from base but
+ *  present in head may land as a task-record change, with its inputs left empty so it cannot
+ *  authorize code changes in the same pull request. */
 function readTask(root: string, taskId: string, baseRef: string | undefined): TaskRead {
   const path = `spec/tasks/${taskId}.json`;
   if (!/^[A-Za-z0-9-]+$/.test(taskId)) {
@@ -368,32 +370,24 @@ function readTask(root: string, taskId: string, baseRef: string | undefined): Ta
     return { task: head.task, findings: head.finding === null ? [] : [head.finding] };
   }
   const base = readBaseTask(root, taskId, baseRef, path);
+  const head = readWorkingTask(root, taskId, path);
   if (!base.found) {
-    return {
-      task: null,
-      findings: [
-        finding("missing-task", `open task ${taskId} is missing from base ${baseRef} at ${path}; a task record cannot authorize the change that adds it`, path),
-      ],
-    };
+    if (!head.found) {
+      return { task: null, findings: [finding("missing-task", `open task ${taskId} is missing at ${path}`, path)] };
+    }
+    if (head.task === null) return { task: null, findings: head.finding === null ? [] : [head.finding] };
+    const task: TaskRecord = { ...head.task, inputs: { files: [] }, outputs: { files: [...head.task.outputs.files] } };
+    return { task, findings: [] };
   }
   if (base.task === null) return { task: null, findings: base.finding === null ? [] : [base.finding] };
-  const head = readWorkingTask(root, taskId, path);
   const findings: GateFinding[] = [];
   if (head.finding !== null) findings.push(head.finding);
   const headInputs = head.task?.inputs.files ?? [];
   const headOutputs = head.task?.outputs.files ?? [];
-  const baseInputs = new Set(base.task.inputs.files);
-  const baseOutputs = new Set(base.task.outputs.files);
   for (const pattern of headInputs) {
-    if (baseInputs.has(pattern)) continue;
+    if (base.task.inputs.files.some((basePattern) => patternCovers(basePattern, pattern))) continue;
     findings.push(
       finding("widened-task-scope", `task ${taskId} widens inputs.files with "${pattern}" against base ${baseRef}`, path),
-    );
-  }
-  for (const pattern of headOutputs) {
-    if (baseOutputs.has(pattern)) continue;
-    findings.push(
-      finding("widened-task-scope", `task ${taskId} widens outputs.files with "${pattern}" against base ${baseRef}`, path),
     );
   }
   const task: TaskRecord = {
@@ -401,6 +395,38 @@ function readTask(root: string, taskId: string, baseRef: string | undefined): Ta
     outputs: { files: [...new Set([...base.task.outputs.files, ...headOutputs])] },
   };
   return { task, findings };
+}
+
+function patternStaticPrefix(pattern: string): string {
+  const clean = pattern.replace(/^\.\//, "");
+  const wildcard = clean.search(/[*?]/);
+  return wildcard === -1 ? clean : clean.slice(0, wildcard);
+}
+
+/** The prefix every file matched by a pattern must start with when its language is exactly
+ *  that prefix (`tests/`, `tests/**`), or null for any other shape. */
+function patternPrefixLanguage(pattern: string): string | null {
+  const clean = pattern.replace(/^\.\//, "");
+  if (clean === "**") return "";
+  if (clean.endsWith("/**") && !/[*?]/.test(clean.slice(0, -3))) return clean.slice(0, -2);
+  return null;
+}
+
+function patternCovers(base: string, added: string): boolean {
+  const b = base.replace(/^\.\//, "");
+  const a = added.replace(/^\.\//, "");
+  if (a === b) return true;
+  const addedHasWildcard = /[*?]/.test(a);
+  const addedPrefix = patternStaticPrefix(a);
+  if (!/[*?]/.test(b)) {
+    if (b.endsWith("/")) return (addedHasWildcard ? addedPrefix : a).startsWith(b);
+    if (!addedHasWildcard) return a === b || a.startsWith(`${b}/`);
+    return addedPrefix.startsWith(`${b}/`);
+  }
+  const prefix = patternPrefixLanguage(b);
+  if (prefix === null) return false;
+  if (prefix === "") return true;
+  return (addedHasWildcard ? addedPrefix : a).startsWith(prefix);
 }
 
 /** Convert one task-file pattern to a matcher. A trailing `/` is a folder prefix; `*`

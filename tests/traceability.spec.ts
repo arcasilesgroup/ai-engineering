@@ -253,21 +253,41 @@ describe("conformance.traceability: the seeded set passes", () => {
   });
 
   test("[REQ-CONF-003] the real seeded spec/requirements.json passes a full-scope run and reports its unverified count", () => {
-    const { report } = runTraceabilityGate(ROOT);
+    const expectedUnverified = [
+      "REQ-COMP-001",
+      "REQ-COMP-002",
+      "REQ-DEC-011",
+      "REQ-DEC-031",
+      "REQ-DEC-032",
+      "REQ-DEC-033",
+      "REQ-DEC-040",
+      "REQ-PERF-004",
+      "REQ-PIPE-001",
+      "REQ-PIPE-002",
+      "REQ-PIPE-007",
+      "REQ-PIPE-008",
+      "REQ-PIPE-009",
+      "REQ-PIPE-010",
+      "REQ-RULE-001",
+      "REQ-RULE-002",
+      "REQ-RULE-004",
+      "REQ-SEC-001",
+      "REQ-SEC-002",
+      "REQ-SEC-003",
+      "REQ-SEC-004",
+    ];
     const loaded = loadRequirements(ROOT);
-    const expectedUnverified = loaded.requirements
-      .filter((requirement) => requirement.level === "unverified")
-      .map((requirement) => requirement.id)
-      .sort((left, right) => left.localeCompare(right));
+    const { report } = runTraceabilityGate(ROOT);
     expect(loaded.issues).toEqual([]);
-    expect(expectedUnverified.length).toBeGreaterThan(0);
+    expect(loaded.requirements).toHaveLength(28);
+    expect(expectedUnverified).toHaveLength(21);
     expect(report.outcome).toBe("pass");
     expect(report.findings).toEqual([]);
     expect(report.requirement_count).toBe(28);
     expect(report.blocking_count).toBe(7);
     expect(report.tested_count).toBe(7);
     expect(report.untested).toEqual([]);
-    expect(report.unverified_count).toBe(expectedUnverified.length);
+    expect(report.unverified_count).toBe(21);
     expect(report.unverified).toEqual(expectedUnverified);
   });
 
@@ -607,7 +627,7 @@ describe("conformance.traceability: the seven refusals", () => {
     });
   });
 
-  test("[REQ-CONF-003] refusal 5: a widened task output is one widened finding, not an uncovered file", () => {
+  test("[REQ-CONF-003] refusal 5: an added task output passes and counts as a declared output", () => {
     const baseTask = taskRecord({ outputsFiles: ["src/allowed.ts"] });
     const headTask = taskRecord({ outputsFiles: ["src/allowed.ts", "src/extra.ts"] });
     const base = seededFiles({
@@ -620,12 +640,56 @@ describe("conformance.traceability: the seven refusals", () => {
     };
     withGitFixture(base, head, (root) => {
       const { status, report } = runGate(root, { task: "V9-01", base: "HEAD~1" });
+      expect(status).toBe(0);
+      expect(report.findings).toEqual([]);
+    });
+  });
+
+  test("[REQ-CONF-003] refusal 5: an added input pattern already covered by a base pattern is not a widening", () => {
+    for (const extra of ["tests/fixture.spec.ts", "tests/**"]) {
+      const baseTask = taskRecord({ inputsFiles: ["spec/requirements.json", "tests/"], outputsFiles: ["src/allowed.ts"] });
+      const headTask = taskRecord({
+        inputsFiles: ["spec/requirements.json", "tests/", extra],
+        outputsFiles: ["src/allowed.ts"],
+      });
+      const base = seededFiles({
+        "spec/tasks/V9-01.json": baseTask,
+        "src/allowed.ts": "export const allowed = 1;\n",
+      });
+      const head = {
+        "spec/tasks/V9-01.json": headTask,
+        "tests/fixture.spec.ts": `${CITES_FIX}// changed\n`,
+      };
+      withGitFixture(base, head, (root) => {
+        const { status, report } = runGate(root, { task: "V9-01", base: "HEAD~1" });
+        expect(status, extra).toBe(0);
+        expect(findingsOf(report, "widened-task-scope"), extra).toEqual([]);
+        expect(findingsOf(report, "uncovered-file"), extra).toEqual([]);
+      });
+    }
+  });
+
+  test("[REQ-CONF-003] refusal 5: a task record added only in head may land alone", () => {
+    const base = seededFiles({ "src/allowed.ts": "export const allowed = 1;\n" });
+    const head = { "spec/tasks/V9-01.json": taskRecord() };
+    withGitFixture(base, head, (root) => {
+      const { status, report } = runGate(root, { task: "V9-01", base: "HEAD~1" });
+      expect(status).toBe(0);
+      expect(report.findings).toEqual([]);
+    });
+  });
+
+  test("[REQ-CONF-003] refusal 5: a head-only task record cannot authorize code changes, its base inputs stay empty", () => {
+    const base = seededFiles({ "src/allowed.ts": "export const allowed = 1;\n" });
+    const head = {
+      "spec/tasks/V9-01.json": taskRecord({ inputsFiles: ["src/extra.ts"], outputsFiles: ["src/allowed.ts"] }),
+      "src/extra.ts": "export const extra = 1;\n",
+    };
+    withGitFixture(base, head, (root) => {
+      const { status, report } = runGate(root, { task: "V9-01", base: "HEAD~1" });
       expect(status).toBe(1);
-      const widened = findingsOf(report, "widened-task-scope");
-      expect(widened).toHaveLength(1);
-      expect(widened[0]?.message).toContain("outputs.files");
-      expect(widened[0]?.message).toContain("src/extra.ts");
-      expect(findingsOf(report, "uncovered-file")).toEqual([]);
+      expect(findingsOf(report, "widened-task-scope")).toEqual([]);
+      expect(findingsOf(report, "uncovered-file").some((item) => item.message.includes("src/extra.ts"))).toBe(true);
     });
   });
 
@@ -1315,6 +1379,27 @@ describe("check.yml: the traceability step scopes the gate truthfully", () => {
     expect(run.status).toBe(1);
     expect(run.stderr).toContain("maps to no task");
     expect(run.stderr).toContain("feature/no-task");
+    expect(run.cliArgs).toEqual([]);
+  });
+
+  test("automated release and dependency pull requests run changed-scope without --task", () => {
+    for (const headRef of ["changeset-release/main", "dependabot/npm_and_yarn/oxlint-1.0.0", "renovate/bun-1.x"]) {
+      const run = runTraceabilityStep({ tasks: ["V1-11"], headRef, eventName: "pull_request" });
+      expect(run.status, headRef).toBe(0);
+      expect(run.cliArgs, headRef).toEqual(["src/cli.ts", "check", "run", "--json", "--base", run.baseSha, "conformance.traceability"]);
+    }
+  });
+
+  test("a pull request base that cannot resolve to a commit other than HEAD fails closed", () => {
+    const run = runTraceabilityStep({
+      tasks: ["V1-11"],
+      headRef: "fm/aie-v1-11-traceability-audit-fixes",
+      eventName: "pull_request",
+      baseRef: "0000000000000000000000000000000000000000",
+      defaultBranch: "main",
+    });
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain("base commit");
     expect(run.cliArgs).toEqual([]);
   });
 

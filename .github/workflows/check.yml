@@ -61,16 +61,19 @@ jobs:
       # conformance.traceability (design 26.3): the seven refusals and the design-lock
       # SHA-256. Refusal 5 runs only with both --task and --base. On a pull request the
       # branch must name its task id on a word boundary (v2-100 never binds V2-10 and
-      # v1-01b never binds V1-01); a pull request branch that maps to no task fails
-      # rather than silently skipping --task. The gate is scoped to that task's
-      # requirements plus every requirement the change touches (design 26.7) against the
-      # pull request's base sha. A push to the default branch runs the full-scope gate
-      # (no --base/--task) so the whole seeded requirement set is checked. A push to any
-      # other branch measures against event.before or the merge-base with the default
-      # branch, never HEAD itself. The change-touched scope covers requirements cited by
-      # changed tests, requirements added or edited in spec/requirements.json in the diff,
-      # and requirements whose checked_by test: path changed. The artefact is uploaded
-      # whether the gate passes or refuses, because a refusal is evidence too.
+      # v1-01b never binds V1-01), except automated release and dependency branches
+      # (changeset-release/*, dependabot/*, renovate/*), which run changed-scope without
+      # --task; any other pull request branch that maps to no task fails rather than
+      # silently skipping --task. The gate is scoped to that task's requirements plus
+      # every requirement the change touches (design 26.7) against the pull request's base
+      # sha, failing closed when no base commit other than HEAD resolves. A push to the
+      # default branch runs the full-scope gate (no --base/--task) so the whole seeded
+      # requirement set is checked. A push to any other branch measures against
+      # event.before or the merge-base with the default branch, never HEAD itself. The
+      # change-touched scope covers requirements cited by changed tests, requirements added
+      # or edited in spec/requirements.json in the diff, and requirements whose checked_by
+      # test: path changed. The artefact is uploaded whether the gate passes or refuses,
+      # because a refusal is evidence too.
       - name: Traceability gate (conformance.traceability)
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -97,19 +100,28 @@ jobs:
           done
           args=(check run --json)
           if [ "$EVENT_NAME" = "pull_request" ]; then
-            if [ -z "$task" ]; then
+            case "$head" in
+              changeset-release/*|dependabot/*|renovate/*) is_automated=1 ;;
+              *) is_automated=0 ;;
+            esac
+            if [ -z "$task" ] && [ "$is_automated" -eq 0 ]; then
               echo "error: branch '$HEAD_REF' maps to no task in spec/tasks/*.json; rename the branch to include its task id (for example fm/aie-v1-11-...)" >&2
               exit 1
             fi
             base="$BASE_REF"
             if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ] || ! git rev-parse --verify -q "$base^{commit}" >/dev/null; then
-              base="$(git merge-base "origin/$DEFAULT_BRANCH" HEAD 2>/dev/null || git rev-parse "origin/$DEFAULT_BRANCH" 2>/dev/null || git rev-parse HEAD)"
+              base="$(git merge-base "origin/$DEFAULT_BRANCH" HEAD 2>/dev/null || git rev-parse --verify -q "origin/${DEFAULT_BRANCH}^{commit}" 2>/dev/null || true)"
             fi
-            args+=(--base "$base" --task "$task")
+            if [ -z "$base" ] || [ "$base" = "$(git rev-parse HEAD)" ]; then
+              echo "error: cannot resolve a pull request base commit other than HEAD against origin/$DEFAULT_BRANCH" >&2
+              exit 1
+            fi
+            args+=(--base "$base")
+            if [ -n "$task" ]; then args+=(--task "$task"); fi
           elif [ "$HEAD_REF" != "$DEFAULT_BRANCH" ]; then
             base="$EVENT_BEFORE"
             if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ] || ! git rev-parse --verify -q "$base^{commit}" >/dev/null; then
-              base="$(git merge-base "origin/$DEFAULT_BRANCH" HEAD 2>/dev/null || git rev-parse "origin/$DEFAULT_BRANCH" 2>/dev/null || true)"
+              base="$(git merge-base "origin/$DEFAULT_BRANCH" HEAD 2>/dev/null || git rev-parse --verify -q "origin/${DEFAULT_BRANCH}^{commit}" 2>/dev/null || true)"
             fi
             if [ -n "$base" ] && [ "$base" != "$(git rev-parse HEAD)" ]; then
               args+=(--base "$base")

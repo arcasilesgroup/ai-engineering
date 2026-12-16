@@ -117,13 +117,18 @@ count and ids in `unverified_count` and `unverified`; it never counts them as te
 The seeded `spec/requirements.json` marks the 21 requirements that have no citing test yet as
 `unverified`, so a full-scope run passes and reports them honestly. CI runs the full-scope gate on
 every push to the default branch; pull requests run the changed-scope gate with `--task` and the
-pull request's base sha.
+pull request's base sha. A pull request branch with no task fails, except the automated release
+and dependency branches `changeset-release/*`, `dependabot/*` and `renovate/*`, which run
+changed-scope without `--task`; a pull request whose base commit cannot be resolved to something
+other than HEAD fails closed.
 
 With `--task <id>` and `--base <ref>`, the task record is read from `<ref>:spec/tasks/<id>.json`,
 not the working tree, so a pull request cannot widen its own `inputs.files`; a head task record
-that adds file patterns relative to the base task fails with `widened-task-scope` (and its outputs
-still count as declared outputs, so an added output is one coherent finding rather than also an
-`uncovered-file`).
+that adds an input pattern not already covered by a base pattern fails with `widened-task-scope`.
+Added `outputs.files` never fail and still count as declared outputs, so a task that legitimately
+adds an output passes without an `uncovered-file`. A task record that exists only in head may land
+as a task-record change, but its inputs are left empty so it cannot authorize code changes in the
+same pull request.
 
 A missing, unreadable or malformed `spec/design.lock`, a missing design document and a SHA-256
 mismatch all fail closed: the gate never passes on absence. Without flags, refusal 1 covers every
