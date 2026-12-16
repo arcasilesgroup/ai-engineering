@@ -6,6 +6,7 @@
 // cannot be a pure seam — and the suggestion is the part worth testing.
 
 import { CI_PROVIDERS } from "./env.ts";
+import { PRODUCT_NAME, VERSION } from "./version.ts";
 
 /** One flag a verb answers to, with the answer it gives. */
 export type VerbFlag = { readonly flag: string; readonly helps: string };
@@ -21,6 +22,9 @@ export type VerbEntry = {
   readonly flags: readonly VerbFlag[];
   /** One paragraph under the flags: what the flags cannot say in a column. */
   readonly note?: string;
+  /** The words the verb dispatches on as its first argument, as its usage line spells
+   *  them. `--help --json` lists them, so a program can resolve `ai-eng check run`. */
+  readonly subcommands?: readonly string[];
 };
 
 /** The verbs a person types, in help order, each with its one-line --help answer. */
@@ -70,6 +74,7 @@ export const HUMAN_VERBS: readonly VerbEntry[] = [
     verb: "work",
     description: "list lanes; park, resume, tidy, or drop",
     usage: "ai-eng work [--json] | tidy | park <branch> <reason> [--until <YYYY-MM-DD>] | resume <branch> | drop <branch> | release",
+    subcommands: ["tidy", "park", "resume", "drop", "release"],
     flags: [
       { flag: "--json", helps: "the lane board as JSON, for a program" },
       { flag: "--until", helps: "on park: the date the lane is expected back" },
@@ -80,6 +85,7 @@ export const HUMAN_VERBS: readonly VerbEntry[] = [
     verb: "contract",
     description: "suggest AGENTS.md lines from what the guards refused",
     usage: "ai-eng contract suggest",
+    subcommands: ["suggest"],
     flags: [],
     note: "Reads this repo's receipts and prints at most 5 lines to add to AGENTS.md, each backed by the same refusal in at least 2 sessions and naming the receipts that show it. A suggestion prints no verbatim quote on purpose: a receipt holds the guard and the tool, never the command or the prompt, so the ledger stores no PII and no secrets — the receipt ids it names are the evidence. It writes nothing: adding a line is your edit.",
   },
@@ -106,6 +112,7 @@ export const MACHINE_VERBS: readonly VerbEntry[] = [
     verb: "git",
     description: "pre-commit, commit-msg, pre-push",
     usage: "ai-eng git <pre-commit|commit-msg|pre-push> [msgfile]",
+    subcommands: ["pre-commit", "commit-msg", "pre-push"],
     flags: [],
     note: "The hook entry points the installer wires into .git/hooks. The hook runs them; you rarely type this.",
   },
@@ -113,6 +120,7 @@ export const MACHINE_VERBS: readonly VerbEntry[] = [
     verb: "wrap",
     description: "run tests, print failures only",
     usage: "ai-eng wrap test --base64 <encoded test command>",
+    subcommands: ["test"],
     flags: [],
     note: "The guard rewrites a test command to this shape. Run it by hand only to reproduce what that rewrite ran.",
   },
@@ -120,6 +128,7 @@ export const MACHINE_VERBS: readonly VerbEntry[] = [
     verb: "worktree",
     description: "new, list, merge, rm a lane checkout",
     usage: "ai-eng worktree new <branch> | list [<slug>] | merge <slug> | request-changes <slug> <sha> | rm <slug> [--force]",
+    subcommands: ["new", "list", "merge", "request-changes", "rm"],
     flags: [{ flag: "--force", helps: "on rm: also permanently delete ignored files inside the checkout" }],
     note: "A lane is one branch in its own checkout. merge lands it; rm removes the checkout, never the branch.",
   },
@@ -127,6 +136,7 @@ export const MACHINE_VERBS: readonly VerbEntry[] = [
     verb: "check",
     description: "run a registered check: conformance.traceability or skills.lint",
     usage: "ai-eng check run [--json] [--task <id>] [--base <ref>] [--out <path>] <check-id>",
+    subcommands: ["run"],
     flags: [
       { flag: "--json", helps: "print the check's report as JSON: the conformance report or the skills.lint report" },
       { flag: "--task", helps: "the open task: its requirements must have tests, and changed files must belong to it" },
@@ -174,6 +184,37 @@ export function renderVerbHelp(verb: string): string | null {
   if (entry.note !== undefined) lines.push("", entry.note);
   lines.push("", "Run 'ai-eng --help' for every verb.");
   return `${lines.join("\n")}\n`;
+}
+
+/** `ai-eng --help --json`: the whole command tree for a program, read from the same
+ *  entries the menu and each verb's --help print, so the three cannot disagree. The top
+ *  keys follow `aorc --help --json` (binaries, version, commands); the rest says what a
+ *  program cannot read from a usage line. */
+export function renderHelpJson(): string {
+  const describeFlags = (flags: readonly VerbFlag[]) => flags.map(({ flag, helps }) => ({ name: flag, description: helps }));
+  const describe = (entry: VerbEntry, audience: "human" | "machine") => ({
+    name: entry.verb,
+    usage: entry.usage,
+    description: entry.description,
+    audience,
+    subcommands: entry.subcommands ?? [],
+    flags: describeFlags(entry.flags),
+    ...(entry.note === undefined ? {} : { note: entry.note }),
+  });
+  const tree = {
+    product: PRODUCT_NAME,
+    binaries: ["ai-eng"],
+    version: VERSION,
+    flags: [
+      { name: "--version", description: "print the product name and version" },
+      { name: "--help", description: "print usage; add --json for this machine-readable command tree" },
+    ],
+    commands: [
+      ...HUMAN_VERBS.map((entry) => describe(entry, "human")),
+      ...MACHINE_VERBS.map((entry) => describe(entry, "machine")),
+    ],
+  };
+  return `${JSON.stringify(tree, null, 2)}\n`;
 }
 
 /** Levenshtein, two rows. The inputs are short and there is no dependency to add. */

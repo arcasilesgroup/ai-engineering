@@ -4,7 +4,7 @@
 // hooks type them, people do not. Both lists come from shared-verbs.ts.
 
 import { readSync } from "node:fs";
-import { VERSION } from "./version.ts";
+import { VERSION, versionLine } from "./version.ts";
 import { showLogo } from "./branding.ts";
 import { noticeNow, refreshVersionCache, REFRESH_ENV } from "./notice.ts";
 import { info, warn } from "./ui.ts";
@@ -23,7 +23,7 @@ import { detectMain } from "./commands/detect.ts";
 import { contractMain } from "./commands/contract.ts";
 import { wrapMain } from "./wrap/index.ts";
 import { floor } from "./floor/entry.ts";
-import { suggestVerb, renderVerbHelp, HUMAN_VERBS, MACHINE_VERBS, ALL_VERBS } from "./shared-verbs.ts";
+import { suggestVerb, renderVerbHelp, renderHelpJson, HUMAN_VERBS, MACHINE_VERBS, ALL_VERBS } from "./shared-verbs.ts";
 
 
 // The detached child a session start spawns to refresh the version cache: its arguments
@@ -60,7 +60,7 @@ const flags: { _: string[] } & Record<string, string | boolean | undefined> = Ob
 const verb = positionals[0];
 
 if (flags.version && !isRefreshChild) {
-  process.stdout.write(`ai-eng ${VERSION}\n`);
+  process.stdout.write(`${versionLine()}\n`);
   process.exit(0);
 }
 /** The whole map, on two labelled groups: who runs the verb is the first thing a reader
@@ -85,7 +85,8 @@ if (!isRefreshChild && flags.help) {
     process.exit(0);
   }
   if (verb === undefined) {
-    showMenu();
+    if (flags.json) process.stdout.write(renderHelpJson());
+    else showMenu();
     process.exit(0);
   }
   // An unknown verb keeps the unknown-verb error below: it names the nearest verb, and

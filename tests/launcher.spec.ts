@@ -26,6 +26,8 @@ import { resolveTarget } from "../bin/ai-eng.js";
 const ROOT = join(import.meta.dir, "..");
 const LAUNCHER = join(ROOT, "bin", "ai-eng.js");
 const VERSION = (JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { version: string }).version;
+/** What the real source answers to `--version`: the full product name, then the version. */
+const VERSION_LINE = `Arcasiles AI Engineering ${VERSION}`;
 const IS_WINDOWS = process.platform === "win32";
 const NO_BUN_ERROR = "ai-eng: no bun runtime on PATH to run the source.\n  install bun: https://bun.com\n";
 
@@ -159,7 +161,7 @@ describe.skipIf(IS_WINDOWS)("published install", () => {
 
     expect(run(staged.launcher, ["--version"], bunOnlyPath(staged))).toEqual({
       status: 0,
-      stdout: `ai-eng ${VERSION}\n`,
+      stdout: `${VERSION_LINE}\n`,
       stderr: "",
     });
   });
@@ -170,7 +172,7 @@ describe.skipIf(IS_WINDOWS)("published install", () => {
 
     expect(run(NODE, [staged.launcher, "--version"], bunOnlyPath(staged))).toEqual({
       status: 0,
-      stdout: `ai-eng ${VERSION}\n`,
+      stdout: `${VERSION_LINE}\n`,
       stderr: "",
     });
   });
@@ -215,7 +217,7 @@ describe.skipIf(IS_WINDOWS)("published install", () => {
 
     expect(run(NODE, [staged.launcher, "--version"], bunOnlyPath(staged))).toEqual({
       status: 0,
-      stdout: `ai-eng ${VERSION}\n`,
+      stdout: `${VERSION_LINE}\n`,
       stderr: "",
     });
   });
@@ -239,7 +241,7 @@ describe.skipIf(IS_WINDOWS)("published install", () => {
 
     expect(run(NODE, [staged.launcher, "--version"], bunOnlyPath(staged))).toEqual({
       status: 0,
-      stdout: `ai-eng ${VERSION}\n`,
+      stdout: `${VERSION_LINE}\n`,
       stderr: "",
     });
   });
@@ -254,7 +256,7 @@ describe.skipIf(IS_WINDOWS)("published install", () => {
 
     expect(run(NODE, [staged.launcher, "--version"], bunOnlyPath(staged))).toEqual({
       status: 0,
-      stdout: `ai-eng ${VERSION}\n`,
+      stdout: `${VERSION_LINE}\n`,
       stderr: "",
     });
   });
@@ -266,7 +268,7 @@ describe.skipIf(IS_WINDOWS)("published install", () => {
 
     expect(run(NODE, [staged.launcher, "--version"], bunOnlyPath(staged))).toEqual({
       status: 0,
-      stdout: `ai-eng ${VERSION}\n`,
+      stdout: `${VERSION_LINE}\n`,
       stderr: "",
     });
   });
@@ -280,7 +282,7 @@ describe.skipIf(IS_WINDOWS)("published install", () => {
 
     expect(run(NODE, [staged.launcher, "--version"], bunOnlyPath(staged))).toEqual({
       status: 0,
-      stdout: `ai-eng ${VERSION}\n`,
+      stdout: `${VERSION_LINE}\n`,
       stderr: "",
     });
   });
@@ -297,7 +299,7 @@ describe.skipIf(IS_WINDOWS)("published install", () => {
 
     expect(run(NODE, [staged.launcher, "--version"], bunOnlyPath(staged))).toEqual({
       status: 0,
-      stdout: `ai-eng ${VERSION}\n`,
+      stdout: `${VERSION_LINE}\n`,
       stderr: "",
     });
   });
@@ -311,7 +313,7 @@ describe.skipIf(IS_WINDOWS)("published install", () => {
 
     expect(run(NODE, [staged.launcher, "--version"], bunOnlyPath(staged))).toEqual({
       status: 0,
-      stdout: `ai-eng ${VERSION}\n`,
+      stdout: `${VERSION_LINE}\n`,
       stderr: "",
     });
   });
@@ -342,7 +344,7 @@ describe.skipIf(IS_WINDOWS)("dev checkout", () => {
 
     expect(run(NODE, [staged.launcher, "--version"], bunOnlyPath(staged))).toEqual({
       status: 0,
-      stdout: `ai-eng ${VERSION}\n`,
+      stdout: `${VERSION_LINE}\n`,
       stderr: "",
     });
   });
@@ -362,7 +364,7 @@ describe.skipIf(IS_WINDOWS)("dev checkout", () => {
 
     expect(run(NODE, [staged.launcher, "--version"], bunOnlyPath(staged))).toEqual({
       status: 0,
-      stdout: `ai-eng ${VERSION}\n`,
+      stdout: `${VERSION_LINE}\n`,
       stderr: "",
     });
   });
@@ -375,7 +377,7 @@ describe.skipIf(IS_WINDOWS)("dev checkout", () => {
 
     expect(run(NODE, [staged.launcher, "--version"], bunOnlyPath(staged))).toEqual({
       status: 0,
-      stdout: `ai-eng ${VERSION}\n`,
+      stdout: `${VERSION_LINE}\n`,
       stderr: "",
     });
   });
@@ -388,7 +390,7 @@ describe.skipIf(IS_WINDOWS)("dev checkout", () => {
 
     expect(run(NODE, [staged.launcher, "--version"], bunOnlyPath(staged))).toEqual({
       status: 0,
-      stdout: `ai-eng ${VERSION}\n`,
+      stdout: `${VERSION_LINE}\n`,
       stderr: "",
     });
   });

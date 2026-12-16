@@ -6,6 +6,12 @@ Every `ai-eng` verb, by who runs it. The lanes have their own page: [lanes.md](l
 usage, its flags and the one thing the flags cannot say; the global menu is only the answer when no
 verb was named.
 
+`ai-eng --version` prints the full product name and version: `Arcasiles AI Engineering <version>`.
+`ai-eng --help --json` prints the whole command tree for a program, in the same shape as
+`aorc --help --json`: `product`, `binaries`, `version`, the global `flags`, and one entry per command
+with its `name`, `usage`, `description`, `audience` (`human` or `machine`), `subcommands`, `flags` and
+`note`. It is read from the same entries as the menu and each verb's `--help`.
+
 Seven commands for people:
 
 ```bash
