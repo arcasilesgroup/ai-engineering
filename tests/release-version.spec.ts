@@ -103,21 +103,25 @@ describe("release version triple and bump rule — design 24.2 S10", () => {
   test("[REQ-RULE-005] the release test fails when any member of the version triple disagrees or is not SemVer 2.0.0", () => {
     const base = readReleaseTree(ROOT);
     const version = base.packageVersion ?? "";
+    const parsed = parseSemver(version);
+    if (parsed === null) throw new Error(`package.json version ${version} is not SemVer 2.0.0`);
+    const nextPatch = `${parsed.major}.${parsed.minor}.${parsed.patch + 1}`;
+    const nextMinor = `${parsed.major}.${parsed.minor + 1}.0`;
 
     expect(verifyRelease(releaseFixture())).toEqual([]);
 
-    const changelogMismatch = verifyRelease(releaseFixture({ changelogVersion: "4.0.1" }));
+    const changelogMismatch = verifyRelease(releaseFixture({ changelogVersion: nextPatch }));
     expect(changelogMismatch.map((issue) => issue.code)).toContain("version-disagreement");
     expect(changelogMismatch.map((issue) => issue.message).join("\n")).toContain("CHANGELOG.md");
 
-    const schemaMismatch = verifyRelease(releaseFixture({ schemaVersion: "4.1.0" }));
+    const schemaMismatch = verifyRelease(releaseFixture({ schemaVersion: nextMinor }));
     expect(schemaMismatch.map((issue) => issue.code)).toContain("version-disagreement");
     expect(schemaMismatch.map((issue) => issue.message).join("\n")).toContain("schema fixture");
 
-    const packageMismatch = verifyRelease(releaseFixture({ packageVersion: "4.0.1" }));
+    const packageMismatch = verifyRelease(releaseFixture({ packageVersion: nextPatch }));
     expect(packageMismatch.map((issue) => issue.code)).toContain("version-disagreement");
 
-    const invalid = verifyRelease(releaseFixture({ packageVersion: "04.0.0" }));
+    const invalid = verifyRelease(releaseFixture({ packageVersion: `v${version}` }));
     expect(invalid.map((issue) => issue.code)).toContain("version-invalid");
 
     const missing = verifyRelease(releaseFixture({ changelogVersion: "" }));

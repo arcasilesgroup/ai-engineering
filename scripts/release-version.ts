@@ -193,7 +193,7 @@ export type ReleaseTree = {
 };
 
 /** Read the triple the release check compares: package.json, CHANGELOG.md, schema fixture. */
-export function readReleaseTree(root: string, schemaPath = DEFAULT_SCHEMA_FIXTURE): ReleaseTree {
+export function readReleaseTree(root: string): ReleaseTree {
   let packageVersion: string | null = null;
   try {
     const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { version?: unknown };
@@ -207,8 +207,7 @@ export function readReleaseTree(root: string, schemaPath = DEFAULT_SCHEMA_FIXTUR
   } catch {
     changelog = "";
   }
-  const schemaFile = schemaPath.startsWith("/") ? schemaPath : join(root, schemaPath);
-  const schema = readSchemaContract(schemaFile);
+  const schema = readSchemaContract(join(root, DEFAULT_SCHEMA_FIXTURE));
   const changesets = readChangesets(root);
   return {
     packageVersion,
@@ -223,8 +222,8 @@ export function readReleaseTree(root: string, schemaPath = DEFAULT_SCHEMA_FIXTUR
 export type ReleaseIssue = { readonly code: string; readonly message: string };
 
 /** Every way the release triple or bump rule disagrees; empty only when the release holds. */
-export function verifyRelease(root: string, options: { schemaPath?: string; change?: ReleaseChange } = {}): readonly ReleaseIssue[] {
-  const tree = readReleaseTree(root, options.schemaPath ?? DEFAULT_SCHEMA_FIXTURE);
+export function verifyRelease(root: string, options: { change?: ReleaseChange } = {}): readonly ReleaseIssue[] {
+  const tree = readReleaseTree(root);
   const issues: ReleaseIssue[] = [];
   const triple: Array<[string, string | null]> = [
     ["package.json", tree.packageVersion],
