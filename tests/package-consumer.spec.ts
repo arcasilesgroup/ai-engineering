@@ -87,14 +87,14 @@ test(
     expect(result.bunInstalledFiles).toEqual(result.packedFiles);
     expect(result.npmCommand).toEqual({
       status: 0,
-      stdout: `ai-eng ${result.version}\n`,
+      stdout: `Arcasiles AI Engineering ${result.version}\n`,
       stderr: "",
       errorCode: null,
     });
     expect(result.nodeProbe.status).not.toBe(0);
     expect(result.bunOnlyCommand).toEqual({
       status: 0,
-      stdout: `ai-eng ${result.version}\n`,
+      stdout: `Arcasiles AI Engineering ${result.version}\n`,
       stderr: "",
       errorCode: null,
     });
@@ -119,7 +119,7 @@ function stalePackageTarball(root: string): string {
       null,
       2,
     )}\n`,
-    "src/cli.ts": 'console.log("ai-eng 9.9.9");\n',
+    "src/cli.ts": 'console.log("Arcasiles AI Engineering 9.9.9");\n',
     "dist/BUILD-VERSION-ai-eng": "9.9.9\n",
     "dist/ai-eng": "#!/bin/sh\necho ai-eng 3.2.2\n",
   };
@@ -151,7 +151,7 @@ test.skipIf(process.platform === "win32")(
     expect(result.version).toBe("9.9.9");
     // The shipped source answers the manifest version: what ran is the code the
     // tarball declares, not the binary planted beside it.
-    expect(result.npmCommand.stdout).toBe("ai-eng 9.9.9\n");
+    expect(result.npmCommand.stdout).toBe("Arcasiles AI Engineering 9.9.9\n");
     const shippedBinaryRefusal = (path: string) =>
       `tarball ships ${path}: a compiled binary must never travel beside a package.json it can outvote`;
     expect(failures.filter((failure) => failure.startsWith("tarball ships dist/"))).toEqual([

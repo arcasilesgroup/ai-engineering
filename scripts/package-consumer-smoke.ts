@@ -18,6 +18,7 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { hostTarget } from "../bin/ai-eng.js";
+import { PRODUCT_NAME } from "../src/version.ts";
 import { packedBinaryFailures, packedBinaryFiles, type PackedInventory } from "./packed-binary.ts";
 
 type CommandResult = {
@@ -359,7 +360,7 @@ export function dryRunInventory(): PackedInventory {
 
 export function packageConsumerFailures(result: PackageConsumerResult): string[] {
   const failures: string[] = [];
-  const expectedOutput = `ai-eng ${result.version}\n`;
+  const expectedOutput = `${PRODUCT_NAME} ${result.version}\n`;
   const packedFiles = new Set(result.packedFiles);
 
   for (const requiredFile of REQUIRED_PACKED_FILES) {
