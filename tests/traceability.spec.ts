@@ -1428,6 +1428,10 @@ function runTraceabilityStep(input: {
   readonly baseRef?: string;
   readonly eventBefore?: string;
   readonly defaultBranch?: string;
+  readonly headRepo?: string;
+  readonly repository?: string;
+  readonly prAuthor?: string;
+  readonly actor?: string;
 }): { readonly status: number | null; readonly stderr: string; readonly cliArgs: readonly string[]; readonly baseSha: string; readonly headSha: string } {
   const root = mkdtempSync(join(tmpdir(), "ai-eng-traceability-step-"));
   const bin = join(root, "bin");
@@ -1448,6 +1452,8 @@ function runTraceabilityStep(input: {
     writeFileSync(join(bin, "bun"), "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$FAKE_BUN_ARGS\"\n", { mode: 0o755 });
     writeFileSync(scriptPath, traceabilityStepScript());
     const eventBefore = input.eventBefore === "HEAD" ? headSha : (input.eventBefore ?? "");
+    const repository = input.repository ?? "arcasilesgroup/ai-engineering";
+    const prAuthor = input.prAuthor ?? "contributor";
     const run = spawnSync("bash", ["-e", scriptPath], {
       cwd: root,
       encoding: "utf8",
@@ -1460,6 +1466,10 @@ function runTraceabilityStep(input: {
         BASE_REF: input.baseRef ?? baseSha,
         EVENT_BEFORE: eventBefore,
         DEFAULT_BRANCH: input.defaultBranch ?? "main",
+        PR_AUTHOR: prAuthor,
+        ACTOR: input.actor ?? prAuthor,
+        HEAD_REPO: input.headRepo ?? repository,
+        REPOSITORY: repository,
       },
     });
     const cliArgs = existsSync(argsPath)
@@ -1520,10 +1530,51 @@ describe("check.yml: the traceability step scopes the gate truthfully", () => {
   });
 
   test("automated release and dependency pull requests run changed-scope without --task", () => {
-    for (const headRef of ["changeset-release/main", "dependabot/npm_and_yarn/oxlint-1.0.0", "renovate/bun-1.x"]) {
-      const run = runTraceabilityStep({ tasks: ["V1-11"], headRef, eventName: "pull_request" });
-      expect(run.status, headRef).toBe(0);
-      expect(run.cliArgs, headRef).toEqual(["src/cli.ts", "check", "run", "--json", "--base", run.baseSha, "conformance.traceability"]);
+    const automated = [
+      { headRef: "changeset-release/main", author: "github-actions[bot]", actor: "github-actions[bot]" },
+      { headRef: "dependabot/npm_and_yarn/oxlint-1.0.0", author: "dependabot[bot]", actor: "dependabot[bot]" },
+      { headRef: "renovate/bun-1.x", author: "renovate[bot]", actor: "renovate[bot]" },
+      { headRef: "renovate/bun-1.x", author: "app/renovate", actor: "app/renovate" },
+    ];
+    for (const item of automated) {
+      const run = runTraceabilityStep({
+        tasks: ["V1-11"],
+        headRef: item.headRef,
+        eventName: "pull_request",
+        prAuthor: item.author,
+        actor: item.actor,
+      });
+      expect(run.status, item.headRef).toBe(0);
+      expect(run.cliArgs, item.headRef).toEqual(["src/cli.ts", "check", "run", "--json", "--base", run.baseSha, "conformance.traceability"]);
+    }
+  });
+
+  test("a fork or non-bot pull request cannot borrow an automated branch exemption", () => {
+    const blocked = [
+      { label: "fork", headRef: "renovate/bun-1.x", headRepo: "attacker/ai-engineering", prAuthor: "attacker", actor: "attacker" },
+      {
+        label: "fork with bot author",
+        headRef: "dependabot/npm_and_yarn/oxlint-1.0.0",
+        headRepo: "attacker/ai-engineering",
+        prAuthor: "dependabot[bot]",
+        actor: "dependabot[bot]",
+      },
+      { label: "human on bot prefix", headRef: "dependabot/npm_and_yarn/oxlint-1.0.0", prAuthor: "attacker", actor: "attacker" },
+      { label: "wrong actor", headRef: "changeset-release/main", prAuthor: "github-actions[bot]", actor: "attacker" },
+      { label: "wrong bot for prefix", headRef: "renovate/bun-1.x", prAuthor: "dependabot[bot]", actor: "dependabot[bot]" },
+    ];
+    for (const item of blocked) {
+      const run = runTraceabilityStep({
+        tasks: ["V1-11"],
+        headRef: item.headRef,
+        eventName: "pull_request",
+        headRepo: item.headRepo,
+        prAuthor: item.prAuthor,
+        actor: item.actor,
+      });
+      expect(run.status, item.label).toBe(1);
+      expect(run.stderr, item.label).toContain("maps to no task");
+      expect(run.cliArgs, item.label).toEqual([]);
     }
   });
 

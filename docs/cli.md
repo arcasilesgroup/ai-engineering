@@ -117,18 +117,21 @@ count and ids in `unverified_count` and `unverified`; it never counts them as te
 The seeded `spec/requirements.json` marks the 21 requirements that have no citing test yet as
 `unverified`, so a full-scope run passes and reports them honestly. CI runs the full-scope gate on
 every push to the default branch; pull requests run the changed-scope gate with `--task` and the
-pull request's base sha. A pull request branch with no task fails, except the automated release
-and dependency branches `changeset-release/*`, `dependabot/*` and `renovate/*`, which run
-changed-scope without `--task`; a pull request whose base commit cannot be resolved to something
-other than HEAD fails closed.
+pull request's base sha. A pull request branch with no task fails, except an automated release or
+dependency pull request from the same repository whose branch and both author and actor match the
+trusted bot: `changeset-release/*` with `github-actions[bot]`, `dependabot/*` with
+`dependabot[bot]`, or `renovate/*` with `renovate[bot]`/`app/renovate`. Those run changed-scope
+without `--task`; fork pull requests and other branches are never exempt. A pull request whose
+base commit cannot be resolved to something other than HEAD fails closed.
 
 With `--task <id>` and `--base <ref>`, the base commit is the authority for refusal 5: the base
 task record's `inputs.files` and `outputs.files`, together with the `test:` paths its `spec_ids`
-name in the base commit's `spec/requirements.json`, form the allowed set. A head task record or
-head `spec/requirements.json` that adds an input, output or `checked_by` test pattern not already
-covered by that base set fails with `widened-task-scope`, and head changes never expand the allowed
-set, so a pull request cannot authorize its own changes by widening its task record or a
-requirement's `checked_by`. A task record that exists only in head may land as a task-record
+name in the base commit's `spec/requirements.json`, form the allowed set. A head task record that
+adds an input or output pattern not already covered by that base set, or a head
+`spec/requirements.json` change that adds a `checked_by` test pattern for a requirement the base
+task's `spec_ids` name not already covered by that base set, fails with `widened-task-scope`, and
+head changes never expand the allowed set, so a pull request cannot authorize its own changes by
+widening its task record or a requirement's `checked_by`. A task record that exists only in head may land as a task-record
 change, but its inputs, outputs and `spec_ids` are left empty, so it authorizes only
 `spec/tasks/<id>.json` and no code changes in the same pull request.
 

@@ -61,10 +61,12 @@ jobs:
       # conformance.traceability (design 26.3): the seven refusals and the design-lock
       # SHA-256. Refusal 5 runs only with both --task and --base. On a pull request the
       # branch must name its task id on a word boundary (v2-100 never binds V2-10 and
-      # v1-01b never binds V1-01), except automated release and dependency branches
-      # (changeset-release/*, dependabot/*, renovate/*), which run changed-scope without
-      # --task; any other pull request branch that maps to no task fails rather than
-      # silently skipping --task. The gate is scoped to that task's requirements plus
+      # v1-01b never binds V1-01), except automated release and dependency pull requests
+      # from the same repository whose branch and both author and actor match the trusted
+      # bot (changeset-release/* with github-actions[bot], dependabot/* with
+      # dependabot[bot], renovate/* with renovate[bot] or app/renovate), which run
+      # changed-scope without --task; fork pull requests and any other branch that maps to
+      # no task fail rather than silently skipping --task. The gate is scoped to that task's requirements plus
       # every requirement the change touches (design 26.7) against the pull request's base
       # sha, failing closed when no base commit other than HEAD resolves. A push to the
       # default branch runs the full-scope gate (no --base/--task) so the whole seeded
@@ -80,6 +82,10 @@ jobs:
           EVENT_BEFORE: ${{ github.event.before }}
           BASE_REF: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
           HEAD_REF: ${{ github.event_name == 'pull_request' && github.head_ref || github.ref_name }}
+          PR_AUTHOR: ${{ github.event_name == 'pull_request' && github.event.pull_request.user.login || '' }}
+          ACTOR: ${{ github.actor }}
+          HEAD_REPO: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name || '' }}
+          REPOSITORY: ${{ github.repository }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
@@ -100,10 +106,22 @@ jobs:
           done
           args=(check run --json)
           if [ "$EVENT_NAME" = "pull_request" ]; then
-            case "$head" in
-              changeset-release/*|dependabot/*|renovate/*) is_automated=1 ;;
-              *) is_automated=0 ;;
-            esac
+            is_automated=0
+            if [ -n "$REPOSITORY" ] && [ "$HEAD_REPO" = "$REPOSITORY" ]; then
+              case "$head" in
+                changeset-release/*)
+                  if [ "$PR_AUTHOR" = "github-actions[bot]" ] && [ "$ACTOR" = "github-actions[bot]" ]; then is_automated=1; fi
+                  ;;
+                dependabot/*)
+                  if [ "$PR_AUTHOR" = "dependabot[bot]" ] && [ "$ACTOR" = "dependabot[bot]" ]; then is_automated=1; fi
+                  ;;
+                renovate/*)
+                  case "$PR_AUTHOR:$ACTOR" in
+                    "renovate[bot]:renovate[bot]"|"renovate[bot]:app/renovate"|"app/renovate:renovate[bot]"|"app/renovate:app/renovate") is_automated=1 ;;
+                  esac
+                  ;;
+              esac
+            fi
             if [ -z "$task" ] && [ "$is_automated" -eq 0 ]; then
               echo "error: branch '$HEAD_REF' maps to no task in spec/tasks/*.json; rename the branch to include its task id (for example fm/aie-v1-11-...)" >&2
               exit 1
