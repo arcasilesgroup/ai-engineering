@@ -680,9 +680,9 @@ describe("conformance.traceability: the seven refusals", () => {
     const cases = [
       { baseInputs: ["spec/requirements.json", "tests/"], extra: "tests/fixture.spec.ts", file: "tests/fixture.spec.ts", content: `${CITES_FIX}// changed\n` },
       { baseInputs: ["spec/requirements.json", "tests/"], extra: "tests/**", file: "tests/fixture.spec.ts", content: `${CITES_FIX}// changed\n` },
-      { baseInputs: ["spec/requirements.json", "tests/", "skills/*/SKILL.md"], extra: "skills/foo/SKILL.md", file: "skills/foo/SKILL.md", content: "name: foo\n" },
-      { baseInputs: ["spec/requirements.json", "tests/", "skills/*"], extra: "skills/demo", file: "skills/demo", content: "demo\n" },
-      { baseInputs: ["spec/requirements.json", "tests/", "src/*.ts"], extra: "src/example.ts", file: "src/example.ts", content: "export const example = 1;\n" },
+      { baseInputs: ["spec/requirements.json", "tests/", "skills/*/SKILL.md"], extra: "skills/foo*/SKILL.md", file: "skills/foobar/SKILL.md", content: "name: foobar\n" },
+      { baseInputs: ["spec/requirements.json", "tests/", "skills/*"], extra: "skills/demo*", file: "skills/demox", content: "demo\n" },
+      { baseInputs: ["spec/requirements.json", "tests/", "src/*.ts"], extra: "src/example*.ts", file: "src/example.ts", content: "export const example = 1;\n" },
       { baseInputs: ["spec/requirements.json", "tests/"], extra: "src/allowed.ts", file: "src/allowed.ts", content: "export const allowed = 2;\n" },
     ];
     for (const item of cases) {
@@ -706,6 +706,33 @@ describe("conformance.traceability: the seven refusals", () => {
         expect(findingsOf(report, "uncovered-file"), item.extra).toEqual([]);
       });
     }
+  });
+
+  test("[REQ-CONF-003] refusal 5: an exact added input pattern that admits deeper files than a base glob is a widening", () => {
+    const baseTask = taskRecord({
+      inputsFiles: ["spec/requirements.json", "tests/", "skills/*/SKILL.md"],
+      outputsFiles: ["src/allowed.ts"],
+    });
+    const headTask = taskRecord({
+      inputsFiles: ["spec/requirements.json", "tests/", "skills/*/SKILL.md", "skills/foo/SKILL.md"],
+      outputsFiles: ["src/allowed.ts"],
+    });
+    const base = seededFiles({
+      "spec/tasks/V9-01.json": baseTask,
+      "src/allowed.ts": "export const allowed = 1;\n",
+    });
+    const head = {
+      "spec/tasks/V9-01.json": headTask,
+      "skills/foo/SKILL.md/payload.ts": "export const payload = 1;\n",
+    };
+    withGitFixture(base, head, (root) => {
+      const { status, report } = runGate(root, { task: "V9-01", base: "HEAD~1" });
+      expect(status).toBe(1);
+      const widened = findingsOf(report, "widened-task-scope");
+      expect(widened).toHaveLength(1);
+      expect(widened[0]?.message).toContain("skills/foo/SKILL.md");
+      expect(findingsOf(report, "uncovered-file").some((item) => item.message.includes("skills/foo/SKILL.md/payload.ts"))).toBe(true);
+    });
   });
 
   test("[REQ-CONF-003] refusal 5: an added input pattern covered by a base spec_id's checked_by test is not a widening", () => {

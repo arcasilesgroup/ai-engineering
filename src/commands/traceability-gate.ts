@@ -462,7 +462,7 @@ function readTask(
 function patternWitnesses(pattern: string): readonly string[] {
   const clean = pattern.replace(/^\.\//, "");
   if (clean.endsWith("/")) return [`${clean}witness`, `${clean}witness/deep`];
-  if (!/[*?]/.test(clean)) return [clean];
+  if (!/[*?]/.test(clean)) return [clean, `${clean}/witness`, `${clean}/witness/deep`];
   const fill = (star: string, globstar: string, question: string): string => {
     let out = "";
     for (let index = 0; index < clean.length; index += 1) {
