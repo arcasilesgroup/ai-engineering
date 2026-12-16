@@ -127,8 +127,8 @@ not the working tree, so a pull request cannot widen its own `inputs.files`; a h
 that adds an input pattern not already covered by a base pattern fails with `widened-task-scope`.
 Added `outputs.files` never fail and still count as declared outputs, so a task that legitimately
 adds an output passes without an `uncovered-file`. A task record that exists only in head may land
-as a task-record change, but its inputs are left empty so it cannot authorize code changes in the
-same pull request.
+as a task-record change, but its inputs, outputs and `spec_ids` are left empty so it cannot
+authorize code changes in the same pull request.
 
 A missing, unreadable or malformed `spec/design.lock`, a missing design document and a SHA-256
 mismatch all fail closed: the gate never passes on absence. Without flags, refusal 1 covers every

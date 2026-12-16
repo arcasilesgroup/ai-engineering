@@ -646,10 +646,17 @@ describe("conformance.traceability: the seven refusals", () => {
   });
 
   test("[REQ-CONF-003] refusal 5: an added input pattern already covered by a base pattern is not a widening", () => {
-    for (const extra of ["tests/fixture.spec.ts", "tests/**"]) {
-      const baseTask = taskRecord({ inputsFiles: ["spec/requirements.json", "tests/"], outputsFiles: ["src/allowed.ts"] });
+    const cases = [
+      { baseInputs: ["spec/requirements.json", "tests/"], extra: "tests/fixture.spec.ts", file: "tests/fixture.spec.ts", content: `${CITES_FIX}// changed\n` },
+      { baseInputs: ["spec/requirements.json", "tests/"], extra: "tests/**", file: "tests/fixture.spec.ts", content: `${CITES_FIX}// changed\n` },
+      { baseInputs: ["spec/requirements.json", "tests/", "skills/*/SKILL.md"], extra: "skills/foo/SKILL.md", file: "skills/foo/SKILL.md", content: "name: foo\n" },
+      { baseInputs: ["spec/requirements.json", "tests/", "skills/*"], extra: "skills/demo", file: "skills/demo", content: "demo\n" },
+      { baseInputs: ["spec/requirements.json", "tests/", "src/*.ts"], extra: "src/example.ts", file: "src/example.ts", content: "export const example = 1;\n" },
+    ];
+    for (const item of cases) {
+      const baseTask = taskRecord({ inputsFiles: item.baseInputs, outputsFiles: ["src/allowed.ts"] });
       const headTask = taskRecord({
-        inputsFiles: ["spec/requirements.json", "tests/", extra],
+        inputsFiles: [...item.baseInputs, item.extra],
         outputsFiles: ["src/allowed.ts"],
       });
       const base = seededFiles({
@@ -658,13 +665,13 @@ describe("conformance.traceability: the seven refusals", () => {
       });
       const head = {
         "spec/tasks/V9-01.json": headTask,
-        "tests/fixture.spec.ts": `${CITES_FIX}// changed\n`,
+        [item.file]: item.content,
       };
       withGitFixture(base, head, (root) => {
         const { status, report } = runGate(root, { task: "V9-01", base: "HEAD~1" });
-        expect(status, extra).toBe(0);
-        expect(findingsOf(report, "widened-task-scope"), extra).toEqual([]);
-        expect(findingsOf(report, "uncovered-file"), extra).toEqual([]);
+        expect(status, item.extra).toBe(0);
+        expect(findingsOf(report, "widened-task-scope"), item.extra).toEqual([]);
+        expect(findingsOf(report, "uncovered-file"), item.extra).toEqual([]);
       });
     }
   });
@@ -690,6 +697,33 @@ describe("conformance.traceability: the seven refusals", () => {
       expect(status).toBe(1);
       expect(findingsOf(report, "widened-task-scope")).toEqual([]);
       expect(findingsOf(report, "uncovered-file").some((item) => item.message.includes("src/extra.ts"))).toBe(true);
+    });
+  });
+
+  test("[REQ-CONF-003] refusal 5: a head-only task record's outputs cannot authorize its own changes", () => {
+    const base = seededFiles({ "src/allowed.ts": "export const allowed = 1;\n" });
+    const head = {
+      "spec/tasks/V9-01.json": taskRecord({ inputsFiles: [], outputsFiles: ["src/allowed.ts"] }),
+      "src/allowed.ts": "export const allowed = 2;\n",
+    };
+    withGitFixture(base, head, (root) => {
+      const { status, report } = runGate(root, { task: "V9-01", base: "HEAD~1" });
+      expect(status).toBe(1);
+      expect(findingsOf(report, "uncovered-file").some((item) => item.message.includes("src/allowed.ts"))).toBe(true);
+    });
+  });
+
+  test("[REQ-CONF-003] refusal 5: a head-only task record's spec_ids cannot authorize changed tests", () => {
+    const requirement = { ...REQUIREMENT, checked_by: ["test:tests/authorized.spec.ts"] };
+    const base = seededFiles({}, [requirement]);
+    const head = {
+      "spec/tasks/V9-01.json": taskRecord({ specIds: ["REQ-FIX-001"], inputsFiles: [], outputsFiles: [] }),
+      "tests/authorized.spec.ts": 'test("[REQ-FIX-001] authorized", () => {});\n',
+    };
+    withGitFixture(base, head, (root) => {
+      const { status, report } = runGate(root, { task: "V9-01", base: "HEAD~1" });
+      expect(status).toBe(1);
+      expect(findingsOf(report, "uncovered-file").some((item) => item.message.includes("tests/authorized.spec.ts"))).toBe(true);
     });
   });
 
