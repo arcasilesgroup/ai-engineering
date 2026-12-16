@@ -1,2 +1,5 @@
 commit:
   fix_message: "chore({{.Step}}): apply what the step found"
+
+commands:
+  test: "bun test"
