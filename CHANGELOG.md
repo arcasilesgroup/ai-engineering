@@ -1,5 +1,19 @@
 # Changelog
 
+## 5.1.0
+
+### Minor Changes
+
+- [#892](https://github.com/arcasilesgroup/ai-engineering/pull/892) [`b78262f`](https://github.com/arcasilesgroup/ai-engineering/commit/b78262fe9c18c768944e4ba64408bf3e7032c0e9) Thanks [@soydachi](https://github.com/soydachi)! - skills: `ai-geo-seo` gets a product found, quoted and recommended by search engines, answer engines (Google AI Overviews, ChatGPT search, Claude, Perplexity, Gemini, Copilot) and agents. A read-only probe (`node skills/ai-geo-seo/scripts/probe.mjs <url>`) checks crawler access per crawler role, `Content-Signal`, the sitemap, canonical, `hreflang`, Open Graph, schema.org JSON-LD, `llms.txt`, page weight, published agent manifests, an IndexNow key, prompt injection and leaked credentials, and reports readiness as checks that pass, never as a citation forecast; `probe.mjs compare` diffs two runs. The skill ships every on-site fix an agent can make without inventing a fact, applies the ten axi.md principles to a product's CLI, API and MCP surfaces, and hands each step only a person can take (Search Console, Bing Webmaster Tools, Google Business Profile, Wikidata, Crunchbase, DNS, stores) as a numbered checklist with exact URLs.
+
+- [#886](https://github.com/arcasilesgroup/ai-engineering/pull/886) [`4a979e6`](https://github.com/arcasilesgroup/ai-engineering/commit/4a979e6a6d0f2453b561f5b14265cf60180686e4) Thanks [@soydachi](https://github.com/soydachi)! - `ai-eng --version` prints the full product name and version, `Arcasiles AI Engineering <version>`, instead of `ai-eng <version>`; a script that matched the old line should match the version number alone. `ai-eng --help --json` prints the whole command tree as one JSON document, in the same shape as `aorc --help --json`: `product`, `binaries`, `version`, the global `flags`, and one entry per command with its `name`, `usage`, `description`, `audience` (`human` or `machine`), `subcommands`, `flags` and `note`. The tree is read from the same entries as `ai-eng --help` and `ai-eng <command> --help`, so the three cannot disagree. `ai-eng --help` without `--json` still prints the menu.
+
+### Patch Changes
+
+- [#895](https://github.com/arcasilesgroup/ai-engineering/pull/895) [`71ff067`](https://github.com/arcasilesgroup/ai-engineering/commit/71ff067a17a8da53224cc4546f43b03471141b5f) Thanks [@soydachi](https://github.com/soydachi)! - The `commit-msg` hook now validates an `Assisted-by` trailer in the final Conventional Commits footer block: the value must be `<harness>/<model>` with no spaces, the key is case-insensitive, the space after the colon is optional, and `BREAKING CHANGE:`, `token #value`, git comment lines and the scissors/diff section are handled without spawning a child process.
+
+- [#893](https://github.com/arcasilesgroup/ai-engineering/pull/893) [`1f9e9c0`](https://github.com/arcasilesgroup/ai-engineering/commit/1f9e9c0e830882add2aba1ca14b9cd6a1f35061e) Thanks [@soydachi](https://github.com/soydachi)! - a11y template: the generated web floor step now pins `@arcasiles/web-quality@1.0.2`, whose fix removes the single-glyph alignment false positive that projects had to patch around; existing projects receive it through the standard template update.
+
 ## 5.0.0
 
 ### Major Changes
