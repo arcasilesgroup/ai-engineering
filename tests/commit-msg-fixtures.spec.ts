@@ -281,4 +281,25 @@ describe("commit-msg fixture matrix — the Assisted-by trailer", () => {
     expect(result.lines[0]).toContain("malformed Assisted-by trailer");
     expect(readFileSync(path, "utf8")).toBe(before);
   });
+
+  test("a malformed Assisted-by in its own paragraph above Receipt-Id is refused", () => {
+    const before =
+      "feat(floor): record who assisted\n\nAssisted-by: claude-code/claude opus-5-5\n\nReceipt-Id: abc12345\n";
+    const path = messageFile(before);
+
+    const result = commitMsg(path, "abc12345");
+
+    expect(result.ok).toBe(false);
+    expect(result.lines[0]).toContain("malformed Assisted-by trailer");
+    expect(readFileSync(path, "utf8")).toBe(before);
+  });
+
+  test("a valid Assisted-by in its own paragraph above Receipt-Id passes", () => {
+    const content =
+      "feat(floor): record who assisted\n\nAssisted-by: claude-code/claude-opus-5-5\n\nReceipt-Id: abc12345\n";
+    const path = messageFile(content);
+
+    expect(commitMsg(path, "abc12345")).toEqual({ ok: true, lines: [] });
+    expect(readFileSync(path, "utf8")).toBe(content);
+  });
 });

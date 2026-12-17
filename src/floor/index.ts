@@ -272,22 +272,35 @@ function readableMessageLines(content: string): string[] {
 }
 
 /** The final footer block of a Conventional Commits message, or null when the last paragraph
- *  is body prose. The block follows the header or body one blank line down and must open with a
- *  footer, so a prose sentence or a quoted line in the body is never judged as a trailer. */
+ *  is body prose. The block takes every contiguous trailing paragraph that opens with a footer,
+ *  so a trailer split into its own blank-line-delimited paragraph (the `Receipt-Id:` the floor
+ *  stamps below the author's trailers) is judged with the rest, while a prose sentence or a
+ *  quoted line in the body is never judged as a trailer. */
 function finalFooterBlock(lines: string[]): string[] | null {
-  const trimmed = [...lines];
-  while (trimmed.length > 0 && trimmed[trimmed.length - 1] === "") trimmed.pop();
-  let blockStart = -1;
-  for (let index = trimmed.length - 1; index > 0; index -= 1) {
-    if (trimmed[index] === "") {
-      blockStart = index + 1;
-      break;
+  const paragraphs: string[][] = [];
+  let paragraph: string[] = [];
+  for (const line of lines) {
+    if (line === "") {
+      if (paragraph.length > 0) paragraphs.push(paragraph);
+      paragraph = [];
+      continue;
     }
+    paragraph.push(line);
   }
-  if (blockStart < 0) return null;
-  const block = trimmed.slice(blockStart);
-  const first = block[0] ?? "";
-  return ASSISTED_BY_LINE.test(first) || FOOTER_LINE.test(first) ? block : null;
+  if (paragraph.length > 0) paragraphs.push(paragraph);
+  if (paragraphs.length < 2) return null;
+  const isFooterParagraph = (candidate: string[]): boolean => {
+    const first = candidate[0] ?? "";
+    return ASSISTED_BY_LINE.test(first) || FOOTER_LINE.test(first);
+  };
+  if (!isFooterParagraph(paragraphs[paragraphs.length - 1] ?? [])) return null;
+  const block: string[][] = [];
+  for (let index = paragraphs.length - 1; index > 0; index -= 1) {
+    const candidate = paragraphs[index] ?? [];
+    if (!isFooterParagraph(candidate)) break;
+    block.unshift(candidate);
+  }
+  return block.flat();
 }
 
 type FooterEntry = { isAssistedBy: boolean; value: string; line: string };

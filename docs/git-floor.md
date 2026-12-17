@@ -19,8 +19,8 @@ One predicate, asked by two hooks, over the shape of a subject and its length:
 | the subjects `ai-eng` writes for the commits it makes itself, cut to the same limit | [`src/floor/index.ts:225`](../src/floor/index.ts#L225) |
 | the `Assisted-by: <harness>/<model>` trailer grammar | [`src/floor/index.ts:258`](../src/floor/index.ts#L258) |
 | which trailing lines form the final footer block and which are comments or diff | [`src/floor/index.ts:265`](../src/floor/index.ts#L265) |
-| asked when a commit message is written | [`src/floor/index.ts:335`](../src/floor/index.ts#L335) |
-| asked again over the commits a push introduces | [`src/floor/index.ts:433`](../src/floor/index.ts#L433) |
+| asked when a commit message is written | [`src/floor/index.ts:348`](../src/floor/index.ts#L348) |
+| asked again over the commits a push introduces | [`src/floor/index.ts:446`](../src/floor/index.ts#L446) |
 
 The push asks about the commits that push introduces: the new tips, minus what the remote
 already has, minus the base the branch inherits, merge commits excepted. Judging the
@@ -69,8 +69,10 @@ Format: Assisted-by: <harness>/<model> (no spaces in the value)
 ```
 
 Only the final footer block is judged: it follows the header or body one blank line down and
-must open with a footer, so prose, a quoted line or a code example in the body passes even
-when it spells a malformed trailer. Git comment lines (starting with `#`) and the scissors
+opens with a footer, and it takes every contiguous trailing paragraph that opens with a footer,
+so an `Assisted-by` in its own paragraph above the `Receipt-Id:` the hook stamps is judged too.
+Prose, a quoted line or a code example in the body passes even when it spells a malformed
+trailer. Git comment lines (starting with `#`) and the scissors
 section with the diff below it are ignored before the check. The default `#` comment
 character is read without spawning `git config` or any other child process on the commit hot
 path. `tests/commit-msg-fixtures.spec.ts` covers the quote in the body, the malformed footer,
