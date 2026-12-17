@@ -6,7 +6,9 @@
   "why": "The CI templates still pin @arcasiles/web-quality 1.0.0 while 1.0.2 is published and fixes the single-glyph alignment false positive that forced a per-project workflow patch; this record gives the pin branch its task so conformance.traceability can gate the change.",
   "spec_ids": [],
   "inputs": {
-    "sections": [],
+    "sections": [
+      "7.5"
+    ],
     "files": [],
     "commands": []
   },
