@@ -1,0 +1,33 @@
+{
+  "id": "ASSISTED-BY",
+  "title": "Validate the Assisted-by trailer grammar in the commit-msg hook",
+  "milestone": "ASSISTED",
+  "role": "implementer",
+  "why": "The commit-msg hook accepted any Assisted-by line, so a malformed trailer (missing model, spaces in the value, extra slash) slipped past the floor; this record gives the trailer-grammar branch its task so conformance.traceability can gate the change.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "7.6"
+    ],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      ".changeset/assisted-by-footer-grammar.md",
+      "CONTRIBUTING.md",
+      "docs/git-floor.md",
+      "skills/ai-orchestrator/SKILL.md",
+      "src/floor/index.ts",
+      "tests/commit-msg-fixtures.spec.ts"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "commit-msg refuses an Assisted-by trailer in the final Conventional Commits footer block unless its value is <harness>/<model> with no spaces, and accepts prose, quotes, comment lines and content below the scissors line without spawning child processes",
+    "bun test tests/commit-msg-fixtures.spec.ts exits 0 with the Assisted-by grammar cases covered",
+    "conformance.traceability maps branch fm/aie-assisted-by-footer-grammar to task ASSISTED-BY and exits 0 against the base commit"
+  ],
+  "depends_on": [],
+  "done_when": "the commit-msg hook validates the Assisted-by trailer grammar, the fixture spec passes, and conformance.traceability maps branch fm/aie-assisted-by-footer-grammar to task ASSISTED-BY"
+}
