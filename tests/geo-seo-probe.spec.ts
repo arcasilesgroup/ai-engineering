@@ -355,6 +355,16 @@ describe("probeSite", () => {
     expect(report.findings.find((item) => item.id === "llms.unreachable")?.message).toContain("network error (status 0)");
   });
 
+  test("text output escapes control characters from the site", async () => {
+    const report = await probeWith({
+      "/": { type: "text/html", body: page(GOOD_HEAD.replace('href="{origin}/"', 'href="x\u001b[2J"')) },
+    });
+    expect(report.findings.some((item) => item.id === "page.canonical-invalid")).toBe(true);
+    const text = renderText(report);
+    expect(text).not.toContain("\u001b");
+    expect(text).toContain("\\u001b");
+  });
+
   test("page weight counts UTF-8 bytes, not UTF-16 code units", async () => {
     const body = `<p>${"é".repeat(120_000)}</p>`;
     const server = serve({ ...GOOD_SITE, "/": { type: "text/html", body: page(GOOD_HEAD, body) } });

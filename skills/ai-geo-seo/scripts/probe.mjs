@@ -500,9 +500,18 @@ export async function probeSite({ url, pages = ["/"], indexNowKey, fetchImpl = f
 
 // ---------------------------------------------------------------- output (AXI: compact rows, aggregates, next steps)
 
+function escapeControlChars(text) {
+  let escaped = "";
+  for (const char of text) {
+    const code = char.codePointAt(0);
+    escaped += code <= 0x1f || (code >= 0x7f && code <= 0x9f) ? `\\u${code.toString(16).padStart(4, "0")}` : char;
+  }
+  return escaped;
+}
+
 function cell(value) {
   const text = String(value);
-  return /[,"\n]/.test(text) ? JSON.stringify(text) : text;
+  return escapeControlChars(/[,"\n]/.test(text) ? JSON.stringify(text) : text);
 }
 
 function table(name, fields, rows) {
@@ -513,7 +522,7 @@ function table(name, fields, rows) {
 export function renderText(report) {
   const failures = report.findings.filter((item) => item.severity === "fail").length;
   return [
-    `target: ${report.target}`,
+    `target: ${escapeControlChars(report.target)}`,
     `readiness: ${report.score.passed}/${report.score.total} checks pass, ${failures} failing (readiness, not a citation forecast)`,
     ...table("categories", ["name", "passed", "total"], report.categories),
     ...table("crawlers", ["agent", "role", "access"], report.crawlers),
