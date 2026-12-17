@@ -20,8 +20,8 @@ https://github.com/arcasilesgroup/arcasiles.com.
 | Canonical, `hreflang` and Open Graph from one helper every page calls | `src/shared/seo/metadata.ts` |
 | IndexNow: key at `/<key>.txt`, a ping that never throws, nothing sent without a key | `src/shared/seo/indexnow.ts` |
 
-**Probe today.** `40/42` checks pass, none failing. The two warnings are `page.weight`: `/es`
-is about 275 KB of HTML (about 69,000 tokens) and `/en/events` about 260 KB.
+**Probe today.** `31/32` checks pass, none failing. The one warning is `page.weight`: `/`
+is about 275 KB of HTML (about 69,000 tokens).
 
 **What is left, by tier.**
 
@@ -57,11 +57,10 @@ https://github.com/arcasilesgroup/spacebar, site under `site/`.
   `index.html`, so without the file `robots.txt` would be served as HTML — the probe's
   `robots.html` failure.
 
-**Probe today.** `27/29` checks pass, none failing. Two warnings:
+**Probe today.** `29/30` checks pass, none failing. One warning:
 
 | Finding | Fix |
 |---|---|
-| `robots.content-signal` | add `Content-Signal: search=yes, ai-input=yes, ai-train=<owner's choice>` to `site/public/robots.txt` |
 | `sitemap.lastmod` | emit `<lastmod>` in `site/src/pages/sitemap.xml.ts` from each page's real change date |
 
 **What is left beyond the probe.** A "Spacebar vs Quick Look plugins" comparison and a "when

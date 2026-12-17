@@ -394,7 +394,7 @@ export async function probeSite({ url, pages = ["/"], indexNowKey, fetchImpl = f
     const missingOg = ["og:title", "og:description", "og:image"].filter((key) => !head.meta[key]);
     check("index", missingOg.length === 0, finding("index", "warn", "page.open-graph", where, `Open Graph lacks ${missingOg.join(", ")}`, "Emit og:title, og:description and a 1200x630 og:image."));
     if (head.hreflang.length > 0) {
-      check("index", head.hreflang.every((entry) => /^https?:\/\//.test(entry.href)), finding("index", "warn", "page.hreflang", where, "an hreflang alternate is not an absolute URL", "Use absolute URLs in every hreflang link."));
+      check("index", head.hreflang.every((entry) => resolveSiteUrl(entry.href) !== null), finding("index", "warn", "page.hreflang", where, "an hreflang alternate is not an absolute URL", "Use absolute URLs in every hreflang link."));
       check("index", head.hreflang.some((entry) => entry.lang.toLowerCase() === "x-default"), finding("index", "warn", "page.hreflang-x-default", where, "hreflang alternates declare no x-default", "Add an x-default hreflang link pointing at the default or selector page."));
     }
     check("entity", head.jsonLd.length > 0, finding("entity", "warn", "jsonld.missing", where, "the page carries no JSON-LD", "Describe the organization and what the page is about with schema.org JSON-LD."));

@@ -269,6 +269,20 @@ describe("probeSite", () => {
       },
     });
     expect(ids(withDefault.findings.filter((item) => item.severity !== "info"))).not.toContain("page.hreflang-x-default");
+    const unparseableAlternate = await probeWith({
+      "/": {
+        type: "text/html",
+        body: page(`${GOOD_HEAD}<link rel="alternate" hreflang="es" href="https://"><link rel="alternate" hreflang="x-default" href="{origin}/">`),
+      },
+    });
+    expect(ids(unparseableAlternate.findings.filter((item) => item.severity !== "info"))).toContain("page.hreflang");
+    const relativeAlternate = await probeWith({
+      "/": {
+        type: "text/html",
+        body: page(`${GOOD_HEAD}<link rel="alternate" hreflang="es" href="/es"><link rel="alternate" hreflang="x-default" href="{origin}/">`),
+      },
+    });
+    expect(ids(relativeAlternate.findings.filter((item) => item.severity !== "info"))).toContain("page.hreflang");
   }, 20_000);
 
   test("invalid site-supplied URLs become findings instead of throwing", async () => {
