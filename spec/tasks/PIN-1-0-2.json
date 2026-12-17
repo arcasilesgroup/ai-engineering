@@ -1,0 +1,32 @@
+{
+  "id": "PIN-1-0-2",
+  "title": "Pin web-quality engine to 1.0.2 in CI templates",
+  "milestone": "PIN",
+  "role": "implementer",
+  "why": "The CI templates still pin @arcasiles/web-quality 1.0.0 while 1.0.2 is published and fixes the single-glyph alignment false positive that forced a per-project workflow patch; this record gives the pin branch its task so conformance.traceability can gate the change.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "7.5"
+    ],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      ".changeset/web-quality-1-0-2.md",
+      "docs/web-floor.md",
+      "packages/web-floor/README.md",
+      "templates/azure-pipelines.yml.tpl",
+      "templates/ci.yml.tpl",
+      "tests/ci-template-pins.spec.ts"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "templates/ci.yml.tpl and templates/azure-pipelines.yml.tpl pin @arcasiles/web-quality to 1.0.2, and bun test tests/ci-template-pins.spec.ts exits 0",
+    "bun src/cli.ts check run --json --task PIN-1-0-2 --base origin/main conformance.traceability exits 0 on the pin branch"
+  ],
+  "depends_on": [],
+  "done_when": "both CI templates pin @arcasiles/web-quality to 1.0.2, the pin regression test passes, and conformance.traceability maps the pin branch to task PIN-1-0-2"
+}
