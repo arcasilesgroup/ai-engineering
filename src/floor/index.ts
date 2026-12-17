@@ -187,23 +187,23 @@ const MAX_SUBJECT_CHARS = 50;
  *  push's own rewrite note. */
 export type SubjectProblem = { cause: string; fix: string };
 
-/** A subject as a refusal shows it: at most 72 characters, so a two-thousand-character
+/** A line as a refusal shows it: at most 72 characters, so a two-thousand-character
  *  subject cannot fill the terminal. Code points, so a surrogate pair is never cut in half. */
-function shownSubject(subject: string): string {
-  return Array.from(subject).slice(0, 72).join("");
+function shownLine(line: string): string {
+  return Array.from(line).slice(0, 72).join("");
 }
 
 /** Why a commit subject breaks the rule, or null when it keeps it. */
 export function subjectProblem(subject: string): SubjectProblem | null {
   if (!CONVENTIONAL_SUBJECT.test(subject)) {
-    return { cause: `does not follow the Conventional Commits convention: "${shownSubject(subject)}"`, fix: "Format: type(scope): description" };
+    return { cause: `does not follow the Conventional Commits convention: "${shownLine(subject)}"`, fix: "Format: type(scope): description" };
   }
   // Counted as characters a person reads, not UTF-16 units: an accented or emoji subject is
   // measured the way its author counts it.
   const length = Array.from(subject).length;
   if (length > MAX_SUBJECT_CHARS) {
     return {
-      cause: `has a ${length}-character subject and the rule allows ${MAX_SUBJECT_CHARS}: "${shownSubject(subject)}"`,
+      cause: `has a ${length}-character subject and the rule allows ${MAX_SUBJECT_CHARS}: "${shownLine(subject)}"`,
       fix: `Keep the subject to ${MAX_SUBJECT_CHARS} characters or fewer, with the detail in the body`,
     };
   }
@@ -239,6 +239,93 @@ export function governanceOverrideTrailer(use: OverrideUse): string {
  *  by a commit made under an exception that has since ended. Neither may reach history. */
 const MODEL_OVERRIDE_LINE = /^Governance-Override:.*(?:\r?\n)?/gm;
 
+/** git's comment character when nothing says otherwise. The check reads `#` without asking
+ *  `git config core.commentChar`: commit-msg sits on the hot path, and spawning git there
+ *  would cost more than the whole trailer check. */
+const GIT_COMMENT_CHAR = "#";
+
+/** The scissors line git writes in a verbose commit message: everything from here down is the
+ *  diff, which git never commits, so neither it nor any comment line is judged. */
+const SCISSORS_LINE = /^#\s*-+\s*>8\s*-+\s*$/;
+
+/** A Conventional Commits 1.0.0 footer line: a token followed by `: ` or ` #`, with the
+ *  `BREAKING CHANGE` token exception. The Assisted-by trailer has its own pattern because its
+ *  space after the colon is optional. */
+const FOOTER_LINE = /^(?:BREAKING CHANGE|[A-Za-z0-9][A-Za-z0-9._-]*)(?::[ \t]+|[ \t]+#)/;
+
+/** The `Assisted-by` trailer token, case-insensitive and with or without the space after the
+ *  colon. The capture is the value the grammar check reads. */
+const ASSISTED_BY_LINE = /^assisted-by(?::[ \t]*|[ \t]+#)(.*)$/i;
+
+/** `<harness>/<model>`: no whitespace, both halves present, one slash between them. */
+const ASSISTED_BY_VALUE = /^[^\s/]+\/[^\s/]+$/;
+
+/** The commit message as git will read it: the scissors section and comment lines are gone,
+ *  and trailing whitespace each line carries is trimmed the way git's cleanup does. */
+function readableMessageLines(content: string): string[] {
+  const lines = content.split(/\r?\n/);
+  const scissorsAt = lines.findIndex((line) => SCISSORS_LINE.test(line));
+  const visible = scissorsAt === -1 ? lines : lines.slice(0, scissorsAt);
+  return visible
+    .filter((line) => !line.startsWith(GIT_COMMENT_CHAR))
+    .map((line) => line.replace(/[ \t\r]+$/, ""));
+}
+
+/** The final footer block of a Conventional Commits message, or null when the last paragraph
+ *  is body prose. The block follows the header or body one blank line down and must open with a
+ *  footer, so a prose sentence or a quoted line in the body is never judged as a trailer. */
+function finalFooterBlock(lines: string[]): string[] | null {
+  const trimmed = [...lines];
+  while (trimmed.length > 0 && trimmed[trimmed.length - 1] === "") trimmed.pop();
+  let blockStart = -1;
+  for (let index = trimmed.length - 1; index > 0; index -= 1) {
+    if (trimmed[index] === "") {
+      blockStart = index + 1;
+      break;
+    }
+  }
+  if (blockStart < 0) return null;
+  const block = trimmed.slice(blockStart);
+  const first = block[0] ?? "";
+  return ASSISTED_BY_LINE.test(first) || FOOTER_LINE.test(first) ? block : null;
+}
+
+type FooterEntry = { isAssistedBy: boolean; value: string; line: string };
+
+/** Why the Assisted-by footer in the final block is malformed, or null when there is none or
+ *  every one of them matches `<harness>/<model>`. */
+function assistedByProblem(lines: string[]): SubjectProblem | null {
+  const block = finalFooterBlock(lines);
+  if (block === null) return null;
+  const entries: FooterEntry[] = [];
+  let current: FooterEntry | null = null;
+  for (const line of block) {
+    const assisted = ASSISTED_BY_LINE.exec(line);
+    if (assisted !== null) {
+      if (current !== null) entries.push(current);
+      current = { isAssistedBy: true, value: assisted[1] ?? "", line };
+      continue;
+    }
+    if (FOOTER_LINE.test(line)) {
+      if (current !== null) entries.push(current);
+      current = { isAssistedBy: false, value: "", line };
+      continue;
+    }
+    // A footer value may span lines until the next footer token; an Assisted-by value with a
+    // continuation line carries whitespace and is therefore malformed.
+    if (current !== null) current.value += `\n${line}`;
+  }
+  if (current !== null) entries.push(current);
+  for (const entry of entries) {
+    if (!entry.isAssistedBy || ASSISTED_BY_VALUE.test(entry.value)) continue;
+    return {
+      cause: `has a malformed Assisted-by trailer: "${shownLine(entry.line)}"`,
+      fix: "Format: Assisted-by: <harness>/<model> (no spaces in the value)",
+    };
+  }
+  return null;
+}
+
 /** commit-msg: convention + Receipt-Id trailer, plus one `Governance-Override:` trailer per
  *  exception that excused a denial while HEAD stood at HEAD or at HEAD's parent — the two
  *  commits the new one stands on. Never one for an entry that merely sits in
@@ -253,9 +340,12 @@ export function commitMsg(msgFile: string, receiptId: string | (() => string), o
   } catch {
     return { ok: false, lines: ["commit-msg: cannot read the commit message."] };
   }
-  const first = (content.split("\n")[0] ?? "").replace(/[ \t\r]+$/, "");
+  const message = readableMessageLines(content);
+  const first = message[0] ?? "";
   const problem = subjectProblem(first);
   if (problem !== null) return { ok: false, lines: [`the message ${problem.cause}`, problem.fix] };
+  const trailerProblem = assistedByProblem(message);
+  if (trailerProblem !== null) return { ok: false, lines: [`the message ${trailerProblem.cause}`, trailerProblem.fix] };
   const derived = overrides.map(governanceOverrideTrailer);
   // The floor is the only writer of this trailer: a line the message carries that the file
   // does not grant is removed, and one it does grant stays where it is, so an amend is
