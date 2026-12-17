@@ -1,0 +1,35 @@
+{
+  "id": "GEO-SEO",
+  "title": "Skill: ai-geo-seo",
+  "milestone": "GEO",
+  "role": "implementer",
+  "why": "Ship one skill that audits and fixes a product's search, answer-engine and agent discoverability with evidence, does every on-site step an agent can do, and hands the steps only a person can do to that person as a numbered checklist with exact URLs.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "7.7"
+    ],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      "skills/ai-geo-seo/",
+      "tests/geo-seo*.spec.ts",
+      "tests/skills.spec.ts",
+      "docs/skills.md",
+      "README.md",
+      "FILEMAP.md",
+      "NOTICE.md",
+      "THIRD-PARTY-NOTICES.md",
+      "scripts/readme-assets.ts",
+      ".changeset/"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "skills/ai-geo-seo/SKILL.md passes skills.lint, docs/skills.md and README.md list 28 skills including ai-geo-seo, and the skill's deterministic probe is covered by tests/geo-seo*.spec.ts"
+  ],
+  "depends_on": [],
+  "done_when": "skills/ai-geo-seo/SKILL.md passes skills.lint, docs/skills.md and README.md list 28 skills including ai-geo-seo, and the skill's deterministic probe is covered by tests/geo-seo*.spec.ts"
+}
