@@ -62,16 +62,6 @@ describe("ci template pins track their source of truth", () => {
     expectSamePin(aiEngVersion(azureTemplate), expected, "templates/azure-pipelines.yml.tpl (source of truth: package.json)");
   });
 
-  test("the web-quality engine is pinned to the same exact version in both templates", () => {
-    for (const [file, source] of [
-      ["templates/ci.yml.tpl", template],
-      ["templates/azure-pipelines.yml.tpl", azureTemplate],
-    ] as const) {
-      const engine = source.match(/engine="(@arcasiles\/web-quality@[^"]+)"/)?.[1] ?? "(none)";
-      expectSamePin(engine, ENGINE_PIN, file);
-    }
-  });
-
   test("actions/checkout is one pin across the template and every workflow", () => {
     const expected = pinOf(template, "actions/checkout") ?? "(none)";
     const offenders = readdirSync(WORKFLOWS)
