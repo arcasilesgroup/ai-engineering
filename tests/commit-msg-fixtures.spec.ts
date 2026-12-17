@@ -128,4 +128,178 @@ describe("commit-msg fixture matrix — the Assisted-by trailer", () => {
       "feat(floor): record who assisted\n\nAssisted-by: claude-code/claude-opus-5-5\n\nReceipt-Id: abc12345\n",
     );
   });
+
+  test("the Assisted-by key is case-insensitive and a final line needs no space after the colon", () => {
+    const trailers = [
+      "assisted-by: claude-code/claude-opus-5-5",
+      "ASSISTED-BY: claude-code/claude-opus-5-5",
+      "Assisted-by:claude-code/claude-opus-5-5",
+      "assisted-by:codex/gpt-5",
+    ];
+    for (const trailer of trailers) {
+      const path = messageFile(`feat(floor): record who assisted\n\n${trailer}\n`);
+      expect({ trailer, result: commitMsg(path, "abc12345") }).toEqual({
+        trailer,
+        result: { ok: true, lines: [] },
+      });
+    }
+  });
+
+  const MALFORMED_TRAILERS = [
+    { label: "no model", trailer: "Assisted-by: claude-code" },
+    { label: "space in the model", trailer: "Assisted-by: claude-code/claude opus-5-5" },
+    { label: "space in the harness", trailer: "Assisted-by: claude code/claude-opus-5-5" },
+    { label: "empty harness", trailer: "Assisted-by: /claude-opus-5-5" },
+    { label: "empty model", trailer: "Assisted-by: claude-code/" },
+    { label: "empty trailer", trailer: "Assisted-by:" },
+  ] as const;
+
+  for (const { label, trailer } of MALFORMED_TRAILERS) {
+    test(`refuses a malformed Assisted-by footer (${label}): ${trailer}`, () => {
+      const before = `feat(floor): record who assisted\n\n${trailer}\n`;
+      const path = messageFile(before);
+
+      const result = commitMsg(path, "abc12345");
+
+      expect(result.ok).toBe(false);
+      expect(result.lines[0]).toContain("malformed Assisted-by trailer");
+      expect(result.lines[1]).toBe("Format: Assisted-by: <harness>/<model> (no spaces in the value)");
+      expect(readFileSync(path, "utf8")).toBe(before);
+    });
+  }
+
+  test("a quote or prose mention of Assisted-by in the body passes", () => {
+    const content = [
+      "feat(floor): document the trailer",
+      "",
+      'The grammar reads "Assisted-by: not a real trailer" in prose.',
+      "",
+      "> Assisted-by: still a quote with spaces",
+      "",
+    ].join("\n");
+    const path = messageFile(content);
+
+    expect(commitMsg(path, "abc12345")).toEqual({ ok: true, lines: [] });
+  });
+
+  test("a malformed Assisted-by line in a body paragraph that is not the footer block passes", () => {
+    const content = [
+      "feat(floor): document the trailer",
+      "",
+      "Assisted-by: not a footer with spaces",
+      "",
+      "More prose after the example.",
+      "",
+    ].join("\n");
+    const path = messageFile(content);
+
+    expect(commitMsg(path, "abc12345")).toEqual({ ok: true, lines: [] });
+  });
+
+  test("git comment lines are ignored, including a malformed Assisted-by inside one", () => {
+    const content = [
+      "# Please enter the commit message for your changes.",
+      "feat(floor): ignore comments",
+      "",
+      "Assisted-by: claude-code/claude-opus-5-5",
+      "# Assisted-by: not a trailer, this is a comment",
+      "",
+    ].join("\n");
+    const path = messageFile(content);
+
+    const result = commitMsg(path, "abc12345");
+
+    expect(result).toEqual({ ok: true, lines: [] });
+    expect(readFileSync(path, "utf8")).toContain("Assisted-by: claude-code/claude-opus-5-5");
+    expect(readFileSync(path, "utf8").endsWith("Receipt-Id: abc12345\n")).toBe(true);
+  });
+
+  test("the scissors line and the diff below it are ignored", () => {
+    const content = [
+      "feat(floor): ignore the diff after the scissors",
+      "",
+      "# ------------------------ >8 ------------------------",
+      "Assisted-by: not a trailer with spaces",
+      "# Do not modify or remove the line above.",
+      "diff --git a/file b/file",
+      "--- a/file",
+      "+++ b/file",
+      "@@ -0,0 +1 @@",
+      "+Assisted-by: not a trailer with spaces",
+      "",
+    ].join("\n");
+    const path = messageFile(content);
+
+    expect(commitMsg(path, "abc12345")).toEqual({ ok: true, lines: [] });
+  });
+
+  test("a BREAKING CHANGE footer keeps the block, so a valid Assisted-by beside it passes", () => {
+    const content = [
+      "feat(api): replace the response shape",
+      "",
+      "BREAKING CHANGE: clients read the new field.",
+      "Assisted-by: claude-code/claude-opus-5-5",
+      "",
+    ].join("\n");
+    const path = messageFile(content);
+
+    expect(commitMsg(path, "abc12345")).toEqual({ ok: true, lines: [] });
+  });
+
+  test("a malformed Assisted-by after a BREAKING CHANGE footer is refused", () => {
+    const before =
+      "feat(api): replace the response shape\n\nBREAKING CHANGE: clients read the new field.\nAssisted-by: not a valid value\n";
+    const path = messageFile(before);
+
+    const result = commitMsg(path, "abc12345");
+
+    expect(result.ok).toBe(false);
+    expect(result.lines[0]).toContain("malformed Assisted-by trailer");
+    expect(readFileSync(path, "utf8")).toBe(before);
+  });
+
+  test("a token #value footer keeps the block, so a valid Assisted-by beside it passes", () => {
+    const content = [
+      "feat(floor): close the issue",
+      "",
+      "Closes #123",
+      "Assisted-by: claude-code/claude-opus-5-5",
+      "",
+    ].join("\n");
+    const path = messageFile(content);
+
+    expect(commitMsg(path, "abc12345")).toEqual({ ok: true, lines: [] });
+  });
+
+  test("a malformed Assisted-by after a token #value footer is refused", () => {
+    const before = "feat(floor): close the issue\n\nCloses #123\nAssisted-by: not a valid value\n";
+    const path = messageFile(before);
+
+    const result = commitMsg(path, "abc12345");
+
+    expect(result.ok).toBe(false);
+    expect(result.lines[0]).toContain("malformed Assisted-by trailer");
+    expect(readFileSync(path, "utf8")).toBe(before);
+  });
+
+  test("a malformed Assisted-by in its own paragraph above Receipt-Id is refused", () => {
+    const before =
+      "feat(floor): record who assisted\n\nAssisted-by: claude-code/claude opus-5-5\n\nReceipt-Id: abc12345\n";
+    const path = messageFile(before);
+
+    const result = commitMsg(path, "abc12345");
+
+    expect(result.ok).toBe(false);
+    expect(result.lines[0]).toContain("malformed Assisted-by trailer");
+    expect(readFileSync(path, "utf8")).toBe(before);
+  });
+
+  test("a valid Assisted-by in its own paragraph above Receipt-Id passes", () => {
+    const content =
+      "feat(floor): record who assisted\n\nAssisted-by: claude-code/claude-opus-5-5\n\nReceipt-Id: abc12345\n";
+    const path = messageFile(content);
+
+    expect(commitMsg(path, "abc12345")).toEqual({ ok: true, lines: [] });
+    expect(readFileSync(path, "utf8")).toBe(content);
+  });
 });

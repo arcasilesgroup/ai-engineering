@@ -9,7 +9,8 @@ bypasses that cross no door are named below.
 
 ## The rule
 
-One predicate, asked by two hooks, over the shape of a subject and its length:
+One predicate, asked by two hooks, over the shape of a subject and its length, and a trailer
+grammar the `commit-msg` hook asks on its own:
 
 | What | Where |
 |---|---|
@@ -17,8 +18,10 @@ One predicate, asked by two hooks, over the shape of a subject and its length:
 | the 50-character limit on the subject, from `AGENTS.md` | [`src/floor/index.ts:182`](../src/floor/index.ts#L182) |
 | the verdict both hooks share: the cause, and the fix it prints | [`src/floor/index.ts:197`](../src/floor/index.ts#L197) |
 | the subjects `ai-eng` writes for the commits it makes itself, cut to the same limit | [`src/floor/index.ts:225`](../src/floor/index.ts#L225) |
-| asked when a commit message is written | [`src/floor/index.ts:248`](../src/floor/index.ts#L248) |
-| asked again over the commits a push introduces | [`src/floor/index.ts:343`](../src/floor/index.ts#L343) |
+| the `Assisted-by: <harness>/<model>` trailer grammar | [`src/floor/index.ts:258`](../src/floor/index.ts#L258) |
+| which trailing lines form the final footer block and which are comments or diff | [`src/floor/index.ts:265`](../src/floor/index.ts#L265) |
+| asked when a commit message is written | [`src/floor/index.ts:348`](../src/floor/index.ts#L348) |
+| asked again over the commits a push introduces | [`src/floor/index.ts:446`](../src/floor/index.ts#L446) |
 
 The push asks about the commits that push introduces: the new tips, minus what the remote
 already has, minus the base the branch inherits, merge commits excepted. Judging the
@@ -52,6 +55,32 @@ invalidation commit and the requested-changes commit take their subject from one
 bounded subjects, so a branch name long enough to overflow the limit is cut rather than the
 refusal landing on the tooling. `tests/floor-gates.spec.ts` renders every entry of that table
 for a branch name that would not fit and asks both hooks.
+
+### The Assisted-by trailer
+
+An `Assisted-by` trailer in the final Conventional Commits footer block must read
+`Assisted-by: <harness>/<model>`: the value has no spaces and both halves of the slash are
+present. The key is case-insensitive, the space after the colon is optional, and the footer
+variants Conventional Commits 1.0.0 allows — `BREAKING CHANGE:` and `token #value` — are
+recognised as part of the same block. A refusal prints the malformed line and the format:
+
+```
+the message has a malformed Assisted-by trailer: "Assisted-by: claude-code/claude opus-5-5"
+Format: Assisted-by: <harness>/<model> (no spaces in the value)
+```
+
+Only the final footer block is judged: it follows the header or body one blank line down and
+opens with a footer, and it takes every contiguous trailing paragraph that opens with a footer,
+so an `Assisted-by` in its own paragraph above the `Receipt-Id:` the hook stamps is judged too.
+Prose, a quoted line or a code example in the body passes even when it spells a malformed
+trailer. Git comment lines (starting with `#`) and the scissors
+section with the diff below it are ignored before the check. The default `#` comment
+character is read without spawning `git config` or any other child process on the commit hot
+path. `pre-push` reads only each commit's subject, so the trailer is judged when the message
+is written and not again at the push. `tests/commit-msg-fixtures.spec.ts` covers the quote in
+the body, the malformed footer, comment lines, the scissors and diff, `BREAKING CHANGE:`,
+`token #value`, the final line without a space after the colon, the lowercase key and the
+valid trailer.
 
 The shims that carry the hooks into a repository are
 [`templates/git-commit-msg.tpl:10`](../templates/git-commit-msg.tpl#L10) and its pre-push

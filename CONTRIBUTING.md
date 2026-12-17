@@ -71,7 +71,9 @@ To test the CLI against real repos: `bun link`, then run `ai-eng` anywhere.
 ## Commit and PR conventions
 
 - Conventional Commits, subject at most 50 characters with the detail in the body; both hooks
-  (`commit-msg` and `pre-push`) enforce it. Commit messages must carry the `Receipt-Id` trailer
+  (`commit-msg` and `pre-push`) enforce it. An `Assisted-by` trailer, when present in the final
+  footer block, must read `Assisted-by: <harness>/<model>` with no spaces in the value.
+  Commit messages must carry the `Receipt-Id` trailer
   when the git hooks require it (the hook enforces this).
 - PR title: `<area>: <imperative summary>` (e.g. `chain: cache verdicts per tool_use_id`).
 - Local flow: create a feature worktree with `ai-eng worktree new <branch>`,
