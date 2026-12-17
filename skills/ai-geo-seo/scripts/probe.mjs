@@ -517,16 +517,42 @@ export function renderText(report) {
   ].join("\n");
 }
 
-/** What a fix changed: findings that disappeared and findings that appeared, information rows aside. */
+/** What a fix changed: findings that disappeared or eased, and findings that appeared or worsened, information rows aside. */
 export function compareReports(before, after) {
-  const keys = (report) => new Set(report.findings.filter((item) => item.severity !== "info").map((item) => `${item.id} ${item.where}`));
-  const [was, is] = [keys(before), keys(after)];
+  const visible = (report) => new Map(report.findings.filter((item) => item.severity !== "info").map((item) => [`${item.id} ${item.where}`, item.severity]));
+  const [was, is] = [visible(before), visible(after)];
+  const label = (severity, key) => `${severity} ${key}`;
+  const fixed = [];
+  const added = [];
+  for (const [key, severity] of was) {
+    if (!is.has(key)) fixed.push(label(severity, key));
+    else if (SEVERITY_ORDER[is.get(key)] > SEVERITY_ORDER[severity]) fixed.push(label(severity, key));
+  }
+  for (const [key, severity] of is) {
+    if (!was.has(key)) added.push(label(severity, key));
+    else if (SEVERITY_ORDER[severity] < SEVERITY_ORDER[was.get(key)]) added.push(label(severity, key));
+  }
   return {
     before: before.score,
     after: after.score,
-    fixed: [...was].filter((key) => !is.has(key)),
-    added: [...is].filter((key) => !was.has(key)),
+    fixed,
+    added,
   };
+}
+
+function validateReport(report, name) {
+  const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+  const isValidFinding = (item) => isObject(item) && typeof item.severity === "string" && typeof item.id === "string" && typeof item.where === "string";
+  if (
+    !isObject(report) ||
+    !isObject(report.score) ||
+    typeof report.score.passed !== "number" ||
+    typeof report.score.total !== "number" ||
+    !Array.isArray(report.findings) ||
+    !report.findings.every(isValidFinding)
+  ) {
+    throw new Error(`${name} report is not a probe report`);
+  }
 }
 
 export function renderComparison(comparison) {
@@ -578,12 +604,14 @@ export async function main(argv = process.argv.slice(2), fetchImpl = fetch) {
     let comparison;
     try {
       const [before, after] = await Promise.all(argv.slice(1).map(async (file) => JSON.parse(await readFile(file, "utf8"))));
+      validateReport(before, "before");
+      validateReport(after, "after");
       comparison = compareReports(before, after);
+      process.stdout.write(`${renderComparison(comparison)}\n`);
     } catch (error) {
       process.stderr.write(`error: cannot compare reports: ${error.message}\n`);
       return 2;
     }
-    process.stdout.write(`${renderComparison(comparison)}\n`);
     return comparison.added.length > 0 ? 1 : 0;
   }
   const parsed = parseArguments(argv);
