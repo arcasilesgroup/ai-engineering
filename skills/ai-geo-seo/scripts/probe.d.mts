@@ -37,6 +37,9 @@ export type Head = {
   jsonLd: string[];
 };
 
+/** The only part of fetch the probe calls: one GET, no streaming, no body upload. */
+export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
+
 export type ProbeOptions = { url: string; pages: string[]; indexNowKey: string | undefined; isJson: boolean };
 
 export declare const CRAWLERS: readonly { agent: string; role: CrawlerRole }[];
@@ -46,9 +49,9 @@ export declare function parseContentSignal(value: string): Record<string, string
 export declare function readHead(html: string): Head;
 export declare function jsonLdFindings(blocks: readonly string[], where: string): { findings: Finding[]; types: string[] };
 export declare function scanText(text: string, where: string): Finding[];
-export declare function probeSite(options: { url: string; pages?: string[]; indexNowKey?: string; fetchImpl?: typeof fetch }): Promise<Report>;
+export declare function probeSite(options: { url: string; pages?: string[]; indexNowKey?: string; fetchImpl?: FetchLike }): Promise<Report>;
 export declare function renderText(report: Report): string;
 export declare function compareReports(before: Report, after: Report): { before: Score; after: Score; fixed: string[]; added: string[] };
 export declare function renderComparison(comparison: ReturnType<typeof compareReports>): string;
 export declare function parseArguments(argv: readonly string[]): { options?: ProbeOptions; error?: string };
-export declare function main(argv?: readonly string[], fetchImpl?: typeof fetch): Promise<number>;
+export declare function main(argv?: readonly string[], fetchImpl?: FetchLike): Promise<number>;

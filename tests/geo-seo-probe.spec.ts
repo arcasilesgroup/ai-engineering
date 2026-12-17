@@ -91,7 +91,7 @@ function serve(site: Site) {
   });
 }
 
-async function probeWith(overrides: Partial<Site>, options: { pages?: string[]; indexNowKey?: string } = {}) {
+async function probeWith(overrides: Site, options: { pages?: string[]; indexNowKey?: string } = {}) {
   const server = serve({ ...GOOD_SITE, ...overrides });
   try {
     return await probeSite({ url: server.url.href, ...options });
