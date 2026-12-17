@@ -28,7 +28,7 @@ Five triggers send work to the skill that declares them. A **path** trigger read
 | `arch-change` | judgment | `ai-architect` | the work adds a subsystem, or changes a layer contract or a dependency direction |
 | `public-interface` | judgment | `ai-write` | the diff changes a public interface, a documented behavior or a command shown in the README |
 
-## All 27 skills
+## All 28 skills
 
 | Skill | What it does |
 |---|---|
@@ -42,6 +42,7 @@ Five triggers send work to the skill that declares them. A **path** trigger read
 | `ai-debug` | Names the root cause at `file:line` and writes the failing check before the fix |
 | `ai-design-md-planner` | Writes a `DESIGN.md` design system and lints it with the official CLI |
 | `ai-explore` | Answers "where does this live", with `file:line` evidence |
+| `ai-geo-seo` | Gets a product found, quoted and recommended by search engines, answer engines and agents; hands account steps to a person with exact URLs |
 | `ai-issue-report` | Drafts a bug report locally, with sensitive fields removed; sends nothing without your yes |
 | `ai-note` | Saves a hard-won finding as committed Markdown, stamped so staleness shows |
 | `ai-orchestrator` | Builds a feature end to end in gated checkpoints |

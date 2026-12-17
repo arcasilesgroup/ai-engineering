@@ -43,7 +43,7 @@ export const SKILL_GROUPS: readonly SkillGroup[] = [
   { title: "Build it", skills: ["ai-orchestrator", "ai-test-planner", "ai-prototype", "ai-design-md-planner"] },
   { title: "Understand the code", skills: ["ai-explore", "ai-codegraph", "ai-debug", "ai-note"] },
   { title: "Check the work", skills: ["ai-verify", "ai-adversarial-loop", "ai-security", "ai-stress-test", "ai-audit-code", "ai-audit-design", "ai-review-ui"] },
-  { title: "Ship and write it up", skills: ["ai-pr", "ai-write", "ai-audit-docs", "ai-visual-recap", "ai-issue-report"] },
+  { title: "Ship and write it up", skills: ["ai-pr", "ai-write", "ai-audit-docs", "ai-visual-recap", "ai-issue-report", "ai-geo-seo"] },
   { title: "Keep the repo in order", skills: ["ai-triage", "ai-refresh-project", "ai-writing-behavior"] },
 ];
 

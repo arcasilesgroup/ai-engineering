@@ -13,6 +13,7 @@ Format: skill — source (integrated verbatim) — author — license — URL �
 | ai-security | cloudflare/security-audit-skill (SKILL.md, 8 attack-class MDs, validate-findings.cjs, report-schema.json) | Cloudflare | MIT | https://github.com/cloudflare/security-audit-skill | verified |
 | ai-write | original; `references/voice.md` adapted from i-have-adhd | ai-engineering; voice: ayghri (i-have-adhd) | Apache-2.0; voice MIT | https://github.com/arcasilesgroup/ai-engineering · voice: https://github.com/ayghri/i-have-adhd | verified |
 | ai-explore | original | ai-engineering | Apache-2.0 | https://github.com/arcasilesgroup/ai-engineering | verified |
+| ai-geo-seo | original; names the ten AXI principles of axi.md (MIT, © 2026 Kun Chen) with attribution and copies no text or code from the GEO projects it reviews | ai-engineering | Apache-2.0 | https://github.com/arcasilesgroup/ai-engineering/tree/main/skills/ai-geo-seo | verified |
 | ai-read-docs | read-the-damn-docs | ai-engineering | Apache-2.0 | https://github.com/arcasilesgroup/ai-engineering/tree/main/skills/ai-read-docs | verified |
 | ai-debug | original | ai-engineering | Apache-2.0 | https://github.com/arcasilesgroup/ai-engineering | verified |
 | ai-note | original | ai-engineering | Apache-2.0 | https://github.com/arcasilesgroup/ai-engineering | verified |

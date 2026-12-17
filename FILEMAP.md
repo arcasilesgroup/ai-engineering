@@ -180,7 +180,7 @@ docs/
   demo-30-seconds.md           The script for the 30-second recording: a dead guard still refuses, and the control where it does not
   posts/                       Research posts, drafted here and published by the captain: the fail-open finding first
   issues-draft/                Good-first-issue drafts, written and checked, not yet opened on GitHub
-  skills.md                    The build loop, its triggers and the catalogue of all 27 skills
+  skills.md                    The build loop, its triggers and the catalogue of all 28 skills
   web-floor.md                 The web floor: what it measures, the project's config, where it runs, and what it is not
   v6/
     design.md                  The v6 design: the specification spec/design.lock hashes and spec/requirements.json cites
@@ -215,6 +215,7 @@ skills/                        Installed skill canon
   ai-visual-recap/             User-invoked HTML recap procedure and assets
   ai-writing-behavior/         Agent behavior specification and calibration
   ai-stress-test/              Adversarial stress-test planning
+  ai-geo-seo/                  Search, answer-engine and agent discoverability: probe, recipes, human checklist
   <skill-name>/                Every other shipped skill and its resources
 packages/                      Code that ships on its own terms, next to the governor
   web-floor/                   `@arcasiles/web-floor`: the engine behind ai-audit-design; private, never published here (the gate runs the published `@arcasiles/web-quality`)

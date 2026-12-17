@@ -107,7 +107,7 @@ Each file is named `<ISO stamp>-<event>-<operation_id>.json`, so the name says w
 <a name="skills"></a>
 ## Skills, sorted by the job
 
-<p>27 skills, grouped by job. One finds a bug's cause before it touches code; another builds a feature in small steps and asks for your yes twice.</p>
+<p>28 skills, grouped by job. One finds a bug's cause before it touches code; another builds a feature in small steps and asks for your yes twice.</p>
 
 <p>Every skill is a plain instruction file your agent follows; the full list, one line each, follows figure 2.</p>
 
@@ -131,7 +131,7 @@ Each file is named `<ISO stamp>-<event>-<operation_id>.json`, so the name says w
 </details>
 
 <details>
-<summary>All 27 skills, one line each</summary>
+<summary>All 28 skills, one line each</summary>
 
 **Shape the idea**
 
@@ -171,6 +171,7 @@ Each file is named `<ISO stamp>-<event>-<operation_id>.json`, so the name says w
 - `ai-audit-docs`: Checks the docs against the repository: dead links, false claims, stale versions.
 - `ai-visual-recap`: Turns a diff into an interactive recap: diagrams, file map, annotated diff.
 - `ai-issue-report`: Drafts a bug report locally, with sensitive fields removed; sends nothing without your yes.
+- `ai-geo-seo`: Gets a product found, quoted and recommended by search engines, answer engines and agents; hands account steps to a person with exact URLs.
 
 **Keep the repo in order**
 
