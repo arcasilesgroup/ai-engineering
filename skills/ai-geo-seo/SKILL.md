@@ -75,14 +75,15 @@ Done when each item is answered or marked `pending` in the report.
 Run the probe against the live site, on the pages that matter:
 
 ```bash
-node <skill-dir>/scripts/probe.mjs https://example.com --page / --page /pricing --json > before.json
+node <skill-dir>/scripts/probe.mjs https://example.com --page / --page /pricing --json > "${TMPDIR:-/tmp}/before.json"
 ```
 
 `<skill-dir>` is the directory that holds this `SKILL.md`. Keep `before.json` and
 `after.json` outside the project tree, in a temporary directory. The probe
-only sends GET requests, needs Node 18+ or Bun and nothing else, and exits `0` when no
-check fails, `1` when one does, `2` when it could not run. Without network access to the
-live site, run it against a local build served on `http://127.0.0.1:<port>`.
+only sends GET requests, needs Node 18+ or Bun and nothing else. It exits `1` when the
+report holds a `fail` finding, `0` otherwise (a `warn` alone still exits `0`), and `2` when
+it could not run. Without network access to the live site, run it against a local build
+served on `http://127.0.0.1:<port>`.
 
 Then locate each surface in the code: the robots policy, the sitemap generator, the head or
 metadata helper, the JSON-LD builders, `llms.txt`, redirects, and any API or CLI.
@@ -150,8 +151,8 @@ is an action the agent could have done itself.
 
 ### 8. Verify and measure
 
-Run the probe again into `after.json` and compare, then run the external validators and the
-recommendation panel in [verification.md](references/verification.md).
+Run the probe again into a temporary `after.json` and compare, then run the external
+validators and the recommendation panel in [verification.md](references/verification.md).
 
 Done when the probe reports no `fail` row, each JSON-LD page passes the Rich Results Test or
 validator.schema.org, and the report records before and after.

@@ -6,10 +6,12 @@
 //   node probe.mjs https://example.com [--page /pricing]... [--indexnow-key KEY] [--json]
 //   node probe.mjs compare before.json after.json
 //
-// Exit code: 0 when no check fails (compare: no finding appeared), 1 when one does, 2 when
-// the probe itself could not run.
+// Exit code: a scan exits 1 when a fail-severity finding exists and 0 otherwise; compare
+// exits 1 when a non-info finding was added and 0 otherwise; 2 when the probe itself could
+// not run.
 // The score is readiness, not a citation forecast: it counts checks that pass.
 
+import { Buffer } from "node:buffer";
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 
@@ -208,6 +210,8 @@ function typesOf(node) {
   return (Array.isArray(type) ? type : [type]).filter((name) => typeof name === "string");
 }
 
+const isPresentFact = (value) => value !== undefined && value !== null && (typeof value !== "string" || value.trim() !== "");
+
 /** Parses every JSON-LD block and names what an engine cannot read: broken JSON, no schema.org context, missing core facts. */
 export function jsonLdFindings(blocks, where) {
   const findings = [];
@@ -227,12 +231,13 @@ export function jsonLdFindings(blocks, where) {
     for (const node of nodesOf(document)) {
       for (const type of typesOf(node)) {
         types.push(type);
-        const missing = (CORE_FACTS[type] ?? []).filter((fact) => (Array.isArray(fact) ? fact.every((one) => node[one] === undefined) : node[fact] === undefined));
+        const missing = (CORE_FACTS[type] ?? []).filter((fact) => (Array.isArray(fact) ? fact.every((one) => !isPresentFact(node[one])) : !isPresentFact(node[fact])));
         if (missing.length > 0) {
           const names = missing.map((fact) => (Array.isArray(fact) ? fact.join(" or ") : fact)).join(", ");
           findings.push(finding("entity", "warn", `jsonld.${type}.facts`, where, `${type} lacks ${names}`, `State ${names} on the ${type} node, from facts the page already shows.`));
         }
-        if (ENTITY_TYPES.has(type) && !(Array.isArray(node.sameAs) ? node.sameAs.length : node.sameAs)) {
+        const hasSameAs = Array.isArray(node.sameAs) ? node.sameAs.some(isPresentFact) : isPresentFact(node.sameAs);
+        if (ENTITY_TYPES.has(type) && !hasSameAs) {
           findings.push(finding("entity", "warn", "jsonld.sameAs", where, `${type} has no sameAs profiles`, "List the official profiles (LinkedIn, GitHub, Crunchbase, Wikidata) in sameAs so engines join them into one entity."));
         }
       }
@@ -282,6 +287,16 @@ async function get(url, fetchImpl) {
   }
 }
 
+/** Resolves a site-supplied URL against `origin`; null when it is not a parseable http(s) URL. */
+function resolveSiteUrl(value, origin) {
+  try {
+    const resolved = origin === undefined ? new URL(value) : new URL(value, origin);
+    return /^https?:$/.test(resolved.protocol) && resolved.host ? resolved : null;
+  } catch {
+    return null;
+  }
+}
+
 const isHtml = (response) => response.type.includes("text/html") || /^\s*<(?:!doctype|html)/i.test(response.body);
 
 /** Runs every check against `url` and returns the report; never throws for a site's own defects. */
@@ -312,18 +327,43 @@ export async function probeSite({ url, pages = ["/"], indexNowKey, fetchImpl = f
     check("crawl", isAllowed, finding("crawl", severity, `crawler.${crawler.agent}`, "/robots.txt", `${crawler.agent} (${crawler.role}) is blocked from /`, `Allow ${crawler.agent}: it is how ${crawler.role === "search" ? "an engine indexes" : "an assistant reads"} the site.`));
   }
   const signalLines = [...robots.signals, ...robots.groups.flatMap((group) => group.signals)];
-  check("crawl", !isRobotsServed || signalLines.length > 0, finding("crawl", "warn", "robots.content-signal", "/robots.txt", "robots.txt declares no Content-Signal", "Add `Content-Signal: search=yes, ai-input=yes, ai-train=<owner's choice>` inside the groups."));
+  const hasUsefulSignal = signalLines.map(parseContentSignal).some((signal) => signal.search === "yes" && signal["ai-input"] === "yes");
+  check(
+    "crawl",
+    !isRobotsServed || hasUsefulSignal,
+    finding(
+      "crawl",
+      "warn",
+      "robots.content-signal",
+      "/robots.txt",
+      signalLines.length === 0 ? "robots.txt declares no Content-Signal" : "Content-Signal does not allow search=yes and ai-input=yes",
+      "Add `Content-Signal: search=yes, ai-input=yes, ai-train=<owner's choice>` inside the groups.",
+    ),
+  );
 
   // index — sitemap
-  const sitemapUrl = robots.sitemaps[0] ?? `${origin}/sitemap.xml`;
-  const sitemap = await get(sitemapUrl, fetchImpl);
+  const sitemapRef = robots.sitemaps[0] || "/sitemap.xml";
+  const sitemapUrl = resolveSiteUrl(sitemapRef, origin);
+  const sitemap = sitemapUrl ? await get(sitemapUrl.href, fetchImpl) : { status: 0, type: "", headers: new Headers(), body: "" };
   const locCount = (sitemap.body.match(/<loc>/gi) ?? []).length;
-  const isSitemapValid = sitemap.status === 200 && /<(?:urlset|sitemapindex)[\s>]/i.test(sitemap.body) && locCount > 0;
-  check("index", isSitemapValid, finding("index", "fail", "sitemap.invalid", new URL(sitemapUrl).pathname, `sitemap answers ${sitemap.status} with ${locCount} <loc> entries`, "Generate sitemap.xml from the routes that exist and point to it from robots.txt."));
+  const isSitemapValid = Boolean(sitemapUrl) && sitemap.status === 200 && /<(?:urlset|sitemapindex)[\s>]/i.test(sitemap.body) && locCount > 0;
+  const sitemapWhere = sitemapUrl?.pathname ?? "/sitemap.xml";
+  check(
+    "index",
+    isSitemapValid,
+    finding(
+      "index",
+      "fail",
+      "sitemap.invalid",
+      sitemapWhere,
+      sitemapUrl ? `sitemap answers ${sitemap.status} with ${locCount} <loc> entries` : `robots.txt names an invalid Sitemap URL (${sitemapRef})`,
+      "Generate sitemap.xml from the routes that exist and point to it from robots.txt.",
+    ),
+  );
   check("index", robots.sitemaps.length > 0 || !isRobotsServed, finding("index", "warn", "robots.sitemap", "/robots.txt", "robots.txt names no Sitemap", "Add `Sitemap: <absolute sitemap URL>`."));
   if (isSitemapValid) {
     const lastmodCount = (sitemap.body.match(/<lastmod>/gi) ?? []).length;
-    check("index", lastmodCount > 0, finding("index", "warn", "sitemap.lastmod", new URL(sitemapUrl).pathname, "sitemap carries no <lastmod>", "Emit lastmod from the content's real modification date, never the build date."));
+    check("index", lastmodCount > 0, finding("index", "warn", "sitemap.lastmod", sitemapWhere, "sitemap carries no <lastmod>", "Emit lastmod from the content's real modification date, never the build date."));
   }
 
   // pages
@@ -341,25 +381,33 @@ export async function probeSite({ url, pages = ["/"], indexNowKey, fetchImpl = f
     check("index", !isNoindex, finding("index", "fail", "page.noindex", where, "the page is noindex", "Remove noindex from pages meant to be found; keep it on thank-you and form-wizard pages."));
     check("index", head.title.length > 0, finding("index", "fail", "page.title", where, "the page has no <title>", "Write a title that names the product and what the page answers."));
     check("index", Boolean(head.meta.description), finding("index", "warn", "page.description", where, "the page has no meta description", "Write one or two sentences that answer what the page is for."));
-    const canonicalHost = head.canonical ? new URL(head.canonical, origin).host : "";
+    const canonical = head.canonical ? resolveSiteUrl(head.canonical, origin) : null;
+    const isCanonicalAbsolute = Boolean(canonical) && /^https?:\/\//i.test(head.canonical);
     check("index", Boolean(head.canonical), finding("index", "warn", "page.canonical", where, "the page declares no canonical URL", "Add <link rel=\"canonical\"> with the page's absolute address."));
-    if (head.canonical) check("index", canonicalHost === new URL(origin).host, finding("index", "warn", "page.canonical-host", where, `canonical points at another host (${canonicalHost})`, "Confirm the other host owns this content; otherwise point canonical at this host."));
+    if (head.canonical) {
+      check("index", isCanonicalAbsolute, finding("index", "warn", "page.canonical-invalid", where, `canonical is not an absolute http(s) URL (${head.canonical})`, "Set <link rel=\"canonical\"> to the page's absolute http(s) address."));
+      if (isCanonicalAbsolute) {
+        check("index", canonical.host === new URL(origin).host, finding("index", "warn", "page.canonical-host", where, `canonical points at another host (${canonical.host})`, "Confirm the other host owns this content; otherwise point canonical at this host."));
+      }
+    }
     check("index", Boolean(head.lang), finding("index", "warn", "page.lang", where, "<html> declares no lang", "Set lang to the page's language, such as es-ES or en."));
     const missingOg = ["og:title", "og:description", "og:image"].filter((key) => !head.meta[key]);
     check("index", missingOg.length === 0, finding("index", "warn", "page.open-graph", where, `Open Graph lacks ${missingOg.join(", ")}`, "Emit og:title, og:description and a 1200x630 og:image."));
     if (head.hreflang.length > 0) {
-      check("index", head.hreflang.every((entry) => /^https?:\/\//.test(entry.href)), finding("index", "warn", "page.hreflang", where, "an hreflang alternate is not an absolute URL", "Use absolute URLs in every hreflang link, and add x-default."));
+      check("index", head.hreflang.every((entry) => /^https?:\/\//.test(entry.href)), finding("index", "warn", "page.hreflang", where, "an hreflang alternate is not an absolute URL", "Use absolute URLs in every hreflang link."));
+      check("index", head.hreflang.some((entry) => entry.lang.toLowerCase() === "x-default"), finding("index", "warn", "page.hreflang-x-default", where, "hreflang alternates declare no x-default", "Add an x-default hreflang link pointing at the default or selector page."));
     }
     check("entity", head.jsonLd.length > 0, finding("entity", "warn", "jsonld.missing", where, "the page carries no JSON-LD", "Describe the organization and what the page is about with schema.org JSON-LD."));
     const structured = jsonLdFindings(head.jsonLd, where);
     if (head.jsonLd.length > 0) check("entity", structured.findings.length === 0, null);
     structured.findings.forEach(note);
-    check("answer", page.body.length <= MAX_AGENT_FRIENDLY_BYTES, finding("answer", "warn", "page.weight", where, `the HTML is ${page.body.length} bytes (about ${Math.round(page.body.length / 4)} tokens)`, "Offer a Markdown sibling (<link rel=\"alternate\" type=\"text/markdown\">) or llms-full.txt."));
+    const pageBytes = Buffer.byteLength(page.body, "utf8");
+    check("answer", pageBytes <= MAX_AGENT_FRIENDLY_BYTES, finding("answer", "warn", "page.weight", where, `the HTML is ${pageBytes} bytes (about ${Math.round(pageBytes / 4)} tokens)`, "Offer a Markdown sibling (<link rel=\"alternate\" type=\"text/markdown\">) or llms-full.txt."));
     if (!head.markdownAlternate) note(finding("answer", "info", "page.markdown", where, "no text/markdown alternate", "Optional: a sibling .md route lets agents read the page in a fraction of the tokens."));
     const unsafe = scanText(page.body, where);
     check("safety", unsafe.length === 0, null);
     unsafe.forEach(note);
-    pageReports.push({ path, status: page.status, bytes: page.body.length, types: structured.types });
+    pageReports.push({ path, status: page.status, bytes: pageBytes, types: structured.types });
   }
 
   // answer — llms.txt
@@ -437,7 +485,7 @@ export function renderText(report) {
     `agent surfaces: ${report.surfaces.length > 0 ? report.surfaces.join(" ") : "none published"}`,
     ...table("findings", ["severity", "id", "where", "message", "fix"], report.findings),
     "help:",
-    failures > 0 ? "  Fix the fail rows first, then run the probe again" : "  No check fails: run the external validators in references/verification.md",
+    failures > 0 ? "  Fix the fail rows first, then run the probe again" : "  No fail rows: run the external validators in references/verification.md",
     "  Add --json for the same report as JSON",
   ].join("\n");
 }
@@ -473,14 +521,15 @@ export function parseArguments(argv) {
     if (argument === "--json") options.isJson = true;
     else if (argument === "--page" || argument === "--indexnow-key") {
       const value = argv[(index += 1)];
-      if (!value) return { error: `${argument} needs a value` };
+      if (!value || value.startsWith("-")) return { error: `${argument} needs a value` };
       if (argument === "--page") options.pages.push(value.startsWith("/") ? value : `/${value}`);
       else options.indexNowKey = value;
     } else if (argument.startsWith("-")) return { error: `unknown flag ${argument}` };
     else if (options.url) return { error: `unexpected argument ${argument}` };
     else options.url = argument;
   }
-  if (!/^https?:\/\/[^/]/.test(options.url)) return { error: options.url ? `not an http(s) URL: ${options.url}` : "a site URL is required" };
+  if (!options.url) return { error: "a site URL is required" };
+  if (!resolveSiteUrl(options.url)) return { error: `not an http(s) URL: ${options.url}` };
   if (options.pages.length === 0) options.pages.push("/");
   return { options };
 }

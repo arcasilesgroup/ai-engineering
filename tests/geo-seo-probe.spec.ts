@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { Buffer } from "node:buffer";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -90,6 +91,15 @@ function serve(site: Site) {
   });
 }
 
+async function probeWith(overrides: Partial<Site>, options: { pages?: string[]; indexNowKey?: string } = {}) {
+  const server = serve({ ...GOOD_SITE, ...overrides });
+  try {
+    return await probeSite({ url: server.url.href, ...options });
+  } finally {
+    void server.stop(true);
+  }
+}
+
 let goodServer: ReturnType<typeof serve>;
 let badServer: ReturnType<typeof serve>;
 
@@ -175,6 +185,14 @@ describe("head and JSON-LD reading", () => {
     ]);
     expect(result.findings[2]?.message).toBe("BlogPosting lacks datePublished, author");
   });
+
+  test("empty and null JSON-LD facts count as missing", () => {
+    const graph = JSON.stringify({ "@context": "https://schema.org", "@type": "Organization", name: "", url: null, sameAs: [""] });
+    const result = jsonLdFindings([graph], "/");
+    expect(ids(result.findings)).toContain("jsonld.Organization.facts");
+    expect(result.findings.find((item) => item.id === "jsonld.Organization.facts")?.message).toBe("Organization lacks name, url");
+    expect(ids(result.findings)).toContain("jsonld.sameAs");
+  });
 });
 
 describe("text safety", () => {
@@ -216,6 +234,71 @@ describe("probeSite", () => {
     expect(report.surfaces).toEqual(["/.well-known/mcp/server-card.json"]);
     expect(report.score.passed).toBeLessThan(report.score.total);
   });
+
+  test("Content-Signal must allow search and ai-input; ai-train is the owner's choice", async () => {
+    const wrongSearch = await probeWith({
+      "/robots.txt": { type: "text/plain", body: GOOD_ROBOTS.replace("search=yes, ai-input=yes, ai-train=no", "search=no, ai-input=yes, ai-train=no") },
+    });
+    expect(ids(wrongSearch.findings.filter((item) => item.severity !== "info"))).toContain("robots.content-signal");
+    const missingAiInput = await probeWith({
+      "/robots.txt": { type: "text/plain", body: GOOD_ROBOTS.replace("search=yes, ai-input=yes, ai-train=no", "search=yes, ai-train=no") },
+    });
+    expect(ids(missingAiInput.findings.filter((item) => item.severity !== "info"))).toContain("robots.content-signal");
+    const trainingAllowed = await probeWith({
+      "/robots.txt": { type: "text/plain", body: GOOD_ROBOTS.replace("ai-train=no", "ai-train=yes") },
+    });
+    expect(ids(trainingAllowed.findings)).not.toContain("robots.content-signal");
+  }, 20_000);
+
+  test("canonical must be absolute and hreflang must declare x-default", async () => {
+    const relativeCanonical = await probeWith({
+      "/": { type: "text/html", body: page(GOOD_HEAD.replace('href="{origin}/"', 'href="/"')) },
+    });
+    expect(ids(relativeCanonical.findings.filter((item) => item.severity !== "info"))).toContain("page.canonical-invalid");
+    const withoutDefault = await probeWith({
+      "/": {
+        type: "text/html",
+        body: page(`${GOOD_HEAD}<link rel="alternate" hreflang="es" href="{origin}/es"><link rel="alternate" hreflang="en" href="{origin}/">`),
+      },
+    });
+    expect(ids(withoutDefault.findings.filter((item) => item.severity !== "info"))).toContain("page.hreflang-x-default");
+    const withDefault = await probeWith({
+      "/": {
+        type: "text/html",
+        body: page(`${GOOD_HEAD}<link rel="alternate" hreflang="es" href="{origin}/es"><link rel="alternate" hreflang="x-default" href="{origin}/">`),
+      },
+    });
+    expect(ids(withDefault.findings.filter((item) => item.severity !== "info"))).not.toContain("page.hreflang-x-default");
+  }, 20_000);
+
+  test("invalid site-supplied URLs become findings instead of throwing", async () => {
+    const invalidSitemap = await probeWith({
+      "/robots.txt": { type: "text/plain", body: GOOD_ROBOTS.replace("{origin}/sitemap.xml", "https://") },
+    });
+    expect(ids(invalidSitemap.findings.filter((item) => item.severity === "fail"))).toContain("sitemap.invalid");
+    const invalidCanonical = await probeWith({
+      "/": { type: "text/html", body: page(GOOD_HEAD.replace('href="{origin}/"', 'href="https://"')) },
+    });
+    expect(ids(invalidCanonical.findings.filter((item) => item.severity !== "info"))).toContain("page.canonical-invalid");
+    const relativeSitemap = await probeWith({
+      "/robots.txt": { type: "text/plain", body: GOOD_ROBOTS.replace("{origin}/sitemap.xml", "/sitemap.xml") },
+    });
+    expect(ids(relativeSitemap.findings.filter((item) => item.severity !== "info"))).not.toContain("sitemap.invalid");
+  }, 20_000);
+
+  test("page weight counts UTF-8 bytes, not UTF-16 code units", async () => {
+    const body = `<p>${"é".repeat(120_000)}</p>`;
+    const server = serve({ ...GOOD_SITE, "/": { type: "text/html", body: page(GOOD_HEAD, body) } });
+    try {
+      const report = await probeSite({ url: server.url.href });
+      const served = await (await fetch(server.url.href)).text();
+      expect(report.pages[0]?.bytes).toBe(Buffer.byteLength(served, "utf8"));
+      expect(report.pages[0]?.bytes).toBeGreaterThan(200_000);
+      expect(ids(report.findings.filter((item) => item.severity !== "info"))).toContain("page.weight");
+    } finally {
+      void server.stop(true);
+    }
+  }, 20_000);
 });
 
 describe("command line", () => {
@@ -223,6 +306,13 @@ describe("command line", () => {
     expect(parseArguments(["https://a.example", "--page", "pricing"]).options?.pages).toEqual(["/pricing"]);
     expect(parseArguments(["https://a.example", "--fast"]).error).toBe("unknown flag --fast");
     expect(parseArguments([]).error).toBe("a site URL is required");
+  });
+
+  test("arguments: unparseable URLs and flag-like values are refused", () => {
+    expect(parseArguments(["https://?"]).error).toBeTruthy();
+    expect(parseArguments(["https://#"]).error).toBeTruthy();
+    expect(parseArguments(["https://a.example", "--page", "--json"]).error).toBe("--page needs a value");
+    expect(parseArguments(["https://a.example", "--indexnow-key", "--json"]).error).toBe("--indexnow-key needs a value");
   });
 
   // The fixture servers live in this process, so the probe runs as an async child: a
@@ -240,6 +330,25 @@ describe("command line", () => {
     expect(JSON.parse(failing.stdout).findings.length).toBeGreaterThan(0);
     expect(usage.exitCode).toBe(2);
     expect(usage.stderr).toStartWith("error: unknown flag --nope");
+  }, 20_000);
+
+  test("a warn alone exits 0 and compare exits 1 when a warn was added", async () => {
+    const warnOnly = serve({
+      ...GOOD_SITE,
+      "/robots.txt": { type: "text/plain", body: GOOD_ROBOTS.replace("ai-input=yes, ", "") },
+    });
+    const scratch = mkdtempSync(join(tmpdir(), "geo-seo-compare-"));
+    try {
+      const scanned = await run(warnOnly.url.href);
+      expect(scanned.exitCode).toBe(0);
+      writeFileSync(join(scratch, "before.json"), JSON.stringify(await probeSite({ url: goodServer.url.href })));
+      writeFileSync(join(scratch, "after.json"), JSON.stringify(await probeSite({ url: warnOnly.url.href })));
+      const compared = await run("compare", join(scratch, "before.json"), join(scratch, "after.json"));
+      expect(compared.exitCode).toBe(1);
+    } finally {
+      void warnOnly.stop(true);
+      rmSync(scratch, { recursive: true, force: true });
+    }
   }, 20_000);
 
   test("compare names what a fix removed and what it added, and fails on an added finding", async () => {

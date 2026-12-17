@@ -9,15 +9,15 @@ monthly).
 
 1. Run the project's test suite: each recipe in [on-site.md](on-site.md) names the test it
    adds.
-2. Run the probe on the same pages as step 2 into `after.json`, then compare:
+2. Run the probe on the same pages as step 2 into a temporary `after.json`, then compare:
 
    ```bash
-   node <skill-dir>/scripts/probe.mjs https://example.com --page / --page /pricing --json > after.json
-   node <skill-dir>/scripts/probe.mjs compare before.json after.json
+   node <skill-dir>/scripts/probe.mjs https://example.com --page / --page /pricing --json > "${TMPDIR:-/tmp}/after.json"
+   node <skill-dir>/scripts/probe.mjs compare "${TMPDIR:-/tmp}/before.json" "${TMPDIR:-/tmp}/after.json"
    ```
 
    `compare` prints the readiness before and after, the findings fixed and the findings
-   added, and exits `1` when a finding was added.
+   added, and exits `1` when a non-info finding (`fail` or `warn`) was added, `0` otherwise.
 
 3. Run it against the deployed site, not only the local build: the CDN, the host's fallback
    routes and the environment variables (an IndexNow key, a site origin) only exist there.
