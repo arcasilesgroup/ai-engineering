@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Buffer } from "node:buffer";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -333,6 +333,28 @@ describe("probeSite", () => {
     expect(ids(notFound.findings)).toContain("robots.missing");
   }, 20_000);
 
+  test("IndexNow key failure names the actual condition", async () => {
+    const wrongKey = await probeWith(
+      { "/abc12345.txt": { type: "text/html", body: "<!doctype html><html><body>app</body></html>" } },
+      { indexNowKey: "abc12345" },
+    );
+    expect(wrongKey.findings.find((item) => item.id === "indexnow.key")?.message).toBe("IndexNow key file answers 200 but does not contain the key");
+    const missingKey = await probeWith({}, { indexNowKey: "abc12345" });
+    expect(missingKey.findings.find((item) => item.id === "indexnow.key")?.message).toContain("answers 404");
+  });
+
+  test("a network failure is named as such in status messages", async () => {
+    const report = await probeSite({
+      url: "https://offline.example",
+      fetchImpl: async () => {
+        throw new Error("offline");
+      },
+    });
+    expect(report.findings.find((item) => item.id === "robots.unreachable")?.message).toContain("network error (status 0)");
+    expect(report.findings.find((item) => item.id === "page.status")?.message).toContain("network error (status 0)");
+    expect(report.findings.find((item) => item.id === "llms.unreachable")?.message).toContain("network error (status 0)");
+  });
+
   test("page weight counts UTF-8 bytes, not UTF-16 code units", async () => {
     const body = `<p>${"é".repeat(120_000)}</p>`;
     const server = serve({ ...GOOD_SITE, "/": { type: "text/html", body: page(GOOD_HEAD, body) } });
@@ -364,13 +386,38 @@ describe("command line", () => {
     expect(parseArguments(["https://a.example", "--page", "//evil.example/x"]).error).toBeTruthy();
   });
 
+  test("arguments: a site URL with a path, query or hash is refused", () => {
+    const withPath = parseArguments(["https://example.com/pricing"]);
+    expect(withPath.error).toContain("use --page /pricing");
+    expect(parseArguments(["https://example.com/?x=1"]).error).toBeTruthy();
+    expect(parseArguments(["https://example.com/#top"]).error).toBeTruthy();
+    expect(parseArguments(["https://example.com/"]).options?.url).toBe("https://example.com/");
+  });
+
   // The fixture servers live in this process, so the probe runs as an async child: a
   // synchronous spawn would block the event loop that answers its requests.
-  async function run(...args: string[]) {
-    const child = Bun.spawn([process.execPath, PROBE, ...args], { stdout: "pipe", stderr: "pipe" });
+  async function runWith(script: string, ...args: string[]) {
+    const child = Bun.spawn([process.execPath, script, ...args], { stdout: "pipe", stderr: "pipe" });
     const [exitCode, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
     return { exitCode, stdout, stderr };
   }
+
+  async function run(...args: string[]) {
+    return runWith(PROBE, ...args);
+  }
+
+  test("the CLI runs when invoked through a symlinked skill directory", async () => {
+    const scratch = mkdtempSync(join(tmpdir(), "geo-seo-link-"));
+    try {
+      const linkedSkill = join(scratch, "ai-geo-seo");
+      symlinkSync(join(import.meta.dir, "..", "skills", "ai-geo-seo"), linkedSkill, "dir");
+      const result = await runWith(join(linkedSkill, "scripts", "probe.mjs"), goodServer.url.href);
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain("readiness: ");
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  }, 20_000);
 
   test("exit codes: 0 for a ready site, 1 for a failing one, 2 for a usage error", async () => {
     const missingBefore = join(tmpdir(), `geo-seo-missing-before-${process.pid}.json`);

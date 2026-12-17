@@ -17,7 +17,8 @@ monthly).
    ```
 
    `compare` prints the readiness before and after, the findings fixed and the findings
-   added, and exits `1` when a non-info finding (`fail` or `warn`) was added, `0` otherwise.
+   added, and exits `1` when a non-info finding (`fail` or `warn`) was added, `0` otherwise,
+   and `2` when either report cannot be read or is not a probe report.
 
 3. Run it against the deployed site, not only the local build: the CDN, the host's fallback
    routes and the environment variables (an IndexNow key, a site origin) only exist there.

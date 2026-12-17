@@ -12,8 +12,9 @@
 // The score is readiness, not a citation forecast: it counts checks that pass.
 
 import { Buffer } from "node:buffer";
+import { realpathSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 // The report's shape is declared once, in probe.d.mts beside this file.
 const USER_AGENT = "ai-geo-seo-probe/1 (+https://github.com/arcasilesgroup/ai-engineering)";
@@ -285,6 +286,8 @@ async function get(url, fetchImpl) {
   }
 }
 
+const fetchStatus = (status) => (status === 0 ? "failed with a network error (status 0)" : `answers ${status}`);
+
 /** Resolves a site-supplied URL against `origin`; null when it is not a parseable http(s) URL. */
 function resolveSiteUrl(value, origin) {
   try {
@@ -314,9 +317,9 @@ export async function probeSite({ url, pages = ["/"], indexNowKey, fetchImpl = f
   const isRobotsServed = robotsResponse.status === 200 && !isHtml(robotsResponse);
   check("crawl", robotsResponse.status !== 200 || isRobotsServed, finding("crawl", "fail", "robots.html", "/robots.txt", "robots.txt is served as an HTML page", "Ship a real text/plain robots.txt; a single-page-app fallback answers every path with index.html."));
   if (isRobotsUnreachable) {
-    check("crawl", false, finding("crawl", "fail", "robots.unreachable", "/robots.txt", `robots.txt answers ${robotsResponse.status}, so RFC 9309 treats every crawler as disallowed`, "Restore /robots.txt to 200: a 5xx answer or a network failure tells every crawler to disallow the whole site."));
+    check("crawl", false, finding("crawl", "fail", "robots.unreachable", "/robots.txt", `robots.txt ${fetchStatus(robotsResponse.status)}, so RFC 9309 treats every crawler as disallowed`, "Restore /robots.txt to 200: a 5xx answer or a network failure tells every crawler to disallow the whole site."));
   } else {
-    check("crawl", robotsResponse.status === 200, robotsResponse.status === 200 ? null : finding("crawl", "warn", "robots.missing", "/robots.txt", `robots.txt answers ${robotsResponse.status}`, "Publish robots.txt with the crawler policy, Content-Signal and the Sitemap line."));
+    check("crawl", robotsResponse.status === 200, robotsResponse.status === 200 ? null : finding("crawl", "warn", "robots.missing", "/robots.txt", `robots.txt ${fetchStatus(robotsResponse.status)}`, "Publish robots.txt with the crawler policy, Content-Signal and the Sitemap line."));
   }
   const robots = isRobotsServed
     ? parseRobots(robotsResponse.body)
@@ -335,7 +338,7 @@ export async function probeSite({ url, pages = ["/"], indexNowKey, fetchImpl = f
             "info",
             `crawler.${crawler.agent}`,
             "/robots.txt",
-            isRobotsUnreachable ? `robots.txt answers ${robotsResponse.status}, so RFC 9309 treats ${crawler.agent} as blocked` : `${crawler.agent} (training) is blocked`,
+            isRobotsUnreachable ? `robots.txt ${fetchStatus(robotsResponse.status)}, so RFC 9309 treats ${crawler.agent} as blocked` : `${crawler.agent} (training) is blocked`,
             isRobotsUnreachable ? "Restore /robots.txt to 200: a 5xx answer or a network failure tells every crawler to disallow the whole site." : "A policy choice: keep it if the owner decided it.",
           ),
         );
@@ -343,7 +346,7 @@ export async function probeSite({ url, pages = ["/"], indexNowKey, fetchImpl = f
       continue;
     }
     const message = isRobotsUnreachable
-      ? `robots.txt answers ${robotsResponse.status}, so RFC 9309 treats ${crawler.agent} as blocked`
+      ? `robots.txt ${fetchStatus(robotsResponse.status)}, so RFC 9309 treats ${crawler.agent} as blocked`
       : `${crawler.agent} (${crawler.role}) is blocked from /`;
     const fix = isRobotsUnreachable
       ? "Restore /robots.txt to 200: a 5xx answer or a network failure tells every crawler to disallow the whole site."
@@ -380,7 +383,7 @@ export async function probeSite({ url, pages = ["/"], indexNowKey, fetchImpl = f
       "fail",
       "sitemap.invalid",
       sitemapWhere,
-      sitemapUrl ? `sitemap answers ${sitemap.status} with ${locCount} <loc> entries` : `robots.txt names an invalid Sitemap URL (${sitemapRef})`,
+      sitemapUrl ? `sitemap ${fetchStatus(sitemap.status)} with ${locCount} <loc> entries` : `robots.txt names an invalid Sitemap URL (${sitemapRef})`,
       "Generate sitemap.xml from the routes that exist and point to it from robots.txt.",
     ),
   );
@@ -397,7 +400,7 @@ export async function probeSite({ url, pages = ["/"], indexNowKey, fetchImpl = f
     const page = pageUrl && pageUrl.origin === origin ? await get(pageUrl.href, fetchImpl) : { status: 0, type: "", headers: new Headers(), body: "", error: "invalid page path" };
     const where = path;
     if (page.status !== 200) {
-      check("index", false, finding("index", "fail", "page.status", where, `page answers ${page.status}${page.error ? ` (${page.error})` : ""}`, "Serve the page with 200, or drop it from the list."));
+      check("index", false, finding("index", "fail", "page.status", where, `page ${fetchStatus(page.status)}${page.error ? ` (${page.error})` : ""}`, "Serve the page with 200, or drop it from the list."));
       pageReports.push({ path, status: page.status, bytes: 0, types: [] });
       continue;
     }
@@ -448,7 +451,7 @@ export async function probeSite({ url, pages = ["/"], indexNowKey, fetchImpl = f
   } else if (llms.status === 200) {
     check("answer", false, finding("answer", "fail", "llms.html", "/llms.txt", "llms.txt is served as an HTML page", "Serve it as text/markdown or text/plain, or remove the route."));
   } else if (llms.status === 0 || llms.status >= 500) {
-    check("answer", false, finding("answer", "fail", "llms.unreachable", "/llms.txt", `llms.txt answers ${llms.status}`, "Restore /llms.txt to 200 or remove the route: a server error hides it from the agents that read it."));
+    check("answer", false, finding("answer", "fail", "llms.unreachable", "/llms.txt", `llms.txt ${fetchStatus(llms.status)}`, "Restore /llms.txt to 200 or remove the route: a server error hides it from the agents that read it."));
   } else {
     note(finding("answer", "info", "llms.missing", "/llms.txt", "no llms.txt", "Optional: Google does not use it; coding agents and fetch tools do."));
   }
@@ -470,7 +473,13 @@ export async function probeSite({ url, pages = ["/"], indexNowKey, fetchImpl = f
   }
   if (indexNowKey) {
     const keyFile = await get(`${origin}/${indexNowKey}.txt`, fetchImpl);
-    check("agent", keyFile.status === 200 && keyFile.body.trim() === indexNowKey, finding("agent", "fail", "indexnow.key", `/${indexNowKey}.txt`, `IndexNow key file answers ${keyFile.status}`, "Serve the key, alone, at /<key>.txt on the site root."));
+    const keyReason =
+      keyFile.status === 0
+        ? `IndexNow key file ${fetchStatus(0)}`
+        : keyFile.status === 200
+          ? "IndexNow key file answers 200 but does not contain the key"
+          : `IndexNow key file answers ${keyFile.status}`;
+    check("agent", keyFile.status === 200 && keyFile.body.trim() === indexNowKey, finding("agent", "fail", "indexnow.key", `/${indexNowKey}.txt`, keyReason, "Serve the key, alone, at /<key>.txt on the site root."));
   }
 
   findings.sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] || CATEGORIES.indexOf(a.category) - CATEGORIES.indexOf(b.category));
@@ -586,7 +595,11 @@ export function parseArguments(argv) {
     else options.url = argument;
   }
   if (!options.url) return { error: "a site URL is required" };
-  if (!resolveSiteUrl(options.url)) return { error: `not an http(s) URL: ${options.url}` };
+  const siteUrl = resolveSiteUrl(options.url);
+  if (!siteUrl) return { error: `not an http(s) URL: ${options.url}` };
+  if (siteUrl.pathname !== "/" || siteUrl.search || siteUrl.hash) {
+    return { error: `site URL must not carry a path, query or hash; use --page ${siteUrl.pathname}${siteUrl.search}${siteUrl.hash}` };
+  }
   if (options.pages.length === 0) options.pages.push("/");
   return { options };
 }
@@ -629,6 +642,6 @@ export async function main(argv = process.argv.slice(2), fetchImpl = fetch) {
   return report.findings.some((item) => item.severity === "fail") ? 1 : 0;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   process.exitCode = await main();
 }
