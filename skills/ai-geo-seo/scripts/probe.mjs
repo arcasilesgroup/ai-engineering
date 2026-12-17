@@ -528,53 +528,35 @@ export function renderText(report) {
 
 /** What a fix changed: findings that disappeared or eased, and findings that appeared or worsened, information rows aside. */
 export function compareReports(before, after) {
-  const visible = (report) => {
+  const levels = (report) => {
     const counts = new Map();
     for (const item of report.findings) {
       if (item.severity === "info") continue;
       const key = `${item.id} ${item.where}`;
-      const bySeverity = counts.get(key) ?? new Map();
-      bySeverity.set(item.severity, (bySeverity.get(item.severity) ?? 0) + 1);
-      counts.set(key, bySeverity);
+      const entry = counts.get(key) ?? { fails: 0, nonInfo: 0 };
+      if (item.severity === "fail") entry.fails += 1;
+      entry.nonInfo += 1;
+      counts.set(key, entry);
     }
     return counts;
   };
-  const [was, is] = [visible(before), visible(after)];
-  const label = (severity, key) => `${severity} ${key}`;
-  const rank = (severity) => SEVERITY_ORDER[severity] ?? Number.MAX_SAFE_INTEGER;
-  const worst = (bySeverity) => [...bySeverity.keys()].sort((a, b) => rank(a) - rank(b))[0];
+  const [was, is] = [levels(before), levels(after)];
   const fixed = [];
   const added = [];
   const push = (list, severity, key, count) => {
-    for (let index = 0; index < count; index += 1) list.push(label(severity, key));
+    for (let index = 0; index < count; index += 1) list.push(`${severity} ${key}`);
   };
   for (const key of new Set([...was.keys(), ...is.keys()])) {
-    const wasCounts = was.get(key);
-    const isCounts = is.get(key);
-    if (!wasCounts) {
-      for (const [severity, count] of isCounts) push(added, severity, key, count);
-      continue;
-    }
-    if (!isCounts) {
-      for (const [severity, count] of wasCounts) push(fixed, severity, key, count);
-      continue;
-    }
-    const wasWorst = worst(wasCounts);
-    const isWorst = worst(isCounts);
-    if (rank(isWorst) < rank(wasWorst)) {
-      added.push(label(isWorst, key));
-      continue;
-    }
-    if (rank(isWorst) > rank(wasWorst)) {
-      fixed.push(label(wasWorst, key));
-      continue;
-    }
-    for (const severity of new Set([...wasCounts.keys(), ...isCounts.keys()])) {
-      const beforeCount = wasCounts.get(severity) ?? 0;
-      const afterCount = isCounts.get(severity) ?? 0;
-      if (afterCount > beforeCount) push(added, severity, key, afterCount - beforeCount);
-      else if (beforeCount > afterCount) push(fixed, severity, key, beforeCount - afterCount);
-    }
+    const wasCounts = was.get(key) ?? { fails: 0, nonInfo: 0 };
+    const isCounts = is.get(key) ?? { fails: 0, nonInfo: 0 };
+    const addedFails = Math.max(0, isCounts.fails - wasCounts.fails);
+    const fixedFails = Math.max(0, wasCounts.fails - isCounts.fails);
+    const addedNonInfo = Math.max(0, isCounts.nonInfo - wasCounts.nonInfo);
+    const fixedNonInfo = Math.max(0, wasCounts.nonInfo - isCounts.nonInfo);
+    push(added, "fail", key, addedFails);
+    push(added, "warn", key, Math.max(0, addedNonInfo - addedFails));
+    push(fixed, "fail", key, fixedFails);
+    push(fixed, "warn", key, Math.max(0, fixedNonInfo - fixedFails));
   }
   return {
     before: before.score,
@@ -586,7 +568,7 @@ export function compareReports(before, after) {
 
 function validateReport(report, name) {
   const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
-  const isValidFinding = (item) => isObject(item) && typeof item.severity === "string" && typeof item.id === "string" && typeof item.where === "string";
+  const isValidFinding = (item) => isObject(item) && ["fail", "warn", "info"].includes(item.severity) && typeof item.id === "string" && typeof item.where === "string";
   if (
     !isObject(report) ||
     !isObject(report.score) ||
