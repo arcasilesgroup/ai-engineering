@@ -528,18 +528,53 @@ export function renderText(report) {
 
 /** What a fix changed: findings that disappeared or eased, and findings that appeared or worsened, information rows aside. */
 export function compareReports(before, after) {
-  const visible = (report) => new Map(report.findings.filter((item) => item.severity !== "info").map((item) => [`${item.id} ${item.where}`, item.severity]));
+  const visible = (report) => {
+    const counts = new Map();
+    for (const item of report.findings) {
+      if (item.severity === "info") continue;
+      const key = `${item.id} ${item.where}`;
+      const bySeverity = counts.get(key) ?? new Map();
+      bySeverity.set(item.severity, (bySeverity.get(item.severity) ?? 0) + 1);
+      counts.set(key, bySeverity);
+    }
+    return counts;
+  };
   const [was, is] = [visible(before), visible(after)];
   const label = (severity, key) => `${severity} ${key}`;
+  const rank = (severity) => SEVERITY_ORDER[severity] ?? Number.MAX_SAFE_INTEGER;
+  const worst = (bySeverity) => [...bySeverity.keys()].sort((a, b) => rank(a) - rank(b))[0];
   const fixed = [];
   const added = [];
-  for (const [key, severity] of was) {
-    if (!is.has(key)) fixed.push(label(severity, key));
-    else if (SEVERITY_ORDER[is.get(key)] > SEVERITY_ORDER[severity]) fixed.push(label(severity, key));
-  }
-  for (const [key, severity] of is) {
-    if (!was.has(key)) added.push(label(severity, key));
-    else if (SEVERITY_ORDER[severity] < SEVERITY_ORDER[was.get(key)]) added.push(label(severity, key));
+  const push = (list, severity, key, count) => {
+    for (let index = 0; index < count; index += 1) list.push(label(severity, key));
+  };
+  for (const key of new Set([...was.keys(), ...is.keys()])) {
+    const wasCounts = was.get(key);
+    const isCounts = is.get(key);
+    if (!wasCounts) {
+      for (const [severity, count] of isCounts) push(added, severity, key, count);
+      continue;
+    }
+    if (!isCounts) {
+      for (const [severity, count] of wasCounts) push(fixed, severity, key, count);
+      continue;
+    }
+    const wasWorst = worst(wasCounts);
+    const isWorst = worst(isCounts);
+    if (rank(isWorst) < rank(wasWorst)) {
+      added.push(label(isWorst, key));
+      continue;
+    }
+    if (rank(isWorst) > rank(wasWorst)) {
+      fixed.push(label(wasWorst, key));
+      continue;
+    }
+    for (const severity of new Set([...wasCounts.keys(), ...isCounts.keys()])) {
+      const beforeCount = wasCounts.get(severity) ?? 0;
+      const afterCount = isCounts.get(severity) ?? 0;
+      if (afterCount > beforeCount) push(added, severity, key, afterCount - beforeCount);
+      else if (beforeCount > afterCount) push(fixed, severity, key, beforeCount - afterCount);
+    }
   }
   return {
     before: before.score,
@@ -588,7 +623,7 @@ export function parseArguments(argv) {
         const page = value.startsWith("/") ? value : `/${value}`;
         const resolved = resolveSiteUrl(page, "https://page.invalid");
         if (!resolved || resolved.origin !== "https://page.invalid") return { error: `invalid page path: ${value}` };
-        options.pages.push(page);
+        options.pages.push(`${resolved.pathname}${resolved.search}`);
       } else options.indexNowKey = value;
     } else if (argument.startsWith("-")) return { error: `unknown flag ${argument}` };
     else if (options.url) return { error: `unexpected argument ${argument}` };
@@ -598,7 +633,7 @@ export function parseArguments(argv) {
   const siteUrl = resolveSiteUrl(options.url);
   if (!siteUrl) return { error: `not an http(s) URL: ${options.url}` };
   if (siteUrl.pathname !== "/" || siteUrl.search || siteUrl.hash) {
-    return { error: `site URL must not carry a path, query or hash; use --page ${siteUrl.pathname}${siteUrl.search}${siteUrl.hash}` };
+    return { error: `site URL must not carry a path, query or hash; use --page ${siteUrl.pathname}${siteUrl.search}` };
   }
   if (options.pages.length === 0) options.pages.push("/");
   return { options };
