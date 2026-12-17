@@ -153,13 +153,18 @@ describe("robots.txt reading follows RFC 9309", () => {
     expect(crawlerAccess(parseRobots(""), "OAI-SearchBot", "/")).toBe("allowed");
   });
 
-  test("a blank line ends a group, so a rule-less group does not merge with the next", () => {
-    const parsed = parseRobots("User-agent: OAI-SearchBot\n\nUser-agent: *\nDisallow: /");
-    expect(parsed.groups).toHaveLength(2);
-    expect(crawlerAccess(parsed, "OAI-SearchBot", "/")).toBe("allowed");
-    expect(crawlerAccess(parsed, "GPTBot", "/")).toBe("blocked");
-    const withComment = parseRobots("User-agent: A\n# note\nUser-agent: B\nDisallow: /");
-    expect(crawlerAccess(withComment, "A", "/")).toBe("blocked");
+  test("blank lines keep a group and a Sitemap record never ends one", () => {
+    const blankBetweenAgentAndRule = parseRobots("User-agent: *\n\nDisallow: /");
+    expect(crawlerAccess(blankBetweenAgentAndRule, "Googlebot", "/")).toBe("blocked");
+    const blankBetweenRules = parseRobots("User-agent: *\nDisallow: /admin\n\nDisallow: /private");
+    expect(crawlerAccess(blankBetweenRules, "Googlebot", "/private")).toBe("blocked");
+    const blankBetweenAgents = parseRobots("User-agent: OAI-SearchBot\n\nUser-agent: *\nDisallow: /");
+    expect(blankBetweenAgents.groups).toHaveLength(1);
+    expect(crawlerAccess(blankBetweenAgents, "OAI-SearchBot", "/")).toBe("blocked");
+    const sitemapBetweenAgents = parseRobots("User-agent: A\nSitemap: https://example.com/sitemap.xml\nUser-agent: B\nDisallow: /");
+    expect(sitemapBetweenAgents.groups).toHaveLength(1);
+    expect(crawlerAccess(sitemapBetweenAgents, "A", "/")).toBe("blocked");
+    expect(sitemapBetweenAgents.sitemaps).toEqual(["https://example.com/sitemap.xml"]);
   });
 });
 
@@ -307,6 +312,25 @@ describe("probeSite", () => {
       "/robots.txt": { type: "text/plain", body: GOOD_ROBOTS.replace("{origin}/sitemap.xml", "/sitemap.xml") },
     });
     expect(ids(relativeSitemap.findings.filter((item) => item.severity !== "info"))).not.toContain("sitemap.invalid");
+  }, 20_000);
+
+  test("a 500 robots.txt is a full disallow and a failed llms.txt is an error", async () => {
+    const report = await probeWith({
+      "/robots.txt": { status: 500, type: "text/plain", body: "error" },
+      "/llms.txt": { status: 500, type: "text/plain", body: "error" },
+    });
+    expect(report.crawlers.find((crawler) => crawler.agent === "OAI-SearchBot")?.access).toBe("blocked");
+    expect(report.crawlers.find((crawler) => crawler.agent === "ChatGPT-User")?.access).toBe("blocked");
+    const failing = report.findings.filter((item) => item.severity === "fail");
+    expect(ids(failing)).toContain("robots.unreachable");
+    expect(ids(failing)).toContain("crawler.OAI-SearchBot");
+    expect(ids(failing)).toContain("llms.unreachable");
+    expect(failing.find((item) => item.id === "crawler.OAI-SearchBot")?.message).toContain("robots.txt");
+    expect(report.findings.some((item) => item.id === "llms.missing")).toBe(false);
+
+    const notFound = await probeWith({ "/robots.txt": { status: 404, type: "text/plain", body: "not found" } });
+    expect(notFound.crawlers.find((crawler) => crawler.agent === "OAI-SearchBot")?.access).toBe("allowed");
+    expect(ids(notFound.findings)).toContain("robots.missing");
   }, 20_000);
 
   test("page weight counts UTF-8 bytes, not UTF-16 code units", async () => {

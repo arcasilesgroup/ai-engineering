@@ -98,11 +98,6 @@ export function parseRobots(text) {
   let current = null;
   let isCollectingAgents = false;
   for (const rawLine of text.split(/\r?\n/)) {
-    if (rawLine.trim() === "") {
-      isCollectingAgents = false;
-      current = null;
-      continue;
-    }
     const line = rawLine.replace(/#.*$/, "").trim();
     if (line === "") continue;
     const separator = line.indexOf(":");
@@ -116,14 +111,11 @@ export function parseRobots(text) {
       }
       current.agents.push(value.toLowerCase());
       isCollectingAgents = true;
-      continue;
-    }
-    isCollectingAgents = false;
-    if (field === "sitemap") sitemaps.push(value);
+    } else if (field === "allow" || field === "disallow") {
+      isCollectingAgents = false;
+      if (current) current.rules.push({ isAllow: field === "allow", path: value });
+    } else if (field === "sitemap") sitemaps.push(value);
     else if (field === "content-signal") (current ? current.signals : signals).push(value);
-    else if ((field === "allow" || field === "disallow") && current) {
-      current.rules.push({ isAllow: field === "allow", path: value });
-    }
   }
   return { groups, sitemaps, signals };
 }
@@ -318,19 +310,45 @@ export async function probeSite({ url, pages = ["/"], indexNowKey, fetchImpl = f
 
   // crawl — robots.txt
   const robotsResponse = await get(`${origin}/robots.txt`, fetchImpl);
+  const isRobotsUnreachable = robotsResponse.status === 0 || robotsResponse.status >= 500;
   const isRobotsServed = robotsResponse.status === 200 && !isHtml(robotsResponse);
   check("crawl", robotsResponse.status !== 200 || isRobotsServed, finding("crawl", "fail", "robots.html", "/robots.txt", "robots.txt is served as an HTML page", "Ship a real text/plain robots.txt; a single-page-app fallback answers every path with index.html."));
-  check("crawl", robotsResponse.status === 200, robotsResponse.status === 200 ? null : finding("crawl", "warn", "robots.missing", "/robots.txt", `robots.txt answers ${robotsResponse.status}`, "Publish robots.txt with the crawler policy, Content-Signal and the Sitemap line."));
-  const robots = isRobotsServed ? parseRobots(robotsResponse.body) : { groups: [], sitemaps: [], signals: [] };
+  if (isRobotsUnreachable) {
+    check("crawl", false, finding("crawl", "fail", "robots.unreachable", "/robots.txt", `robots.txt answers ${robotsResponse.status}, so RFC 9309 treats every crawler as disallowed`, "Restore /robots.txt to 200: a 5xx answer or a network failure tells every crawler to disallow the whole site."));
+  } else {
+    check("crawl", robotsResponse.status === 200, robotsResponse.status === 200 ? null : finding("crawl", "warn", "robots.missing", "/robots.txt", `robots.txt answers ${robotsResponse.status}`, "Publish robots.txt with the crawler policy, Content-Signal and the Sitemap line."));
+  }
+  const robots = isRobotsServed
+    ? parseRobots(robotsResponse.body)
+    : isRobotsUnreachable
+      ? { groups: [{ agents: ["*"], rules: [{ isAllow: false, path: "/" }], signals: [] }], sitemaps: [], signals: [] }
+      : { groups: [], sitemaps: [], signals: [] };
   const crawlers = CRAWLERS.map(({ agent, role }) => ({ agent, role, access: crawlerAccess(robots, agent, "/") }));
   for (const crawler of crawlers) {
     const severity = BLOCKED_SEVERITY[crawler.role];
     const isAllowed = crawler.access === "allowed";
     if (severity === "info") {
-      if (!isAllowed) note(finding("crawl", "info", `crawler.${crawler.agent}`, "/robots.txt", `${crawler.agent} (training) is blocked`, "A policy choice: keep it if the owner decided it."));
+      if (!isAllowed) {
+        note(
+          finding(
+            "crawl",
+            "info",
+            `crawler.${crawler.agent}`,
+            "/robots.txt",
+            isRobotsUnreachable ? `robots.txt answers ${robotsResponse.status}, so RFC 9309 treats ${crawler.agent} as blocked` : `${crawler.agent} (training) is blocked`,
+            isRobotsUnreachable ? "Restore /robots.txt to 200: a 5xx answer or a network failure tells every crawler to disallow the whole site." : "A policy choice: keep it if the owner decided it.",
+          ),
+        );
+      }
       continue;
     }
-    check("crawl", isAllowed, finding("crawl", severity, `crawler.${crawler.agent}`, "/robots.txt", `${crawler.agent} (${crawler.role}) is blocked from /`, `Allow ${crawler.agent}: it is how ${crawler.role === "search" ? "an engine indexes" : "an assistant reads"} the site.`));
+    const message = isRobotsUnreachable
+      ? `robots.txt answers ${robotsResponse.status}, so RFC 9309 treats ${crawler.agent} as blocked`
+      : `${crawler.agent} (${crawler.role}) is blocked from /`;
+    const fix = isRobotsUnreachable
+      ? "Restore /robots.txt to 200: a 5xx answer or a network failure tells every crawler to disallow the whole site."
+      : `Allow ${crawler.agent}: it is how ${crawler.role === "search" ? "an engine indexes" : "an assistant reads"} the site.`;
+    check("crawl", isAllowed, finding("crawl", severity, `crawler.${crawler.agent}`, "/robots.txt", message, fix));
   }
   const signalLines = [...robots.signals, ...robots.groups.flatMap((group) => group.signals)];
   const hasUsefulSignal = signalLines.map(parseContentSignal).some((signal) => signal.search === "yes" && signal["ai-input"] === "yes");
@@ -429,6 +447,8 @@ export async function probeSite({ url, pages = ["/"], indexNowKey, fetchImpl = f
     unsafe.forEach(note);
   } else if (llms.status === 200) {
     check("answer", false, finding("answer", "fail", "llms.html", "/llms.txt", "llms.txt is served as an HTML page", "Serve it as text/markdown or text/plain, or remove the route."));
+  } else if (llms.status === 0 || llms.status >= 500) {
+    check("answer", false, finding("answer", "fail", "llms.unreachable", "/llms.txt", `llms.txt answers ${llms.status}`, "Restore /llms.txt to 200 or remove the route: a server error hides it from the agents that read it."));
   } else {
     note(finding("answer", "info", "llms.missing", "/llms.txt", "no llms.txt", "Optional: Google does not use it; coding agents and fetch tools do."));
   }
