@@ -69,7 +69,7 @@ credentials this engine writes — so keep it out of git and never commit it.
   CI image that already ships one.
 - `playwright-core` and `axe-core` as peer dependencies. In this repository both are root dev
   dependencies. This package is private and never published here: the engine the generated
-  `a11y` job runs is `@arcasiles/web-quality@1.0.0`, published to npm from its own repository,
+  `a11y` job runs is `@arcasiles/web-quality@1.0.2`, published to npm from its own repository,
   whose binaries are `web-quality` and `web-floor`.
 
 ## Tests

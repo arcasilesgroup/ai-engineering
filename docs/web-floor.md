@@ -5,7 +5,7 @@ rendered page in a real browser, measured against the standards that already exi
 numbers a person can argue with. Its source lives in this repository at `packages/web-floor`,
 a private package named `@arcasiles/web-floor` that this repository never publishes. The engine
 the generated `a11y` job runs is published to npm from its own repository as
-`@arcasiles/web-quality@1.0.0`, whose two binaries are `web-quality` and `web-floor`.
+`@arcasiles/web-quality@1.0.2`, whose two binaries are `web-quality` and `web-floor`.
 
 The package's own page is the reference: [packages/web-floor/README.md](../packages/web-floor/README.md).
 
@@ -73,7 +73,7 @@ One step, three outcomes, and the project's own script always wins:
    the lockfile names Yarn Classic and `--immutable` for Berry, so each gets the flag its
    format accepts (the last two go through `corepack`) — and runs `bun run build` when the
    project declares one.
-   Then `bunx --bun @arcasiles/web-quality@1.0.0` measures, in this order:
+   Then `bunx --bun @arcasiles/web-quality@1.0.2` measures, in this order:
    - the routes of a `web-floor.config.*` whose `base` is a server the runner can reach — the
      config's routes win where it names one;
    - the same routes when the `base` is local (`localhost`, `127.0.0.1`), once the project's

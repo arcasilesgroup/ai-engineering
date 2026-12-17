@@ -211,7 +211,7 @@ jobs:
             exit 0
           fi
           if [ -f package.json ]; then bun run --if-present build; fi
-          engine="@arcasiles/web-quality@1.0.0"
+          engine="@arcasiles/web-quality@1.0.2"
           tokens=""
           for name in tokens.json *.tokens.json; do
             if [ -f "$name" ] && TOKENS="$name" bun -e '
