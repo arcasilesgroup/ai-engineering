@@ -9,7 +9,8 @@ bypasses that cross no door are named below.
 
 ## The rule
 
-One predicate, asked by two hooks, over the shape of a subject and its length:
+One predicate, asked by two hooks, over the shape of a subject and its length, and a trailer
+grammar the `commit-msg` hook asks on its own:
 
 | What | Where |
 |---|---|
@@ -75,9 +76,11 @@ Prose, a quoted line or a code example in the body passes even when it spells a 
 trailer. Git comment lines (starting with `#`) and the scissors
 section with the diff below it are ignored before the check. The default `#` comment
 character is read without spawning `git config` or any other child process on the commit hot
-path. `tests/commit-msg-fixtures.spec.ts` covers the quote in the body, the malformed footer,
-comment lines, the scissors and diff, `BREAKING CHANGE:`, `token #value`, the final line
-without a space after the colon, the lowercase key and the valid trailer.
+path. `pre-push` reads only each commit's subject, so the trailer is judged when the message
+is written and not again at the push. `tests/commit-msg-fixtures.spec.ts` covers the quote in
+the body, the malformed footer, comment lines, the scissors and diff, `BREAKING CHANGE:`,
+`token #value`, the final line without a space after the colon, the lowercase key and the
+valid trailer.
 
 The shims that carry the hooks into a repository are
 [`templates/git-commit-msg.tpl:10`](../templates/git-commit-msg.tpl#L10) and its pre-push
