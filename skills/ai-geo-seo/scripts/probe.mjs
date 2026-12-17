@@ -98,7 +98,13 @@ export function parseRobots(text) {
   let current = null;
   let isCollectingAgents = false;
   for (const rawLine of text.split(/\r?\n/)) {
+    if (rawLine.trim() === "") {
+      isCollectingAgents = false;
+      current = null;
+      continue;
+    }
     const line = rawLine.replace(/#.*$/, "").trim();
+    if (line === "") continue;
     const separator = line.indexOf(":");
     if (separator < 0) continue;
     const field = line.slice(0, separator).trim().toLowerCase();
@@ -369,7 +375,8 @@ export async function probeSite({ url, pages = ["/"], indexNowKey, fetchImpl = f
   // pages
   const pageReports = [];
   for (const path of pages) {
-    const page = await get(new URL(path, origin).href, fetchImpl);
+    const pageUrl = resolveSiteUrl(path, origin);
+    const page = pageUrl && pageUrl.origin === origin ? await get(pageUrl.href, fetchImpl) : { status: 0, type: "", headers: new Headers(), body: "", error: "invalid page path" };
     const where = path;
     if (page.status !== 200) {
       check("index", false, finding("index", "fail", "page.status", where, `page answers ${page.status}${page.error ? ` (${page.error})` : ""}`, "Serve the page with 200, or drop it from the list."));
@@ -522,8 +529,12 @@ export function parseArguments(argv) {
     else if (argument === "--page" || argument === "--indexnow-key") {
       const value = argv[(index += 1)];
       if (!value || value.startsWith("-")) return { error: `${argument} needs a value` };
-      if (argument === "--page") options.pages.push(value.startsWith("/") ? value : `/${value}`);
-      else options.indexNowKey = value;
+      if (argument === "--page") {
+        const page = value.startsWith("/") ? value : `/${value}`;
+        const resolved = resolveSiteUrl(page, "https://page.invalid");
+        if (!resolved || resolved.origin !== "https://page.invalid") return { error: `invalid page path: ${value}` };
+        options.pages.push(page);
+      } else options.indexNowKey = value;
     } else if (argument.startsWith("-")) return { error: `unknown flag ${argument}` };
     else if (options.url) return { error: `unexpected argument ${argument}` };
     else options.url = argument;
@@ -544,8 +555,14 @@ export async function main(argv = process.argv.slice(2), fetchImpl = fetch) {
       process.stderr.write(`error: compare needs two report files\n${USAGE}\n`);
       return 2;
     }
-    const [before, after] = await Promise.all(argv.slice(1).map(async (file) => JSON.parse(await readFile(file, "utf8"))));
-    const comparison = compareReports(before, after);
+    let comparison;
+    try {
+      const [before, after] = await Promise.all(argv.slice(1).map(async (file) => JSON.parse(await readFile(file, "utf8"))));
+      comparison = compareReports(before, after);
+    } catch (error) {
+      process.stderr.write(`error: cannot compare reports: ${error.message}\n`);
+      return 2;
+    }
     process.stdout.write(`${renderComparison(comparison)}\n`);
     return comparison.added.length > 0 ? 1 : 0;
   }

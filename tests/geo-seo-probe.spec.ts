@@ -152,6 +152,15 @@ describe("robots.txt reading follows RFC 9309", () => {
   test("an empty file allows everything", () => {
     expect(crawlerAccess(parseRobots(""), "OAI-SearchBot", "/")).toBe("allowed");
   });
+
+  test("a blank line ends a group, so a rule-less group does not merge with the next", () => {
+    const parsed = parseRobots("User-agent: OAI-SearchBot\n\nUser-agent: *\nDisallow: /");
+    expect(parsed.groups).toHaveLength(2);
+    expect(crawlerAccess(parsed, "OAI-SearchBot", "/")).toBe("allowed");
+    expect(crawlerAccess(parsed, "GPTBot", "/")).toBe("blocked");
+    const withComment = parseRobots("User-agent: A\n# note\nUser-agent: B\nDisallow: /");
+    expect(crawlerAccess(withComment, "A", "/")).toBe("blocked");
+  });
 });
 
 describe("head and JSON-LD reading", () => {
@@ -327,6 +336,8 @@ describe("command line", () => {
     expect(parseArguments(["https://#"]).error).toBeTruthy();
     expect(parseArguments(["https://a.example", "--page", "--json"]).error).toBe("--page needs a value");
     expect(parseArguments(["https://a.example", "--indexnow-key", "--json"]).error).toBe("--indexnow-key needs a value");
+    expect(parseArguments(["https://a.example", "--page", "//"]).error).toBeTruthy();
+    expect(parseArguments(["https://a.example", "--page", "//evil.example/x"]).error).toBeTruthy();
   });
 
   // The fixture servers live in this process, so the probe runs as an async child: a
@@ -338,12 +349,24 @@ describe("command line", () => {
   }
 
   test("exit codes: 0 for a ready site, 1 for a failing one, 2 for a usage error", async () => {
-    const [ready, failing, usage] = await Promise.all([run(goodServer.url.href), run(badServer.url.href, "--json"), run("--nope")]);
+    const missingBefore = join(tmpdir(), `geo-seo-missing-before-${process.pid}.json`);
+    const missingAfter = join(tmpdir(), `geo-seo-missing-after-${process.pid}.json`);
+    const [ready, failing, usage, missingCompare, invalidPage] = await Promise.all([
+      run(goodServer.url.href),
+      run(badServer.url.href, "--json"),
+      run("--nope"),
+      run("compare", missingBefore, missingAfter),
+      run(goodServer.url.href, "--page", "//"),
+    ]);
     expect(ready.exitCode).toBe(0);
     expect(failing.exitCode).toBe(1);
     expect(JSON.parse(failing.stdout).findings.length).toBeGreaterThan(0);
     expect(usage.exitCode).toBe(2);
     expect(usage.stderr).toStartWith("error: unknown flag --nope");
+    expect(missingCompare.exitCode).toBe(2);
+    expect(missingCompare.stderr).toStartWith("error: ");
+    expect(invalidPage.exitCode).toBe(2);
+    expect(invalidPage.stderr).toStartWith("error: ");
   }, 20_000);
 
   test("a warn alone exits 0 and compare exits 1 when a warn was added", async () => {
@@ -376,11 +399,15 @@ describe("command line", () => {
     try {
       writeFileSync(join(scratch, "before.json"), JSON.stringify(bad));
       writeFileSync(join(scratch, "after.json"), JSON.stringify(good));
+      writeFileSync(join(scratch, "invalid.json"), "{not json");
       const improved = await run("compare", join(scratch, "before.json"), join(scratch, "after.json"));
       const regressed = await run("compare", join(scratch, "after.json"), join(scratch, "before.json"));
+      const invalid = await run("compare", join(scratch, "invalid.json"), join(scratch, "after.json"));
       expect(improved.exitCode).toBe(0);
       expect(improved.stdout).toStartWith(`readiness: ${bad.score.passed}/${bad.score.total} → ${good.score.passed}/${good.score.total}`);
       expect(regressed.exitCode).toBe(1);
+      expect(invalid.exitCode).toBe(2);
+      expect(invalid.stderr).toStartWith("error: ");
     } finally {
       rmSync(scratch, { recursive: true, force: true });
     }
