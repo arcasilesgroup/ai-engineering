@@ -1,0 +1,31 @@
+{
+  "id": "ICM-PROSE-BORROWS",
+  "title": "Record the prose borrows from the ICM architect audit",
+  "milestone": "ICM",
+  "role": "implementer",
+  "why": "PR #897 borrows three prose rules from the ICM architect audit into the skills, and its branch fm/aie-icm-prose-borrows maps to no task record in spec/tasks/, so conformance.traceability cannot gate the change without this record.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "7.8"
+    ],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      ".changeset/icm-prose-borrows.md",
+      "skills/ai-refresh-project/SKILL.md",
+      "skills/ai-write/references/documentation-writer.md",
+      "spec/tasks/V2-08.json"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "the branch fm/aie-icm-prose-borrows maps to task ICM-PROSE-BORROWS",
+    "bun src/cli.ts check run --json conformance.traceability --task ICM-PROSE-BORROWS --base origin/main exits 0 on the branch",
+    "the changed files of the branch are covered exactly by outputs.files: .changeset/icm-prose-borrows.md, skills/ai-refresh-project/SKILL.md, skills/ai-write/references/documentation-writer.md and spec/tasks/V2-08.json"
+  ],
+  "depends_on": [],
+  "done_when": "spec/tasks/ICM-PROSE-BORROWS.json exists on the base and conformance.traceability maps branch fm/aie-icm-prose-borrows to task ICM-PROSE-BORROWS and exits 0 against origin/main"
+}
