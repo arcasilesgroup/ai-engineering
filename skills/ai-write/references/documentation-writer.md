@@ -4,7 +4,7 @@ Loaded only when a document is being written (spec, plan, corpus, skill, ADR, pa
 never always-loaded (context economy, see AGENTS.md). It is the single source of the discipline;
 a spec, plan, corpus or skill is read against it when authored and when reviewed. Two
 halves: **writing for the agent** (writing-for-agents) and **writing in controlled
-language** (ASD-STE100).
+language** (ASD-STE100), with a short set of rules for quotes from a source.
 
 ## Writing for the agent — the levers
 
@@ -45,6 +45,13 @@ language** (ASD-STE100).
    not "make a decision").
 4. **No ambiguity** — no pronouns with doubtful referents, no ellipsis; what is stated can
    be checked.
+
+## Quotes
+
+1. **Findable** — a quoted line must be findable in its source: the reader opens the source named
+   beside the quote and finds the words there as written.
+2. **A cut never drops a negation** — trimming a quote or joining two quoted lines never turns the
+   claim into its opposite; the negation stays in the words that remain.
 
 ## The closing rule
 

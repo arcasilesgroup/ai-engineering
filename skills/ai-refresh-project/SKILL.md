@@ -68,6 +68,8 @@ KISS, YAGNI, DRY, SOLID and Clean Code stay only when the proposal names the che
 - Every command named in AGENTS.md and the docs runs as written.
 - `ai-eng doctor` is green, or each warning left is named with the reason it stays.
 - The governance proposal page exists when phase (e) has changes, and nothing in `.ai-engineering/` was written by the session.
+- A cold reader who knows nothing reaches the page for the current task in at most two reads.
+- A cold reader states the project's status from the files alone, without asking a person.
 
 ## Lifecycle
 

@@ -26,10 +26,11 @@
     "records": []
   },
   "acceptance": [
-    "git ls-files skills agents templates prints 12 skill folders, no agent and 18 templates, and ai-eng --help --json lists exactly the commands of 7.8"
+    "git ls-files skills agents templates prints 12 skill folders, no agent and 18 templates, and ai-eng --help --json lists exactly the commands of 7.8",
+    "before deleting or moving a file, the consumers invisible from inside the tree are named and updated in the same change"
   ],
   "depends_on": [
     "V2-04"
   ],
-  "done_when": "git ls-files skills agents templates prints 12 skill folders, no agent and 18 templates, and ai-eng --help --json lists exactly the commands of 7.8"
+  "done_when": "git ls-files skills agents templates prints 12 skill folders, no agent and 18 templates, and ai-eng --help --json lists exactly the commands of 7.8, and before deleting or moving a file the consumers invisible from inside the tree are named and updated in the same change"
 }
