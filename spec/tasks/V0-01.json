@@ -21,8 +21,7 @@
     "records": []
   },
   "acceptance": [
-    "npm audit signatures exits 0, and npm view @arcasiles/web-quality@1.0.0 dist.attestations.url names .github/workflows/release.yml at the release commit",
-    "before deleting or moving a file, the consumers invisible from inside the tree are named and updated in the same change"
+    "npm audit signatures exits 0, and npm view @arcasiles/web-quality@1.0.0 dist.attestations.url names .github/workflows/release.yml at the release commit"
   ],
   "depends_on": [],
   "done_when": "npm audit signatures exits 0, and npm view @arcasiles/web-quality@1.0.0 dist.attestations.url names .github/workflows/release.yml at the release commit"

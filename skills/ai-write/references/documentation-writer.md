@@ -4,7 +4,7 @@ Loaded only when a document is being written (spec, plan, corpus, skill, ADR, pa
 never always-loaded (context economy, see AGENTS.md). It is the single source of the discipline;
 a spec, plan, corpus or skill is read against it when authored and when reviewed. Two
 halves: **writing for the agent** (writing-for-agents) and **writing in controlled
-language** (ASD-STE100).
+language** (ASD-STE100), with a short set of rules for quotes from a source.
 
 ## Writing for the agent — the levers
 
