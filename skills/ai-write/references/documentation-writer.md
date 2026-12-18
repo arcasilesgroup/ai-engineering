@@ -46,6 +46,13 @@ language** (ASD-STE100).
 4. **No ambiguity** — no pronouns with doubtful referents, no ellipsis; what is stated can
    be checked.
 
+## Quotes
+
+1. **Findable** — a quoted line must be findable in its source: the reader opens the source named
+   beside the quote and finds the words there as written.
+2. **A cut never drops a negation** — trimming a quote or joining two quoted lines never turns the
+   claim into its opposite; the negation stays in the words that remain.
+
 ## The closing rule
 
 A document that hands the agent a vague completion bound, or that restates what the
