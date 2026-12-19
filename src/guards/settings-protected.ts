@@ -4,11 +4,12 @@
 // records a no-verify exception in .ai-engineering/overrides.toml.
 // Shell redirects, `tee` and in-place edits to a protected file are refused: use the edit
 // tool so the change is checked. Other shell writes, like cp, mv, rm and git checkout, are
-// left to CI.
+// not blocked by this guard; the change shows in the diff.
 
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
+import { isolatedGit } from "../git/run.ts";
 import type { Payload } from "../payload.ts";
 import type { GuardResult } from "./result.ts";
 
@@ -16,6 +17,7 @@ type Row = {
   readonly matches: (path: string) => boolean;
   readonly protected: (line: string, section: string) => boolean;
   readonly weakening: (line: string, section: string) => boolean;
+  readonly hint?: string;
 };
 
 const COMMENT = /^(?:#|\/\/|;|<!--|-->|\*|\/\*|<\?)/;
@@ -39,8 +41,6 @@ const GRADLE_TRUE = /\b(?:allWarningsAsErrors|warningsAsErrors|abortOnError)\b(?
 const GRADLE_FALSE = /\b(?:allWarningsAsErrors|warningsAsErrors|abortOnError)\b(?:\s*\.set\s*)?(?:\s*(?:=|\()\s*|\s+)false\b/;
 const SWIFTLINT_STRICT = /^strict\s*:\s*true\b/i;
 const SWIFTLINT_WEAKENING = /^(?:disabled_rules\s*:\s*\[|warning_threshold\s*:\s*[1-9]\d*|strict\s*:\s*false\b)/;
-const XML_PROTECTED = /<verify-(?:metadata|signatures)\b[^>]*>\s*true\b/i;
-const XML_WEAKENING = /<verify-(?:metadata|signatures)\b[^>]*>\s*false\b/i;
 const XCCONFIG_YES = /SWIFT_TREAT_WARNINGS_AS_ERRORS\s*=\s*YES\b/i;
 const XCCONFIG_NO = /SWIFT_TREAT_WARNINGS_AS_ERRORS\s*=\s*NO\b/i;
 const SHELLCHECK_DISABLE = /^disable\s*=/i;
@@ -98,8 +98,9 @@ const ROWS: readonly Row[] = [
   },
   {
     matches: (path) => path.endsWith("verification-metadata.xml"),
-    protected: (line) => XML_PROTECTED.test(line),
-    weakening: (line) => XML_WEAKENING.test(line),
+    protected: () => true,
+    weakening: () => true,
+    hint: "Gradle writes this file with --write-verification-metadata",
   },
   {
     matches: isSwiftlint,
@@ -173,13 +174,14 @@ function weakenReason(path: string, before: string, after: string): string | nul
   if (row === undefined) return null;
   const previous = scan(row, before);
   const next = scan(row, after);
+  const hint = row.hint === undefined ? "" : ` (${row.hint})`;
   const gone = goneLine(previous.protectedLines, next.protectedLines);
   if (gone !== null) {
-    return `${path}: the protected line "${gone}" was removed or changed; a person must approve changing a protected warning setting, even to a stricter value: keep the line, or a person can record a no-verify exception in .ai-engineering/overrides.toml`;
+    return `${path}: the protected line "${gone}" was removed or changed${hint}; a person must approve changing a protected warning setting, even to a stricter value: keep the line, or a person can record a no-verify exception in .ai-engineering/overrides.toml`;
   }
   const added = newLine(previous.weakeningLines, next.weakeningLines);
   if (added !== null) {
-    return `${path}: the new line "${added}" weakens a protected warning setting; revert it, or a person can record a no-verify exception in .ai-engineering/overrides.toml`;
+    return `${path}: the new line "${added}" weakens a protected warning setting${hint}; revert it, or a person can record a no-verify exception in .ai-engineering/overrides.toml`;
   }
   return null;
 }
@@ -461,11 +463,9 @@ function localTool(root: string, tool: string): string | null {
 
 function dirtyPaths(root: string, deadline: number): readonly string[] | null {
   if (deadline - Date.now() <= 0) return null;
-  const git = (args: readonly string[]) => spawnSync("git", args, {
-    cwd: root,
-    encoding: "utf8",
+  const git = (args: readonly string[]) => isolatedGit(root, args, {
     timeout: Math.min(5_000, Math.max(1, deadline - Date.now())),
-    env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" },
+    maxBuffer: 64 * 1024 * 1024,
   });
   const tracked = git(["diff", "--name-only", "--relative", "--diff-filter=d", "-z", "HEAD"]);
   const untracked = git(["ls-files", "--others", "--exclude-standard", "-z"]);
