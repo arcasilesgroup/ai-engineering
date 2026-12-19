@@ -673,19 +673,47 @@ function commandDenial(command: ShellCommand, cwd: string): SecretDumpDenial | u
   return credentialFileDenial(verb, args, command.reads.map((word) => word.value), cwd);
 }
 
+function isSubstitutionChildOfLater(commands: readonly ShellCommand[], index: number): boolean {
+  const childText = commands[index]!.segment.text.trim();
+  for (let at = index + 1; at < commands.length; at += 1) {
+    const segment = commands[at]!.segment;
+    if (!segment.opensSubstitution) continue;
+    if (segment.substitutions.some((inner) => inner.trim() === childText)) return true;
+  }
+  return false;
+}
+
 function isPipedOnward(commands: readonly ShellCommand[], index: number): boolean {
   const current = commands[index]!;
-  for (let at = index + 1; at < commands.length; at += 1) {
-    const next = commands[at]!;
-    if (current.segment.isInSubstitution) {
-      if (!next.segment.isInSubstitution) return false;
-      if (next.segment.isAfterPipe) return true;
-    } else {
+  if (!current.segment.isInSubstitution) {
+    for (let at = index + 1; at < commands.length; at += 1) {
+      const next = commands[at]!;
       if (next.segment.isInSubstitution) continue;
       return next.segment.isAfterPipe;
     }
+    return false;
+  }
+  if (isSubstitutionChildOfLater(commands, index)) return false;
+  for (let at = index + 1; at < commands.length; at += 1) {
+    const next = commands[at]!;
+    if (!next.segment.isInSubstitution) return false;
+    if (next.segment.isAfterPipe) return true;
+    if (isSubstitutionChildOfLater(commands, at)) continue;
+    return false;
   }
   return false;
+}
+
+function compoundOutputHidden(commands: readonly ShellCommand[], index: number): boolean {
+  let at = index + 1;
+  while (at < commands.length && commands[at]!.segment.isInSubstitution) at += 1;
+  const closing = commands[at];
+  if (closing === undefined) return false;
+  if (closing.writes.length > 0) return true;
+  let nextAt = at + 1;
+  while (nextAt < commands.length && commands[nextAt]!.segment.isInSubstitution) nextAt += 1;
+  const next = commands[nextAt];
+  return next !== undefined && next.segment.isAfterPipe;
 }
 
 function findParent(commands: readonly ShellCommand[], index: number): number | null {
@@ -722,6 +750,7 @@ function isCommandShown(commands: readonly ShellCommand[], index: number): boole
   if (command.writes.length > 0) return false;
   if (isPipedOnward(commands, index)) return false;
   if (!command.segment.isInSubstitution) return true;
+  if (compoundOutputHidden(commands, index)) return false;
   const parentIndex = findParent(commands, index);
   if (parentIndex === null) return true;
   return substitutionPrinted(commands, parentIndex);

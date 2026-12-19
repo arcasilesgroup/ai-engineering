@@ -583,7 +583,7 @@ export function isWindowsPathWord(word: string): boolean {
 const FILE_CONTENT_READERS = new Set([
   "cat", "bat", "tac", "nl", "head", "tail", "less", "more", "strings", "xxd", "od", "hexdump",
   "base64", "base32", "basenc",
-  "sed", "awk", "grep", "rg", "zgrep", "zcat", "sort", "uniq", "cut", "tr", "column",
+  "sed", "awk", "grep", "egrep", "fgrep", "rg", "ag", "zgrep", "zcat", "sort", "uniq", "cut", "tr", "column",
   "diff", "jq", "yq",
   // PowerShell readers (lowercased program names)
   "get-content", "gc", "type", "select-string", "sls",
