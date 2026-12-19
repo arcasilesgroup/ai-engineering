@@ -39,7 +39,7 @@ function trailerParents(root: string): Array<string | null> {
 }
 
 function writeHookOutput(result: { ok: boolean; lines: string[] }): void {
-  if (result.ok || result.lines.length === 0) return;
+  if (result.lines.length === 0) return;
   const output = result.lines.join("\n").replace(/\r\n?/g, "\n").replace(/\n+$/, "");
   const outputLines = output.split("\n");
   const limitedLines = outputLines.length <= 3
@@ -64,7 +64,8 @@ export async function floor(hook: string, msgFile?: string): Promise<number> {
       guards: { ran: ["floor"], denied_by: result.ok ? null : "floor" },
       latency_ms: Date.now() - t0,
       outcome: result.ok ? "allow" : "deny",
-    });
+      ...(result.ok && result.override !== undefined ? { override: [result.override] } : {}),
+    }, root);
     if (!result.ok) {
       writeHookOutput({
         ...result,

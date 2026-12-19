@@ -74,7 +74,7 @@ until  = "2026-12-20"
 | Key | What the exception lets through |
 |---|---|
 | `self-protect` | a write to `arch.rules.json` |
-| `no-verify` | a skipped hook, a silenced check, or an edit that weakens a protected warning setting |
+| `no-verify` | a skipped hook, a silenced check, an added-line hygiene finding at commit or in the CI scan, or an edit that weakens a protected warning setting |
 | `no-stash` | `git stash` |
 | `policy` | a command outside the command-scope policy |
 | `injection` | a read the injection scan refuses |
@@ -91,7 +91,8 @@ again. A `self-protect` exception reaches only `arch.rules.json`: `config.toml`,
 `overrides.toml`, `ai-eng.lock` and its pinned `spec.html`, the git hooks, the surface
 settings, the machine canon, the checkpoint stop counter, the one-writer lease, the receipts
 and the secrets gate's files all stay denied. The `wrap` rewrite and the git floor take no
-exception.
+exception, except the added-line hygiene scan: a `no-verify` entry turns its findings into
+warnings and records the use in the receipt like any other guard.
 
 An exception leaves three marks. The receipt of a call it let through carries
 `override: [{key, reason, until}]` and the commit HEAD stood at. The next commit carries a

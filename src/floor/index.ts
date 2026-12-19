@@ -10,13 +10,15 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { tmpdir } from "node:os";
-import { repoRoot } from "../env.ts";
+import { homedir, tmpdir } from "node:os";
+import { governedRoots, repoRoot } from "../env.ts";
+import { overrideActive, readRootOverrides } from "../chain/dialect.ts";
 import { namedBase, namedBaseTrackingRef } from "../git/context.ts";
 import { isolatedGit, runGit } from "../git/run.ts";
 import type { OverrideUse } from "../receipts.ts";
+import { formatHygieneFinding, scanAddedLines } from "../shared-hygiene.ts";
 
-type FloorResult = { ok: boolean; lines: string[] };
+type FloorResult = { ok: boolean; lines: string[]; override?: OverrideUse };
 
 /** The install line both gitleaks hints print: pre-commit and pre-push must never drift
  *  apart, and the specs read this same source. Each one works without administrator
@@ -29,8 +31,8 @@ export function gitleaksInstallHint(platform: NodeJS.Platform = process.platform
   return "download the binary from the gitleaks releases page into ~/.local/bin (or, with sudo, apt install gitleaks)";
 }
 
-/** pre-commit: diff --check · gitleaks --staged · DECISIONS.md if >10 files or new dep. */
-export function preCommit(cwd = repoRoot() ?? process.cwd()): FloorResult {
+/** pre-commit: diff --check · gitleaks --staged · added-line hygiene · DECISIONS.md if >10 files or new dep. */
+export function preCommit(cwd = repoRoot() ?? process.cwd(), homeDirectory = homedir()): FloorResult {
   const lines: string[] = [];
   const check = runGit(["diff", "--cached", "--check"], { cwd });
   if (check.status !== 0) {
@@ -41,10 +43,36 @@ export function preCommit(cwd = repoRoot() ?? process.cwd()): FloorResult {
   const leaks = stageSecrets(cwd);
   if (!leaks.ok) return { ok: false, lines: [...lines, ...leaks.lines] };
   lines.push(...leaks.lines);
+  const hygiene = stagedHygiene(cwd, homeDirectory);
+  if (!hygiene.ok) return { ok: false, lines: [...lines, ...hygiene.lines] };
+  lines.push(...hygiene.lines);
   const decisions = decisionsBlock(cwd);
   if (!decisions.ok) return { ok: false, lines: [...lines, ...decisions.lines] };
   if (decisions.lines.length > 0) lines.push(...decisions.lines);
-  return { ok: true, lines };
+  return { ok: true, lines, ...(hygiene.override !== undefined ? { override: hygiene.override } : {}) };
+}
+
+/** The staged lines the commit adds, judged for linter suppressions and home paths. */
+function stagedHygiene(cwd: string, homeDirectory: string): FloorResult {
+  const diff = runGit(
+    ["-c", "core.quotePath=false", "diff", "--cached", "--unified=0", "--no-color", "--no-ext-diff", "--find-renames"],
+    { cwd, maxBuffer: 32 * 1024 * 1024 },
+  );
+  if (diff.status !== 0) {
+    return { ok: false, lines: [`cannot read the staged diff to check suppressions and machine paths: ${diff.stderr.trim() || `git exited ${diff.status}`}`] };
+  }
+  const findings = scanAddedLines(diff.stdout, { homeDirectory });
+  if (findings.length === 0) return { ok: true, lines: [] };
+  const entries = readRootOverrides(governedRoots(cwd)).flatMap((root) => root.entries);
+  const excuse = overrideActive(entries, "no-verify");
+  if (excuse !== null) {
+    return {
+      ok: true,
+      lines: findings.map((finding) => `warning: ${formatHygieneFinding(finding)}`),
+      override: { key: excuse.name, reason: excuse.reason, until: excuse.until ?? "" },
+    };
+  }
+  return { ok: false, lines: findings.map(formatHygieneFinding) };
 }
 
 function whichGitleaks(): string | null {

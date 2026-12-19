@@ -3,14 +3,17 @@
 // run writes its `conformance.json` artefact (default `.ai-engineering/cache/conformance.json`,
 // or `--out <path>`). `skills.lint` checks the shipped SKILL.md headers and budgets, and its
 // `--json` prints one `arcasiles.check-result/v1` record; conformance.traceability prints its
-// report with the same record under `record`.
+// report with the same record under `record`. `hygiene.diff` scans the added lines of a
+// change against --base for linter suppressions and home-directory paths.
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { repoRoot } from "../env.ts";
 import { verbUsage } from "../shared-verbs.ts";
 import { VERSION } from "../version.ts";
+import { formatHygieneFinding } from "../shared-hygiene.ts";
 import { checkResultRecord } from "./check-result.ts";
+import { HYGIENE_DIFF, runHygieneDiff } from "./hygiene-check.ts";
 import { skillsLint, type SkillsLintReport } from "./skills-lint.ts";
 import { loadRequirements } from "./traceability.ts";
 import { runTraceabilityGate, type ConformanceReport, type GateOptions } from "./traceability-gate.ts";
@@ -90,6 +93,30 @@ function runTraceability(root: string, options: CheckOptions): number {
   return report.outcome === "pass" ? 0 : 1;
 }
 
+function runHygieneDiffCheck(root: string, options: CheckOptions): number {
+  if (options.base === undefined) {
+    process.stderr.write(`${HYGIENE_DIFF}: --base <ref> names the commit the change is measured against\n`);
+    return 2;
+  }
+  const result = runHygieneDiff(root, options.base, commandOf(HYGIENE_DIFF, options));
+  if (!result.ok) {
+    process.stderr.write(`ai-eng check run ${HYGIENE_DIFF}: ${result.error}\n`);
+    return 2;
+  }
+  const { report } = result;
+  if (options.json) {
+    process.stdout.write(`${JSON.stringify(report.record, null, 2)}\n`);
+    return report.record.exitCode;
+  }
+  if (report.findings.length === 0) {
+    process.stdout.write("0 hygiene findings in added lines\n");
+    return 0;
+  }
+  const prefix = report.excused ? "warning: " : "";
+  for (const finding of report.findings) process.stdout.write(`${prefix}${formatHygieneFinding(finding)}\n`);
+  return report.record.exitCode;
+}
+
 function runSkillsLint(root: string, options: CheckOptions): number {
   const startedAt = new Date().toISOString();
   const started = Date.now();
@@ -119,6 +146,7 @@ type CheckRunner = (root: string, options: CheckOptions) => number;
 export const CHECK_CATALOGUE: readonly { readonly id: string; readonly run: CheckRunner }[] = [
   { id: TRACEABILITY, run: runTraceability },
   { id: SKILLS_LINT, run: runSkillsLint },
+  { id: HYGIENE_DIFF, run: runHygieneDiffCheck },
 ];
 
 /** Exit 1 when a check refuses, 2 when the command or the record file is wrong. */

@@ -256,7 +256,7 @@ function resolvePath(rawPath: string, cwd: string): string {
  *  sends it to external. A win32 drive cwd (`c:/repo`) joins and normalises the same way. */
 export function resolveParentSegments(path: string, cwd: string, homeDirectory = homedir()): string {
   if (path === "~" || path.startsWith("~/")) {
-    // Git Bash spells the Windows home `C:\Users\me` as `/c/users/me`; left as written, a
+    // Git Bash spells the Windows home `C:\Users\<user>` as `/c/users/<user>`; left as written, a
     // `..` detour (`~/x/../.ssh/id_rsa`) would never be read back as `~/.ssh`.
     const home = homeDirectory.toLowerCase().replaceAll("\\", "/").replace(/^([a-z]):/, "/$1");
     if (!home.startsWith("/")) return path;

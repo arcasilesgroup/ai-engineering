@@ -209,8 +209,8 @@ describe("checkBash", () => {
   // `C:\dir\file` and a drive letter joined onto the repository makes a temp write look
   // governed. Both sides: the silence inside this repository is still denied.
   test("a Windows root is judged by its drive, not by joining the target onto it", () => {
-    const winRoot = "C:\\Users\\runner\\AppData\\Local\\Temp\\noverify-win";
-    const winScratch = "C:\\Users\\runner\\AppData\\Local\\Temp\\noverify-report.txt";
+    const winRoot = "C:\\Work\\runner\\AppData\\Local\\Temp\\noverify-win";
+    const winScratch = "C:\\Work\\runner\\AppData\\Local\\Temp\\noverify-report.txt";
     for (const target of [
       "src/a.ts",
       "src\\a.ts",
@@ -222,7 +222,7 @@ describe("checkBash", () => {
     for (const target of [
       winScratch,
       `"${winScratch}"`,
-      "C:\\Users\\runner\\source\\repos\\other\\src\\a.ts",
+      "C:\\Work\\runner\\source\\repos\\other\\src\\a.ts",
       "D:\\other\\repo\\src\\a.ts",
     ]) {
       expect(checkBash(`sed -i 's/x/${TS_IGNORE}/' ${target}`, winRoot), target).toBeUndefined();

@@ -147,6 +147,33 @@ jobs:
             fi
           fi
           bun src/cli.ts "${args[@]}" conformance.traceability
+      # integrity.no-suppression and privacy.no-machine-paths (design 10.10): judge only
+      # the lines the change adds, against the pull request base or the pushed range.
+      - name: Diff hygiene (integrity.no-suppression, privacy.no-machine-paths)
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          base=""
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            base="$PR_BASE"
+          elif [ -n "$PUSH_BEFORE" ] && [ "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ]; then
+            base="$PUSH_BEFORE"
+          fi
+          if [ -z "$base" ] || ! git rev-parse --verify -q "$base^{commit}" >/dev/null; then
+            base="$(git merge-base "origin/$DEFAULT_BRANCH" HEAD 2>/dev/null || true)"
+          fi
+          if [ -z "$base" ] || [ "$base" = "$(git rev-parse HEAD)" ]; then
+            base="$(git rev-parse --verify -q HEAD~1 2>/dev/null || true)"
+          fi
+          if [ -z "$base" ]; then
+            echo "hygiene.diff: no base commit to diff against" >&2
+            exit 1
+          fi
+          bun src/cli.ts check run --base "$base" hygiene.diff
       - name: Upload conformance.json
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

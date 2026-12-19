@@ -17,13 +17,14 @@ src/                             The governor: the CLI, the chain of guards, the
   cli.ts                         Raw argv and the prompts for what is missing; every human verb gets a line in --help
   commands/                      One module per CLI verb
     check-result.ts              The check-result record of platform-contracts v1, field for field, and the tool stamp every check writes
-    check.ts                     `ai-eng check run`: the check catalogue, conformance.traceability with its conformance.json artefact, skills.lint, and an exit code a gate can read
+    check.ts                     `ai-eng check run`: the check catalogue, conformance.traceability with its conformance.json artefact, skills.lint, hygiene.diff, and an exit code a gate can read
     config-ci.ts                 The CI half of `ai-eng config`: the [ci].provider rewrite and the gate file swapped with it
     config.ts                    `ai-eng config`: add or remove surfaces, or switch the CI provider
     contract.ts                  `ai-eng contract suggest`: AGENTS.md lines argued by refusals that repeat across sessions, printed and never written
     detect-facts.ts              The fact reader behind `ai-eng detect`: a bounded, link-refusing walk and the marker tables of design 8.3
     detect.ts                    `ai-eng detect`: the project profile, one fact per line with the file that proves it, or one JSON document
     doctor.ts                    `ai-eng doctor`: the check registry, a real adversarial payload and measured latency
+    hygiene-check.ts             `hygiene.diff`: the added-line scan for suppression markers and home-directory paths, one finding line per hit
     init-shared.ts               The install entries for one surface set, shared by init and update so the two never disagree
     init.ts                      `ai-eng init`: install the governor in this repository, asking about the machine side first
     rules.ts                     `ai-eng rules`: the pinned Engineering Rules catalogue, one line per rule or one record
@@ -40,7 +41,7 @@ src/                             The governor: the CLI, the chain of guards, the
   floor/                         What the three-line git shims exec into: commits and pushes judged without an agent
     entry.ts                     `ai-eng git <hook>`: the entry the three-line shims exec into
     hooks.ts                     The hooks the floor answers, named once: the shims to install, check and remove
-    index.ts                     The git floor itself: the DECISIONS.md gate, the secret scan and the push rules
+    index.ts                     The git floor itself: the DECISIONS.md gate, the secret scan, the added-line hygiene scan and the push rules
     template.ts                  Uninstall's restore of global Git template state recorded by older versions
   git/                           Git: the one runner, the context resolver, lanes, merges and worktree reads
     context.ts                   resolveContext: root, branch or detached head, linked worktree, and the base with where it came from
@@ -70,6 +71,7 @@ src/                             The governor: the CLI, the chain of guards, the
   receipts.ts                    The receipt: one JSON per execution, append-only; the signature is the Receipt-Id trailer git keeps
   redact.ts                      Deterministic secret redaction: one table of credential shapes, shared with the spoken-secret guard
   shared-hash.ts                 The SHA-256 file hashing helper its callers share
+  shared-hygiene.ts              The marker table and home-path regex shared by the agent guard, the commit hook and the CI check
   shared-project-fs.ts           Root-bound reads, rewrites and removals: no links and no path that leaves the repository
   shared-regex.ts                ReDoS screening for patterns that arrive from configuration and run inside the hook
   shared-verbs.ts                The verb vocabulary and its suggestion line: an unknown verb is answered with what to type instead

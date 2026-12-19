@@ -34,6 +34,7 @@ ai-eng wrap test --base64 <encoded command> # run tests, print only the failures
 ai-eng worktree new <branch>                # start a lane checkout (also: list, merge, rm, request-changes)
 ai-eng check run conformance.traceability   # refuse the seven traceability failures and check the design lock
 ai-eng check run skills.lint                # check SKILL.md headers, name, description and body budget
+ai-eng check run hygiene.diff --base <ref>  # refuse suppressions and home paths on added lines
 ai-eng detect --json                        # the project's facts, each with the file that proves it
 ```
 
@@ -303,3 +304,21 @@ writes under its `record` field: `schema`, `check` (`skills.lint`), `command`, `
 `exitCode`, `findings` (each with `rule`, `severity`, `message`, `file`), `durationMs` and
 `startedAt`. The human run prints one summary line — the skill count, the passing count and the
 findings count — then one line per finding.
+
+## `ai-eng check run hygiene.diff`
+
+`ai-eng check run hygiene.diff --base <ref>` runs the commit hook's added-line scan against
+the change from `<ref>`. It judges only lines the diff adds, so an older marker or path never
+blocks a new change. Each finding is one line naming the file, the line, the rule and the fix:
+
+- `integrity.no-suppression`: a linter-suppression marker of any supported stack (TypeScript,
+  Python, C++, Rust, Go, C#, Kotlin, Java, Swift, Shell or the configuration allow-list).
+  Markdown and MDX documents are not judged for markers, so a document can name one;
+- `privacy.no-machine-paths`: a macOS or Windows home-directory path with a separator after
+  the account name, or at commit only the committing person's own Linux home when it lives
+  under the Linux home root. CI has no Linux rule because its home belongs to the runner.
+
+A prose mention of a path is not a finding. While `.ai-engineering/overrides.toml` holds a
+valid `no-verify` entry with a reason and an end date, the findings print as warnings and the
+check exits 0; an expired entry refuses again. Exit 1 means at least one finding; exit 2 means
+the base ref or the diff could not be read.

@@ -1,0 +1,68 @@
+{
+  "id": "V2-07-SUPPRESSION-GUARD",
+  "title": "The suppression guard and the machine paths",
+  "milestone": "V2",
+  "role": "implementer",
+  "why": "V2-07 on main covers this work in its statement but declares no files, so this follow-up record brings the marker table, the home-path regex, the commit and CI scans, the path cleanups and their tests into the same pull request without widening V2-07.",
+  "spec_ids": [
+    "REQ-SEC-001",
+    "REQ-SEC-002",
+    "REQ-SEC-003"
+  ],
+  "inputs": {
+    "sections": [
+      "10.10"
+    ],
+    "files": [
+      "docs/v6/design.md",
+      "spec/tasks/V2-07.json"
+    ],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      ".ai-engineering/research/005-skill-pattern-analysis.html",
+      ".ai-engineering/research/006-git-backed-sessions.html",
+      ".ai-engineering/research/014-charla-github-notebooklm.html",
+      ".changeset/hygiene-diff-guard.md",
+      ".github/workflows/check.yml",
+      "FILEMAP.md",
+      "README.md",
+      "docs/cli.md",
+      "docs/configuration.md",
+      "scripts/filemap.ts",
+      "scripts/readme-assets.ts",
+      "src/chain/dialect.ts",
+      "src/commands/check.ts",
+      "src/commands/hygiene-check.ts",
+      "src/floor/entry.ts",
+      "src/floor/index.ts",
+      "src/git/worktree.ts",
+      "src/guards/lease.ts",
+      "src/guards/no-verify.ts",
+      "src/guards/policy.ts",
+      "src/shared-hygiene.ts",
+      "src/shared-verbs.ts",
+      "tests/adversarial/lock-security.spec.ts",
+      "tests/git-context.spec.ts",
+      "tests/guards-contract.spec.ts",
+      "tests/hygiene.spec.ts",
+      "tests/no-verify.spec.ts",
+      "tests/plan-artifacts.spec.ts",
+      "tests/policy-guard.spec.ts",
+      "tests/update-binary.spec.ts",
+      "tests/worktree-command.spec.ts"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "one table of markers in src/shared-hygiene.ts is used by the agent guard, the commit hook and the CI check, covers every stack named in section 10.10 and keeps the existing markers",
+    "one home-path rule serves commit and CI and not the agent guard: macOS and Windows by shape with a separator after the name and Shared excluded, Linux only the committing person's own home at commit",
+    "a planted suppression marker of each stack and a planted home-directory path of each system fail the commit, a prose mention, a document marker and an old marker in the base do not, an active no-verify override in overrides.toml warns instead of refusing, and each refusal is one line naming file, line, rule and fix with the way out",
+    "the 24 home-directory paths that git grep found in the repository are replaced with neutral examples"
+  ],
+  "depends_on": [
+    "V2-07"
+  ],
+  "done_when": "a planted suppression marker of each stack and a planted home-directory path each fail the commit and the CI check, and the existing home-directory paths are gone"
+}

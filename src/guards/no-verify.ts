@@ -7,6 +7,7 @@ import type { Payload } from "../payload.ts";
 import { argumentWords, COMMAND_PREFIXES, commandIndex, fileRedirectTargets, inlineShellPrograms, normalizeRedirects, RESERVED_WORDS, shellSegments, shellWords, staticPrintfValue, SUBSTITUTION, unquoteShell, type ShellSegment, type ShellWord } from "./shell.ts";
 import type { GuardResult } from "./result.ts";
 import { guardSettingsEdit } from "./settings-protected.ts";
+import { findSuppressionMarker, INTEGRITY_NO_SUPPRESSION } from "../shared-hygiene.ts";
 
 type Skip = { pattern: RegExp; label: string };
 
@@ -293,20 +294,6 @@ function gitInvocationSkip(segment: ShellSegment, words: ShellWord[], gitAt: num
   return null;
 }
 
-const SILENCES: RegExp[] = [
-  /\/\/\s*eslint-disable(?!-next-line\s+prettier)/,
-  /\/\*\s*eslint-disable(?!-next-line\s+prettier)/,
-  /@ts-(ignore|expect-error|nocheck)/,
-  /#\s*(noqa|nosec)\b/,
-  /\/\/\s*oxlint-disable\b/,
-  /\/\*\s*oxlint-disable\b/,
-  /\/\/\s*biome-ignore\b/,
-  /\/\*\s*biome-ignore\b/,
-  /#\s*type:\s*ignore\b/,
-  /\bNOLINTNEXTLINE\b/,
-  /"\$allow-list"\s*:/,
-];
-
 // `-c core.hooksPath=x`, attached `-ccore.hooksPath=x`, and the bare `-c core.hooksPath`,
 // which git reads as the boolean `true` — a relative directory with no hooks in it.
 const INLINE = /-c\s*core\.hookspath(?:=(\S*))?(?=\s|$)/gi;
@@ -525,16 +512,12 @@ function checkBashForm(command: string, repoRoot: string | null, skips: Skip[]):
 
 /** Judge file content for linter silences — the same act in the other vocabulary. */
 export function checkContent(content: string): GuardResult {
-  for (const rule of SILENCES) {
-    if (rule.test(content)) {
-      return {
-        deny: true,
-        reason:
-          "this silences a check (eslint-disable / @ts-ignore / noqa / nosec / NOLINT / allow-list). Silencing a check is skipping a hook: fix what it flags, or ask a person to change the rule in a reviewed diff.",
-      };
-    }
-  }
-  return undefined;
+  const marker = findSuppressionMarker(content);
+  if (marker === undefined) return undefined;
+  return {
+    deny: true,
+    reason: `${INTEGRITY_NO_SUPPRESSION}: this silences a check (${marker.stack}). Fix the finding, not silence it. A person changes a rule in a reviewed diff.`,
+  };
 }
 
 function writtenChunks(input: Record<string, unknown>): string[] {

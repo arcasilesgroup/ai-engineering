@@ -56,10 +56,10 @@ function world(opts: {
       if (args[0] === "update") return { status: opts.relaunchStatus ?? 0, stdout: "" };
       return { status: opts.installStatus ?? 0, stdout: "" };
     },
-    which: () => (opts.onPath === null ? null : "/home/person/.bun/bin/ai-eng"),
+    which: () => (opts.onPath === null ? null : "/tooling/.bun/bin/ai-eng"),
     isInteractive: () => opts.interactive ?? false,
     confirm: () => Promise.resolve(opts.confirm ?? false),
-    execPath: opts.execPath ?? "/home/person/.bun/bin/bun",
+    execPath: opts.execPath ?? "/tooling/.bun/bin/bun",
   };
   return { deps, calls, fetches: () => fetches };
 }
@@ -83,8 +83,8 @@ async function printed<T>(run: () => Promise<T>): Promise<{ value: T; out: strin
 
 describe("the package manager is the one that installed ai-eng", () => {
   test("a binary under ~/.bun is bun's; anything else is npm's, on every OS", () => {
-    expect(managerFor("/home/person/.bun/bin/bun")).toBe("bun");
-    expect(managerFor("C:\\Users\\person\\.bun\\bin\\bun.exe")).toBe("bun");
+    expect(managerFor("/tooling/.bun/bin/bun")).toBe("bun");
+    expect(managerFor("C:\\tooling\\.bun\\bin\\bun.exe")).toBe("bun");
     expect(managerFor("/usr/local/bin/node")).toBe("npm");
     expect(installCommand("bun", "3.0.9")).toEqual(["bun", "add", "-g", "ai-engineering@3.0.9"]);
     expect(installCommand("npm", "3.0.9")).toEqual(["npm", "install", "-g", "ai-engineering@3.0.9"]);
@@ -128,8 +128,8 @@ describe("updateBinary — install, check the PATH, hand over", () => {
     expect(value).toBe(0);
     expect(calls.map((call) => [call.command, ...call.args])).toEqual([
       ["bun", "add", "-g", `ai-engineering@${NEXT}`],
-      ["/home/person/.bun/bin/ai-eng", "--version"],
-      ["/home/person/.bun/bin/ai-eng", "update", "--yes"],
+      ["/tooling/.bun/bin/ai-eng", "--version"],
+      ["/tooling/.bun/bin/ai-eng", "update", "--yes"],
     ]);
     // The handed-over run carries the mark that stops it from asking again.
     expect(calls[2]!.env?.[RELAUNCHED_ENV]).toBe("1");
@@ -150,7 +150,7 @@ describe("updateBinary — install, check the PATH, hand over", () => {
     const { deps, calls } = world({ latest: NEXT, onPath: VERSION });
     const { value, out } = await printed(() => updateBinary({ yes: true }, deps));
     expect(value).toBe(1);
-    expect(out).toContain("/home/person/.bun/bin/ai-eng");
+    expect(out).toContain("/tooling/.bun/bin/ai-eng");
     expect(out).toContain(`reports ${VERSION}`);
     expect(calls.some((call) => call.args[0] === "update")).toBe(false);
   });
