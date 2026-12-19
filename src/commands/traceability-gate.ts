@@ -16,7 +16,10 @@
 // spec/requirements.json, spec/tasks/*.json, tests/**/*.spec.ts, spec/design.lock,
 // docs/v6/design.md, spec/contracts.json, src/** and (with --base) the git diff. With
 // --task and --base it also reads spec/tasks/<id>.json and spec/requirements.json from
-// the base commit, which are the authority for refusal 5.
+// the base commit. An existing base task record is the authority for refusal 5 and cannot
+// be widened; when the base has no record, a task record brought by the change is the
+// authority for its inputs.files and outputs.files, while the test: paths its spec_ids
+// name still come from the base commit's spec/requirements.json.
 
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
@@ -307,6 +310,8 @@ function citationFindings(requirements: readonly RequirementRecord[], tests: rea
   return { findings, orphans: [...orphanIds].sort((left, right) => left.localeCompare(right)) };
 }
 
+const WIDENED_SCOPE_WAY_OUT = "a follow-up brings a new record with a longer id";
+
 function parseTaskRecord(value: unknown, taskId: string, path: string): { readonly task: TaskRecord | null; readonly finding: GateFinding | null } {
   if (!isRecord(value)) {
     return { task: null, finding: finding("missing-task", `open task ${taskId} at ${path} is not a task record`, path) };
@@ -393,12 +398,14 @@ function readBaseRequirements(root: string, baseRef: string): readonly Requireme
   return records;
 }
 
-/** Read the open task. With --base the base commit's task record is the authority for
- *  refusal 5, so a pull request cannot widen its own inputs.files or outputs.files to cover
- *  its changes: any added input or output pattern not already allowed by the base task is
- *  refused as widened-task-scope, and head task changes never expand the allow-list. A task
- *  record absent from base but present in head may land as a task-record change, authorizing
- *  only its own spec/tasks/<id>.json and no code changes in the same pull request. */
+/** Read the open task. With --base the task record is the authority for refusal 5.
+ *  When the base commit already holds the task record, it cannot be widened: any added
+ *  input or output pattern not already allowed by the base task is refused as
+ *  widened-task-scope, and head task changes never expand the allow-list. When the base
+ *  commit has no record and the change brings one, the head record itself is the authority,
+ *  so a task record may arrive in the same pull request as its code; the test: paths its
+ *  spec_ids name still come from the base commit's spec/requirements.json, never from a
+ *  requirement edited in the same change. */
 function readTask(
   root: string,
   taskId: string,
@@ -424,8 +431,7 @@ function readTask(
       return { task: null, findings: [finding("missing-task", `open task ${taskId} is missing at ${path}`, path)] };
     }
     if (head.task === null) return { task: null, findings: head.finding === null ? [] : [head.finding] };
-    const task: TaskRecord = { id: taskId, spec_ids: [], inputs: { files: [] }, outputs: { files: [] } };
-    return { task, findings: [] };
+    return { task: head.task, findings: head.finding === null ? [] : [head.finding] };
   }
   if (base.task === null) return { task: null, findings: base.finding === null ? [] : [base.finding] };
   const findings: GateFinding[] = [];
@@ -436,13 +442,21 @@ function readTask(
   for (const pattern of headInputs) {
     if (patternsCover(pattern, baseAllowed)) continue;
     findings.push(
-      finding("widened-task-scope", `task ${taskId} widens inputs.files with "${pattern}" against base ${baseRef}`, path),
+      finding(
+        "widened-task-scope",
+        `task ${taskId} widens inputs.files with "${pattern}" against base ${baseRef}; ${WIDENED_SCOPE_WAY_OUT}`,
+        path,
+      ),
     );
   }
   for (const pattern of headOutputs) {
     if (patternsCover(pattern, baseAllowed)) continue;
     findings.push(
-      finding("widened-task-scope", `task ${taskId} widens outputs.files with "${pattern}" against base ${baseRef}`, path),
+      finding(
+        "widened-task-scope",
+        `task ${taskId} widens outputs.files with "${pattern}" against base ${baseRef}; ${WIDENED_SCOPE_WAY_OUT}`,
+        path,
+      ),
     );
   }
   const headById = new Map(requirements.map((requirement) => [requirement.id, requirement]));
@@ -452,7 +466,11 @@ function readTask(
     for (const pattern of checkedByTestPatterns(headRequirement)) {
       if (patternsCover(pattern, baseAllowed)) continue;
       findings.push(
-        finding("widened-task-scope", `requirement ${id} widens checked_by with "test:${pattern}" against base ${baseRef}`, "spec/requirements.json"),
+        finding(
+          "widened-task-scope",
+          `requirement ${id} widens checked_by with "test:${pattern}" against base ${baseRef}; ${WIDENED_SCOPE_WAY_OUT}`,
+          "spec/requirements.json",
+        ),
       );
     }
   }

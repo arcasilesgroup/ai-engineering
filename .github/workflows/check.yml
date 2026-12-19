@@ -74,7 +74,10 @@ jobs:
       # branch measures against the merge-base with the default branch, never HEAD itself.
       # The change-touched scope covers requirements cited by changed tests, requirements
       # added or edited in spec/requirements.json in the diff, and requirements whose
-      # checked_by test: path changed. The artefact is uploaded whether the gate passes or
+      # checked_by test: path changed. Refusal 5 treats the task record as the authority:
+      # an existing record on the base cannot be widened, while a record brought by the
+      # change may authorize its own declared files, with test: paths still taken from the
+      # base commit's requirements. The artefact is uploaded whether the gate passes or
       # refuses, because a refusal is evidence too.
       - name: Traceability gate (conformance.traceability)
         env:

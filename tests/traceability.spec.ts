@@ -815,21 +815,62 @@ describe("conformance.traceability: the seven refusals", () => {
     });
   });
 
-  test("[REQ-CONF-003] refusal 5: a head-only task record cannot authorize code changes, its base inputs stay empty", () => {
+  test("[REQ-CONF-003] refusal 5: a new task record with its code in the same change passes", () => {
     const base = seededFiles({ "src/allowed.ts": "export const allowed = 1;\n" });
     const head = {
-      "spec/tasks/V9-01.json": taskRecord({ inputsFiles: ["src/extra.ts"], outputsFiles: ["src/allowed.ts"] }),
+      "spec/tasks/V9-01.json": taskRecord({
+        inputsFiles: ["spec/requirements.json", "tests/", "src/extra.ts"],
+        outputsFiles: ["src/allowed.ts", "src/soon.ts"],
+      }),
       "src/extra.ts": "export const extra = 1;\n",
+      "src/allowed.ts": "export const allowed = 2;\n",
+      "src/soon.ts": "export const soon = true;\n",
+    };
+    withGitFixture(base, head, (root) => {
+      const { status, report } = runGate(root, { task: "V9-01", base: "HEAD~1" });
+      expect(status).toBe(0);
+      expect(findingsOf(report, "widened-task-scope")).toEqual([]);
+      expect(findingsOf(report, "uncovered-file")).toEqual([]);
+    });
+  });
+
+  test("[REQ-CONF-003] refusal 5: a new task record with one unlisted file fails and names it", () => {
+    const base = seededFiles({ "src/allowed.ts": "export const allowed = 1;\n" });
+    const head = {
+      "spec/tasks/V9-01.json": taskRecord({
+        inputsFiles: ["spec/requirements.json", "tests/"],
+        outputsFiles: ["src/allowed.ts"],
+      }),
+      "src/allowed.ts": "export const allowed = 2;\n",
+      "src/unlisted.ts": "export const unlisted = 1;\n",
     };
     withGitFixture(base, head, (root) => {
       const { status, report } = runGate(root, { task: "V9-01", base: "HEAD~1" });
       expect(status).toBe(1);
-      expect(findingsOf(report, "widened-task-scope")).toEqual([]);
-      expect(findingsOf(report, "uncovered-file").some((item) => item.message.includes("src/extra.ts"))).toBe(true);
+      const uncovered = findingsOf(report, "uncovered-file");
+      expect(uncovered).toHaveLength(1);
+      expect(uncovered[0]?.message).toContain("src/unlisted.ts");
     });
   });
 
-  test("[REQ-CONF-003] refusal 5: a head-only task record's outputs cannot authorize its own changes", () => {
+  test("[REQ-CONF-003] refusal 5: a new task record cannot authorize a test path its requirement adds in the same change", () => {
+    const requirement = { ...REQUIREMENT, checked_by: [] as string[] };
+    const widenedRequirement = { ...requirement, checked_by: ["test:tests/self-added.spec.ts"] };
+    const base = seededFiles({}, [requirement]);
+    const head = {
+      "spec/tasks/V9-01.json": taskRecord({ specIds: ["REQ-FIX-001"], inputsFiles: ["spec/requirements.json"], outputsFiles: [] }),
+      "spec/requirements.json": requirementFile([widenedRequirement]),
+      "tests/self-added.spec.ts": 'test("[REQ-FIX-001] self added", () => {});\n',
+    };
+    withGitFixture(base, head, (root) => {
+      const { status, report } = runGate(root, { task: "V9-01", base: "HEAD~1" });
+      expect(status).toBe(1);
+      const uncovered = findingsOf(report, "uncovered-file");
+      expect(uncovered.some((item) => item.message.includes("tests/self-added.spec.ts"))).toBe(true);
+    });
+  });
+
+  test("[REQ-CONF-003] refusal 5: a head-only task record's outputs authorize its own changed file", () => {
     const base = seededFiles({ "src/allowed.ts": "export const allowed = 1;\n" });
     const head = {
       "spec/tasks/V9-01.json": taskRecord({ inputsFiles: [], outputsFiles: ["src/allowed.ts"] }),
@@ -837,12 +878,12 @@ describe("conformance.traceability: the seven refusals", () => {
     };
     withGitFixture(base, head, (root) => {
       const { status, report } = runGate(root, { task: "V9-01", base: "HEAD~1" });
-      expect(status).toBe(1);
-      expect(findingsOf(report, "uncovered-file").some((item) => item.message.includes("src/allowed.ts"))).toBe(true);
+      expect(status).toBe(0);
+      expect(findingsOf(report, "uncovered-file")).toEqual([]);
     });
   });
 
-  test("[REQ-CONF-003] refusal 5: a head-only task record's spec_ids cannot authorize changed tests", () => {
+  test("[REQ-CONF-003] refusal 5: a head-only task record's spec_ids authorize the base requirement's test path", () => {
     const requirement = { ...REQUIREMENT, checked_by: ["test:tests/authorized.spec.ts"] };
     const base = seededFiles({}, [requirement]);
     const head = {
@@ -851,8 +892,28 @@ describe("conformance.traceability: the seven refusals", () => {
     };
     withGitFixture(base, head, (root) => {
       const { status, report } = runGate(root, { task: "V9-01", base: "HEAD~1" });
+      expect(status).toBe(0);
+      expect(findingsOf(report, "uncovered-file")).toEqual([]);
+    });
+  });
+
+  test("[REQ-CONF-003] refusal 5: widening a task record on main still fails and names the way out", () => {
+    const baseTask = taskRecord({ outputsFiles: ["src/allowed.ts"] });
+    const headTask = taskRecord({ outputsFiles: ["src/allowed.ts", "src/extra.ts"] });
+    const base = seededFiles({
+      "spec/tasks/V9-01.json": baseTask,
+      "src/allowed.ts": "export const allowed = 1;\n",
+    });
+    const head = {
+      "spec/tasks/V9-01.json": headTask,
+      "src/extra.ts": "export const extra = 1;\n",
+    };
+    withGitFixture(base, head, (root) => {
+      const { status, report } = runGate(root, { task: "V9-01", base: "HEAD~1" });
       expect(status).toBe(1);
-      expect(findingsOf(report, "uncovered-file").some((item) => item.message.includes("tests/authorized.spec.ts"))).toBe(true);
+      const widened = findingsOf(report, "widened-task-scope");
+      expect(widened).toHaveLength(1);
+      expect(widened[0]?.message.endsWith("a follow-up brings a new record with a longer id")).toBe(true);
     });
   });
 
