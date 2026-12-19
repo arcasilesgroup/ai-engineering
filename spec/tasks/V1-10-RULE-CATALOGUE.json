@@ -1,0 +1,39 @@
+{
+  "id": "V1-10-RULE-CATALOGUE",
+  "title": "A new blocking rule needs a major bump",
+  "milestone": "V1",
+  "role": "implementer",
+  "why": "The release check covers only the envelope schema, so a new blocking rule could ship in a minor release and turn a green project red.",
+  "spec_ids": [
+    "REQ-RULE-005"
+  ],
+  "inputs": {
+    "sections": [
+      "10.4",
+      "24.2"
+    ],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      ".changeset/README.md",
+      ".changeset/rule-catalogue-bump.md",
+      "CONTRIBUTING.md",
+      "scripts/release-version.ts",
+      "tests/fixtures/release/blocking-rules.json",
+      "tests/release-version.spec.ts"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "a blocking rule added with a minor changeset fails the release check",
+    "the same rule with a major changeset passes",
+    "the committed list of blocking rules equals the one in the pinned @arcasiles/engineering-rules package"
+  ],
+  "depends_on": [
+    "V1-10",
+    "V1-03-RULES-CLI"
+  ],
+  "done_when": "a blocking rule added with a minor changeset fails the release check, the same rule with a major changeset passes, and the committed list of blocking rules equals the one in the pinned @arcasiles/engineering-rules package"
+}
