@@ -20,11 +20,11 @@
   },
   "acceptance": [
     "every class reports under its ceiling for 20 consecutive CI runs, a second push of the same tree reads the stored result in under 2 s, and a planted 30 s blocking check is refused by the catalogue test",
-    "the read-only commands in the friction set pass, each of the others is refused with the exact part quoted, and the planted attacks in the current suite are still refused",
+    "the four harmless refusals of 7.3 pass (the read-only process-substitution diff, the read-only python3 read of ~/.claude/settings.json, the timing loop whose command name came from a variable, and the read-only grep naming the hook-skipping flag), each of the others is refused with the exact part quoted, and the planted attacks in the current suite are still refused",
     "a command passes only when every program in it is known to read"
   ],
   "depends_on": [
     "V2-03"
   ],
-  "done_when": "every class reports under its ceiling for 20 consecutive CI runs, a second push of the same tree reads the stored result in under 2 s, and a planted 30 s blocking check is refused by the catalogue test; the read-only commands in the friction set pass; each of the others is refused with the exact part quoted; the planted attacks in the current suite are still refused; a command passes only when every program in it is known to read"
+  "done_when": "every class reports under its ceiling for 20 consecutive CI runs, a second push of the same tree reads the stored result in under 2 s, and a planted 30 s blocking check is refused by the catalogue test; the four harmless refusals of 7.3 pass (the read-only process-substitution diff, the read-only python3 read of ~/.claude/settings.json, the timing loop whose command name came from a variable, and the read-only grep naming the hook-skipping flag); each of the others is refused with the exact part quoted; the planted attacks in the current suite are still refused; a command passes only when every program in it is known to read"
 }
