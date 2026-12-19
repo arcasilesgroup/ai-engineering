@@ -40,14 +40,16 @@ import {
   COMMAND_PREFIXES,
   PREFIX_VALUE_OPTIONS,
   RESERVED_WORDS,
+  SUBSTITUTION,
   commandOf,
   expandedSegments,
   inlineShellPrograms,
   printsFileContent,
   readCommandsLenient,
-  shellSegments,
+  shellSegmentsWithStructure,
   takesPatternOrScript,
   type ShellCommand,
+  type ShellStructure,
 } from "./shell.ts";
 
 export const MIN_BYTES = 8;
@@ -404,6 +406,11 @@ const SECRET_DUMP_RULES: {
 };
 
 const SHELL_TOOLS = /^(Bash|PowerShell|shell|command)$/;
+const ASSIGNMENT_VERBS = new Set(["export", "declare", "typeset", "local", "readonly"]);
+const DISPLAY_VERBS = new Set([
+  "echo", "printf", "print", "write-output", "write-host", "out-host",
+  "cat", "tee", "base64", "xxd", "od", "strings", "less", "more", "head", "tail",
+]);
 
 function programName(word: string): string {
   return basename(word.replaceAll("\\", "/")).replace(/\.exe$/i, "").toLowerCase();
@@ -418,11 +425,15 @@ function normaliseCommandText(command: string, isPowerShell: boolean): string {
   return command.replace(/`(.)/gs, "$1").replaceAll("\\", "/");
 }
 
-function commandsOf(command: string): ShellCommand[] {
-  const segments = shellSegments(command);
-  if (segments === null) return readCommandsLenient(command);
+function commandsOf(command: string): { commands: ShellCommand[]; structure: ShellStructure } {
+  const parsed = shellSegmentsWithStructure(command);
+  if (parsed === null) {
+    const commands = readCommandsLenient(command);
+    return { commands, structure: { frames: [], containers: commands.map(() => null) } };
+  }
   const expanded = expandedSegments(command);
-  return segments.map((segment, index) => commandOf(segment, expanded[index] ?? segment.text));
+  const commands = parsed.segments.map((segment, index) => commandOf(segment, expanded[index] ?? segment.text));
+  return { commands, structure: parsed.structure };
 }
 
 function matchesFlagValue(arg: string, flag: string): boolean {
@@ -570,9 +581,8 @@ function environmentRule(command: ShellCommand): SecretDumpDenial | undefined {
   if (isBareEnvDump(values)) return SECRET_DUMP_RULES.environment.env;
   const verb = programName(values[command.verbIndex] ?? "");
   const args = command.args.map((word) => word.value);
-  const isHelp = args.some((arg) => arg === "--help" || arg === "-h" || arg === "--version");
   if (verb === "printenv") {
-    if (isHelp) return undefined;
+    if (args[0] === "--help" || args[0] === "-h" || args[0] === "--version") return undefined;
     const operands = nonOptionOperands(args);
     if (operands.length === 0) return SECRET_DUMP_RULES.environment.printenv;
     if (operands.some(isSecretEnvName)) return SECRET_DUMP_RULES.environment.printenvName;
@@ -668,33 +678,69 @@ function commandDenial(command: ShellCommand, cwd: string): SecretDumpDenial | u
   return credentialFileDenial(verb, args, command.stdinReads.map((word) => word.value), cwd);
 }
 
-function isPipedOnward(commands: readonly ShellCommand[], index: number): boolean {
+function isPipedOnward(commands: readonly ShellCommand[], structure: ShellStructure, index: number): boolean {
+  const container = structure.containers[index] ?? null;
   for (let at = index + 1; at < commands.length; at += 1) {
-    const next = commands[at]!;
-    if (next.segment.isInSubstitution) continue;
-    return next.segment.isAfterPipe;
+    if ((structure.containers[at] ?? null) !== container) continue;
+    return commands[at]!.segment.isAfterPipe;
   }
   return false;
 }
 
-function isCommandShown(commands: readonly ShellCommand[], index: number): boolean {
+function placeholderWordIndex(command: ShellCommand, ordinal: number): number | null {
+  let seen = 0;
+  for (const [at, word] of command.plain.entries()) {
+    const count = word.value.split(SUBSTITUTION).length - 1;
+    if (count === 0) continue;
+    if (ordinal < seen + count) return at;
+    seen += count;
+  }
+  return null;
+}
+
+function substitutionPrinted(
+  commands: readonly ShellCommand[],
+  structure: ShellStructure,
+  ownerIndex: number,
+  ordinal: number,
+): boolean {
+  const owner = commands[ownerIndex]!;
+  const wordIndex = placeholderWordIndex(owner, ordinal);
+  if (wordIndex === null) return isCommandShown(commands, structure, ownerIndex);
+  if (wordIndex < owner.verbIndex) return false;
+  if (wordIndex === owner.verbIndex) return isCommandShown(commands, structure, ownerIndex);
+  const verb = programName(owner.plain[owner.verbIndex]?.value ?? "");
+  if (ASSIGNMENT_VERBS.has(verb)) return false;
+  if (!DISPLAY_VERBS.has(verb)) return false;
+  return isCommandShown(commands, structure, ownerIndex);
+}
+
+function isCommandShown(commands: readonly ShellCommand[], structure: ShellStructure, index: number): boolean {
   const command = commands[index]!;
-  if (command.segment.isInSubstitution) return false;
   if (command.stdoutWrites.length > 0) return false;
-  if (isPipedOnward(commands, index)) return false;
-  return true;
+  if (isPipedOnward(commands, structure, index)) return false;
+  const container = structure.containers[index] ?? null;
+  if (container === null) return true;
+  const frame = structure.frames[container];
+  if (frame === undefined) return true;
+  const outerIndex = frame.outerSegment;
+  if (outerIndex === null) return true;
+  if (frame.kind === "substitution") {
+    return substitutionPrinted(commands, structure, outerIndex, frame.placeholderOrdinal ?? 0);
+  }
+  return isCommandShown(commands, structure, outerIndex);
 }
 
 function scanCommandLine(command: string, cwd: string, isPowerShell: boolean, depth: number): SecretDumpDenial | undefined {
   const text = normaliseCommandText(command, isPowerShell);
-  const commands = commandsOf(text);
+  const { commands, structure } = commandsOf(text);
   for (const [index, command_] of commands.entries()) {
     const denial = commandDenial(command_, cwd);
-    if (denial !== undefined && isCommandShown(commands, index)) return denial;
+    if (denial !== undefined && isCommandShown(commands, structure, index)) return denial;
   }
   if (depth >= 3) return undefined;
   for (const [index, command_] of commands.entries()) {
-    if (!isCommandShown(commands, index)) continue;
+    if (!isCommandShown(commands, structure, index)) continue;
     const rawVerb = programName(command_.plain[command_.verbIndex]?.value ?? "");
     const programIsPowerShell = isPowerShell || rawVerb === "pwsh" || rawVerb === "powershell";
     for (const program of inlineShellPrograms(command_.segment.text)) {
