@@ -30,12 +30,7 @@
       "spec/design.lock",
       "spec/tasks/V1-11.json",
       "spec/tasks/V2-09.json",
-      "spec/tasks/V2-12.json",
-      "spec/tasks/V2-13.json",
-      "spec/tasks/V2-14.json",
-      "spec/tasks/V2-15.json",
-      "spec/tasks/V2-16.json",
-      "spec/tasks/V2-18.json"
+      "spec/tasks/V6-DESIGN-INFINITARY.json"
     ],
     "records": [
       "task"
