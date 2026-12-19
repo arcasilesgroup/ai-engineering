@@ -8,13 +8,13 @@
 //
 // Run: bun scripts/first-install-probe.ts   (exit 1 when any cell is red)
 import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, delimiter, dirname, join } from "node:path";
 import { hostTarget } from "../bin/ai-eng.js";
 import { carrierPath, type Carrier } from "../src/surfaces/adapters.ts";
 import surfacesJson from "../src/surfaces/surfaces.json";
-import { missedShippedHook } from "./packed-binary.ts";
+import { missedShippedHook, packedBinaryFiles, SHIPPED_TARGETS } from "./packed-binary.ts";
 
 const IS_WINDOWS = process.platform === "win32";
 const SURFACES = (process.env.PROBE_SURFACES ?? "claude-code,copilot-cli,codex,cursor,opencode,pi").split(",");
@@ -120,14 +120,51 @@ function isDeny(stdout: string): boolean {
   return /"(?:permissionDecision|decision|permission)"\s*:\s*"(?:deny|block)"|"continue"\s*:\s*false/.test(stdout);
 }
 
-function carriersOf(surface: string, repo: string): Array<{ absolute: string; chain: string | undefined }> {
+function carriersOf(surface: string, repo: string): Array<{ absolute: string; chain: string | undefined; scope: Carrier["scope"] }> {
   const row = surfacesJson.surfaces.find((s) => s.id === surface) as { carriers?: Carrier[] } | undefined;
   const at = (carrier: Carrier, relative: string): string =>
     carrier.scope === "repo" ? join(repo, relative) : carrierPath(carrier, relative);
   return (row?.carriers ?? []).map((carrier) => ({
     absolute: at(carrier, carrier.path),
     chain: carrier.chain === undefined ? undefined : at(carrier, carrier.chain),
+    scope: carrier.scope,
   }));
+}
+
+function installedPackageRoot(): string | null {
+  for (const dir of (process.env["PATH"] ?? "").split(delimiter).filter(Boolean)) {
+    const candidate = join(dir, "ai-eng");
+    if (!existsSync(candidate)) continue;
+    if (basename(dir) === ".bin" && basename(dirname(dir)) === "node_modules") return null;
+    try {
+      const real = realpathSync(candidate);
+      return basename(real) === "ai-eng.js" ? dirname(dirname(real)) : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/** The shipped target this install actually runs a packaged binary for, or null when
+ *  the install runs the source (a dev checkout, a target with no binary, an unstamped
+ *  or other-tree binary): a source install writes `ai-eng` on purpose. */
+function packagedTarget(): string | null {
+  const target = hostTarget();
+  if (target === null || !SHIPPED_TARGETS.some((shipped) => shipped === target)) return null;
+  const root = installedPackageRoot();
+  if (root === null || existsSync(join(root, "scripts", "build.ts"))) return null;
+  const { binary, stamp } = packedBinaryFiles(target);
+  const binaryPath = join(root, binary);
+  const stampPath = join(root, stamp);
+  if (!existsSync(binaryPath) || !existsSync(stampPath)) return null;
+  try {
+    const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { version?: unknown };
+    if (typeof manifest.version !== "string") return null;
+    return readFileSync(stampPath, "utf8").trim() === manifest.version ? target : null;
+  } catch {
+    return null;
+  }
 }
 
 function countFiles(dir: string): number {
@@ -161,6 +198,7 @@ const npmShimText = npmShim === undefined ? null : readFileSync(npmShim, "utf8")
 
 const version = aiEng("--version", work);
 cells.push({ surface: "-", check: "ai-eng --version", shell: IS_WINDOWS ? "cmd" : "sh", ok: version.status === 0, detail: (version.stdout || version.stderr).slice(0, 160) });
+const shippedTarget = packagedTarget();
 
 for (const surface of SURFACES) {
   const repo = join(work, `repo ${surface}`);
@@ -185,7 +223,7 @@ for (const surface of SURFACES) {
     }
     const lines = hookLines(carrier);
     cells.push({ surface, check: `hook lines in ${carrier.replace(homedir(), "~").replace(repo, "<repo>")}`, shell: "-", ok: lines.length > 0, detail: `${lines.length} line(s)` });
-    const missed = missedShippedHook(lines.map((row) => row.line), hostTarget());
+    const missed = placement.scope === "machine" ? missedShippedHook(lines.map((row) => row.line), shippedTarget) : null;
     if (missed !== null) cells.push({ surface, check: missed.check, shell: "-", ok: false, detail: missed.detail });
     for (const { key, line } of lines) {
       const event = eventOf(line);

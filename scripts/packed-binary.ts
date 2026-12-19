@@ -59,9 +59,11 @@ export function packedExecutable(inventory: Pick<PackedInventory, "files" | "hos
 
 /** True when this target ships a binary and the hook line init wrote does not
  *  name it. Every other target runs the source, so a line that calls `ai-eng` is
- *  the line it should write. */
+ *  the line it should write; a line that resolves the command at runtime
+ *  (`command -v` / `Get-Command`) has no packaged path to write. */
 export function hookOmitsShippedBinary(line: string, target: string): boolean {
   if (!SHIPPED_TARGETS.some((shipped) => shipped === target)) return false;
+  if (/\b(?:command\s+-v|Get-Command)\b/.test(line)) return false;
   return !line.includes(`prebuilt/ai-eng-${target}`);
 }
 
