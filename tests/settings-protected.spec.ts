@@ -10,7 +10,7 @@ import { spawnSync } from "node:child_process";
 import { runChain } from "../src/chain/mod.ts";
 import { runCheckpointGuard } from "../src/guards/checkpoint.ts";
 import { runNoVerify } from "../src/guards/no-verify.ts";
-import { plantedWarnings } from "../src/guards/settings-protected.ts";
+import { plantedWarnings } from "../src/stages/stop.ts";
 import type { GuardResult } from "../src/guards/result.ts";
 import { normalise, type Payload } from "../src/payload.ts";
 

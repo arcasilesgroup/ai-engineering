@@ -94,6 +94,8 @@ const TREE_DESCRIPTIONS: Record<string, string> = {
   "src/theme.ts": "GENERATED from brand/tokens.json by `bun scripts/brand.ts gen`; never edited by hand",
   "src/ui.ts": "The CLI's prompts and messages over @clack/prompts, styled by src/theme.ts",
   "src/version.ts": "The product version read from package.json, the one place a version number is written",
+  "src/stages/": "The delivery pipeline's stages, shared by the hooks and `ai-eng check run --stage`",
+  "src/stages/stop.ts": "Stage 2, at the end of a turn: protected settings, the warning check of each stack whose files changed, and the project's architecture tool inside one 20 s budget",
   "src/workflow/": "The workflow checkpoint the chain gates on",
   "src/workflow/checkpoint.ts": "Checkpoint codec, legacy normalization and lifecycle transitions",
   "src/wrap/": "The deterministic test-output filter `ai-eng wrap test`",

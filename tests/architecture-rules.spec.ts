@@ -12,7 +12,7 @@ import * as archRulesModule from "../src/guards/arch-rules.ts";
 import { archRulesFile } from "../src/guards/arch-rules.ts";
 import { runCheckpointGuard } from "../src/guards/checkpoint.ts";
 import { runNoVerify } from "../src/guards/no-verify.ts";
-import { plantedWarnings } from "../src/guards/settings-protected.ts";
+import { plantedWarnings } from "../src/stages/stop.ts";
 import { ciEntries } from "../src/commands/init-shared.ts";
 import type { GuardResult } from "../src/guards/result.ts";
 import type { Payload } from "../src/payload.ts";
