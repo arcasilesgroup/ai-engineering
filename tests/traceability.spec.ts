@@ -161,6 +161,53 @@ function withGitFixture(base: Files, head: Files, assertion: (root: string) => v
   }
 }
 
+type Divergence = {
+  readonly ancestor: Files;
+  readonly onBase: Files;
+  readonly onHead: Files;
+  readonly baseRemoved?: readonly string[];
+};
+
+/** Ancestor, then the base tip and the branch each commit their own files. `main` is the base ref. */
+function divergedCheckout(divergence: Divergence): { readonly root: string; readonly baseRef: string } {
+  const root = mkdtempSync(join(tmpdir(), "ai-eng-traceability-diverged-"));
+  writeTree(root, divergence.ancestor);
+  gitRun(root, ["init", "-q", "-b", "main"]);
+  gitRun(root, ["add", "-A"]);
+  gitRun(root, ["commit", "-q", "-m", "ancestor"]);
+  gitRun(root, ["branch", "feature"]);
+  for (const path of divergence.baseRemoved ?? []) rmSync(join(root, path), { force: true });
+  writeTree(root, divergence.onBase);
+  gitRun(root, ["add", "-A"]);
+  gitRun(root, ["commit", "-q", "-m", "base tip"]);
+  gitRun(root, ["checkout", "-q", "feature"]);
+  writeTree(root, divergence.onHead);
+  gitRun(root, ["add", "-A"]);
+  gitRun(root, ["commit", "-q", "-m", "feature"]);
+  return { root, baseRef: "main" };
+}
+
+function withDivergedFixture(divergence: Divergence, assertion: (root: string, baseRef: string) => void): void {
+  const { root, baseRef } = divergedCheckout(divergence);
+  try {
+    assertion(root, baseRef);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+/** Two root commits with the same tree and no common ancestor. HEAD is `feature`; `main` is the base ref. */
+function unrelatedHistories(): string {
+  const root = mkdtempSync(join(tmpdir(), "ai-eng-traceability-unrelated-"));
+  writeTree(root, seededFiles());
+  gitRun(root, ["init", "-q", "-b", "main"]);
+  gitRun(root, ["add", "-A"]);
+  gitRun(root, ["commit", "-q", "-m", "main root"]);
+  gitRun(root, ["checkout", "-q", "--orphan", "feature"]);
+  gitRun(root, ["commit", "-q", "-m", "feature root"]);
+  return root;
+}
+
 function rulesOf(report: ConformanceReport): string[] {
   return report.findings.map((finding) => finding.rule);
 }
@@ -1232,6 +1279,126 @@ describe("conformance.traceability: task and change scoping", () => {
       expect(status).toBe(1);
       expect(findingsOf(report, "git-diff-unavailable")).toHaveLength(1);
     });
+  });
+
+  test("[REQ-CONF-003] a requirement the base edits after the branch started is not this branch's change", () => {
+    const added = { ...ADVISORY, id: "REQ-FIX-002", statement: "An advisory sentence the branch adds." };
+    withDivergedFixture(
+      {
+        ancestor: seededFiles(),
+        onBase: {
+          "spec/requirements.json": requirementFile([
+            { ...REQUIREMENT, statement: "The blocking sentence the base rewrote." },
+          ]),
+        },
+        onHead: { "spec/requirements.json": requirementFile([REQUIREMENT, added]) },
+      },
+      (root, baseRef) => {
+        const { status, report } = runGate(root, { base: baseRef });
+        expect(status).toBe(0);
+        expect(report.blocking_count).toBe(0);
+        expect(report.tested_count).toBe(0);
+        expect(report.untested).toEqual([]);
+      },
+    );
+  });
+
+  test("[REQ-CONF-003] a file the base gained after the branch started is not this branch's change", () => {
+    const task = taskRecord({ outputsFiles: ["src/allowed.ts"] });
+    withDivergedFixture(
+      {
+        ancestor: seededFiles({
+          "spec/tasks/V9-01.json": task,
+          "src/allowed.ts": "export const allowed = 1;\n",
+        }),
+        onBase: { "src/from-main.ts": "export const fromMain = true;\n" },
+        onHead: { "src/allowed.ts": "export const allowed = 2;\n" },
+      },
+      (root, baseRef) => {
+        const { status, report } = runGate(root, { task: "V9-01", base: baseRef });
+        expect(status).toBe(0);
+        expect(findingsOf(report, "uncovered-file")).toEqual([]);
+      },
+    );
+  });
+
+  test("[REQ-CONF-003] a module or dependency the base removed after the branch started is not new growth", () => {
+    const packageJson = (dependencies: Record<string, string>): string =>
+      `${JSON.stringify({ name: "fixture", dependencies }, null, 2)}\n`;
+    withDivergedFixture(
+      {
+        ancestor: seededFiles({
+          "package.json": packageJson({ "kept-dep": "1.0.0" }),
+          "src/legacy/thing.ts": "export const thing = 1;\n",
+          "src/allowed.ts": "export const allowed = 1;\n",
+        }),
+        onBase: { "package.json": packageJson({}) },
+        onHead: {
+          "src/allowed.ts": "export const allowed = 2;\n",
+          "src/legacy/more.ts": "export const more = 1;\n",
+        },
+        baseRemoved: ["src/legacy/thing.ts"],
+      },
+      (root, baseRef) => {
+        const { status, report } = runGate(root, { base: baseRef });
+        expect(status).toBe(0);
+        expect(findingsOf(report, "unallowed-growth")).toEqual([]);
+      },
+    );
+  });
+
+  test("[REQ-CONF-003] a file this branch changes outside its record is still refused when the branch is behind the base", () => {
+    const task = taskRecord({ outputsFiles: ["src/allowed.ts"] });
+    withDivergedFixture(
+      {
+        ancestor: seededFiles({
+          "spec/tasks/V9-01.json": task,
+          "src/allowed.ts": "export const allowed = 1;\n",
+        }),
+        onBase: { "src/from-main.ts": "export const fromMain = true;\n" },
+        onHead: { "src/forbidden.ts": "export const forbidden = true;\n" },
+      },
+      (root, baseRef) => {
+        const { status, report } = runGate(root, { task: "V9-01", base: baseRef });
+        expect(status).toBe(1);
+        expect(findingsOf(report, "uncovered-file").some((item) => item.message.includes("src/forbidden.ts"))).toBe(true);
+      },
+    );
+  });
+
+  test("[REQ-CONF-003] widening a task record is still refused when the branch is behind the base", () => {
+    withDivergedFixture(
+      {
+        ancestor: seededFiles({
+          "spec/tasks/V9-01.json": taskRecord({ outputsFiles: ["src/allowed.ts", "src/extra.ts"] }),
+          "src/allowed.ts": "export const allowed = 1;\n",
+        }),
+        onBase: { "spec/tasks/V9-01.json": taskRecord({ outputsFiles: ["src/allowed.ts"] }) },
+        onHead: { "src/extra.ts": "export const extra = 1;\n" },
+      },
+      (root, baseRef) => {
+        const { status, report } = runGate(root, { task: "V9-01", base: baseRef });
+        expect(status).toBe(1);
+        const widened = findingsOf(report, "widened-task-scope");
+        expect(widened).toHaveLength(1);
+        expect(widened[0]?.message).toContain("outputs.files");
+        expect(widened[0]?.message).toContain("src/extra.ts");
+      },
+    );
+  });
+
+  test("[REQ-CONF-003] histories with no common ancestor are refused and the reason is named", () => {
+    const root = unrelatedHistories();
+    try {
+      const { status, report } = runGate(root, { base: "main" });
+      expect(status).toBe(1);
+      const findings = findingsOf(report, "git-diff-unavailable");
+      expect(findings).toHaveLength(1);
+      expect(findings[0]?.message).toContain("common ancestor");
+      expect(findings[0]?.message).toContain("main");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 

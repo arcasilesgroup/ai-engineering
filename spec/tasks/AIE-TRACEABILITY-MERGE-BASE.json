@@ -1,0 +1,36 @@
+{
+  "id": "AIE-TRACEABILITY-MERGE-BASE",
+  "title": "The traceability gate measures a branch from where it diverged",
+  "milestone": "AIE",
+  "role": "implementer",
+  "why": "conformance.traceability diffed a branch against the tip of its base, so a file another pull request had just landed on main was reported as not allowed by the task record on every open branch that was behind.",
+  "spec_ids": [
+    "REQ-CONF-003"
+  ],
+  "inputs": {
+    "sections": [
+      "26.3"
+    ],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      ".changeset/traceability-merge-base.md",
+      "docs/cli.md",
+      "spec/tasks/AIE-TRACEABILITY-MERGE-BASE.json",
+      "src/commands/traceability-gate.ts",
+      "tests/traceability.spec.ts"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "a file the base gained after the branch started is not an uncovered-file when the branch changed only files its record allows",
+    "a module under src/ or a dependency the base removed after the branch started is not unallowed-growth",
+    "a file the branch itself changes outside its record is still uncovered-file when the branch is behind the base",
+    "a task record the branch widens is still widened-task-scope when the branch is behind the base",
+    "two histories with no common ancestor fail with git-diff-unavailable and name the reason"
+  ],
+  "depends_on": [],
+  "done_when": "readChanges uses one git merge-base of the base ref and HEAD for the changed files, the src/ tree, package.json dependencies, and the base side of the changed-file diff (the changed test sources and spec/requirements.json), the task record and the requirement test patterns that refuse widening stay at the tip of the base, and the five cases above pass in tests/traceability.spec.ts"
+}
