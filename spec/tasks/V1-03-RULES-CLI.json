@@ -1,0 +1,50 @@
+{
+  "id": "V1-03-RULES-CLI",
+  "title": "ai-eng rules reads the published catalogue",
+  "milestone": "V1",
+  "role": "implementer",
+  "why": "V1-03 published the rule catalogue, and ai-eng has no rules command, so its acceptance cannot pass.",
+  "spec_ids": [
+    "REQ-RULE-002"
+  ],
+  "inputs": {
+    "sections": [
+      "10.1",
+      "10.9"
+    ],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      ".changeset/rules-command.md",
+      "DECISIONS.md",
+      "FILEMAP.md",
+      "README.md",
+      "THIRD-PARTY-NOTICES.md",
+      "bun.lock",
+      "bunfig.toml",
+      "docs/cli.md",
+      "docs/web-floor.md",
+      "package.json",
+      "scripts/filemap.ts",
+      "spec/contracts.json",
+      "spec/requirements.json",
+      "src/cli.ts",
+      "src/commands/rules.ts",
+      "src/shared-verbs.ts",
+      "tests/cli-identity.spec.ts",
+      "tests/npm-manifest.spec.ts",
+      "tests/rules-command.spec.ts",
+      "tests/traceability.spec.ts"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "ai-eng rules explain web.contrast-minimum prints the record with its source and command, and every blocking rule has a checked-by command that exists"
+  ],
+  "depends_on": [
+    "V1-03"
+  ],
+  "done_when": "ai-eng rules explain web.contrast-minimum prints the record with its source and command, and every blocking rule has a checked-by command that exists"
+}
