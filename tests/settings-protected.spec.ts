@@ -1,7 +1,7 @@
 // build.settings-protected compares the lines of a changed file before and after the edit:
 // a protected line that was removed or changed, or a new weakening line, is refused.
-// One refused edit and one allowed near miss per table row. Shell writes reuse the write
-// targets already found by no-verify, and planted warnings are denied by the Stop handler.
+// One refused edit and one allowed near miss per table row. A patch or shell write is
+// compared with HEAD at Stop, and planted warnings are denied by the Stop handler too.
 import { describe, expect, spyOn, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -138,6 +138,27 @@ const CASES: readonly Case[] = [
     allowed: ["[lints.clippy]\n", "[lints.clippy]\nunwrap_used = { level = \"warn\", priority = -1 }\n"],
   },
   {
+    name: "Cargo.toml: a commented [lints.rust] header still starts a lint section",
+    file: "Cargo.toml",
+    before: '[package]\nname = "planted"\nversion = "0.1.0"\n\n[lints.rust] # text\nwarnings = "deny"\n',
+    refused: ['warnings = "deny"', 'warnings = "warn"'],
+    allowed: ['version = "0.1.0"', 'version = "0.2.0"'],
+  },
+  {
+    name: "Cargo.toml: a spaced [ lints.rust ] header still starts a lint section",
+    file: "Cargo.toml",
+    before: '[package]\nname = "planted"\nversion = "0.1.0"\n\n[ lints.rust ]\nwarnings = "deny"\n',
+    refused: ['warnings = "deny"', 'warnings = "warn"'],
+    allowed: ['version = "0.1.0"', 'version = "0.2.0"'],
+  },
+  {
+    name: ".swiftlint.yml: a commented disabled_rules header still starts a list",
+    file: ".swiftlint.yml",
+    before: "disabled_rules: # text\n  - line_length\nstrict: true\nexcluded:\n  - Pods\n",
+    refused: ["  - line_length\n", "  - line_length\n  - force_cast\n"],
+    allowed: ["  - Pods\n", "  - Vendor\n"],
+  },
+  {
     name: "Cargo.toml: a key after an array table is not a lint, a lint change is refused",
     file: "Cargo.toml",
     before: '[lints.rust]\nwarnings = "deny"\n\n[[bin]]\nname = "planted"\npath = "src/main.rs"\n',
@@ -271,6 +292,23 @@ function gitRepo(): string {
   return root;
 }
 
+function commitTree(root: string, message = "base"): void {
+  expect(spawnSync("git", ["add", "-A"], { cwd: root }).status).toBe(0);
+  const result = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", message], {
+    cwd: root,
+    env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" },
+  });
+  expect(result.status).toBe(0);
+}
+
+function stopDenied(root: string, session: string): string {
+  const result = runCheckpointGuard({ ...STOP, session_id: session }, root);
+  expect(result?.deny).toBe(true);
+  if (result?.deny !== true) return "";
+  expect(result.reason).toContain("build.settings-protected");
+  return result.reason;
+}
+
 function writeTree(root: string, files: Record<string, string>): void {
   for (const [file, text] of Object.entries(files)) {
     const absolute = join(root, file);
@@ -363,103 +401,6 @@ describe("build.settings-protected", () => {
     }
   });
 
-  test("apply_patch judges every file it touches, not only the first", () => {
-    const root = scratch();
-    try {
-      writeTree(root, { "README.md": "hello\n" });
-      const patch = "*** Begin Patch\n*** Update File: README.md\n@@\n-hello\n+hello world\n*** Add File: Directory.Build.targets\n+<Project>\n+  <PropertyGroup>\n+    <NoWarn>CS8019</NoWarn>\n+  </PropertyGroup>\n+</Project>\n*** End Patch";
-      const result = runNoVerify(normalise({ tool_name: "apply_patch", tool_input: { input: patch } }), root);
-      expectDenied(result);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-
-  test("apply_patch on Cargo.toml judges only its hunk, so a version bump passes", () => {
-    const root = scratch();
-    try {
-      writeTree(root, { "Cargo.toml": '[package]\nname = "planted"\nversion = "0.1.0"\n\n[lints.rust]\nwarnings = "deny"\n' });
-      const patch = "*** Begin Patch\n*** Update File: Cargo.toml\n@@\n [package]\n name = \"planted\"\n-version = \"0.1.0\"\n+version = \"0.2.0\"\n*** End Patch";
-      const result = runNoVerify(normalise({ tool_name: "apply_patch", tool_input: { input: patch } }), root);
-      expect(result).toBeUndefined();
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-
-  test("apply_patch on Cargo.toml refuses removing a lint line when the hunk hides its section", () => {
-    const root = scratch();
-    try {
-      writeTree(root, { "Cargo.toml": '[package]\nname = "planted"\nversion = "0.1.0"\n\n[lints.rust]\nwarnings = "deny"\n' });
-      const patch = "*** Begin Patch\n*** Update File: Cargo.toml\n@@\n-warnings = \"deny\"\n+warnings = \"warn\"\n*** End Patch";
-      const result = runNoVerify(normalise({ tool_name: "apply_patch", tool_input: { input: patch } }), root);
-      expectDenied(result);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-
-  test("apply_patch moving a protected file away is refused", () => {
-    const root = scratch();
-    try {
-      writeTree(root, { "Directory.Build.props": PROPS });
-      const patch = "*** Begin Patch\n*** Update File: Directory.Build.props\n*** Move to: backups/Directory.Build.props\n@@\n <Project>\n   <PropertyGroup>\n     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>\n     <Nullable>enable</Nullable>\n   </PropertyGroup>\n </Project>\n*** End Patch";
-      const result = runNoVerify(normalise({ tool_name: "apply_patch", tool_input: { input: patch } }), root);
-      expectDenied(result);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-
-  test("apply_patch moving a harmless file over a protected one is refused", () => {
-    const root = scratch();
-    try {
-      writeTree(root, { "Directory.Build.props": PROPS, "notes.txt": "<Project></Project>\n" });
-      const patch = "*** Begin Patch\n*** Update File: notes.txt\n*** Move to: Directory.Build.props\n@@\n-<Project></Project>\n+<Project>\n+</Project>\n*** End Patch";
-      const result = runNoVerify(normalise({ tool_name: "apply_patch", tool_input: { input: patch } }), root);
-      expectDenied(result);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-
-  test("apply_patch moving an unprotected file is allowed", () => {
-    const root = scratch();
-    try {
-      writeTree(root, { "notes.txt": "old\n" });
-      const patch = "*** Begin Patch\n*** Update File: notes.txt\n*** Move to: docs/notes.md\n@@\n-old\n+new\n*** End Patch";
-      const result = runNoVerify(normalise({ tool_name: "apply_patch", tool_input: { input: patch } }), root);
-      expect(result).toBeUndefined();
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-
-  test("apply_patch with context on a CRLF file still judges the change", () => {
-    const root = scratch();
-    try {
-      writeTree(root, { "Directory.Build.props": PROPS.replaceAll("\n", "\r\n") });
-      const patch = "*** Begin Patch\n*** Update File: Directory.Build.props\n@@\n <Project>\n   <PropertyGroup>\n-    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>\n+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>\n     <Nullable>enable</Nullable>\n   </PropertyGroup>\n </Project>\n*** End Patch";
-      const result = runNoVerify(normalise({ tool_name: "apply_patch", tool_input: { input: patch } }), root);
-      expectDenied(result);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-
-  test("apply_patch refuses an explicit protected path the patch does not describe", () => {
-    const root = scratch();
-    try {
-      writeTree(root, { "Directory.Build.props": PROPS, "notes.txt": "old\n" });
-      const patch = "*** Begin Patch\n*** Update File: notes.txt\n@@\n-old\n+new\n*** End Patch";
-      const result = runNoVerify(normalise({ tool_name: "apply_patch", tool_input: { path: "Directory.Build.props", input: patch } }), root);
-      expectDenied(result);
-      if (result?.deny === true) expect(result.reason).toContain("use the edit tool, so the change can be checked");
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-
   test("a trailing comma after a protected setting is not a change", () => {
     const root = scratch();
     try {
@@ -484,26 +425,6 @@ describe("build.settings-protected", () => {
         },
       }, root);
       expectDenied(result);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-
-  test("a shell write to a protected file is refused, even with a typed override trailer", () => {
-    const root = scratch();
-    try {
-      writeFileSync(join(root, "Directory.Build.props"), PROPS);
-      for (const command of [
-        "echo '<NoWarn>CS8019</NoWarn>' > Directory.Build.props",
-        "printf 'x' | tee Directory.Build.props",
-        "sed -i 's/true/false/' Directory.Build.props",
-        "cat extra >> Directory.Build.props",
-        "echo '<NoWarn>CS8019</NoWarn>' > Directory.Build.props # Governance-Override: build.settings-protected (until 2099-01-01) — ok",
-      ]) {
-        const result = runNoVerify({ tool_name: "Bash", tool_input: { command } }, root);
-        expectDenied(result);
-        if (result?.deny === true) expect(result.reason).toContain("use the edit tool, so the change can be checked");
-      }
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -553,6 +474,121 @@ describe("build.settings-protected", () => {
 });
 
 const STOP: Payload = { tool_name: "", tool_input: {}, hook_event_name: "Stop", _event: "Stop", session_id: "settings-stop" };
+
+describe("build.settings-protected compares uncommitted settings with HEAD at Stop", () => {
+  const EDITORCONFIG = "root = true\n\n[*.cs]\ndotnet_diagnostic.CA1000.severity = error\n";
+
+  test.skipIf(Bun.which("sed") === null)("a file weakened by sed -i is refused at Stop", () => {
+    const root = gitRepo();
+    try {
+      writeTree(root, { ".editorconfig": EDITORCONFIG });
+      commitTree(root);
+      const sed = spawnSync("sed", ["-i.bak", "s/severity = error/severity = suggestion/", ".editorconfig"], { cwd: root, encoding: "utf8" });
+      expect(sed.status).toBe(0);
+      const reason = stopDenied(root, "settings-stop-sed");
+      expect(reason).toContain(".editorconfig");
+      expect(reason).toContain("restore the line");
+      expect(reason).toContain("ask a person");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("a file weakened by a patch is refused at Stop, not predicted before it runs", () => {
+    const root = gitRepo();
+    try {
+      writeTree(root, { ".editorconfig": EDITORCONFIG });
+      commitTree(root);
+      const patch = "*** Begin Patch\n*** Update File: .editorconfig\n@@\n-dotnet_diagnostic.CA1000.severity = error\n+dotnet_diagnostic.CA1000.severity = suggestion\n*** End Patch";
+      expect(runNoVerify(normalise({ tool_name: "apply_patch", tool_input: { input: patch } }), root)).toBeUndefined();
+      writeFileSync(join(root, ".editorconfig"), EDITORCONFIG.replace("severity = error", "severity = suggestion"));
+      expect(stopDenied(root, "settings-stop-patch")).toContain(".editorconfig");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test.skipIf(process.platform === "win32")("a file weakened through a symlink is refused at Stop", () => {
+    const root = gitRepo();
+    try {
+      writeTree(root, { ".editorconfig": EDITORCONFIG });
+      commitTree(root);
+      symlinkSync(".editorconfig", join(root, "alias.txt"));
+      writeFileSync(join(root, "alias.txt"), EDITORCONFIG.replace("severity = error", "severity = suggestion"));
+      expect(stopDenied(root, "settings-stop-symlink")).toContain(".editorconfig");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("a deleted protected file is refused at Stop", () => {
+    const root = gitRepo();
+    try {
+      writeTree(root, { ".editorconfig": EDITORCONFIG });
+      commitTree(root);
+      rmSync(join(root, ".editorconfig"));
+      const reason = stopDenied(root, "settings-stop-delete");
+      expect(reason).toContain(".editorconfig");
+      expect(reason).toContain("removed or changed");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("a moved protected file is compared as a deletion and a new file", () => {
+    const root = gitRepo();
+    try {
+      writeTree(root, { ".editorconfig": EDITORCONFIG });
+      commitTree(root);
+      expect(spawnSync("git", ["mv", ".editorconfig", "notes.txt"], { cwd: root }).status).toBe(0);
+      expect(stopDenied(root, "settings-stop-move")).toContain(".editorconfig");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("a new protected file is compared with an empty HEAD, so a weakening line is refused", () => {
+    const root = gitRepo();
+    try {
+      writeTree(root, { "README.md": "notes\n" });
+      commitTree(root);
+      writeFileSync(join(root, ".editorconfig"), "root = true\n\n[*.cs]\ndotnet_diagnostic.CA1000.severity = suggestion\n");
+      expect(stopDenied(root, "settings-stop-new")).toContain("weakens a protected warning setting");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("a file that became stricter only by a new line passes", () => {
+    const root = gitRepo();
+    try {
+      writeTree(root, { ".editorconfig": "root = true\n\n[*.cs]\nindent_size = 4\n" });
+      commitTree(root);
+      writeFileSync(join(root, ".editorconfig"), "root = true\n\n[*.cs]\nindent_size = 4\ndotnet_diagnostic.CA1000.severity = warning\n");
+      expect(runCheckpointGuard({ ...STOP, session_id: "settings-stop-stricter" }, root)).toEqual({ deny: false });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("a repository with no commit yet is reported as not run", () => {
+    const root = gitRepo();
+    const warnings: string[] = [];
+    const spy = spyOn(process.stderr, "write").mockImplementation(((chunk: string) => {
+      warnings.push(String(chunk));
+      return true;
+    }) as never);
+    try {
+      writeTree(root, { ".editorconfig": "root = true\n\n[*.cs]\ndotnet_diagnostic.CA1000.severity = suggestion\n" });
+      expect(runCheckpointGuard({ ...STOP, session_id: "settings-stop-unborn" }, root)).toEqual({ deny: false });
+      expect(warnings.join("\n")).toContain("build.settings-protected was not run");
+      expect(warnings.join("\n")).toContain("no commit");
+    } finally {
+      spy.mockRestore();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
 
 const PLANTED: readonly { readonly name: string; readonly tool: string; readonly signal: string; readonly files: Record<string, string> }[] = [
   { name: "TypeScript", tool: "tsc", signal: "planted.ts:1:1 - error TS6133 planted is declared but never used", files: { "tsconfig.json": "{}\n", "planted.ts": "export const planted = 0;\n" } },
