@@ -1,0 +1,43 @@
+{
+  "id": "V1-10-RELEASE-TRUTH",
+  "title": "Make the release check read the real contract",
+  "milestone": "V1",
+  "role": "implementer",
+  "why": "The release check compared a stand-in schema whose version was copied from this repository's package.json, and the bump rule was only tested on invented catalogues. The follow-up pins the public platform-contracts 1.0.0 envelope and derives a removed schema field from the base commit. The rule catalogue is not derived until @arcasiles/engineering-rules is a dependency on main.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "10.4",
+      "24.2"
+    ],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      ".changeset/v1-10-release-truth.md",
+      ".github/workflows/version.yml",
+      "CONTRIBUTING.md",
+      "FILEMAP.md",
+      "package.json",
+      "scripts/filemap.ts",
+      "scripts/release-version.ts",
+      "scripts/sync-release-fixture.ts",
+      "tests/ci-template-pins.spec.ts",
+      "tests/fixtures/release/envelope.schema.json",
+      "tests/fixtures/release/platform-contracts.pin.json",
+      "tests/fixtures/release/platform-contracts.schema.json",
+      "tests/release-version.spec.ts"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "the envelope copy matches the pin for platform-contracts 1.0.0 with no network",
+    "lowering a pending changeset below the schema diff fails the release check",
+    "scenario release tests use fixed versions, and one test checks the live package, changelog and pin"
+  ],
+  "depends_on": [
+    "V1-10"
+  ],
+  "done_when": "the envelope copy matches the pin for platform-contracts 1.0.0 with no network, lowering a pending changeset below the schema diff fails the release check, and scenario release tests use fixed versions while one test checks the live package, changelog and pin"
+}
