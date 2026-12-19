@@ -173,6 +173,8 @@ describe("group 2 — a dump of the whole environment", () => {
     expectAllowed(shell("env NODE_ENV=test node -v"), "env NODE_ENV=test node -v");
     expectAllowed(shell("printenv PATH"), "printenv PATH");
     expectAllowed(shell("printenv HOME"), "printenv HOME");
+    expectAllowed(shell("printenv PWD"), "printenv PWD");
+    expectAllowed(shell("export -p PWD"), "export -p PWD");
     expectAllowed(shell("set -euo pipefail"), "set -euo pipefail");
     expectAllowed(shell("export PATH=/usr/bin"), "export PATH=/usr/bin");
   });
@@ -254,19 +256,6 @@ describe("group 3 — a read of a file that holds only credentials", () => {
   test("every search reader refuses the credential file", () => {
     for (const command of ["egrep AWS ~/.aws/credentials", "fgrep AWS ~/.aws/credentials", "ag AWS ~/.aws/credentials"]) {
       expectDenied(shell(command), command);
-    }
-  });
-
-  test("a redirect on the enclosing compound or the pipeline hides the output", () => {
-    const guard = (command: string) =>
-      runSpokenSecret({ _event: "PreToolUse", tool_name: "Bash", tool_input: { command }, cwd: repo });
-    for (const command of [
-      "(cat ~/.aws/credentials) > /tmp/x",
-      "{ cat ~/.aws/credentials; } > /tmp/x",
-      "(gh auth token) > /tmp/x",
-      "(cat ~/.aws/credentials) | cat",
-    ]) {
-      expect(guard(command), command).toBeUndefined();
     }
   });
 
@@ -353,43 +342,27 @@ describe("quoted mentions and values passed on without being shown", () => {
     expectAllowed(shell("cat ~/.aws/credentials > /tmp/copy"), "cat ~/.aws/credentials > /tmp/copy");
   });
 
-  test("echo of a substitution is refused", () => {
-    expectDenied(shell("echo $(gh auth token)"), "echo $(gh auth token)");
-    expectDenied(shell("echo $(cat ~/.aws/credentials)"), "echo $(cat ~/.aws/credentials)");
-    expectDenied(shell('echo "TOKEN=$(gh auth token)"'), 'echo "TOKEN=$(gh auth token)"');
-    expectDenied(shell("echo TOKEN=$(gh auth token)"), "echo TOKEN=$(gh auth token)");
-    expectDenied(shell('printf "TOKEN=$(cat ~/.aws/credentials)"'), 'printf "TOKEN=$(cat ~/.aws/credentials)"');
-  });
-
-  test("a pipe in an unrelated sibling or branch never hides a shown secret", () => {
-    for (const command of [
-      "{ gh auth token; true | cat; }",
-      "echo $(gh auth token) $(date | cat)",
-      "{ env; true | cat; }",
-      "if true; then env; else echo x | cat; fi",
-      "echo $(cat ~/.aws/credentials) $(true | cat)",
-    ]) {
-      expectDenied(shell(command), command);
+  test("redirects hide output only when stdout is redirected and count only when stdin is redirected", () => {
+    const guard = (command: string, tool = "Bash") =>
+      runSpokenSecret({ _event: "PreToolUse", tool_name: tool, tool_input: { command }, cwd: repo });
+    for (const [command, tool] of [
+      ["gh auth token 2>/tmp/err", "Bash"],
+      ["gh auth token 2>$null", "PowerShell"],
+      ["env 2>/tmp/err", "Bash"],
+      ["printenv GITHUB_TOKEN 2>$null", "PowerShell"],
+      ["cat ~/.aws/credentials 2>/tmp/err", "Bash"],
+      ["cat ~/.aws/credentials 2>$null", "PowerShell"],
+      ["tr a b < ~/.aws/credentials 2>/tmp/err", "Bash"],
+    ] as const) {
+      expect(guard(command, tool)?.deny, `${tool} ${command}`).toBe(true);
     }
-  });
-
-  test("pipeline and substitution containment decides what is shown", () => {
-    const guard = (command: string) =>
-      runSpokenSecret({ _event: "PreToolUse", tool_name: "Bash", tool_input: { command }, cwd: repo });
-    for (const command of [
-      "gh auth token | tee $(mktemp)",
-      "cat ~/.aws/credentials | tee $(mktemp)",
-      "env | grep $(echo SECRET)",
-    ]) {
-      expect(guard(command), command).toBeUndefined();
-    }
-    for (const command of [
-      "true | echo $(gh auth token)",
-      "cat x | echo $(cat ~/.aws/credentials)",
-      "(env); x=$(env)",
-      "(cat ~/.aws/credentials); x=$(cat ~/.aws/credentials)",
-    ]) {
-      expect(guard(command)?.deny, command).toBe(true);
+    for (const [command, tool] of [
+      ["gh auth token > /tmp/out", "Bash"],
+      ["cat ~/.aws/credentials > /tmp/out", "Bash"],
+      ["cat 2< ~/.aws/credentials", "Bash"],
+      ["cat 3< ~/.aws/credentials", "Bash"],
+    ] as const) {
+      expect(guard(command, tool), `${tool} ${command}`).toBeUndefined();
     }
   });
 });

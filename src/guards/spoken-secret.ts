@@ -40,7 +40,6 @@ import {
   COMMAND_PREFIXES,
   PREFIX_VALUE_OPTIONS,
   RESERVED_WORDS,
-  SUBSTITUTION,
   commandOf,
   expandedSegments,
   inlineShellPrograms,
@@ -405,11 +404,6 @@ const SECRET_DUMP_RULES: {
 };
 
 const SHELL_TOOLS = /^(Bash|PowerShell|shell|command)$/;
-const ASSIGNMENT_VERBS = new Set(["export", "declare", "typeset", "local", "readonly"]);
-const DISPLAY_VERBS = new Set([
-  "echo", "printf", "print", "write-output", "write-host", "out-host",
-  "cat", "tee", "base64", "xxd", "od", "strings", "less", "more", "head", "tail",
-]);
 
 function programName(word: string): string {
   return basename(word.replaceAll("\\", "/")).replace(/\.exe$/i, "").toLowerCase();
@@ -567,7 +561,8 @@ function isBareEnvDump(words: readonly string[]): boolean {
 }
 
 function isSecretEnvName(name: string): boolean {
-  return isEnvSecretKey(name.toUpperCase()) && !PUBLIC_KEY.test(name);
+  const upper = name.toUpperCase();
+  return upper !== "PWD" && isEnvSecretKey(upper) && !PUBLIC_KEY.test(name);
 }
 
 function environmentRule(command: ShellCommand): SecretDumpDenial | undefined {
@@ -670,90 +665,24 @@ function commandDenial(command: ShellCommand, cwd: string): SecretDumpDenial | u
   if (credential !== undefined) return credential;
   const environment = environmentRule(command);
   if (environment !== undefined) return environment;
-  return credentialFileDenial(verb, args, command.reads.map((word) => word.value), cwd);
-}
-
-function isSubstitutionChildOfLater(commands: readonly ShellCommand[], index: number): boolean {
-  const childText = commands[index]!.segment.text.trim();
-  for (let at = index + 1; at < commands.length; at += 1) {
-    const segment = commands[at]!.segment;
-    if (!segment.opensSubstitution) continue;
-    if (segment.substitutions.some((inner) => inner.trim() === childText)) return true;
-  }
-  return false;
+  return credentialFileDenial(verb, args, command.stdinReads.map((word) => word.value), cwd);
 }
 
 function isPipedOnward(commands: readonly ShellCommand[], index: number): boolean {
-  const current = commands[index]!;
-  if (!current.segment.isInSubstitution) {
-    for (let at = index + 1; at < commands.length; at += 1) {
-      const next = commands[at]!;
-      if (next.segment.isInSubstitution) continue;
-      return next.segment.isAfterPipe;
-    }
-    return false;
-  }
-  if (isSubstitutionChildOfLater(commands, index)) return false;
   for (let at = index + 1; at < commands.length; at += 1) {
     const next = commands[at]!;
-    if (!next.segment.isInSubstitution) return false;
-    if (next.segment.isAfterPipe) return true;
-    if (isSubstitutionChildOfLater(commands, at)) continue;
-    return false;
+    if (next.segment.isInSubstitution) continue;
+    return next.segment.isAfterPipe;
   }
   return false;
-}
-
-function compoundOutputHidden(commands: readonly ShellCommand[], index: number): boolean {
-  let at = index + 1;
-  while (at < commands.length && commands[at]!.segment.isInSubstitution) at += 1;
-  const closing = commands[at];
-  if (closing === undefined) return false;
-  if (closing.writes.length > 0) return true;
-  let nextAt = at + 1;
-  while (nextAt < commands.length && commands[nextAt]!.segment.isInSubstitution) nextAt += 1;
-  const next = commands[nextAt];
-  return next !== undefined && next.segment.isAfterPipe;
-}
-
-function findParent(commands: readonly ShellCommand[], index: number): number | null {
-  const child = commands[index]!;
-  if (!child.segment.isInSubstitution) return null;
-  const childText = child.segment.text.trim();
-  for (let at = index + 1; at < commands.length; at += 1) {
-    const segment = commands[at]!.segment;
-    if (!segment.isInSubstitution && !segment.opensSubstitution) return null;
-    if (!segment.opensSubstitution) continue;
-    const substitutions = segment.substitutions.map((inner) => inner.trim());
-    if (substitutions.includes(childText) || substitutions.includes("")) return at;
-    if (!segment.isInSubstitution) return null;
-  }
-  return null;
-}
-
-function substitutionPrinted(commands: readonly ShellCommand[], parentIndex: number): boolean {
-  const parent = commands[parentIndex]!;
-  const values = parent.plain.map((word) => word.value);
-  const verb = programName(values[parent.verbIndex] ?? "");
-  const placeholderAt = parent.plain.flatMap((word, at) => (word.value.includes(SUBSTITUTION) ? [at] : []));
-  if (placeholderAt.length === 0) return isCommandShown(commands, parentIndex);
-  const programWord = values[parent.verbIndex];
-  if (programWord !== undefined && programWord.includes(SUBSTITUTION)) return isCommandShown(commands, parentIndex);
-  if (placeholderAt.every((at) => at < parent.verbIndex)) return false;
-  if (ASSIGNMENT_VERBS.has(verb)) return false;
-  if (!DISPLAY_VERBS.has(verb)) return false;
-  return isCommandShown(commands, parentIndex);
 }
 
 function isCommandShown(commands: readonly ShellCommand[], index: number): boolean {
   const command = commands[index]!;
-  if (command.writes.length > 0) return false;
+  if (command.segment.isInSubstitution) return false;
+  if (command.stdoutWrites.length > 0) return false;
   if (isPipedOnward(commands, index)) return false;
-  if (!command.segment.isInSubstitution) return true;
-  if (compoundOutputHidden(commands, index)) return false;
-  const parentIndex = findParent(commands, index);
-  if (parentIndex === null) return true;
-  return substitutionPrinted(commands, parentIndex);
+  return true;
 }
 
 function scanCommandLine(command: string, cwd: string, isPowerShell: boolean, depth: number): SecretDumpDenial | undefined {

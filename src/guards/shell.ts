@@ -11,7 +11,11 @@ import { basename } from "node:path";
 
 /** A redirection operator starting at `lastIndex`. `>(` is process substitution, not a redirect. */
 const REDIRECT_OPERATOR = /(?:\{\w+\}|\d+)?(?:&>>?|>>?[|!&]?|<>|<&)(?!\()/y;
-const asOperator = (operator: string): string => (operator.includes("<&") ? " < " : operator.includes("<>") ? " <> " : " > ");
+const asOperator = (operator: string): string => {
+  const fd = /^(?:\d+|\{\w+\})/.exec(operator)?.[0] ?? "";
+  const kind = operator.includes("<&") ? "<" : operator.includes("<>") ? "<>" : ">";
+  return ` ${fd}${kind} `;
+};
 function redirectAt(text: string, at: number): string | null {
   REDIRECT_OPERATOR.lastIndex = at;
   return REDIRECT_OPERATOR.exec(text)?.[0] ?? null;
@@ -678,8 +682,13 @@ export function shellWords(text: string): ShellWord[] {
     const char = text[index]!;
     const next = text[index + 1];
     if (!hasWord) start = index;
+    const fdOperator = hasWord ? null : /^(?:\d+|\{\w+\})[<>]+/.exec(text.slice(index));
     if (/\s/.test(char)) {
       end(index);
+    } else if (fdOperator !== null) {
+      const operator = fdOperator[0];
+      words.push({ value: operator, isQuoted: false, isOperator: true, unquoted: operator, original: operator });
+      index += operator.length - 1;
     } else if (char === "<" || char === ">") {
       end(index);
       let operator = char;
@@ -755,9 +764,16 @@ export function findRedirect(word: string): { index: number; operator: string; a
   return { index: found.index, operator: found[0], attached: word.slice(found.index + found[0].length) };
 }
 
-/** One redirection the shell reads: the operator as written, and the word naming the file
- *  it reads or writes (`null` when nothing follows, as in `echo x >`). */
-export type ShellRedirect = { operator: string; target: ShellWord | null };
+/** One redirection the shell reads: the operator as written, the target file descriptor
+ *  when one was named (`2>` names `2`), and the word naming the file (`null` when nothing
+ *  follows, as in `echo x >`). */
+export type ShellRedirect = { operator: string; fd: string | null; target: ShellWord | null };
+
+function splitRedirectOperator(value: string): { operator: string; fd: string | null } {
+  const match = /^(\d+|\{\w+\})([<>].*)$/.exec(value);
+  if (match === null) return { operator: value, fd: null };
+  return { operator: match[2]!, fd: match[1]! };
+}
 
 /** Whether a redirection target names a file this session creates: not a descriptor copy
  *  (`&1`, `&-`), not a bare descriptor number, and not a device. */
@@ -783,7 +799,7 @@ function readRedirects(words: readonly ShellWord[]): { plain: ShellWord[]; redir
     }
     // The word after an operator belongs to it, exactly as stripRedirectWords reads it.
     const next = words[at + 1];
-    redirects.push({ operator: word.value, target: next ?? null });
+    redirects.push({ ...splitRedirectOperator(word.value), target: next ?? null });
     at++;
   }
   return { plain, redirects };
@@ -810,9 +826,13 @@ export type ShellCommand = {
   /** The files an output redirect creates, or a read-write `<>` opens and may rewrite: no
    *  descriptor copies, no devices. */
   writes: ShellWord[];
+  /** The files stdout is redirected into (no fd, or fd 1): no descriptor copies, no devices. */
+  stdoutWrites: ShellWord[];
   /** The files an input redirect reads: a heredoc's delimiter and a here-string's text
    *  name none, and a descriptor copy or a device is no file to read. */
   reads: ShellWord[];
+  /** The files stdin is redirected from (no fd, or fd 0). */
+  stdinReads: ShellWord[];
   /** Whether the shell expands each of `args`: an unquoted glob, brace or `$name`. */
   isArgExpanded: boolean[];
 };
@@ -834,7 +854,11 @@ export function withWords(segment: ShellSegment, words: readonly ShellWord[]): S
   const { plain, redirects } = readRedirects(words);
   const verbIndex = commandIndex(plain.map((word) => word.value));
   const writes = redirects.flatMap(({ operator, target }) => ((operator.startsWith(">") || operator === "<>") && isFileTarget(target) ? [target] : []));
+  const stdoutWrites = redirects.flatMap(({ operator, fd, target }) =>
+    (operator.startsWith(">") && (fd === null || fd === "1") && isFileTarget(target) ? [target] : []));
   const reads = redirects.flatMap(({ operator, target }) => ((operator === "<" || operator === "<>") && isFileTarget(target) ? [target] : []));
+  const stdinReads = redirects.flatMap(({ operator, fd, target }) =>
+    ((operator === "<" || operator === "<>") && (fd === null || fd === "0") && isFileTarget(target) ? [target] : []));
   const args = plain.slice(verbIndex + 1);
   return {
     segment,
@@ -845,7 +869,9 @@ export function withWords(segment: ShellSegment, words: readonly ShellWord[]): S
     verb: basename(plain[verbIndex]?.value ?? ""),
     args,
     writes,
+    stdoutWrites,
     reads,
+    stdinReads,
     isArgExpanded: args.map((word) => GLOB_CHARS.test(word.unquoted) || /\{[^}]*,/.test(word.unquoted)),
   };
 }
