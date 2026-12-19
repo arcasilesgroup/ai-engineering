@@ -33,8 +33,10 @@
       "src/cli.ts",
       "src/commands/rules.ts",
       "src/shared-verbs.ts",
+      "tests/cli-identity.spec.ts",
       "tests/npm-manifest.spec.ts",
-      "tests/rules-command.spec.ts"
+      "tests/rules-command.spec.ts",
+      "tests/traceability.spec.ts"
     ],
     "records": []
   },
