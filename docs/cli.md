@@ -159,16 +159,20 @@ both author and actor match the trusted bot: `changeset-release/*` with `github-
 run changed-scope without `--task`; fork pull requests and other branches are never exempt. A pull
 request whose base commit cannot be resolved to something other than HEAD fails closed.
 
-With `--task <id>` and `--base <ref>`, the base commit is the authority for refusal 5: the base
-task record's `inputs.files` and `outputs.files`, together with the `test:` paths its `spec_ids`
-name in the base commit's `spec/requirements.json`, form the allowed set. A head task record that
-adds an input or output pattern not already covered by that base set, or a head
-`spec/requirements.json` change that adds a `checked_by` test pattern for a requirement the base
-task's `spec_ids` name not already covered by that base set, fails with `widened-task-scope`, and
-head changes never expand the allowed set, so a pull request cannot authorize its own changes by
-widening its task record or a requirement's `checked_by`. A task record that exists only in head
-may land as a task-record change, but its inputs, outputs and `spec_ids` are left empty, so it
-authorizes only `spec/tasks/<id>.json` and no code changes in the same pull request.
+With `--task <id>` and `--base <ref>`, the task record is the authority for refusal 5. When the
+base commit already holds the task record, its `inputs.files` and `outputs.files`, together with
+the `test:` paths its `spec_ids` name in the base commit's `spec/requirements.json`, form the
+allowed set. A head task record that adds an input or output pattern not already covered by that
+base set, or a head `spec/requirements.json` change that adds a `checked_by` test pattern for a
+requirement the base task's `spec_ids` name not already covered by that base set, fails with
+`widened-task-scope`; head changes never expand the allowed set, so a pull request cannot
+authorize its own changes by widening an existing task record or a requirement's `checked_by`, and
+a follow-up brings a new record with a longer id. When the base commit has no task record and the
+change brings one, that head record is the authority: its `inputs.files`, `outputs.files` and
+`spec_ids` form the allowed set, so the record may arrive in the same pull request as its code,
+while the `test:` paths its `spec_ids` name still come from the base commit's
+`spec/requirements.json`, so editing `spec/requirements.json` in the same change cannot authorize
+a path. A changed file outside the set is refused as `uncovered-file` and named in the message.
 
 A missing, unreadable or malformed `spec/design.lock`, a missing design document and a SHA-256
 mismatch all fail closed: the gate never passes on absence. Without flags, refusal 1 covers every
