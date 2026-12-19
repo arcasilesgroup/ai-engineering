@@ -25,9 +25,16 @@ const NOT_A_SECRET: Record<string, true> = {
   "utf-8": true, utf8: true, postgres: true, mysql: true, sqlite: true, redis: true, memory: true,
 };
 const PUBLIC_KEY = /(public|publishable|anon[_-]?key|_pub$|client[_-]?id)/i;
-const URL_CREDS = /^[a-z][a-z0-9+.-]*:\/\/(?<user>[^:/?#\s]*):(?<pw>[^@/?#\s]+)@/i;
-const PLACEHOLDER =
-  /^(?:your|my|some|the)[_-](?:password|secret|token|key|api[_-]?key|value|here)$|^(?:changeme|change[_-]me|replace|placeholder|example|dummy|sample|todo|tbd|none|null|nil|n\/?a|xxx+|\.\.\.|\*+|password|passwd|passphrase|secret|token|pwd|pass)$|^[<${].*[>}]$|(here|goes[_-]here|_here)$/i;
+const URL_CREDS = /^[a-z][a-z0-9+.-]*:\/\/(?:[^:/?#\s]*):(?<pw>[^@/?#\s]+)@/i;
+const PLACEHOLDER_WORDS: ReadonlySet<string> = new Set([
+  "changeme", "change_me", "change-me", "replace", "placeholder", "example", "dummy", "sample", "todo", "tbd",
+  "none", "null", "nil", "n/a", "na", "...", "password", "passwd", "passphrase", "secret", "token", "pwd", "pass",
+]);
+const PLACEHOLDER_PREFIXES: ReadonlyArray<string> = ["your", "my", "some", "the"];
+const PLACEHOLDER_SEPARATORS = "_-";
+const PLACEHOLDER_SUFFIXES: ReadonlySet<string> = new Set([
+  "password", "secret", "token", "key", "api_key", "apikey", "api-key", "value", "here",
+]);
 
 const TOKEN_PREFIX_BODIES: ReadonlyArray<readonly [RegExp, number]> = [
   [/^gh[pousr]_/, 16],
@@ -38,16 +45,24 @@ const TOKEN_PREFIX_BODIES: ReadonlyArray<readonly [RegExp, number]> = [
   [/^AKIA/, 16],
   [/^xox[baprs]-/, 10],
 ];
-const ENV_ASSIGNED = /^[ \t]*(?:export[ \t]+)?(?<key>[A-Z][A-Z0-9_]*)[ \t]*=[ \t]*(?<val>[^\s"'`]+)(?:[ \t]+#[^\r\n]*)?[ \t\r]*$/gm;
+const ENV_KEY = /^(?:export[ \t]+)?([A-Z][A-Z0-9_]*)$/;
+const ENV_VALUE_FORBIDDEN = /[\s"'`]/;
 const ENV_SECRET_NAMES: ReadonlyArray<string> = [
   "PASSWORD", "PASSWD", "PASSPHRASE", "PWD", "SECRET", "SECRET_KEY", "TOKEN",
   "API_KEY", "ACCESS_KEY", "PRIVATE_KEY", "SIGNING_KEY", "ENCRYPTION_KEY", "CREDENTIAL", "CREDENTIALS", "DSN",
 ];
 
 const URL_WITH_CREDS = /\b[a-z][a-z0-9+.-]*:\/\/[^\s"'`<>]+/gi;
+const URL_TRAILING_PUNCTUATION = ".,;:!?)]}";
 
-const RAW_TOKEN =
-  /\b(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{16,}|sk_(?:live|test)_[A-Za-z0-9]{16,}|sk-(?:proj-)?[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,})\b/g;
+const RAW_TOKEN_PATTERNS: ReadonlyArray<RegExp> = [
+  /\bgh[pousr]_[A-Za-z0-9]{16,}\b/g,
+  /\bgithub_pat_\w{16,}\b/g,
+  /\bsk_(?:live|test)_[A-Za-z0-9]{16,}\b/g,
+  /\bsk-(?:proj-)?[A-Za-z0-9_-]{16,}\b/g,
+  /\bAKIA[0-9A-Z]{16}\b/g,
+  /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g,
+];
 
 const BARE_PATH = /^(\/|~\/|\.\/|[a-z]:\\)/i;
 
@@ -68,11 +83,44 @@ function isProviderTokenPlaceholder(value: string): boolean {
   return new Set(token.body.replace(/[^A-Za-z0-9]/g, "")).size < 4;
 }
 
+function isRepeatedCharacter(value: string, character: string): boolean {
+  return value.length > 0 && value === character.repeat(value.length);
+}
+
+function isPrefixedPlaceholder(lower: string): boolean {
+  for (const prefix of PLACEHOLDER_PREFIXES) {
+    if (!lower.startsWith(prefix)) continue;
+    const rest = lower.slice(prefix.length);
+    if (rest.length < 2 || !PLACEHOLDER_SEPARATORS.includes(rest.charAt(0))) continue;
+    if (PLACEHOLDER_SUFFIXES.has(rest.slice(1))) return true;
+  }
+  return false;
+}
+
+function isWrappedPlaceholder(value: string): boolean {
+  if (value.length < 2) return false;
+  return "<${".includes(value.charAt(0)) && ">}".includes(value.charAt(value.length - 1));
+}
+
+function isPlaceholderWord(value: string): boolean {
+  const lower = value.toLowerCase();
+  return (
+    PLACEHOLDER_WORDS.has(lower) ||
+    (lower.length >= 3 && isRepeatedCharacter(lower, "x")) ||
+    isRepeatedCharacter(value, "*") ||
+    isPrefixedPlaceholder(lower) ||
+    isWrappedPlaceholder(value) ||
+    lower.endsWith("here")
+  );
+}
+
 function isPlaceholder(value: string): boolean {
   return (
-    PLACEHOLDER.test(value) ||
+    isPlaceholderWord(value) ||
     isProviderTokenPlaceholder(value) ||
-    /(?:\.\.\.|…|•+)$/.test(value)
+    value.endsWith("...") ||
+    value.endsWith("…") ||
+    value.endsWith("•")
   );
 }
 
@@ -91,18 +139,49 @@ function isEnvSecretKey(key: string): boolean {
   return ENV_SECRET_NAMES.some((name) => key === name || key.endsWith(`_${name}`));
 }
 
+function trimDashEdges(text: string): string {
+  return text.replace(/^-/, "").replace(/-$/, "");
+}
+
 export function slug(text: string): string {
   return (
-    text
-      .replace(/[^a-zA-Z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "")
+    trimDashEdges(text.replace(/[^a-zA-Z0-9]+/g, "-"))
       .toLowerCase()
       .slice(0, 48) || "value"
   );
 }
 
 function labelFor(key: string): string {
-  return slug("prompt-" + key.toLowerCase().replace(/[\s_-]+/g, "-").replace(/^-+|-+$/g, ""));
+  return slug("prompt-" + trimDashEdges(key.toLowerCase().replace(/[\s_-]+/g, "-")));
+}
+
+function stripTrailingUrlPunctuation(url: string): string {
+  let end = url.length;
+  while (end > 0 && URL_TRAILING_PUNCTUATION.includes(url.charAt(end - 1))) end -= 1;
+  return url.slice(0, end);
+}
+
+function envAssignment(rawLine: string): { key: string; value: string } | undefined {
+  const line = rawLine.trim();
+  const commentAt = line.search(/[ \t]#/);
+  const code = (commentAt === -1 ? line : line.slice(0, commentAt)).trimEnd();
+  const equalsAt = code.indexOf("=");
+  if (equalsAt === -1) return undefined;
+  const keyMatch = ENV_KEY.exec(code.slice(0, equalsAt).trimEnd());
+  if (keyMatch === null) return undefined;
+  const value = code.slice(equalsAt + 1).trimStart();
+  if (value === "" || ENV_VALUE_FORBIDDEN.test(value)) return undefined;
+  return { key: keyMatch[1] ?? "", value };
+}
+
+function rawTokens(prompt: string): Array<{ index: number; token: string }> {
+  const found: Array<{ index: number; token: string }> = [];
+  for (const pattern of RAW_TOKEN_PATTERNS) {
+    for (const match of prompt.matchAll(pattern)) {
+      found.push({ index: match.index ?? 0, token: match[0] });
+    }
+  }
+  return found.sort((left, right) => left.index - right.index);
 }
 
 export type Candidates = {
@@ -121,16 +200,17 @@ export function candidates(prompt: string): Candidates {
     auto.push({ value, label });
   };
 
-  for (const match of prompt.matchAll(ENV_ASSIGNED)) {
-    const key = match.groups?.key ?? "";
-    const value = match.groups?.val ?? "";
+  for (const rawLine of prompt.split("\n")) {
+    const assignment = envAssignment(rawLine);
+    if (assignment === undefined) continue;
+    const { key, value } = assignment;
     if (!isEnvSecretKey(key) || PUBLIC_KEY.test(key) || !isUsableValue(value)) continue;
     if (URL_CREDS.test(value)) continue;
     add(value, labelFor(key));
   }
 
   for (const match of prompt.matchAll(URL_WITH_CREDS)) {
-    const url = match[0].replace(/[.,;:!?)\]}]+$/, "");
+    const url = stripTrailingUrlPunctuation(match[0]);
     const creds = URL_CREDS.exec(url);
     const password = creds?.groups?.pw ?? "";
     if (!creds || !isUsableValue(password)) continue;
@@ -138,8 +218,7 @@ export function candidates(prompt: string): Candidates {
     seen.add(password);
   }
 
-  for (const match of prompt.matchAll(RAW_TOKEN)) {
-    const token = match[0];
+  for (const { token } of rawTokens(prompt)) {
     if (seen.has(token)) continue;
     if (isProviderTokenPlaceholder(token)) continue;
     add(token, "raw token");
