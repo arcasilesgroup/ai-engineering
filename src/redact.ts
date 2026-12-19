@@ -28,7 +28,9 @@ export const URL_WITH_CREDS = /\b[a-z][a-z0-9+.-]{0,30}:\/\/[^\s"'`<>]+/gi;
 export const URL_TRAILING_PUNCTUATION = ".,;:!?)]}";
 
 type Replace = string | ((match: string, ...groups: string[]) => string);
-type Row = { readonly pattern: RegExp; readonly replace: Replace };
+type Row =
+  | { readonly pattern: RegExp; readonly replace: Replace }
+  | { readonly transform: (text: string) => string };
 
 // A value is a quoted run (backslash escapes allowed) or an unquoted word whose
 // internal quotes are consumed while a quote before a format delimiter ends it.
@@ -55,8 +57,6 @@ const HEADER_NAMES = [
 const HEADER_NAME = HEADER_NAMES.join("|");
 const AUTH_HEADER = /^(?:proxy-)?authorization$/i;
 const AUTH_SCHEME_ONLY = /^(?:basic|bearer|digest|negotiate|ntlm|oauth|token|apikey|api-key)$/i;
-const HEADER_RUN = String.raw`(?:[ \t\[]|\\?["'](?=[^ \t"'\\\r\n]))*`;
-const HEADER_VALUE = String.raw`(?![\s{])[^"'\\\n\r]+`;
 const CURL_PLAIN = String.raw`(?:[^"'\s;|&\\]|\\.)`;
 const CURL_SPACE = String.raw`(?:[ \t]|\\\r?\n)`;
 const CURL_SHORT_FLAG = String.raw`-[A-Za-z]*u`;
@@ -70,10 +70,6 @@ const CURL_SEGMENT = String.raw`\bcurl\b(?:${QUOTED_VALUE}|${UNCLOSED_VALUE}|${C
 export const ANSI_SGR = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g");
 
 const FLAG_ROW = new RegExp(`${LEAD}--(${SECRET_NAME})([ \\t]*=[ \\t]*|[ \\t]+)(${VALUE})`, "gi");
-const HEADER_ROW = new RegExp(
-  String.raw`(${HEADER_NAME})((?:\\*["'])?[ \t]*:[ \t]*${HEADER_RUN})(${HEADER_VALUE})`,
-  "gi",
-);
 const CURL_ROW = new RegExp(CURL_SEGMENT, "gi");
 const ASSIGNMENT_ROW = new RegExp(
   `(?<![A-Za-z0-9_-])([A-Za-z0-9]*(?:password|passwd)|${SECRET_NAME})([ \\t]*=[ \\t]*)(${VALUE})`,
@@ -122,6 +118,203 @@ function redactCurlSegment(segment: string): string {
   });
 }
 
+type StringToken = {
+  readonly start: number;
+  readonly contentStart: number;
+  readonly contentEnd: number;
+  readonly end: number;
+  readonly opener: string;
+  readonly closer: string;
+};
+
+function readPlainStringToken(text: string, start: number): StringToken | null {
+  let index = start + 1;
+  while (index < text.length) {
+    const char = text.charAt(index);
+    if (char === "\\") {
+      index += 2;
+      continue;
+    }
+    if (char === '"') {
+      return { start, contentStart: start + 1, contentEnd: index, end: index + 1, opener: '"', closer: '"' };
+    }
+    index++;
+  }
+  return null;
+}
+
+function readEscapedStringToken(text: string, start: number): StringToken | null {
+  if (text.charAt(start) !== "\\" || text.charAt(start + 1) !== '"') return null;
+  let index = start + 2;
+  while (index < text.length) {
+    if (text.charAt(index) !== "\\") {
+      index++;
+      continue;
+    }
+    let runEnd = index;
+    while (text.charAt(runEnd) === "\\") runEnd++;
+    if (text.charAt(runEnd) === '"') {
+      if (runEnd - index === 1) {
+        return {
+          start,
+          contentStart: start + 2,
+          contentEnd: index,
+          end: runEnd + 1,
+          opener: '\\"',
+          closer: '\\"',
+        };
+      }
+      index = runEnd + 1;
+      continue;
+    }
+    index = runEnd;
+  }
+  return null;
+}
+
+function isStringTokenStart(text: string, index: number, escaped: boolean): boolean {
+  return escaped
+    ? text.charAt(index) === "\\" && text.charAt(index + 1) === '"'
+    : text.charAt(index) === '"';
+}
+
+function findJsonContainerEnd(text: string, start: number, escaped: boolean): number {
+  let depth = 0;
+  let index = start;
+  while (index < text.length) {
+    if (isStringTokenStart(text, index, escaped)) {
+      const token = escaped ? readEscapedStringToken(text, index) : readPlainStringToken(text, index);
+      if (token === null) return -1;
+      index = token.end;
+      continue;
+    }
+    const char = text.charAt(index);
+    if (char === "[" || char === "{") depth++;
+    else if (char === "]" || char === "}") {
+      depth--;
+      if (depth === 0) return index + 1;
+    }
+    index++;
+  }
+  return -1;
+}
+
+function redactJsonHeaderSpan(span: string, escaped: boolean): string {
+  const parts: string[] = [];
+  let copiedUntil = 0;
+  let index = 0;
+  while (index < span.length) {
+    if (!isStringTokenStart(span, index, escaped)) {
+      index++;
+      continue;
+    }
+    const token = escaped ? readEscapedStringToken(span, index) : readPlainStringToken(span, index);
+    if (token === null) break;
+    let afterToken = token.end;
+    while (afterToken < span.length && /\s/.test(span.charAt(afterToken))) afterToken++;
+    const isKey = span.charAt(afterToken) === ":";
+    const content = span.slice(token.contentStart, token.contentEnd);
+    if (!isKey && content.trim().length > 0) {
+      parts.push(span.slice(copiedUntil, token.start), token.opener, REDACTED, token.closer);
+      copiedUntil = token.end;
+    }
+    index = token.end;
+  }
+  parts.push(span.slice(copiedUntil));
+  return parts.join("");
+}
+
+type HeaderQuote = { readonly end: number; readonly quote: string; readonly escaped: boolean };
+
+function readHeaderQuote(text: string, index: number): HeaderQuote | null {
+  let cursor = index;
+  while (text.charAt(cursor) === "\\") cursor++;
+  const quote = text.charAt(cursor);
+  if (quote !== '"' && quote !== "'") return null;
+  return { end: cursor + 1, quote, escaped: cursor > index };
+}
+
+function redactHeaders(text: string): string {
+  const finder = new RegExp(HEADER_NAME, "gi");
+  const parts: string[] = [];
+  let copiedUntil = 0;
+  let match: RegExpExecArray | null;
+  while ((match = finder.exec(text)) !== null) {
+    const name = match[0] ?? "";
+    const nameStart = match.index;
+    let afterName = nameStart + name.length;
+    const quoteAfter = readHeaderQuote(text, afterName);
+    if (quoteAfter !== null) afterName = quoteAfter.end;
+    let colonAt = afterName;
+    while (text.charAt(colonAt) === " " || text.charAt(colonAt) === "\t") colonAt++;
+    if (text.charAt(colonAt) !== ":") continue;
+    const isQuotedKey = quoteAfter !== null && quoteAfter.quote === '"';
+    const escapedKey = quoteAfter?.escaped === true;
+    if (isQuotedKey) {
+      let valueStart = colonAt + 1;
+      while (/\s/.test(text.charAt(valueStart))) valueStart++;
+      if (valueStart >= text.length) continue;
+      const isPlainString = !escapedKey && text.charAt(valueStart) === '"';
+      const isEscapedString = escapedKey && text.charAt(valueStart) === "\\" && text.charAt(valueStart + 1) === '"';
+      if (isPlainString || isEscapedString) {
+        const token = escapedKey ? readEscapedStringToken(text, valueStart) : readPlainStringToken(text, valueStart);
+        if (token === null) continue;
+        const content = text.slice(token.contentStart, token.contentEnd);
+        if (content.trim().length === 0 || isSchemeOnlyAuthHeader(name, content)) continue;
+        parts.push(text.slice(copiedUntil, token.start), token.opener, REDACTED, token.closer);
+        copiedUntil = token.end;
+        finder.lastIndex = token.end;
+        continue;
+      }
+      const valueChar = text.charAt(valueStart);
+      if (valueChar === "[" || valueChar === "{") {
+        const valueEnd = findJsonContainerEnd(text, valueStart, escapedKey);
+        if (valueEnd < 0) continue;
+        const span = text.slice(valueStart, valueEnd);
+        const redactedSpan = redactJsonHeaderSpan(span, escapedKey);
+        if (redactedSpan !== span) {
+          parts.push(text.slice(copiedUntil, valueStart), redactedSpan);
+          copiedUntil = valueEnd;
+        }
+        finder.lastIndex = valueEnd;
+        continue;
+      }
+      continue;
+    }
+    const charBefore = nameStart > 0 ? text.charAt(nameStart - 1) : "";
+    const shellQuote = charBefore === '"' || charBefore === "'" ? charBefore : null;
+    let valueStart = colonAt + 1;
+    while (text.charAt(valueStart) === " " || text.charAt(valueStart) === "\t") valueStart++;
+    const firstChar = text.charAt(valueStart);
+    if (valueStart >= text.length || firstChar === "\n" || firstChar === "\r") continue;
+    let valueEnd = valueStart;
+    if (shellQuote !== null) {
+      while (valueEnd < text.length) {
+        const char = text.charAt(valueEnd);
+        if (char === "\\") {
+          valueEnd += 2;
+          continue;
+        }
+        if (char === shellQuote || char === "\n" || char === "\r") break;
+        valueEnd++;
+      }
+    } else {
+      while (valueEnd < text.length) {
+        const char = text.charAt(valueEnd);
+        if (char === "\n" || char === "\r") break;
+        valueEnd++;
+      }
+    }
+    const value = text.slice(valueStart, valueEnd);
+    if (value.trim().length === 0 || isSchemeOnlyAuthHeader(name, value)) continue;
+    parts.push(text.slice(copiedUntil, valueStart), REDACTED);
+    copiedUntil = valueEnd;
+    finder.lastIndex = valueEnd;
+  }
+  parts.push(text.slice(copiedUntil));
+  return parts.join("");
+}
+
 const ROWS: ReadonlyArray<Row> = [
   { pattern: PEM_ROW, replace: REDACTED },
   { pattern: JWT_ROW, replace: REDACTED },
@@ -130,13 +323,7 @@ const ROWS: ReadonlyArray<Row> = [
     pattern: URL_ROW,
     replace: (match, password) => `${match.slice(0, match.length - 1 - password.length)}${REDACTED}@`,
   },
-  {
-    pattern: HEADER_ROW,
-    replace: (_match, name, prefix, value) => {
-      if (isSchemeOnlyAuthHeader(name, value)) return _match;
-      return `${name}${prefix}${REDACTED}`;
-    },
-  },
+  { transform: redactHeaders },
   {
     pattern: FLAG_ROW,
     replace: (_match, lead, name, separator, value) => `${lead}--${name}${separator}${redactValue(value)}`,
@@ -151,6 +338,8 @@ export function redact(text: string): string {
   const hasAnsi = text.includes(String.fromCharCode(27));
   const plain = hasAnsi ? text.replace(ANSI_SGR, "") : text;
   let redacted = plain;
-  for (const row of ROWS) redacted = redacted.replace(row.pattern, row.replace as string);
+  for (const row of ROWS) {
+    redacted = "transform" in row ? row.transform(redacted) : redacted.replace(row.pattern, row.replace as string);
+  }
   return hasAnsi && redacted === plain ? text : redacted;
 }

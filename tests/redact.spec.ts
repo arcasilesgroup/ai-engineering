@@ -88,13 +88,35 @@ describe("redact — one shape at a time", () => {
       [`${CURL} -H "X-Api-Key: ${VALUE}"`, `${CURL} -H "X-Api-Key: <redacted>"`],
       [`${CURL} -H 'Cookie: ${VALUE}'`, `${CURL} -H 'Cookie: <redacted>'`],
       [`{"Authorization":"Bearer ${VALUE}"}`, '{"Authorization":"<redacted>"}'],
-      [`{\"Authorization\":\"Bearer ${VALUE}\"}`, '{\"Authorization\":\"<redacted>\"}'],
+      [String.raw`{\"Authorization\":\"Bearer ${VALUE}\"}`, String.raw`{\"Authorization\":\"<redacted>\"}`],
       [`{"set-cookie":["${VALUE}"]}`, '{"set-cookie":["<redacted>"]}'],
     ];
     for (const [input, expected] of forms) expect(redact(input)).toBe(expected);
     expect(redact('{"Authorization":""}')).toBe('{"Authorization":""}');
     expect(redact('{"Authorization":"Basic"}')).toBe('{"Authorization":"Basic"}');
     expect(redact('{"unrelated":"plain value"}')).toBe('{"unrelated":"plain value"}');
+  });
+
+  test("credential headers hide complete JSON and raw values", () => {
+    const arrayJson = `{"set-cookie":["sid=aaa","sid=${VALUE}"]}`;
+    expect(redact(arrayJson)).toBe('{"set-cookie":["<redacted>","<redacted>"]}');
+    expect(JSON.parse(redact(arrayJson))).toEqual({ "set-cookie": ["<redacted>", "<redacted>"] });
+
+    const authArray = `{"Authorization":["Bearer first","Bearer ${VALUE}"]}`;
+    expect(redact(authArray)).toBe('{"Authorization":["<redacted>","<redacted>"]}');
+
+    const nested = `{"Authorization":{"value":"Bearer ${VALUE}"}}`;
+    expect(redact(nested)).toBe('{"Authorization":{"value":"<redacted>"}}');
+    expect(JSON.parse(redact(nested))).toEqual({ Authorization: { value: "<redacted>" } });
+
+    const pretty = `"set-cookie": [\n  "${VALUE}"\n]`;
+    expect(redact(pretty)).toBe(`"set-cookie": [\n  "<redacted>"\n]`);
+
+    expect(redact(`Authorization: Bearer ab\\"cd`)).toBe("Authorization: <redacted>");
+    expect(redact(`${CURL} -H "Authorization: Bearer ab\\"cd" https://example.com`)).toBe(
+      `${CURL} -H "Authorization: <redacted>" https://example.com`,
+    );
+    expect(redact(`Authorization: Bearer " ${VALUE}`)).toBe("Authorization: <redacted>");
   });
 
   test(`${CURL} -u keeps the user and hides only the password`, () => {
@@ -395,7 +417,8 @@ describe("redact — integration with the guard and the wrapper", () => {
       `{"Authorization":"Bearer ${VALUE}"}`,
       `{"X-Api-Key":"${VALUE}"}`,
       `{\\"Authorization\\":\\"Bearer ${VALUE}\\"}`,
-      `{"set-cookie":["${VALUE}"]}`,
+      `{"set-cookie":["sid=aaa","sid=${VALUE}"]}`,
+      `{"Authorization":{"value":"Bearer ${VALUE}"}}`,
     ];
     const report = JSON.stringify({
       numTotalTestSuites: 1,
@@ -609,5 +632,12 @@ describe("redact — linear on long input", () => {
     expect(redacted).toContain("--token=<redacted>");
     expect(redacted).toContain("https://admin:<redacted>@example.com/path");
     expect(elapsed).toBeLessThan(500);
+  });
+
+  test("a padded header stays linear and unchanged", () => {
+    const padded = `Authorization:${" ".repeat(250_000)}\nnext`;
+    const startedAt = performance.now();
+    expect(redact(padded)).toBe(padded);
+    expect(performance.now() - startedAt).toBeLessThan(500);
   });
 });
