@@ -1,7 +1,8 @@
 // `skills.lint` (design 24.1 S6): every `skills/<name>/SKILL.md` has a valid
 // frontmatter, a name allowed by the Agent Skills format, a description of at
 // most 1,024 characters, a body under the token budget, and the repository's
-// own licence declared in its header.
+// own licence declared in its header. `skillsLint` returns the counts and findings; check.ts
+// wraps them in the check-result record a `--json` reader consumes.
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -22,9 +23,8 @@ export type SkillFinding = {
 };
 
 export type SkillsLintReport = {
-  readonly check: "skills.lint";
-  readonly skill_count: number;
-  readonly passing_count: number;
+  readonly skillCount: number;
+  readonly passingCount: number;
   readonly findings: readonly SkillFinding[];
   readonly outcome: "pass" | "fail";
 };
@@ -115,13 +115,31 @@ export function parseSkillFrontmatter(content: string): FrontmatterResult {
   };
 }
 
-/** The repository's own licence, read from package.json; null when none is declared. */
+/** A trimmed, non-empty licence string; null when the field declares none. */
+function licenceValue(value: unknown): string | null {
+  return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
+}
+
+/** The repository's own licence: `license` in package.json, else `license` under
+ *  `[package]` or `[workspace.package]` in Cargo.toml; null when neither declares
+ *  one. A Cargo `license.workspace = true` entry parses as an object, so it falls
+ *  through to the workspace's own value. */
 export function repositoryLicense(root: string): string | null {
   try {
-    const parsed = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { license?: unknown };
-    if (typeof parsed.license === "string" && parsed.license.trim() !== "") return parsed.license.trim();
+    const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { license?: unknown };
+    const declared = licenceValue(manifest.license);
+    if (declared !== null) return declared;
   } catch {
     // A missing or unparsable manifest declares no licence either.
+  }
+  try {
+    const cargo = Bun.TOML.parse(readFileSync(join(root, "Cargo.toml"), "utf8")) as {
+      package?: { license?: unknown };
+      workspace?: { package?: { license?: unknown } };
+    };
+    return licenceValue(cargo.package?.license) ?? licenceValue(cargo.workspace?.package?.license);
+  } catch {
+    // So does a Cargo.toml that is absent or not TOML.
   }
   return null;
 }
@@ -224,15 +242,15 @@ export function skillsLint(root: string): SkillsLintReport {
   const directories = skillDirectories(root);
   if (expectedLicense === null) {
     return {
-      check: "skills.lint",
-      skill_count: directories.length,
-      passing_count: 0,
+      skillCount: directories.length,
+      passingCount: 0,
       findings: [
         {
           rule: "repository-license-missing",
           severity: "error",
-          message: "package.json declares no license; skills cannot be checked against the repository's",
-          file: "package.json",
+          message:
+            "neither package.json nor Cargo.toml declares a license; skills cannot be checked against the repository's",
+          file: existsSync(join(root, "package.json")) ? "package.json" : "Cargo.toml",
         },
       ],
       outcome: "fail",
@@ -246,9 +264,8 @@ export function skillsLint(root: string): SkillsLintReport {
     findings.push(...skillFindings);
   }
   return {
-    check: "skills.lint",
-    skill_count: directories.length,
-    passing_count: directories.length - failing.size,
+    skillCount: directories.length,
+    passingCount: directories.length - failing.size,
     findings,
     outcome: findings.length === 0 ? "pass" : "fail",
   };

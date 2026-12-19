@@ -1,5 +1,9 @@
 <!-- Generated from spec.mdx + spec-config.ts | version: alpha -->
 <!-- Do not edit directly. Run `bun run spec:gen` to regenerate. -->
+<!-- Source: google-labs-code/design.md `docs/spec.md`, tag 0.4.0
+     (commit 9bf8eae67128b6cc55ad9bf86665767deb4c11cd) — Apache-2.0
+     https://github.com/google-labs-code/design.md/blob/0.4.0/docs/spec.md
+     https://github.com/google-labs-code/design.md/blob/0.4.0/LICENSE -->
 
 # DESIGN.md Format
 

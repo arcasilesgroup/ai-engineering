@@ -14,15 +14,21 @@ Bundled third-party content:
 - writing-agent-behavior (braintrustdata/agentbehavior, `ai-writing-behavior`) — Apache-2.0
   — © Braintrust + Basis
 - agents.md convention (https://agents.md/, `ai-refresh-project`, `references/agents-md.md`) — MIT
+- google-labs-code/design.md (`docs/spec.md` at tag 0.4.0, commit
+  9bf8eae67128b6cc55ad9bf86665767deb4c11cd, https://github.com/google-labs-code/design.md) —
+  Apache-2.0 — the DESIGN.md format specification, copied verbatim into
+  `skills/ai-design-md-planner/references/designmd-spec.md`; the copy repeats its source,
+  version and licence at the top of the file
 - graph-engineering (`ai-verify`), headstart (`ai-architect`) and agit-secret-guard (the
   spoken-secret classifier in `src/guards/spoken-secret.ts`) —
   content supplied by the maintainer; the owner attested authorship and ownership on
   2026-11-06, so no third-party license applies and no permission is outstanding
 
 Every bundled item above except the brand palette (which NOTICE.md treats separately,
-under "The brand") has a row in NOTICE.md's attribution table, and its Redistribution
-column records which rows are verified; publication is refused while any row is
-unresolved (`scripts/release-policy.ts`).
+under "The brand") and the copied DESIGN.md specification, whose attribution is the entry
+above and the header of the copied file, has a row in NOTICE.md's attribution table, and its
+Redistribution column records which rows are verified; publication is refused while any row
+is unresolved (`scripts/release-policy.ts`).
 
 No longer bundled: unlazy (Leonxlnx), wayfinder (mattpocock), Loop-Engineering and
 design-orchestrator (claude-design-skills) shipped only inside the `ai-proof`, `ai-plan`,

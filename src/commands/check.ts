@@ -1,12 +1,16 @@
 // `ai-eng check run`: the registered checks. `conformance.traceability` refuses the seven
 // things of design 26.3 and verifies the design's SHA-256 against spec/design.lock; every
 // run writes its `conformance.json` artefact (default `.ai-engineering/cache/conformance.json`,
-// or `--out <path>`). `skills.lint` checks the shipped SKILL.md headers and budgets.
+// or `--out <path>`). `skills.lint` checks the shipped SKILL.md headers and budgets, and its
+// `--json` prints one `arcasiles.check-result/v1` record; conformance.traceability prints its
+// report with the same record under `record`.
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { repoRoot } from "../env.ts";
 import { verbUsage } from "../shared-verbs.ts";
+import { VERSION } from "../version.ts";
+import { checkResultRecord } from "./check-result.ts";
 import { skillsLint, type SkillsLintReport } from "./skills-lint.ts";
 import { loadRequirements } from "./traceability.ts";
 import { runTraceabilityGate, type ConformanceReport, type GateOptions } from "./traceability-gate.ts";
@@ -22,13 +26,13 @@ export type CheckOptions = {
   readonly out?: string;
 };
 
-function commandOf(options: CheckOptions): string {
+function commandOf(checkId: string, options: CheckOptions): string {
   const flags: string[] = [];
   if (options.task !== undefined) flags.push(`--task ${options.task}`);
   if (options.base !== undefined) flags.push(`--base ${options.base}`);
   if (options.out !== undefined) flags.push(`--out ${options.out}`);
   if (options.json) flags.push("--json");
-  return `ai-eng check run${flags.length > 0 ? ` ${flags.join(" ")}` : ""} ${TRACEABILITY}`;
+  return `ai-eng check run${flags.length > 0 ? ` ${flags.join(" ")}` : ""} ${checkId}`;
 }
 
 function writeArtifact(root: string, path: string, report: ConformanceReport): string | null {
@@ -57,12 +61,8 @@ function writeTraceabilityReport(report: ConformanceReport, json: boolean): void
   }
 }
 
-function writeSkillsReport(report: SkillsLintReport, json: boolean): void {
-  if (json) {
-    process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
-    return;
-  }
-  process.stdout.write(`${report.skill_count} skills, ${report.passing_count} passing, ${report.findings.length} findings\n`);
+function writeSkillsReport(report: SkillsLintReport): void {
+  process.stdout.write(`${report.skillCount} skills, ${report.passingCount} passing, ${report.findings.length} findings\n`);
   for (const finding of report.findings) {
     process.stdout.write(`${finding.file}: ${finding.rule}: ${finding.message}\n`);
   }
@@ -75,7 +75,7 @@ function runTraceability(root: string, options: CheckOptions): number {
     return 2;
   }
   const gateOptions: GateOptions = {
-    command: commandOf(options),
+    command: commandOf(TRACEABILITY, options),
     ...(options.task === undefined ? {} : { task: options.task }),
     ...(options.base === undefined ? {} : { base: options.base }),
   };
@@ -91,9 +91,26 @@ function runTraceability(root: string, options: CheckOptions): number {
 }
 
 function runSkillsLint(root: string, options: CheckOptions): number {
+  const startedAt = new Date().toISOString();
+  const started = Date.now();
   const report = skillsLint(root);
-  writeSkillsReport(report, options.json);
-  return report.outcome === "pass" ? 0 : 1;
+  const exitCode = report.outcome === "pass" ? 0 : 1;
+  if (!options.json) {
+    writeSkillsReport(report);
+    return exitCode;
+  }
+  const record = checkResultRecord({
+    check: SKILLS_LINT,
+    command: commandOf(SKILLS_LINT, options),
+    outcome: report.outcome,
+    exitCode,
+    findings: report.findings,
+    durationMs: Date.now() - started,
+    startedAt,
+    toolVersion: VERSION,
+  });
+  process.stdout.write(`${JSON.stringify(record, null, 2)}\n`);
+  return exitCode;
 }
 
 type CheckRunner = (root: string, options: CheckOptions) => number;
