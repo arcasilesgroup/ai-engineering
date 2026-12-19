@@ -128,6 +128,8 @@ type StringToken = {
 };
 
 function readPlainStringToken(text: string, start: number): StringToken | null {
+  const quote = text.charAt(start);
+  if (quote !== '"' && quote !== "'") return null;
   let index = start + 1;
   while (index < text.length) {
     const char = text.charAt(index);
@@ -135,16 +137,16 @@ function readPlainStringToken(text: string, start: number): StringToken | null {
       index += 2;
       continue;
     }
-    if (char === '"') {
-      return { start, contentStart: start + 1, contentEnd: index, end: index + 1, opener: '"', closer: '"' };
+    if (char === quote) {
+      return { start, contentStart: start + 1, contentEnd: index, end: index + 1, opener: quote, closer: quote };
     }
     index++;
   }
   return null;
 }
 
-function readEscapedStringToken(text: string, start: number): StringToken | null {
-  if (text.charAt(start) !== "\\" || text.charAt(start + 1) !== '"') return null;
+function readEscapedStringToken(text: string, start: number, quote: string): StringToken | null {
+  if (text.charAt(start) !== "\\" || text.charAt(start + 1) !== quote) return null;
   let index = start + 2;
   while (index < text.length) {
     if (text.charAt(index) !== "\\") {
@@ -153,15 +155,15 @@ function readEscapedStringToken(text: string, start: number): StringToken | null
     }
     let runEnd = index;
     while (text.charAt(runEnd) === "\\") runEnd++;
-    if (text.charAt(runEnd) === '"') {
+    if (text.charAt(runEnd) === quote) {
       if (runEnd - index === 1) {
         return {
           start,
           contentStart: start + 2,
           contentEnd: index,
           end: runEnd + 1,
-          opener: '\\"',
-          closer: '\\"',
+          opener: `\\${quote}`,
+          closer: `\\${quote}`,
         };
       }
       index = runEnd + 1;
@@ -172,18 +174,18 @@ function readEscapedStringToken(text: string, start: number): StringToken | null
   return null;
 }
 
-function isStringTokenStart(text: string, index: number, escaped: boolean): boolean {
-  return escaped
-    ? text.charAt(index) === "\\" && text.charAt(index + 1) === '"'
-    : text.charAt(index) === '"';
+function isStringTokenStart(text: string, index: number, escaped: boolean, quote: string): boolean {
+  if (escaped) return text.charAt(index) === "\\" && text.charAt(index + 1) === quote;
+  const char = text.charAt(index);
+  return char === '"' || char === "'";
 }
 
-function findJsonContainerEnd(text: string, start: number, escaped: boolean): number {
+function findJsonContainerEnd(text: string, start: number, escaped: boolean, quote: string): number {
   let depth = 0;
   let index = start;
   while (index < text.length) {
-    if (isStringTokenStart(text, index, escaped)) {
-      const token = escaped ? readEscapedStringToken(text, index) : readPlainStringToken(text, index);
+    if (isStringTokenStart(text, index, escaped, quote)) {
+      const token = escaped ? readEscapedStringToken(text, index, quote) : readPlainStringToken(text, index);
       if (token === null) return -1;
       index = token.end;
       continue;
@@ -199,16 +201,16 @@ function findJsonContainerEnd(text: string, start: number, escaped: boolean): nu
   return -1;
 }
 
-function redactJsonHeaderSpan(span: string, escaped: boolean): string {
+function redactJsonHeaderSpan(span: string, escaped: boolean, quote: string): string {
   const parts: string[] = [];
   let copiedUntil = 0;
   let index = 0;
   while (index < span.length) {
-    if (!isStringTokenStart(span, index, escaped)) {
+    if (!isStringTokenStart(span, index, escaped, quote)) {
       index++;
       continue;
     }
-    const token = escaped ? readEscapedStringToken(span, index) : readPlainStringToken(span, index);
+    const token = escaped ? readEscapedStringToken(span, index, quote) : readPlainStringToken(span, index);
     if (token === null) break;
     let afterToken = token.end;
     while (afterToken < span.length && /\s/.test(span.charAt(afterToken))) afterToken++;
@@ -246,21 +248,36 @@ function redactHeaders(text: string): string {
     const quoteAfter = readHeaderQuote(text, afterName);
     if (quoteAfter !== null) afterName = quoteAfter.end;
     let colonAt = afterName;
-    while (text.charAt(colonAt) === " " || text.charAt(colonAt) === "\t") colonAt++;
+    if (quoteAfter !== null) {
+      while (/\s/.test(text.charAt(colonAt))) colonAt++;
+    } else {
+      while (text.charAt(colonAt) === " " || text.charAt(colonAt) === "\t") colonAt++;
+    }
     if (text.charAt(colonAt) !== ":") continue;
-    const isQuotedKey = quoteAfter !== null && quoteAfter.quote === '"';
+    const isQuotedKey = quoteAfter !== null;
+    const keyQuote = quoteAfter?.quote ?? '"';
     const escapedKey = quoteAfter?.escaped === true;
     if (isQuotedKey) {
       let valueStart = colonAt + 1;
       while (/\s/.test(text.charAt(valueStart))) valueStart++;
       if (valueStart >= text.length) continue;
-      const isPlainString = !escapedKey && text.charAt(valueStart) === '"';
-      const isEscapedString = escapedKey && text.charAt(valueStart) === "\\" && text.charAt(valueStart + 1) === '"';
+      const valueQuote = text.charAt(valueStart);
+      const isPlainString = !escapedKey && (valueQuote === '"' || valueQuote === "'");
+      const isEscapedString =
+        escapedKey && text.charAt(valueStart) === "\\" && text.charAt(valueStart + 1) === keyQuote;
       if (isPlainString || isEscapedString) {
-        const token = escapedKey ? readEscapedStringToken(text, valueStart) : readPlainStringToken(text, valueStart);
-        if (token === null) continue;
+        const token = escapedKey
+          ? readEscapedStringToken(text, valueStart, keyQuote)
+          : readPlainStringToken(text, valueStart);
+        if (token === null) {
+          finder.lastIndex = text.length;
+          continue;
+        }
         const content = text.slice(token.contentStart, token.contentEnd);
-        if (content.trim().length === 0 || isSchemeOnlyAuthHeader(name, content)) continue;
+        if (content.trim().length === 0 || isSchemeOnlyAuthHeader(name, content)) {
+          finder.lastIndex = token.end;
+          continue;
+        }
         parts.push(text.slice(copiedUntil, token.start), token.opener, REDACTED, token.closer);
         copiedUntil = token.end;
         finder.lastIndex = token.end;
@@ -268,10 +285,13 @@ function redactHeaders(text: string): string {
       }
       const valueChar = text.charAt(valueStart);
       if (valueChar === "[" || valueChar === "{") {
-        const valueEnd = findJsonContainerEnd(text, valueStart, escapedKey);
-        if (valueEnd < 0) continue;
+        const valueEnd = findJsonContainerEnd(text, valueStart, escapedKey, keyQuote);
+        if (valueEnd < 0) {
+          finder.lastIndex = text.length;
+          continue;
+        }
         const span = text.slice(valueStart, valueEnd);
-        const redactedSpan = redactJsonHeaderSpan(span, escapedKey);
+        const redactedSpan = redactJsonHeaderSpan(span, escapedKey, keyQuote);
         if (redactedSpan !== span) {
           parts.push(text.slice(copiedUntil, valueStart), redactedSpan);
           copiedUntil = valueEnd;
@@ -306,7 +326,10 @@ function redactHeaders(text: string): string {
       }
     }
     const value = text.slice(valueStart, valueEnd);
-    if (value.trim().length === 0 || isSchemeOnlyAuthHeader(name, value)) continue;
+    if (value.trim().length === 0 || isSchemeOnlyAuthHeader(name, value)) {
+      finder.lastIndex = valueEnd;
+      continue;
+    }
     parts.push(text.slice(copiedUntil, valueStart), REDACTED);
     copiedUntil = valueEnd;
     finder.lastIndex = valueEnd;

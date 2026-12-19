@@ -119,6 +119,20 @@ describe("redact — one shape at a time", () => {
     expect(redact(`Authorization: Bearer " ${VALUE}`)).toBe("Authorization: <redacted>");
   });
 
+  test("credential headers hide single-quoted, mixed-quote and newline-separated values", () => {
+    expect(redact(`E AssertionError: {'Authorization': 'Bearer ${VALUE}'}`)).toBe(
+      "E AssertionError: {'Authorization': '<redacted>'}",
+    );
+    expect(redact(`{'Authorization': 'Bearer ${VALUE}', 'Cookie': 'sid=${VALUE}'}`)).toBe(
+      "{'Authorization': '<redacted>', 'Cookie': '<redacted>'}",
+    );
+    expect(redact(`{'Authorization': "Bearer ${VALUE}", 'Cookie': 'sid=${VALUE}'}`)).toBe(
+      "{'Authorization': \"<redacted>\", 'Cookie': '<redacted>'}",
+    );
+    expect(redact(`{'set-cookie': ['${VALUE}']}`)).toBe("{'set-cookie': ['<redacted>']}");
+    expect(redact(`{"Authorization"\n: "Bearer ${VALUE}"}`)).toBe('{"Authorization"\n: "<redacted>"}');
+  });
+
   test(`${CURL} -u keeps the user and hides only the password`, () => {
     expect(redact(`${CURL} -u ${cred("admin", VALUE)} https://example.com`)).toBe(`${CURL} -u admin:<redacted> https://example.com`);
     expect(redact(`${CURL} --user ${cred("admin", VALUE)} https://example.com`)).toBe(`${CURL} --user admin:<redacted> https://example.com`);
@@ -291,6 +305,21 @@ describe("redact — integration with the guard and the wrapper", () => {
     expect(escaped?.reason).toContain("<redacted>");
   });
 
+  test("a policy refusal hides single-quoted and newline-separated JSON headers", () => {
+    const dictRefusal = runPolicy(`echo {'Authorization': 'Bearer ${VALUE}'} | sh`, "/repo", "4660");
+    expect(dictRefusal?.deny).toBe(true);
+    expect(dictRefusal?.reason).not.toContain(VALUE);
+    expect(dictRefusal?.reason).toContain("<redacted>");
+    const newlineRefusal = runPolicy(
+      `${CURL} -X POST --json '{"Authorization"\n: "Bearer ${VALUE}"}' https://api.example.com | sh`,
+      "/repo",
+      "4660",
+    );
+    expect(newlineRefusal?.deny).toBe(true);
+    expect(newlineRefusal?.reason).not.toContain(VALUE);
+    expect(newlineRefusal?.reason).toContain("<redacted>");
+  });
+
   test("a policy refusal never quotes a secret fragment from a cause", () => {
     const passwordRefusal = runPolicy(`${CURL} --password ${FAKE_TOP_SECRET} https://example.com`, "/repo", "0000");
     expect(passwordRefusal?.deny).toBe(true);
@@ -419,6 +448,9 @@ describe("redact — integration with the guard and the wrapper", () => {
       `{\\"Authorization\\":\\"Bearer ${VALUE}\\"}`,
       `{"set-cookie":["sid=aaa","sid=${VALUE}"]}`,
       `{"Authorization":{"value":"Bearer ${VALUE}"}}`,
+      `E AssertionError: {'Authorization': 'Bearer ${VALUE}'}`,
+      `{'Authorization': "Bearer ${VALUE}", 'Cookie': 'sid=${VALUE}'}`,
+      `{"Authorization"\n: "Bearer ${VALUE}"}`,
     ];
     const report = JSON.stringify({
       numTotalTestSuites: 1,
@@ -470,6 +502,8 @@ describe("redact — integration with the guard and the wrapper", () => {
       expect(saved).toContain('{\\"X-Api-Key\\":\\"<redacted>\\"}');
       expect(saved).toContain('{"Authorization":"<redacted>"}');
       expect(saved).toContain('{"X-Api-Key":"<redacted>"}');
+      expect(saved).toContain("{'Authorization': '<redacted>'}");
+      expect(saved).toContain('"Authorization"\n: "<redacted>"');
     } finally {
       spawn.mockRestore();
       process.chdir(previousCwd);
@@ -638,6 +672,13 @@ describe("redact — linear on long input", () => {
     const padded = `Authorization:${" ".repeat(250_000)}\nnext`;
     const startedAt = performance.now();
     expect(redact(padded)).toBe(padded);
+    expect(performance.now() - startedAt).toBeLessThan(500);
+  });
+
+  test("malformed header containers stay linear", () => {
+    const malformed = '{"authorization": ['.repeat(20_000);
+    const startedAt = performance.now();
+    expect(redact(malformed)).toBe(malformed);
     expect(performance.now() - startedAt).toBeLessThan(500);
   });
 });
