@@ -25,7 +25,7 @@ const NOT_A_SECRET: Record<string, true> = {
   "utf-8": true, utf8: true, postgres: true, mysql: true, sqlite: true, redis: true, memory: true,
 };
 const PUBLIC_KEY = /(public|publishable|anon[_-]?key|_pub$|client[_-]?id)/i;
-const URL_CREDS = /^[a-z][a-z0-9+.-]*:\/\/(?<user>[^:/?#\s]+):(?<pw>[^@/?#\s]+)@/i;
+const URL_CREDS = /^[a-z][a-z0-9+.-]*:\/\/(?<user>[^:/?#\s]*):(?<pw>[^@/?#\s]+)@/i;
 const PLACEHOLDER =
   /^(?:your|my|some|the)[_-](?:password|secret|token|key|api[_-]?key|value|here)$|^(?:changeme|change[_-]me|replace|placeholder|example|dummy|sample|todo|tbd|none|null|nil|n\/?a|xxx+|\.\.\.|\*+|password|passwd|passphrase|secret|token|pwd|pass)$|^[<${].*[>}]$|(here|goes[_-]here|_here)$/i;
 
@@ -38,7 +38,7 @@ const TOKEN_PREFIX_BODIES: ReadonlyArray<readonly [RegExp, number]> = [
   [/^AKIA/, 16],
   [/^xox[baprs]-/, 10],
 ];
-const ENV_ASSIGNED = /^(?:export[ \t]+)?(?<key>[A-Z][A-Z0-9_]*)=(?<val>[^\s"'`]+)(?:[ \t]+#[^\r\n]*)?[ \t\r]*$/gm;
+const ENV_ASSIGNED = /^[ \t]*(?:export[ \t]+)?(?<key>[A-Z][A-Z0-9_]*)[ \t]*=[ \t]*(?<val>[^\s"'`]+)(?:[ \t]+#[^\r\n]*)?[ \t\r]*$/gm;
 const ENV_SECRET_NAMES: ReadonlyArray<string> = [
   "PASSWORD", "PASSWD", "PASSPHRASE", "PWD", "SECRET", "SECRET_KEY", "TOKEN",
   "API_KEY", "ACCESS_KEY", "PRIVATE_KEY", "SIGNING_KEY", "ENCRYPTION_KEY", "CREDENTIAL", "CREDENTIALS", "DSN",

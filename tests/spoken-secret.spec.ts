@@ -99,6 +99,17 @@ describe("candidates — high-confidence shapes", () => {
     });
   });
 
+  test("URL passwords with an empty username are refused like any other inline credential", () => {
+    const bare = `redis://:${VALUE}@localhost:6379/0`;
+    expect(candidates(`REDIS_URL=${bare}`)).toEqual({
+      auto: [{ value: bare, label: "prompt-credential-url" }],
+    });
+    expect(candidates(`connect ${bare} now`)).toEqual({
+      auto: [{ value: bare, label: "prompt-credential-url" }],
+    });
+    expect(runPrompt(`connect ${bare}`)?.deny).toBe(true);
+  });
+
   test("SECRET_KEY and prefixed secret keys are detected; partial keys stay allowed", () => {
     expect(candidates(`SECRET_KEY=${VALUE}`)).toEqual({
       auto: [{ value: VALUE, label: "prompt-secret-key" }],
@@ -166,6 +177,19 @@ describe("candidates — high-confidence shapes", () => {
         { value: OTHER_VALUE, label: "prompt-admin-password" },
       ],
     });
+  });
+
+  test("dotenv whitespace around the separator and leading indentation are detected", () => {
+    const spaced = `ADMIN_PASSWORD = ${VALUE}`;
+    expect(candidates(spaced)).toEqual({
+      auto: [{ value: VALUE, label: "prompt-admin-password" }],
+    });
+    const indented = `  ADMIN_PASSWORD = ${VALUE} # production`;
+    expect(candidates(indented)).toEqual({
+      auto: [{ value: VALUE, label: "prompt-admin-password" }],
+    });
+    expect(runPrompt(indented)?.deny).toBe(true);
+    expect(candidates(`ADMIN_PASSWORD = "${VALUE}"`)).toEqual(none);
   });
 
   test("a standalone .env assignment with a trailing comment is refused", () => {
