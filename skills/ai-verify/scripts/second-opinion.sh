@@ -39,7 +39,7 @@ run_error() {
 }
 
 PACKET=""
-MODEL_ARGS=()
+MODEL=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -h|--help)
@@ -50,7 +50,7 @@ while [[ $# -gt 0 ]]; do
       if [[ $# -lt 2 || -z "$2" ]]; then
         usage_error "--model needs a value" "MISSING_ARGUMENT" "Run \`second-opinion.sh <packet-path> --model <model>\`"
       fi
-      MODEL_ARGS+=(--model "$2")
+      MODEL="$2"
       shift 2
       ;;
     -*)
@@ -83,13 +83,17 @@ fi
 PACKET="$(cd "$(dirname "$PACKET")" && pwd)/$(basename "$PACKET")"
 OUT="${PACKET%.md}.review.md"
 
-claude -p "Read $PACKET and follow its instructions exactly." \
-  --tools "Read,Grep,Glob" \
-  --permission-mode bypassPermissions \
-  --strict-mcp-config \
-  --no-session-persistence \
-  "${MODEL_ARGS[@]}" \
-  < /dev/null > "$OUT" 2>&1
+CLAUDE_COMMAND=(
+  claude -p "Read $PACKET and follow its instructions exactly."
+  --tools "Read,Grep,Glob"
+  --permission-mode bypassPermissions
+  --strict-mcp-config
+  --no-session-persistence
+)
+if [[ -n "$MODEL" ]]; then
+  CLAUDE_COMMAND+=(--model "$MODEL")
+fi
+"${CLAUDE_COMMAND[@]}" < /dev/null > "$OUT" 2>&1
 STATUS=$?
 
 if [[ $STATUS -ne 0 ]]; then

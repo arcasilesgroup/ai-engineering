@@ -33,6 +33,12 @@ function tempDir(prefix: string): string {
   return dir;
 }
 
+/** Bash reads MSYS POSIX paths (/c/...) even when Node on Windows builds C:\\ ones. */
+function shellPath(path: string): string {
+  if (process.platform !== "win32") return path;
+  return path.replace(/\\/g, "/").replace(/^([A-Za-z]):/, (_, drive: string) => `/${drive.toLowerCase()}`);
+}
+
 afterAll(() => {
   for (const dir of scratch.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
@@ -226,34 +232,43 @@ function buildSecondOpinionFixture(script: string): Fixture {
 }
 
 function buildSetupHarnessFixture(script: string): Fixture {
-  const home = tempDir("ai-eng-axi-home-");
-  const repo = join(home, "repo with space");
-  mkdirSync(repo, { recursive: true });
+  const homeDir = tempDir("ai-eng-axi-home-");
+  const home = shellPath(homeDir);
+  const repoDir = join(homeDir, "repo with space");
+  const repo = shellPath(repoDir);
+  mkdirSync(repoDir, { recursive: true });
   writeFileSync(
-    join(repo, "package.json"),
+    join(repoDir, "package.json"),
     `${JSON.stringify({ name: "fixture", scripts: { dev: "vite" }, devDependencies: { vite: "1.0.0" } }, null, 2)}\n`,
   );
-  const chrome = join(home, ".bin", "chrome-headless-shell");
-  mkdirSync(join(home, ".bin"), { recursive: true });
-  writeFileSync(chrome, "#!/bin/sh\nexit 0\n");
-  chmodSync(chrome, 0o755);
+  const chromePath = join(homeDir, ".bin", "chrome-headless-shell");
+  const chrome = shellPath(chromePath);
+  mkdirSync(join(homeDir, ".bin"), { recursive: true });
+  writeFileSync(chromePath, "#!/bin/sh\nexit 0\n");
+  chmodSync(chromePath, 0o755);
   const stubs = [
     `npx() { printf 'chrome-headless-shell@1.0.0 %s\\n' "$AXI_CHS"; }`,
     `npm() { mkdir -p node_modules/puppeteer-core; printf 'added 1 package\\n'; }`,
   ].join("\n");
 
-  const emptyHome = tempDir("ai-eng-axi-home-empty-");
-  const emptyRepo = join(emptyHome, "repo");
-  mkdirSync(emptyRepo, { recursive: true });
-  writeFileSync(join(emptyRepo, "package.json"), `${JSON.stringify({ name: "fixture", scripts: {} }, null, 2)}\n`);
+  const emptyHomeDir = tempDir("ai-eng-axi-home-empty-");
+  const emptyHome = shellPath(emptyHomeDir);
+  const emptyRepoDir = join(emptyHomeDir, "repo");
+  const emptyRepo = shellPath(emptyRepoDir);
+  mkdirSync(emptyRepoDir, { recursive: true });
+  writeFileSync(join(emptyRepoDir, "package.json"), `${JSON.stringify({ name: "fixture", scripts: {} }, null, 2)}\n`);
 
-  const failingRepo = join(tempDir("ai-eng-axi-home-fail-"), "repo");
-  mkdirSync(failingRepo, { recursive: true });
+  const failingHomeDir = tempDir("ai-eng-axi-home-fail-");
+  const failingRepoDir = join(failingHomeDir, "repo");
+  const failingRepo = shellPath(failingRepoDir);
+  mkdirSync(failingRepoDir, { recursive: true });
 
-  const installHome = tempDir("ai-eng-axi-home-install-");
-  const installRepo = join(installHome, "repo with space");
-  mkdirSync(installRepo, { recursive: true });
-  writeFileSync(join(installRepo, "package.json"), `${JSON.stringify({ name: "fixture", scripts: { dev: "vite" } }, null, 2)}\n`);
+  const installHomeDir = tempDir("ai-eng-axi-home-install-");
+  const installHome = shellPath(installHomeDir);
+  const installRepoDir = join(installHomeDir, "repo with space");
+  const installRepo = shellPath(installRepoDir);
+  mkdirSync(installRepoDir, { recursive: true });
+  writeFileSync(join(installRepoDir, "package.json"), `${JSON.stringify({ name: "fixture", scripts: { dev: "vite" } }, null, 2)}\n`);
   const installLines = Array.from({ length: 12 }, (_, index) => `  printf 'install line ${index + 1}\\n'`).join("\n");
   const installFailure = runScript(script, [installRepo, "--port", "9"], {
     functions: `npx() {\n${installLines}\n}`,
