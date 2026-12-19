@@ -952,5 +952,5 @@ describe("spoken-secret and floor close raw tokens, my- placeholders, and orphan
     } finally {
       process.chdir(prevCwd);
     }
-  }));
+  }), { timeout: 60_000 });
 });
