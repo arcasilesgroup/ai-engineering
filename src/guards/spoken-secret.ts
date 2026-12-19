@@ -284,7 +284,12 @@ const SECRET_DUMP_RULES: {
     },
     {
       command: "gh",
-      words: [["auth", "status", "--show-token"]],
+      words: [
+        ["auth", "status", "--show-token"],
+        ["auth", "status", "--show-token=true"],
+        ["auth", "status", "--show-token=1"],
+        ["auth", "status", "-t"],
+      ],
       what: "`gh auth status --show-token` would print your GitHub token into this conversation.",
       safe: "Use `gh auth status` without `--show-token` to see the account and token state only.",
     },
@@ -401,6 +406,7 @@ const DISPLAY_VERBS = new Set([
 ]);
 const GREP_LIKE = new Set(["grep", "egrep", "fgrep", "rg", "ag", "zgrep", "select-string", "sls"]);
 const SCRIPT_FIRST = new Set(["sed", "awk", "jq", "yq"]);
+const POWERSHELL_READERS = new Set(["get-content", "gc", "type", "select-string", "sls"]);
 
 function programName(word: string): string {
   return basename(word.replaceAll("\\", "/")).replace(/\.exe$/i, "").toLowerCase();
@@ -460,6 +466,33 @@ function nonOptionOperands(args: readonly string[]): string[] {
     operands.push(arg);
   }
   return operands;
+}
+
+function isLookupCommand(words: readonly string[]): boolean {
+  let index = 0;
+  while (index < words.length) {
+    const word = words[index]!;
+    if (RESERVED_WORDS.has(word) || /^[A-Za-z_]\w*\+?=/.test(word)) {
+      index += 1;
+      continue;
+    }
+    const name = programName(word);
+    if (name === "command") {
+      let at = index + 1;
+      while (at < words.length && words[at]!.startsWith("-") && words[at] !== "--") {
+        if (/^-[A-Za-z]*[vV]/.test(words[at]!)) return true;
+        at += 1;
+      }
+      index = at;
+      continue;
+    }
+    if (!COMMAND_PREFIXES.has(name)) return false;
+    index += 1;
+    while (index < words.length && /^(?:-|[A-Za-z_]\w*=|\d+(?:\.\d+)?[smhd]?$)/.test(words[index]!)) {
+      index += PREFIX_VALUE_OPTIONS[name]?.test(words[index]!) ? 2 : 1;
+    }
+  }
+  return false;
 }
 
 function isBareEnvDump(words: readonly string[]): boolean {
@@ -554,14 +587,92 @@ function credentialFileRule(rawPath: string, cwd: string): CredentialFileRule | 
   return SECRET_DUMP_RULES.files.find((rule) => homeFileKey(rule.path) === key);
 }
 
+function splitNamedParameter(arg: string): { name: string; inline: string | undefined } | undefined {
+  if (!arg.startsWith("-") || arg.startsWith("--") || arg.length < 2) return undefined;
+  const separatorAt = arg.search(/[=:]/);
+  if (separatorAt === -1) return { name: arg.toLowerCase(), inline: undefined };
+  return { name: arg.slice(0, separatorAt).toLowerCase(), inline: arg.slice(separatorAt + 1) };
+}
+
+function powerShellOperands(args: readonly string[], dropsFirstOperand: boolean): string[] {
+  const files: string[] = [];
+  const operands: string[] = [];
+  let hasPattern = false;
+  let index = 0;
+  while (index < args.length) {
+    const arg = args[index]!;
+    if (arg === "--") {
+      operands.push(...args.slice(index + 1));
+      break;
+    }
+    const parameter = splitNamedParameter(arg);
+    if (parameter === undefined) {
+      operands.push(arg);
+      index += 1;
+      continue;
+    }
+    if (parameter.name === "-pattern") {
+      hasPattern = true;
+      index += parameter.inline === undefined ? 2 : 1;
+      continue;
+    }
+    if (parameter.name === "-path" || parameter.name === "-literalpath") {
+      if (parameter.inline !== undefined) {
+        files.push(parameter.inline);
+        index += 1;
+      } else {
+        if (index + 1 < args.length) files.push(args[index + 1]!);
+        index += 2;
+      }
+      continue;
+    }
+    index += 1;
+  }
+  if (dropsFirstOperand && !hasPattern && operands.length > 0) operands.shift();
+  return [...files, ...operands];
+}
+
+function sourceFromOption(verb: string, args: readonly string[]): boolean {
+  const isJsonQuery = verb === "jq" || verb === "yq";
+  const shortSource = isJsonQuery ? "f" : "ef";
+  const shortValue = isJsonQuery
+    ? "LI"
+    : verb === "sed"
+      ? "il"
+      : verb === "awk"
+        ? "vFil"
+        : verb === "rg" || verb === "ag"
+          ? "ABCmMgjrtTEd"
+          : "ABCdDm";
+  for (const arg of args) {
+    if (arg === "--") break;
+    if (arg.startsWith("--")) {
+      const name = arg.slice(2).split("=")[0];
+      if (name === "regexp" || name === "file" || name === "expression" || name === "from-file") return true;
+      continue;
+    }
+    if (arg.startsWith("-") && arg.length > 1) {
+      for (const letter of arg.slice(1)) {
+        if (shortSource.includes(letter)) return true;
+        if (shortValue.includes(letter)) break;
+      }
+    }
+  }
+  return false;
+}
+
 function contentOperands(verb: string, args: readonly string[]): string[] {
-  const operands = args.filter((arg) => !arg.startsWith("-"));
-  if (GREP_LIKE.has(verb) || SCRIPT_FIRST.has(verb)) operands.shift();
-  return operands;
+  if (POWERSHELL_READERS.has(verb)) return powerShellOperands(args, GREP_LIKE.has(verb));
+  const operands = nonOptionOperands(args);
+  if (!GREP_LIKE.has(verb) && !SCRIPT_FIRST.has(verb)) return operands;
+  if (sourceFromOption(verb, args)) return operands;
+  return operands.slice(1);
 }
 
 function commandDenial(command: ShellCommand, cwd: string): SecretDumpDenial | undefined {
-  const verb = programName(command.plain[command.verbIndex]?.value ?? "");
+  const plainValues = command.plain.map((word) => word.value);
+  if (isLookupCommand(plainValues)) return undefined;
+  const verb = programName(plainValues[command.verbIndex] ?? "");
   const args = command.args.map((word) => word.value);
   if (isHelpForm(args)) return undefined;
   const credential = credentialCommandRule(verb, args);
@@ -598,11 +709,11 @@ function substitutionPrinted(commands: readonly ShellCommand[], parentIndex: num
   const parent = commands[parentIndex]!;
   const values = parent.plain.map((word) => word.value);
   const verb = programName(values[parent.verbIndex] ?? "");
-  const placeholders = values.filter((value) => value.includes(SUBSTITUTION));
-  if (placeholders.length === 0) return isCommandShown(commands, parentIndex);
+  const placeholderAt = parent.plain.flatMap((word, at) => (word.value.includes(SUBSTITUTION) ? [at] : []));
+  if (placeholderAt.length === 0) return isCommandShown(commands, parentIndex);
   const programWord = values[parent.verbIndex];
   if (programWord !== undefined && programWord.includes(SUBSTITUTION)) return isCommandShown(commands, parentIndex);
-  if (placeholders.every((value) => /^[A-Za-z_]\w*\+?=/.test(value))) return false;
+  if (placeholderAt.every((at) => at < parent.verbIndex)) return false;
   if (ASSIGNMENT_VERBS.has(verb)) return false;
   if (!DISPLAY_VERBS.has(verb)) return false;
   return isCommandShown(commands, parentIndex);
