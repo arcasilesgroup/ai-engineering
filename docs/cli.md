@@ -12,7 +12,7 @@ verb was named.
 with its `name`, `usage`, `description`, `audience` (`human` or `machine`), `subcommands`, `flags` and
 `note`. It is read from the same entries as the menu and each verb's `--help`.
 
-Seven commands for people:
+Eight commands for people:
 
 ```bash
 ai-eng init        # install the contract here (--global: this machine only)
@@ -22,6 +22,7 @@ ai-eng update      # install a newer version if you agree, then sync this repo
 ai-eng work        # list the lanes; tidy, park or drop one
 ai-eng contract suggest  # AGENTS.md lines the repeated refusals argue for; prints, never writes
 ai-eng uninstall   # remove everything it installed, keep your files
+ai-eng rules       # list the engineering rules, or explain one record
 ```
 
 Six commands for hooks, CI and agents:
@@ -46,6 +47,32 @@ add to AGENTS.md by hand. A suggestion carries no verbatim quote on purpose: a r
 guard and the tool that refused, never the command or the prompt, so the ledger keeps no PII and no
 secrets, and the receipt ids a suggestion names are the evidence. In a repo no guard governs there
 is nothing to read, and the verb says so instead of blaming thin evidence.
+
+## `ai-eng rules`
+
+`ai-eng rules` lists every rule in the pinned `@arcasiles/engineering-rules` catalogue,
+one line per rule: its id, its level (`blocking` or `advisory`) and its source.
+`ai-eng rules explain <id>` prints that one record, including the source and the
+`checked-by` command. `<url>` and `<file>` in a command stand for the project's own
+values. An unknown id exits 2 and names the closest ids.
+
+`ai-eng rules --json` prints one JSON document on stdout:
+
+| Field | Meaning |
+|---|---|
+| `schema` | `"urn:ai-eng:rules:1"` — the version of this document |
+| `version` | the running `ai-eng` version |
+| `catalogue` | the catalogue version, `1.0.0` for this release |
+| `rules` | one entry per rule, sorted by `id`: `{ id, level, source }` |
+
+`source` is the list of clauses the rule cites. `ai-eng rules explain <id> --json`
+prints the catalogue record itself, not that list document: the same fields the
+human record shows, including `checked-by`. Exit 0 means the catalogue answered;
+exit 2 means the arguments did not fit or the id is not in the catalogue.
+
+The catalogue is imported as JSON and bundled into the binary, so the command works
+offline. The rule text (`statement`, `fixes-by-itself`, `unchecked-because`) is
+CC-BY-4.0. Credit Arcasiles Engineering Rules, Arcasiles Group.
 
 ## `ai-eng doctor --json`
 

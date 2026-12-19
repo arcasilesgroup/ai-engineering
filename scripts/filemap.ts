@@ -32,6 +32,7 @@ const TREE_DESCRIPTIONS: Record<string, string> = {
   "src/commands/skills-lint.ts": "`skills.lint`: SKILL.md frontmatter, name and description limits, body token budget and licence-header sweep",
   "src/commands/detect-facts.ts": "The fact reader behind `ai-eng detect`: a bounded, link-refusing walk and the marker tables of design 8.3",
   "src/commands/detect.ts": "`ai-eng detect`: the project profile, one fact per line with the file that proves it, or one JSON document",
+  "src/commands/rules.ts": "`ai-eng rules`: the pinned Engineering Rules catalogue, one line per rule or one record",
   "src/commands/contract.ts": "`ai-eng contract suggest`: AGENTS.md lines argued by refusals that repeat across sessions, printed and never written",
   "src/commands/traceability.ts": "The requirement record, the test-title scanner and which blocking requirements have an active citing test",
   "src/commands/traceability-gate.ts": "The seven refusals of conformance.traceability, the design-lock hash check and the conformance report it builds",

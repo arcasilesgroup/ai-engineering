@@ -5,6 +5,7 @@
     "": {
       "name": "ai-engineering",
       "dependencies": {
+        "@arcasiles/engineering-rules": "1.0.0",
         "@clack/prompts": "1.7.0",
         "fast-wrap-ansi": "0.2.2",
       },
@@ -31,6 +32,8 @@
     "zod": "4.6.7",
   },
   "packages": {
+    "@arcasiles/engineering-rules": ["@arcasiles/engineering-rules@1.0.0", "", {}, "sha512-vr8zODzWFi8JzNy5TqvvPNx5B9J0pWID0rj1SopfV+vEQhnQLjnFShYgT4wi4tCAZ1AV/jHmpHXJxzlpUj0M1g=="],
+
     "@babel/code-frame": ["@babel/code-frame@7.29.7", "", { "dependencies": { "@babel/helper-validator-identifier": "^7.29.7", "js-tokens": "^4.0.0", "picocolors": "^1.1.1" } }, "sha512-Aup7aUOfpbAUg2ROOJN6Iw5f9DMBlzu0mIkm/malLQFN/YQgO48wCj0Kxa3sEHJvPVFg7siR+qRInwXd2qhQKw=="],
 
     "@babel/compat-data": ["@babel/compat-data@7.29.7", "", {}, "sha512-locTkQyKvwIEgBzVrn8693ebc97F2U8ZHjbXwDXJ5Fn2TCpNwTlKcaKLkdHop5c/icOFE7qt7Q9JC5hnKNa6Gg=="],

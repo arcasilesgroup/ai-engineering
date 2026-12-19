@@ -26,6 +26,7 @@ src/                             The governor: the CLI, the chain of guards, the
     doctor.ts                    `ai-eng doctor`: the check registry, a real adversarial payload and measured latency
     init-shared.ts               The install entries for one surface set, shared by init and update so the two never disagree
     init.ts                      `ai-eng init`: install the governor in this repository, asking about the machine side first
+    rules.ts                     `ai-eng rules`: the pinned Engineering Rules catalogue, one line per rule or one record
     skills-lint.ts               `skills.lint`: SKILL.md frontmatter, name and description limits, body token budget and licence-header sweep
     traceability-gate.ts         The seven refusals of conformance.traceability, the design-lock hash check and the conformance report it builds
     traceability.ts              The requirement record, the test-title scanner and which blocking requirements have an active citing test
@@ -139,7 +140,7 @@ README.md                      What the product is, the guards, the install and 
 SECURITY.md                    How to report a vulnerability
 CODE_OF_CONDUCT.md             Contributor Covenant: how we treat each other in issues, PRs and reviews
 LICENSE                        Apache-2.0: the terms this project ships under
-package.json                   Version, scripts, the two runtime dependencies, published files
+package.json                   Version, scripts, the three runtime dependencies, published files
 tsconfig.json                  Type checked paths: src, tests, scripts and packages
 .gitattributes                 Keeps LF line endings on every checkout, Windows included
 .gitignore                     What git must never ship: build output, installs, local state

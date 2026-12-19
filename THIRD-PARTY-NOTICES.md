@@ -33,7 +33,7 @@ Not bundled, offered as install commands only: caveman, engram,
 impeccable, hallmark, shadcn, astryx, emil-design-eng, ui-ux-pro-max, tasteskill,
 tavily, exa, context7, mantis, skill-map.
 
-Runtime dependencies: @clack/prompts (MIT), fast-wrap-ansi (MIT).
+Runtime dependencies: @arcasiles/engineering-rules (Apache-2.0 AND CC-BY-4.0; rule text is CC-BY-4.0, credit Arcasiles Engineering Rules, Arcasiles Group), @clack/prompts (MIT), fast-wrap-ansi (MIT).
 Dev dependencies: @changesets/changelog-github (MIT), @changesets/cli (MIT),
 @hughescr/stryker-bun-runner (Apache-2.0), @stryker-mutator/core (Apache-2.0),
 @types/bun (MIT), axe-core (MPL-2.0), oxlint (MIT), oxlint-tsgolint (MIT),

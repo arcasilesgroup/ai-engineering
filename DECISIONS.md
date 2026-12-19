@@ -500,3 +500,25 @@ The wall clock is printed and never asserted, because a wall-clock budget in the
 - **One npm package per target, as optionalDependencies:** the 2.5.0 failure above. Rejected.
 - **All eight binaries in one tarball:** eight machines' worth of dead weight in every download. Rejected.
 - **No binary, keep the source:** the hook stays at 37-42 ms per tool call. Rejected.
+
+## D-022: The rules command reads the pinned catalogue
+
+Status: Accepted · Date: 2026-12-19
+
+### Context
+
+V1-03 published `@arcasiles/engineering-rules` 1.0.0. Copying those rules into this repository would make two catalogues, and fetching them when the command runs would make `ai-eng rules` fail offline.
+
+### Decision
+
+`ai-eng rules` imports that package's JSON, pinned to 1.0.0, so the binary carries the catalogue. It lists each rule's id, level and source, and `rules explain <id>` prints one record. It does not add `rules suggest`, and it does not change a rule.
+
+### Consequences
+
+- The command works with no network, including from the compiled binary.
+- A newer catalogue is a dependency bump, reviewed like any other dependency.
+
+### Alternatives considered
+
+- **Copy the JSON into src/:** the copy drifts from the package the moment either side edits. Rejected.
+- **Fetch the catalogue when the command runs:** an offline checkout could not explain a rule. Rejected.

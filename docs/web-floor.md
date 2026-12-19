@@ -143,7 +143,7 @@ seconds rather than the chain's milliseconds; it belongs in CI and on the branch
 a path that every tool call pays for. `bun test` must keep passing on a machine with no browser,
 which is why the fixture suite is its own command.
 
-It does not go inside the `ai-eng` binary either: the CLI carries two runtime dependencies and a
+It does not go inside the `ai-eng` binary either: the CLI carries three runtime dependencies and a
 p95 of a few milliseconds, and folding a browser engine into it would charge every Go, Rust
 and Python repository for a check about the web.
 
