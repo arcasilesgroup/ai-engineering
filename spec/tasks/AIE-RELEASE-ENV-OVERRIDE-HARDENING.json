@@ -19,6 +19,8 @@
       "scripts/proof-cli.sh",
       "src/commands/doctor.ts",
       "src/embed.ts",
+      "src/env.ts",
+      "src/floor/template.ts",
       "src/notice.ts",
       "src/surfaces/adapters.ts",
       "tests/release-env-overrides.spec.ts"
