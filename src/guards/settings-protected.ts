@@ -46,10 +46,13 @@ const XCCONFIG_YES = /SWIFT_TREAT_WARNINGS_AS_ERRORS\s*=\s*YES\b/i;
 const XCCONFIG_NO = /SWIFT_TREAT_WARNINGS_AS_ERRORS\s*=\s*NO\b/i;
 const SHELLCHECK_DISABLE = /^disable\s*=/i;
 const SHELLCHECK_ADDED_DISABLE = /^disable\s*=\s*\S/i;
-const CRUISER_WEAKENING = /\b(?:allowed\s*:\s*true|severity\s*:\s*["'](?:warn|info|ignore)["']|pathNot\s*:)/i;
+const CRUISER_WEAKENING = /\b(?:allowed\s*:\s*true|severity\s*:\s*["'](?:warn|info|ignore)["']|pathNot\s*:|exclude\s*:|doNotFollow\s*:)/i;
 const ARCHUNIT_REFERENCE = /<PackageReference\b[^>]*\bInclude\s*=\s*["'](?:[A-Z0-9-]+\.)*ArchUnitNET(?:\.[^"']+)?["']/i;
 const ARCHUNIT_ASSERTION = /\.Should\s*\(\)|\b(?:NotDependOnAny|NotReferToAny|Because)\s*\(/;
 const ARCHUNIT_USING = /^[ \t]*using[ \t]+ArchUnitNET\b/m;
+const ARCHUNIT_DRIVER = /^\[(?:Fact|Theory|Test|TestMethod)\b/;
+const ARCHUNIT_WEAKENING = /\[Ignore\b|\bSkip\s*=/;
+const BANS_WEAKENING = /^(?:allow|skip|skip-tree)\s*=/i;
 
 const isLintsHeader = (line: string): boolean => /^\[{1,2}\s*(?:workspace\.)?lints(?:\]|\.)/.test(line);
 const isLintsSection = (section: string): boolean => /^(?:workspace\.)?lints(?:\.|$)/.test(section);
@@ -69,8 +72,8 @@ const ROWS: readonly Row[] = [
   },
   {
     matches: (path) => path.endsWith(".cs"),
-    protected: (line) => ARCHUNIT_ASSERTION.test(line) || ARCHUNIT_USING.test(line),
-    weakening: () => false,
+    protected: (line) => ARCHUNIT_ASSERTION.test(line) || ARCHUNIT_USING.test(line) || ARCHUNIT_DRIVER.test(line),
+    weakening: (line) => ARCHUNIT_WEAKENING.test(line),
     onlyWhen: (before) => ARCHUNIT_USING.test(before),
   },
   {
@@ -102,7 +105,7 @@ const ROWS: readonly Row[] = [
   {
     matches: (path) => basename(path) === "deny.toml",
     protected: (line, section) => DENY_PROTECTED.test(line) || (isBansSection(section) && isContent(line)),
-    weakening: (line, section) => DENY_WEAKENING.test(line) || (isBansSection(section) && /^allow\s*=/i.test(line)),
+    weakening: (line, section) => DENY_WEAKENING.test(line) || (isBansSection(section) && BANS_WEAKENING.test(line)),
   },
   {
     matches: (path) => basename(path) === "clippy.toml",

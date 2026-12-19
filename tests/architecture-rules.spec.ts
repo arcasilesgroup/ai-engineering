@@ -694,4 +694,82 @@ public class DomainLayerTests
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  const ARCHUNIT_WITH_FACT = `using ArchUnitNET.Domain;
+using ArchUnitNET.xUnit;
+using Xunit;
+
+public class DomainLayerTests
+{
+    [Fact]
+    public void DomainDoesNotDependOnInfrastructure()
+    {
+        Types().That().ResideInNamespace("Shop.Domain")
+            .Should().NotDependOnAny(Types().That().ResideInNamespace("Shop.Infrastructure"))
+            .Because("the domain is the core and knows nothing about storage")
+            .Check(Architecture);
+    }
+}
+`;
+
+  test("deleting the test attribute from an ArchUnitNET file is refused", () => {
+    const root = scratch("arch-guard-dotnet-fact-");
+    try {
+      expectDenied(edit(root, "tests/ArchitectureTests/DomainLayerTests.cs", ARCHUNIT_WITH_FACT, "    [Fact]\n", ""));
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("skipping an ArchUnitNET test with Skip or Ignore is refused", () => {
+    const root = scratch("arch-guard-dotnet-skip-");
+    try {
+      const header = "public class DomainLayerTests\n{\n";
+      expectDenied(
+        edit(root, "tests/ArchitectureTests/DomainLayerTests.cs", ARCHUNIT_WITH_FACT, header, `${header}    [Fact(Skip = "later")]\n    public void Later() { }\n\n`),
+      );
+      expectDenied(
+        edit(root, "tests/ArchitectureTests/DomainLayerTests.cs", ARCHUNIT_WITH_FACT, header, `${header}    [Ignore]\n    public void Later() { }\n\n`),
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("excluding modules from dependency-cruiser is refused", () => {
+    const root = scratch("arch-guard-js-exclude-");
+    try {
+      const tail = '  options: { doNotFollow: { path: "node_modules" } },\n};\n';
+      expectDenied(
+        edit(
+          root,
+          ".dependency-cruiser.cjs",
+          DEPCRUISER_CONFIG,
+          tail,
+          '  options: { doNotFollow: { path: "node_modules" } },\n  exclude: { path: "^src/legacy" },\n};\n',
+        ),
+      );
+      expectDenied(
+        edit(
+          root,
+          ".dependency-cruiser.cjs",
+          DEPCRUISER_CONFIG,
+          tail,
+          '  options: { doNotFollow: { path: "node_modules" } },\n  doNotFollow: { path: "^src/legacy" },\n};\n',
+        ),
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("skipping a banned crate in deny.toml is refused", () => {
+    const root = scratch("arch-guard-rust-skip-");
+    try {
+      expectDenied(edit(root, "deny.toml", DENY_TOML, "[bans]\n", '[bans]\nskip = ["infra-db"]\n'));
+      expectDenied(edit(root, "deny.toml", DENY_TOML, "[bans]\n", '[bans]\nskip-tree = ["infra-*"]\n'));
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
