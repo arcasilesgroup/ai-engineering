@@ -426,18 +426,26 @@ export function plantedWarnings(root: string): { problems: string[]; skipped: st
       skipped.push(`${display} was not run: the Stop budget of 20 s ran out`);
       continue;
     }
-    const run = spawnSync(binary, stack.args(paths), {
-      cwd: root,
-      encoding: "utf8",
-      timeout: remaining,
-      env: {
-        ...process.env,
-        CARGO_NET_OFFLINE: "true",
-        DOTNET_CLI_TELEMETRY_OPTOUT: "1",
-        DOTNET_NOLOGO: "1",
-        CARGO_TERM_COLOR: "never",
+    const args = stack.args(paths);
+    // On Windows an npm-installed tool is a .cmd shim, which spawnSync cannot run without a shell.
+    const shim = process.platform === "win32" && /\.(?:cmd|bat)$/i.test(binary);
+    const run = spawnSync(
+      shim ? [binary, ...args].map((part) => `"${part}"`).join(" ") : binary,
+      shim ? [] : args,
+      {
+        cwd: root,
+        encoding: "utf8",
+        timeout: remaining,
+        shell: shim,
+        env: {
+          ...process.env,
+          CARGO_NET_OFFLINE: "true",
+          DOTNET_CLI_TELEMETRY_OPTOUT: "1",
+          DOTNET_NOLOGO: "1",
+          CARGO_TERM_COLOR: "never",
+        },
       },
-    });
+    );
     if (run.error !== undefined || run.status === null) {
       const timedOut = (run.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT";
       skipped.push(`${display} was not run: ${timedOut ? "the Stop budget of 20 s ran out" : (run.error?.message ?? "the command timed out")}`);
