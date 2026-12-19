@@ -37,6 +37,7 @@ import type { Payload } from "../payload.ts";
 import { embeddedPatchPaths } from "../payload.ts";
 // The shared verdict, under the name this module's readers know; result.ts declares it once.
 import type { GuardResult as CheckpointGuardResult } from "./result.ts";
+import { plantedWarnings } from "./settings-protected.ts";
 
 const GATES = ["behavior", "ui", "review"] as const;
 const STAGES = new Set(["tests", "implement", "behavior", "ui", "review", "fix"]);
@@ -937,10 +938,11 @@ function checkStop(payload: Payload, repoRoot: string): CheckpointGuardResult {
   if (payload.stop_reason === "user_interrupt" || payload.stop_reason === "ask_user_question") {
     return { deny: false };
   }
+  const planted = plantedWarnings(repoRoot).problems;
   const hasRepo = existsSync(join(repoRoot, ".git"));
   if ((hasRepo && !existsSync(join(repoRoot, ".ai-engineering", "workflow", "checkpoints")))
     || (!hasRepo && existsSync(join(repoRoot, ".ai-engineering", "config.toml")))) {
-    return { deny: false };
+    return planted.length === 0 ? { deny: false } : decideStop(payload, repoRoot, planted);
   }
 
   // One resolution serves every plan: the base is the repository's, not the plan's.
@@ -958,12 +960,14 @@ function checkStop(payload: Payload, repoRoot: string): CheckpointGuardResult {
   try {
     files = readdirSync(folder).filter((file) => file.endsWith(".json")).sort();
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { deny: false };
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return planted.length === 0 ? { deny: false } : decideStop(payload, root, planted);
+    }
     return faultRefusal(payload, deny("Checkpoint", "Stop gate", `cannot list ${folder} (${error instanceof Error ? error.message : String(error)})`, "restore access to the checkpoint directory before stopping"));
   }
 
   const transcript = orchestratorTranscript(payload);
-  const problems: string[] = [];
+  const problems: string[] = [...planted];
   for (const file of files) {
     const slug = file.slice(0, -".json".length);
     if (transcript === null || !drivesPlan(transcript, slug)) continue;
@@ -998,6 +1002,14 @@ function checkStop(payload: Payload, repoRoot: string): CheckpointGuardResult {
     }
   }
 
+  return decideStop(payload, root, problems);
+}
+
+function decideStop(
+  payload: Payload,
+  root: string,
+  problems: readonly string[],
+): CheckpointGuardResult {
   const counter = stopCounterPath(root, payload.session_id);
   if (problems.length === 0) {
     resetStopCounter(counter);

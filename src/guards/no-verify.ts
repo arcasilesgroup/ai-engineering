@@ -6,6 +6,7 @@ import { realpathSync } from "node:fs";
 import type { Payload } from "../payload.ts";
 import { argumentWords, COMMAND_PREFIXES, commandIndex, fileRedirectTargets, inlineShellPrograms, normalizeRedirects, RESERVED_WORDS, shellSegments, shellWords, staticPrintfValue, SUBSTITUTION, unquoteShell, type ShellSegment, type ShellWord } from "./shell.ts";
 import type { GuardResult } from "./result.ts";
+import { guardSettingsEdit, guardShellSettings } from "./settings-protected.ts";
 
 type Skip = { pattern: RegExp; label: string };
 
@@ -485,6 +486,17 @@ function outputTargets(segment: ShellSegment): string[] {
   return [...fileRedirectTargets(shellWords(segment.text)).map((word) => word.value), ...teeTargets(segment.text)];
 }
 
+/** Every file a shell command writes by redirect, `tee` or in-place edit. */
+function shellWriteTargets(command: string): string[] {
+  const segments = shellSegments(normalizeRedirects(command));
+  if (segments === null) return [];
+  const targets: string[] = [];
+  for (const segment of segments) {
+    targets.push(...outputTargets(segment), ...(inPlaceEdit(segment.text)?.files ?? []));
+  }
+  return targets;
+}
+
 /** A redirect or tee into a file carries the bytes a shell write puts on disk.
  *  Stderr redirects (`2>&1`, `2>/dev/null`) and commit-message heredocs are not file writes,
  *  and a token that only names a silence in the command's own arguments is never written. */
@@ -558,12 +570,16 @@ export function runNoVerify(payload: Payload, repoRoot: string | null): GuardRes
   if (shells.has(payload.tool_name)) {
     const command = payload.tool_input["command"];
     const cwd = typeof payload["cwd"] === "string" && payload["cwd"].length > 0 ? payload["cwd"] : null;
-    if (typeof command === "string" && command.length > 0) return checkBash(command, repoRoot, 0, cwd);
+    if (typeof command === "string" && command.length > 0) {
+      const skipped = checkBash(command, repoRoot, 0, cwd);
+      if (skipped) return skipped;
+      return guardShellSettings(repoRoot, cwd, shellWriteTargets(command));
+    }
     return undefined;
   }
   for (const chunk of writtenChunks(payload.tool_input)) {
     const hit = checkContent(chunk);
     if (hit) return hit;
   }
-  return undefined;
+  return guardSettingsEdit(payload, repoRoot);
 }
