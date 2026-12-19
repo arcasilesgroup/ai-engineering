@@ -45,7 +45,8 @@
       "tests/floor-gates.spec.ts",
       "tests/floor-hooks.spec.ts",
       "tests/hardening.spec.ts",
-      "tests/repo-root-precedence.spec.ts"
+      "tests/repo-root-precedence.spec.ts",
+      "tests/worktree-command.spec.ts"
     ],
     "records": [
       "task"
