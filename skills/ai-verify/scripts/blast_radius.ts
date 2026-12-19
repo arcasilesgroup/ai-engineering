@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
-// TypeScript port of the former blast_radius.py. Same flags, same stdout
-// shape, same exit codes: SKILL.md documents the invocation and the eval
-// harness parses the report, so this file is a port and not a redesign.
+// TypeScript port of the former blast_radius.py. SKILL.md documents the
+// invocation and the eval harness parses the report, so the flags and the
+// per-file rows stay stable; the totals line, help[] and the error shape
+// follow the AXI contract asserted in tests/axi.spec.ts.
 //
 // Trace which route entrypoints transitively depend on a set of changed files.
 //
