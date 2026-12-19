@@ -74,13 +74,13 @@ until  = "2026-12-20"
 | Key | What the exception lets through |
 |---|---|
 | `self-protect` | a write to `arch.rules.json` |
-| `no-verify` | a skipped hook or a silenced check |
+| `no-verify` | a skipped hook, a silenced check, a weakened warning setting, or a shell write to a protected settings file |
 | `no-stash` | `git stash` |
 | `policy` | a command outside the command-scope policy |
 | `injection` | a read the injection scan refuses |
 | `loop` | a repeated call, or a tool failing again |
 | `spoken-secret` | a prompt that carries a credential |
-| `checkpoint` | a checkpoint gate: a plan write or a stop with work open |
+| `checkpoint` | a checkpoint gate: a plan write, a stop with work open, or a stop with a planted warning |
 | `lease` | a write in a folder another session holds |
 
 The chain refuses an entry that has no reason, no `until`, an `until` more than 30 days
