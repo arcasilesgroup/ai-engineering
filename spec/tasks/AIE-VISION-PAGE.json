@@ -1,0 +1,28 @@
+{
+  "id": "AIE-VISION-PAGE",
+  "title": "VISION.md, the one-page vision of v6",
+  "milestone": "AIE",
+  "role": "implementer",
+  "why": "The approved one-page vision says why v6 exists, what it refuses and when a change fits; it enters the repository so every change is read against it, as in the author's own projects.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "24.3"
+    ],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      "CONTRIBUTING.md",
+      "README.md",
+      "VISION.md"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "VISION.md at the repository root is byte for byte the approved text, README.md links it where it lists its other documents, and CONTRIBUTING.md says a change is read against it"
+  ],
+  "depends_on": [],
+  "done_when": "VISION.md at the repository root is byte for byte the approved text, README.md links it where it lists its other documents, and CONTRIBUTING.md says a change is read against it"
+}

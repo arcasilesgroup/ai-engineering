@@ -419,7 +419,7 @@ The command always starts on Bun: `bin/ai-eng.js` is a Bun script. What it runs 
 
 </details>
 
-More: [install edge cases](docs/install.md) (from source, no administrator rights, Windows) · [CLI](docs/cli.md) · [lanes](docs/lanes.md) · [configuration](docs/configuration.md) · [troubleshooting](docs/troubleshooting.md) · [skills](docs/skills.md) (the triggers that send a change to a skill) · [the stack packs](docs/stacks.md) (the commands `init` writes for each language) · [the web floor](docs/web-floor.md) · [the commit rule on every route](docs/git-floor.md).
+More: [vision](VISION.md) (what v6 is for, what it refuses and when a change fits) · [install edge cases](docs/install.md) (from source, no administrator rights, Windows) · [CLI](docs/cli.md) · [lanes](docs/lanes.md) · [configuration](docs/configuration.md) · [troubleshooting](docs/troubleshooting.md) · [skills](docs/skills.md) (the triggers that send a change to a skill) · [the stack packs](docs/stacks.md) (the commands `init` writes for each language) · [the web floor](docs/web-floor.md) · [the commit rule on every route](docs/git-floor.md).
 
 <a name="build-with-us"></a>
 ## Found a way past it?
