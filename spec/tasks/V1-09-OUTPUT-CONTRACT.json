@@ -16,12 +16,14 @@
   "outputs": {
     "files": [
       ".changeset/skills-lint-check-result.md",
+      "NOTICE.md",
       "THIRD-PARTY-NOTICES.md",
       "docs/cli.md",
       "skills/ai-design-md-planner/references/designmd-spec.md",
       "src/commands/check.ts",
       "src/commands/check-result.ts",
       "src/commands/skills-lint.ts",
+      "src/shared-verbs.ts",
       "tests/skills-lint-check.spec.ts",
       "tests/traceability.spec.ts"
     ],
