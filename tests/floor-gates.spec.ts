@@ -22,7 +22,7 @@ import { dirname, join } from "node:path";
 import { commitMsg, floorSubjects, preCommit, prePush, subjectProblem } from "../src/floor/index.ts";
 import { floor } from "../src/floor/entry.ts";
 import { resolveContext } from "../src/git/context.ts";
-import { compileGitleaksShim, gitleaksInstallHint, pathWithOnlyGit, useGitleaksShim } from "./fixtures/gitleaks-shim.ts";
+import { compileGitleaksShim, GITLEAKS_SHIM_BUILD_TIMEOUT_MS, gitleaksInstallHint, pathWithOnlyGit, useGitleaksShim } from "./fixtures/gitleaks-shim.ts";
 
 const SECRET = "AKIAIOSFODNN7EXAMPLE";
 const roots: string[] = [];
@@ -37,7 +37,7 @@ let shimDir = "";
 beforeAll(() => {
   process.env.AI_ENG_HOME = mkdtempSync(join(tmpdir(), "ai-eng-floor-gates-home-"));
   shimDir = compileGitleaksShim();
-});
+}, { timeout: GITLEAKS_SHIM_BUILD_TIMEOUT_MS });
 afterAll(() => {
   if (HOME_BEFORE === undefined) delete process.env.AI_ENG_HOME;
   else process.env.AI_ENG_HOME = HOME_BEFORE;

@@ -7,6 +7,11 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 
+/** A `bun build --compile` writes a ~90 MB binary, which a slow Windows runner can take
+ *  longer to finish than Bun's per-hook timeout; hooks and tests that build the shim use
+ *  this ceiling instead of the run's global timeout. */
+export const GITLEAKS_SHIM_BUILD_TIMEOUT_MS = 60_000;
+
 export type GitleaksBehaviour =
   /** `version` passes; a scan exits 1 with a finding when the scanned tree holds an AWS key id. */
   | { mode: "grep" }
