@@ -524,7 +524,6 @@ export function renderText(report) {
   return [
     `target: ${escapeControlChars(report.target)}`,
     `readiness: ${report.score.passed}/${report.score.total} checks pass, ${failures} failing (readiness, not a citation forecast)`,
-    `count: ${report.findings.length} of ${report.findings.length} findings`,
     ...table("categories", ["name", "passed", "total"], report.categories),
     ...table("crawlers", ["agent", "role", "access"], report.crawlers),
     ...table("pages", ["path", "status", "bytes", "types"], report.pages.map((page) => ({ ...page, types: page.types.join(" ") || "none" }))),
@@ -532,8 +531,8 @@ export function renderText(report) {
     ...table("findings", ["severity", "id", "where", "message", "fix"], report.findings),
     "help[3]:",
     `  Run \`node probe.mjs ${report.target} --json > before.json\` to save this report`,
-    "  Run `node probe.mjs compare before.json after.json` after a fix",
     failures > 0 ? "  Run `node probe.mjs <url> --json > after.json` after fixing the fail rows" : "  Run the external validators in references/verification.md",
+    "  Run `node probe.mjs compare before.json after.json` after a fix",
   ].join("\n");
 }
 
@@ -608,7 +607,7 @@ export function renderComparison(comparison) {
 }
 
 const USAGE = [
-  "usage: probe.mjs <https-url> [--page /path]... [--indexnow-key KEY] [--json] | probe.mjs compare <before.json> <after.json> [--json]",
+  "usage: probe.mjs <https-url> [--page /path]... [--indexnow-key KEY] [--json] | probe.mjs compare <before.json> <after.json>",
   "Read a site the way search, answer and agent engines do, or compare two saved reports.",
   "flags:",
   "  --page PATH         page path to probe (repeatable; default: /)",
@@ -662,9 +661,7 @@ export async function main(argv = process.argv.slice(2), fetchImpl = fetch) {
     return 0;
   }
   if (argv[0] === "compare") {
-    const rest = argv.slice(1);
-    const isJson = rest.includes("--json");
-    const files = rest.filter((argument) => argument !== "--json");
+    const files = argv.slice(1);
     const unknown = files.find((argument) => argument.startsWith("-"));
     if (unknown) {
       process.stdout.write(errorLines(`unknown flag ${unknown}`, "UNKNOWN_FLAG", [
@@ -686,7 +683,7 @@ export async function main(argv = process.argv.slice(2), fetchImpl = fetch) {
       validateReport(before, "before");
       validateReport(after, "after");
       comparison = compareReports(before, after);
-      process.stdout.write(`${isJson ? JSON.stringify(comparison) : renderComparison(comparison)}\n`);
+      process.stdout.write(`${renderComparison(comparison)}\n`);
     } catch (error) {
       const reason = String(error instanceof Error ? error.message : error).replace(/\s+/g, " ");
       process.stdout.write(errorLines(`cannot compare reports: ${reason}`, "INVALID_REPORT", [

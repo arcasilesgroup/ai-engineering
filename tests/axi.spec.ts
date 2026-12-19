@@ -33,8 +33,8 @@ function tempDir(prefix: string): string {
   return dir;
 }
 
-/** A directory whose total path length is fixed, so a fixture response that prints an
- *  absolute path keeps the same byte count on every host and CI runner. */
+/** A directory at least 110 characters long when tmpdir allows, so a fixture response that
+ *  prints an absolute path has a byte budget derived from its actual length. */
 function fixedLengthDir(prefix: string, totalLength = 110): string {
   const base = resolve(tmpdir());
   const target = Math.max(totalLength, base.length + 40);
@@ -129,7 +129,7 @@ type Fixture = {
   readonly empty: Run;
   readonly json?: Run;
   readonly runtimeFailure?: { readonly run: Run; readonly isStructuredError: boolean };
-  readonly failureDetail?: { readonly run: Run; readonly present: readonly RegExp[]; readonly absent?: readonly RegExp[] };
+  readonly failureDetails?: readonly { readonly run: Run; readonly present: readonly RegExp[]; readonly absent?: readonly RegExp[] }[];
   readonly helpSamples?: readonly RegExp[];
   readonly repeat?: Run;
   /** Measured on the success fixture response; a change that grows it past this fails. */
@@ -172,16 +172,14 @@ function buildProbeFixture(script: string): Fixture {
   writeFileSync(emptyBefore, report([]));
   writeFileSync(emptyAfter, report([]));
   const success = runScript(script, ["compare", before, after]);
-  const regression = runScript(script, ["compare", after, before]);
   return {
     ...commonRuns(script, []),
     success,
     empty: runScript(script, ["compare", emptyBefore, emptyAfter]),
-    json: runScript(script, ["compare", before, after, "--json"]),
-    runtimeFailure: { run: regression, isStructuredError: false },
+    runtimeFailure: { run: runScript(script, ["http://127.0.0.1:9"]), isStructuredError: true },
     budget: 304, // measured today: 304 bytes
-    aggregate: /^count: \d+ of \d+/m,
-    emptyState: /^count: 0 of 0/m,
+    aggregate: /^count: 0 of 1 changed$/m,
+    emptyState: /^count: 0 of 0 changed$/m,
   };
 }
 
@@ -201,8 +199,8 @@ function buildBlastRadiusFixture(script: string): Fixture {
     empty: runScript(script, ["--repo", repo, "--changed", "src/lib/missing.ts"]),
     json: runScript(script, ["--repo", repo, "--changed", "src/lib/format.ts", "--json"]),
     budget: 668, // measured today: 668 bytes
-    aggregate: /^count: \d+ of \d+ changed, \d+ routes/m,
-    emptyState: /^count: 0 of 1 changed, 0 routes/m,
+    aggregate: /^count: 1 of 1 changed, 1 routes$/m,
+    emptyState: /^count: 0 of 1 changed, 0 routes$/m,
   };
 }
 
@@ -229,11 +227,11 @@ function buildSecondOpinionFixture(script: string): Fixture {
     success,
     empty,
     runtimeFailure: { run: failed, isStructuredError: true },
-    failureDetail: {
+    failureDetails: [{
       run: failed,
       present: [/packet\.review\.md/, /code: REVIEWER_FAILED/, /review line 3/, /review line 12/],
       absent: [/(^|\n)review line 1(\n|$)/, /(^|\n)review line 2(\n|$)/],
-    },
+    }],
     repeat,
     budget: 249, // measured today: 249 bytes
     emptyIsError: true,
@@ -274,6 +272,10 @@ function buildSetupHarnessFixture(script: string): Fixture {
     functions: `npx() {\n${installLines}\n}`,
     env: { HOME: installHome, AXI_CHS: "" },
   });
+  const installCrash = runScript(script, [installRepo, "--port", "9"], {
+    functions: `npx() {\n${installLines}\n  return 1\n}`,
+    env: { HOME: installHome, AXI_CHS: "" },
+  });
 
   const env = { HOME: home, AXI_CHS: chrome };
   const success = runScript(script, [repo, "--port", "9"], { functions: stubs, env });
@@ -286,17 +288,24 @@ function buildSetupHarnessFixture(script: string): Fixture {
       run: runScript(script, [failingRepo, "--port", "9"], { functions: stubs, env: { HOME: failingRepo, AXI_CHS: chrome } }),
       isStructuredError: true,
     },
-    failureDetail: {
-      run: installFailure,
-      present: [/code: BROWSER_INSTALL_FAILED/, /install line 3/, /install line 12/],
-      absent: [/(^|\n)install line 1(\n|$)/, /(^|\n)install line 2(\n|$)/],
-    },
+    failureDetails: [
+      {
+        run: installCrash,
+        present: [/code: BROWSER_INSTALL_FAILED/, /install line 3/, /install line 12/],
+        absent: [/(^|\n)install line 1(\n|$)/, /(^|\n)install line 2(\n|$)/],
+      },
+      {
+        run: installFailure,
+        present: [/code: BROWSER_INSTALL_FAILED/, /install line 3/, /install line 12/],
+        absent: [/(^|\n)install line 1(\n|$)/, /(^|\n)install line 2(\n|$)/],
+      },
+    ],
     helpSamples: [
       /cd "[^"]*repo with space" && node --test \.feature-verify\/specs\/\*\.test\.mjs/,
       /"[^"]*chrome-headless-shell" --headless --disable-gpu --hide-scrollbars --screenshot=shot\.png --window-size=1280,720 --force-device-scale-factor=1 "http:\/\/localhost:9"/,
     ],
     repeat,
-    budget: 1164, // measured today: 1164 bytes
+    budget: 1164 + 2 * (home.length - 110), // measured today: 1164 bytes at a 110-character HOME
     emptyState: /no dev command detected/,
   };
 }
@@ -317,7 +326,7 @@ function fixtureFor(script: string): Fixture {
 
 // ---------------------------------------------------------------- the one AXI shape
 
-function isPrettyJson(text: string): boolean {
+function isJsonObject(text: string): boolean {
   const trimmed = text.trim();
   if (!trimmed.startsWith("{")) return false;
   try {
@@ -406,7 +415,7 @@ const PRINCIPLES: readonly Principle[] = [
     assert: (script, fixture) => {
       expect(fixture.success.stdout.trim().length).toBeGreaterThan(0);
       expect(fixture.success.stderr).toBe("");
-      expect(isPrettyJson(fixture.success.stdout)).toBe(false);
+      expect(isJsonObject(fixture.success.stdout)).toBe(false);
       if (fixture.json !== undefined) {
         expect(fixture.json.status).toBe(0);
         expect(fixture.json.stderr).toBe("");
@@ -472,10 +481,10 @@ const PRINCIPLES: readonly Principle[] = [
           expect(fixture.runtimeFailure.run.stderr).toBe("");
         }
       }
-      if (fixture.failureDetail !== undefined) {
-        expectStructuredError(fixture.failureDetail.run, 1);
-        for (const pattern of fixture.failureDetail.present) expect(fixture.failureDetail.run.stdout).toMatch(pattern);
-        for (const pattern of fixture.failureDetail.absent ?? []) expect(fixture.failureDetail.run.stdout).not.toMatch(pattern);
+      for (const detail of fixture.failureDetails ?? []) {
+        expectStructuredError(detail.run, 1);
+        for (const pattern of detail.present) expect(detail.run.stdout).toMatch(pattern);
+        for (const pattern of detail.absent ?? []) expect(detail.run.stdout).not.toMatch(pattern);
       }
       if (fixture.repeat !== undefined) {
         expect(fixture.repeat.status).toBe(0);

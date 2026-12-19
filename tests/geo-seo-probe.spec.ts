@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  type Report,
   compareReports,
   crawlerAccess,
   jsonLdFindings,
@@ -236,6 +237,24 @@ describe("probeSite", () => {
     expect(report.crawlers.find((crawler) => crawler.agent === "OAI-SearchBot")?.access).toBe("allowed");
     expect(report.pages).toEqual([{ path: "/", status: 200, bytes: expect.any(Number), types: ["Organization", "WebSite", "SoftwareApplication"] }]);
     expect(renderText(report)).toContain("readiness: ");
+  });
+
+  test("text output ends with ordered save, fix and compare steps", () => {
+    const report: Report = {
+      target: "https://example.com/",
+      score: { passed: 0, total: 1 },
+      categories: [],
+      crawlers: [],
+      pages: [],
+      surfaces: [],
+      findings: [{ category: "index", severity: "fail", id: "page.noindex", where: "/", message: "the page is noindex", fix: "remove noindex" }],
+    };
+    expect(renderText(report).split("\n").slice(-4)).toEqual([
+      "help[3]:",
+      "  Run `node probe.mjs https://example.com/ --json > before.json` to save this report",
+      "  Run `node probe.mjs <url> --json > after.json` after fixing the fail rows",
+      "  Run `node probe.mjs compare before.json after.json` after a fix",
+    ]);
   });
 
   test("a broken site fails on HTML robots, noindex, bad JSON-LD, injection and a fake manifest", async () => {

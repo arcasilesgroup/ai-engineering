@@ -43,8 +43,11 @@ usage_error() {
 }
 
 run_error() {
-  local message="$1" code="$2" hint="$3"
+  local message="$1" code="$2" hint="$3" detail="${4:-}"
   printf 'error: %s\ncode: %s\nhelp[1]:\n  %s\n' "$message" "$code" "$hint"
+  if [ -n "$detail" ]; then
+    printf '%s\n' "$detail" | tail -n 10
+  fi
   exit 1
 }
 
@@ -99,6 +102,7 @@ else                                           PM=npm;  ADD="npm install -D";  D
 fi
 
 # --- dev command + port ------------------------------------------------------
+DETECT_STATUS=0
 DETECTED="$(node -e '
 const fs=require("fs");
 const pkg=JSON.parse(fs.readFileSync("package.json","utf8"));
@@ -116,7 +120,10 @@ if (!port) {
   else port="3000";
 }
 process.stdout.write(JSON.stringify({script, raw, port}));
-')"
+' 2>&1)" || DETECT_STATUS=$?
+if [ "$DETECT_STATUS" -ne 0 ]; then
+  run_error "could not read $(display_path "$REPO_ABS")/package.json" "INVALID_PACKAGE_JSON" "Fix package.json so it parses as JSON, then rerun \`bash setup_harness.sh <repo>\`" "$DETECTED"
+fi
 DEV_SCRIPT="$(node -e "process.stdout.write(JSON.parse(process.argv[1]).script)" "$DETECTED")"
 PORT="$(node -e "process.stdout.write(JSON.parse(process.argv[1]).port)" "$DETECTED")"
 [ -n "$FORCE_PORT" ] && PORT="$FORCE_PORT"
@@ -138,23 +145,31 @@ BASE_URL="http://localhost:$PORT"
 # The lightweight headless binary. Verified ~3.7x faster than full Chrome on a
 # real page and ~9x on a local one, with byte-identical output. The install is a
 # no-op when the version is already cached; either way it prints the path.
-INSTALL_OUTPUT="$($DLX @puppeteer/browsers install chrome-headless-shell@stable --path "$HOME/.cache/puppeteer" 2>&1)"
+INSTALL_STATUS=0
+INSTALL_OUTPUT="$($DLX @puppeteer/browsers install chrome-headless-shell@stable --path "$HOME/.cache/puppeteer" 2>&1)" || INSTALL_STATUS=$?
 CHS_OUT="$(printf '%s\n' "$INSTALL_OUTPUT" | tail -n 1)"
 CHS_PATH="${CHS_OUT#* }"
-if [ ! -x "$CHS_PATH" ]; then
-  printf 'error: %s\ncode: %s\nhelp[1]:\n  %s\n' \
+if [ "$INSTALL_STATUS" -ne 0 ] || [ ! -x "$CHS_PATH" ]; then
+  run_error \
     "could not resolve chrome-headless-shell" \
     "BROWSER_INSTALL_FAILED" \
-    "Check network access or install chrome-headless-shell, then rerun \`bash setup_harness.sh <repo>\`"
-  printf '%s\n' "$INSTALL_OUTPUT" | tail -n 10
-  exit 1
+    "Check network access or install chrome-headless-shell, then rerun \`bash setup_harness.sh <repo>\`" \
+    "$INSTALL_OUTPUT"
 fi
 echo "chrome-headless-shell: $(display_path "$CHS_PATH")"
 
 # --- puppeteer-core (only needed for 2+ shots / waits / interaction) ----------
 if [ ! -d node_modules/puppeteer-core ]; then
   echo "Installing puppeteer-core (not present)..."
-  $ADD puppeteer-core >/dev/null 2>&1 || $ADD puppeteer-core
+  ADD_STATUS=0
+  ADD_OUTPUT="$($ADD puppeteer-core 2>&1)" || ADD_STATUS=$?
+  if [ "$ADD_STATUS" -ne 0 ]; then
+    run_error \
+      "could not install puppeteer-core" \
+      "PUPPETEER_INSTALL_FAILED" \
+      "Check network access or run \`$ADD puppeteer-core\` yourself, then rerun \`bash setup_harness.sh <repo>\`" \
+      "$ADD_OUTPUT"
+  fi
 else
   echo "puppeteer-core already installed."
 fi
