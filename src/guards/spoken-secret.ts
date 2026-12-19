@@ -286,8 +286,6 @@ const SECRET_DUMP_RULES: {
       command: "gh",
       words: [
         ["auth", "status", "--show-token"],
-        ["auth", "status", "--show-token=true"],
-        ["auth", "status", "--show-token=1"],
         ["auth", "status", "-t"],
       ],
       what: "`gh auth status --show-token` would print your GitHub token into this conversation.",
@@ -301,15 +299,15 @@ const SECRET_DUMP_RULES: {
     },
     {
       command: "security",
-      words: [["find-generic-password", "-w"]],
-      what: "`security find-generic-password -w` would print a stored password into this conversation.",
-      safe: "Use `security find-generic-password` without `-w` to see the item's metadata only.",
+      words: [["find-generic-password", "-w"], ["find-generic-password", "-g"]],
+      what: "`security find-generic-password -w` or `-g` would print a stored password into this conversation.",
+      safe: "Use `security find-generic-password` without `-w` or `-g` to see the item's metadata only.",
     },
     {
       command: "security",
-      words: [["find-internet-password", "-w"]],
-      what: "`security find-internet-password -w` would print a stored password into this conversation.",
-      safe: "Use `security find-internet-password` without `-w` to see the item's metadata only.",
+      words: [["find-internet-password", "-w"], ["find-internet-password", "-g"]],
+      what: "`security find-internet-password -w` or `-g` would print a stored password into this conversation.",
+      safe: "Use `security find-internet-password` without `-w` or `-g` to see the item's metadata only.",
     },
     {
       command: "doctl",
@@ -428,10 +426,19 @@ function commandsOf(command: string): ShellCommand[] {
   return segments.map((segment, index) => commandOf(segment, expanded[index] ?? segment.text));
 }
 
+function matchesWord(arg: string, expected: string): boolean {
+  if (arg === expected) return true;
+  if (!expected.startsWith("-") || !arg.startsWith(`${expected}=`)) return false;
+  const value = arg.slice(expected.length + 1).toLowerCase();
+  return value !== "false" && value !== "0" && value !== "f";
+}
+
 function containsWords(args: readonly string[], words: readonly string[]): boolean {
   let at = 0;
   for (const arg of args) {
-    if (arg !== words[at]) continue;
+    const expected = words[at];
+    if (expected === undefined) return true;
+    if (!matchesWord(arg, expected)) continue;
     at += 1;
     if (at === words.length) return true;
   }
@@ -632,41 +639,118 @@ function powerShellOperands(args: readonly string[], dropsFirstOperand: boolean)
   return [...files, ...operands];
 }
 
-function sourceFromOption(verb: string, args: readonly string[]): boolean {
-  const isJsonQuery = verb === "jq" || verb === "yq";
-  const shortSource = isJsonQuery ? "f" : "ef";
-  const shortValue = isJsonQuery
-    ? "LI"
-    : verb === "sed"
-      ? "il"
-      : verb === "awk"
-        ? "vFil"
-        : verb === "rg" || verb === "ag"
-          ? "ABCmMgjrtTEd"
-          : "ABCdDm";
-  for (const arg of args) {
-    if (arg === "--") break;
-    if (arg.startsWith("--")) {
-      const name = arg.slice(2).split("=")[0];
-      if (name === "regexp" || name === "file" || name === "expression" || name === "from-file") return true;
-      continue;
-    }
-    if (arg.startsWith("-") && arg.length > 1) {
-      for (const letter of arg.slice(1)) {
-        if (shortSource.includes(letter)) return true;
-        if (shortValue.includes(letter)) break;
-      }
-    }
-  }
-  return false;
-}
+type ContentOptionSpec = {
+  readonly sourceShort: string;
+  readonly sourceLong: ReadonlySet<string>;
+  readonly valueShort: string;
+  readonly valueLong: ReadonlySet<string>;
+  readonly pairLong: ReadonlySet<string>;
+};
+
+const GREP_OPTIONS: ContentOptionSpec = {
+  sourceShort: "ef",
+  sourceLong: new Set(["regexp", "file"]),
+  valueShort: "ABCdDm",
+  valueLong: new Set([
+    "after-context", "before-context", "context", "max-count", "label", "include", "exclude",
+    "exclude-dir", "exclude-from", "directories", "devices", "binary-files",
+  ]),
+  pairLong: new Set(),
+};
+const RG_OPTIONS: ContentOptionSpec = {
+  ...GREP_OPTIONS,
+  valueShort: "ABCmMgjrtTEd",
+  valueLong: new Set([
+    ...GREP_OPTIONS.valueLong,
+    "max-depth", "threads", "glob", "iglob", "type", "type-not", "type-add", "type-clear",
+    "encoding", "max-columns", "replace", "sort", "sortr", "pre", "pre-glob", "path-separator",
+    "context-separator", "field-context-separator", "field-match-separator",
+  ]),
+};
+const SED_OPTIONS: ContentOptionSpec = {
+  sourceShort: "ef",
+  sourceLong: new Set(["expression", "file"]),
+  valueShort: "il",
+  valueLong: new Set(["expression", "file", "line-length"]),
+  pairLong: new Set(),
+};
+const AWK_OPTIONS: ContentOptionSpec = {
+  sourceShort: "ef",
+  sourceLong: new Set(["file", "source", "expression"]),
+  valueShort: "vFil",
+  valueLong: new Set(["file", "source", "expression", "field-separator", "assign", "include", "load"]),
+  pairLong: new Set(),
+};
+const JQ_OPTIONS: ContentOptionSpec = {
+  sourceShort: "f",
+  sourceLong: new Set(["from-file"]),
+  valueShort: "LI",
+  valueLong: new Set(["from-file", "indent"]),
+  pairLong: new Set(["arg", "argjson"]),
+};
+const YQ_OPTIONS: ContentOptionSpec = {
+  sourceShort: "f",
+  sourceLong: new Set(["from-file"]),
+  valueShort: "Iop",
+  valueLong: new Set(["from-file", "indent", "output-format", "input-format"]),
+  pairLong: new Set(),
+};
+const CONTENT_OPTION_SPECS: Readonly<Record<string, ContentOptionSpec>> = {
+  grep: GREP_OPTIONS,
+  egrep: GREP_OPTIONS,
+  fgrep: GREP_OPTIONS,
+  zgrep: GREP_OPTIONS,
+  rg: RG_OPTIONS,
+  ag: RG_OPTIONS,
+  sed: SED_OPTIONS,
+  awk: AWK_OPTIONS,
+  jq: JQ_OPTIONS,
+  yq: YQ_OPTIONS,
+};
 
 function contentOperands(verb: string, args: readonly string[]): string[] {
   if (POWERSHELL_READERS.has(verb)) return powerShellOperands(args, GREP_LIKE.has(verb));
-  const operands = nonOptionOperands(args);
-  if (!GREP_LIKE.has(verb) && !SCRIPT_FIRST.has(verb)) return operands;
-  if (sourceFromOption(verb, args)) return operands;
-  return operands.slice(1);
+  const spec = CONTENT_OPTION_SPECS[verb];
+  if (spec === undefined) return nonOptionOperands(args);
+  const operands: string[] = [];
+  let sourceFromOption = false;
+  let index = 0;
+  while (index < args.length) {
+    const arg = args[index]!;
+    if (arg === "--") {
+      operands.push(...args.slice(index + 1));
+      break;
+    }
+    if (arg.startsWith("--")) {
+      const equalsAt = arg.indexOf("=");
+      const name = equalsAt === -1 ? arg.slice(2) : arg.slice(2, equalsAt);
+      const hasInlineValue = equalsAt !== -1;
+      const isSource = spec.sourceLong.has(name);
+      if (isSource) sourceFromOption = true;
+      const valueCount = spec.pairLong.has(name) ? 2 : spec.valueLong.has(name) || isSource ? 1 : 0;
+      index += 1 + (hasInlineValue ? 0 : valueCount);
+      continue;
+    }
+    if (arg.startsWith("-") && arg.length > 1) {
+      const letters = arg.slice(1);
+      let takesNextValue = false;
+      for (let at = 0; at < letters.length; at += 1) {
+        const letter = letters[at]!;
+        const isSource = spec.sourceShort.includes(letter);
+        if (isSource) sourceFromOption = true;
+        if (isSource || spec.valueShort.includes(letter)) {
+          takesNextValue = at === letters.length - 1;
+          break;
+        }
+      }
+      index += 1 + (takesNextValue ? 1 : 0);
+      continue;
+    }
+    operands.push(arg);
+    index += 1;
+  }
+  if (!sourceFromOption && operands.length > 0) operands.shift();
+  return operands;
 }
 
 function commandDenial(command: ShellCommand, cwd: string): SecretDumpDenial | undefined {
@@ -674,7 +758,7 @@ function commandDenial(command: ShellCommand, cwd: string): SecretDumpDenial | u
   if (isLookupCommand(plainValues)) return undefined;
   const verb = programName(plainValues[command.verbIndex] ?? "");
   const args = command.args.map((word) => word.value);
-  if (isHelpForm(args)) return undefined;
+  if (isHelpForm(plainValues) || isHelpForm(args)) return undefined;
   const credential = credentialCommandRule(verb, args);
   if (credential !== undefined) return credential;
   const environment = environmentRule(command);
