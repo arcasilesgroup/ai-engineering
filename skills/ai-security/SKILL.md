@@ -138,7 +138,7 @@ These are the mistakes that make security audits useless:
      cannot finish its scan is a denial, never clean.
    - **A guard that cannot decide denies** (`src/chain/mod.ts:243`): any guard crash
      is a deny, so a broken check never reads as a pass.
-   - **The boundary is stated before the promise** (`src/guards/spoken-secret.ts:14`,
+   - **The boundary is stated before the promise** (`src/guards/spoken-secret.ts:10`,
      `src/surfaces/surfaces.json` → per-surface `promptHook.supported` with a dated
      source): a control says what it does NOT cover — and where the host cannot
      carry it, the exclusion is recorded with cause, not assumed.
