@@ -138,11 +138,16 @@ BASE_URL="http://localhost:$PORT"
 # The lightweight headless binary. Verified ~3.7x faster than full Chrome on a
 # real page and ~9x on a local one, with byte-identical output. The install is a
 # no-op when the version is already cached; either way it prints the path.
-echo "Resolving chrome-headless-shell..."
-CHS_OUT="$($DLX @puppeteer/browsers install chrome-headless-shell@stable --path "$HOME/.cache/puppeteer" 2>&1 | tail -1)"
+INSTALL_OUTPUT="$($DLX @puppeteer/browsers install chrome-headless-shell@stable --path "$HOME/.cache/puppeteer" 2>&1)"
+CHS_OUT="$(printf '%s\n' "$INSTALL_OUTPUT" | tail -n 1)"
 CHS_PATH="${CHS_OUT#* }"
 if [ ! -x "$CHS_PATH" ]; then
-  run_error "could not resolve chrome-headless-shell" "BROWSER_INSTALL_FAILED" "Check network access or install chrome-headless-shell, then rerun \`bash setup_harness.sh <repo>\`"
+  printf 'error: %s\ncode: %s\nhelp[1]:\n  %s\n' \
+    "could not resolve chrome-headless-shell" \
+    "BROWSER_INSTALL_FAILED" \
+    "Check network access or install chrome-headless-shell, then rerun \`bash setup_harness.sh <repo>\`"
+  printf '%s\n' "$INSTALL_OUTPUT" | tail -n 10
+  exit 1
 fi
 echo "chrome-headless-shell: $(display_path "$CHS_PATH")"
 
@@ -328,13 +333,11 @@ if [ -d .git ] || git rev-parse --git-dir >/dev/null 2>&1; then
 fi
 
 DISPLAY_RUN_DIR="$(display_path "$RUN_DIR")"
-DISPLAY_REPO="$(display_path "$REPO_ABS")"
 DISPLAY_CHROME="$(display_path "$CHS_PATH")"
 
 cat <<EOF
 
 Harness ready.
-count: 1 of 1 harness ready
   run dir     : $DISPLAY_RUN_DIR
   specs go in : $DISPLAY_RUN_DIR/specs/*.test.mjs   (import from '../harness.mjs')
   config      : $DISPLAY_RUN_DIR/config.json
@@ -345,7 +348,7 @@ count: 1 of 1 harness ready
   .gitignore  : $GITIGNORE_NOTE
 
 help[3]:
-  Run \`cd $DISPLAY_REPO && node --test .feature-verify/specs/*.test.mjs\` (pass the files, not the directory)
-  Take a screenshot with \`$DISPLAY_CHROME --headless --disable-gpu --hide-scrollbars --screenshot=shot.png --window-size=1280,720 $BASE_URL\`
+  Run \`cd "$REPO_ABS" && node --test .feature-verify/specs/*.test.mjs\` (pass the files, not the directory)
+  Take a screenshot with \`"$CHS_PATH" --headless --disable-gpu --hide-scrollbars --screenshot=shot.png --window-size=1280,720 --force-device-scale-factor=1 "$BASE_URL"\`
   Rerun \`bash setup_harness.sh <repo>\` to refresh files; node_modules and the browser stay installed
 EOF

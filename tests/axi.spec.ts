@@ -7,13 +7,14 @@
 //
 // The ten principles are asserted only where they apply to an offline script:
 // asserted — 1 (compact default text, JSON only with --json), 3 (byte budget), 4 (totals
-// for probe, blast_radius and setup_harness), 5 (definitive empty states), 6 (one error
-// shape on stdout, 0/1/2 exits, idempotent and prompt-free), 9 (help[] next steps),
-// 10 (consistent concise --help).
+// for probe and blast_radius), 5 (definitive empty states), 6 (one error shape on
+// stdout, 0/1/2 exits, idempotent and prompt-free), 9 (help[] next steps), 10
+// (consistent concise --help).
 // not asserted — 2 (--fields: scripts print one fixed report the skills read, not a
-// record collection), 4 for second-opinion (relays one reviewer report verbatim),
-// 7 (session hook: a skill script runs on demand and has no session lifecycle),
-// 8 (home view: scripts take a target from their skill; no-arg is a usage error).
+// record collection), 4 for setup_harness and second-opinion (setup reports one ready
+// status; second-opinion relays one reviewer report verbatim, so neither emits a
+// collection), 7 (session hook: a skill script runs on demand and has no session
+// lifecycle), 8 (home view: scripts take a target from their skill; no-arg is a usage error).
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -28,6 +29,20 @@ type Run = { readonly status: number | null; readonly stdout: string; readonly s
 const scratch: string[] = [];
 function tempDir(prefix: string): string {
   const dir = mkdtempSync(join(tmpdir(), prefix));
+  scratch.push(dir);
+  return dir;
+}
+
+/** A directory whose total path length is fixed, so a fixture response that prints an
+ *  absolute path keeps the same byte count on every host and CI runner. */
+function fixedLengthDir(prefix: string, totalLength = 110): string {
+  const base = resolve(tmpdir());
+  const target = Math.max(totalLength, base.length + 40);
+  const remaining = target - base.length - 1;
+  const suffix = Math.random().toString(36).slice(2, 10).padEnd(8, "0").slice(0, 8);
+  const name = `${prefix}${"x".repeat(Math.max(1, remaining - prefix.length - suffix.length))}${suffix}`.slice(0, remaining);
+  const dir = join(base, name);
+  mkdirSync(dir, { recursive: true });
   scratch.push(dir);
   return dir;
 }
@@ -114,6 +129,8 @@ type Fixture = {
   readonly empty: Run;
   readonly json?: Run;
   readonly runtimeFailure?: { readonly run: Run; readonly isStructuredError: boolean };
+  readonly failureDetail?: { readonly run: Run; readonly present: readonly RegExp[]; readonly absent?: readonly RegExp[] };
+  readonly helpSamples?: readonly RegExp[];
   readonly repeat?: Run;
   /** Measured on the success fixture response; a change that grows it past this fails. */
   readonly budget: number;
@@ -198,7 +215,7 @@ function buildSecondOpinionFixture(script: string): Fixture {
   writeFileSync(packet, "# Review request\n\nReview this change.\n");
   writeFileSync(report, "Second opinion: 1 finding, 0 fixed.\n\nNeeds your call:\n- src/a.ts:1 — example\n");
   writeFileSync(emptyReport, "");
-  writeFileSync(failingReport, "reviewer failed\n");
+  writeFileSync(failingReport, `${Array.from({ length: 12 }, (_, index) => `review line ${index + 1}`).join("\n")}\n`);
   const claude = (file: string, suffix = "") => `claude() {\n  cat "$CLAUDE_REPORT"\n${suffix}}\n`;
   const success = runScript(script, [packet], { functions: claude(report), env: { CLAUDE_REPORT: report } });
   const empty = runScript(script, [packet], { functions: claude(emptyReport), env: { CLAUDE_REPORT: emptyReport } });
@@ -212,6 +229,11 @@ function buildSecondOpinionFixture(script: string): Fixture {
     success,
     empty,
     runtimeFailure: { run: failed, isStructuredError: true },
+    failureDetail: {
+      run: failed,
+      present: [/packet\.review\.md/, /code: REVIEWER_FAILED/, /review line 3/, /review line 12/],
+      absent: [/(^|\n)review line 1(\n|$)/, /(^|\n)review line 2(\n|$)/],
+    },
     repeat,
     budget: 249, // measured today: 249 bytes
     emptyIsError: true,
@@ -219,8 +241,8 @@ function buildSecondOpinionFixture(script: string): Fixture {
 }
 
 function buildSetupHarnessFixture(script: string): Fixture {
-  const home = tempDir("ai-eng-axi-home-");
-  const repo = join(home, "repo");
+  const home = fixedLengthDir("ai-eng-axi-home-");
+  const repo = join(home, "repo with space");
   mkdirSync(repo, { recursive: true });
   writeFileSync(
     join(repo, "package.json"),
@@ -243,6 +265,16 @@ function buildSetupHarnessFixture(script: string): Fixture {
   const failingRepo = join(tempDir("ai-eng-axi-home-fail-"), "repo");
   mkdirSync(failingRepo, { recursive: true });
 
+  const installHome = tempDir("ai-eng-axi-home-install-");
+  const installRepo = join(installHome, "repo with space");
+  mkdirSync(installRepo, { recursive: true });
+  writeFileSync(join(installRepo, "package.json"), `${JSON.stringify({ name: "fixture", scripts: { dev: "vite" } }, null, 2)}\n`);
+  const installLines = Array.from({ length: 12 }, (_, index) => `  printf 'install line ${index + 1}\\n'`).join("\n");
+  const installFailure = runScript(script, [installRepo, "--port", "9"], {
+    functions: `npx() {\n${installLines}\n}`,
+    env: { HOME: installHome, AXI_CHS: "" },
+  });
+
   const env = { HOME: home, AXI_CHS: chrome };
   const success = runScript(script, [repo, "--port", "9"], { functions: stubs, env });
   const repeat = runScript(script, [repo, "--port", "9"], { functions: stubs, env });
@@ -254,9 +286,17 @@ function buildSetupHarnessFixture(script: string): Fixture {
       run: runScript(script, [failingRepo, "--port", "9"], { functions: stubs, env: { HOME: failingRepo, AXI_CHS: chrome } }),
       isStructuredError: true,
     },
+    failureDetail: {
+      run: installFailure,
+      present: [/code: BROWSER_INSTALL_FAILED/, /install line 3/, /install line 12/],
+      absent: [/(^|\n)install line 1(\n|$)/, /(^|\n)install line 2(\n|$)/],
+    },
+    helpSamples: [
+      /cd "[^"]*repo with space" && node --test \.feature-verify\/specs\/\*\.test\.mjs/,
+      /"[^"]*chrome-headless-shell" --headless --disable-gpu --hide-scrollbars --screenshot=shot\.png --window-size=1280,720 --force-device-scale-factor=1 "http:\/\/localhost:9"/,
+    ],
     repeat,
-    budget: 929, // measured today: 929 bytes
-    aggregate: /^count: 1 of 1 harness ready/m,
+    budget: 1164, // measured today: 1164 bytes
     emptyState: /no dev command detected/,
   };
 }
@@ -294,8 +334,12 @@ function expectStructuredError(run: Run, status: number, expectedCode?: RegExp):
   const lines = run.stdout.trimEnd().split("\n");
   expect(lines[0]).toMatch(/^error: \S/);
   expect(lines[1]).toMatch(/^code: [A-Z0-9_]+$/);
-  expect(lines[2]).toMatch(/^help\[[1-9]\d*\]:$/);
-  for (const line of lines.slice(3)) expect(line.startsWith("  ") && line.trim().length > 2).toBe(true);
+  const header = /^help\[([1-9]\d*)\]:$/.exec(lines[2] ?? "");
+  expect(header).not.toBeNull();
+  const declared = Number(header?.[1]);
+  const entries = lines.slice(3, 3 + declared);
+  expect(entries).toHaveLength(declared);
+  for (const line of entries) expect(line.startsWith("  ") && line.trim().length > 2).toBe(true);
   if (expectedCode !== undefined) expect(lines[1]).toMatch(expectedCode);
 }
 
@@ -319,7 +363,7 @@ function expectShortHelp(run: Run): void {
   expect(run.bytes).toBeLessThanOrEqual(1200);
 }
 
-function expectResultHelp(run: Run): void {
+function expectResultHelp(run: Run, expectLast = true): void {
   expect(run.stderr).toBe("");
   const lines = run.stdout.trimEnd().split("\n");
   let start = -1;
@@ -331,12 +375,13 @@ function expectResultHelp(run: Run): void {
   }
   expect(start).toBeGreaterThan(-1);
   const declared = Number(/^help\[(\d+)\]:$/.exec(lines[start] ?? "")?.[1]);
-  const entries = lines.slice(start + 1);
+  const entries = lines.slice(start + 1, start + 1 + declared);
   expect(entries).toHaveLength(declared);
   for (const line of entries) {
     expect(line.startsWith("  ") && line.trim().length > 2).toBe(true);
     expect(/[`<]|--|\/[a-z]/.test(line)).toBe(true);
   }
+  if (expectLast) expect(start + 1 + declared).toBe(lines.length);
 }
 
 function assertByteBudget(label: string, bytes: number, budget: number): void {
@@ -388,8 +433,9 @@ const PRINCIPLES: readonly Principle[] = [
   {
     id: 4,
     name: "pre-computed aggregates and totals",
-    applies: (script) => script !== "skills/ai-verify/scripts/second-opinion.sh",
-    reason: "second-opinion relays one independent reviewer's report verbatim; a total would be invented structure the reviewer did not produce",
+    applies: (script) =>
+      script === "skills/ai-geo-seo/scripts/probe.mjs" || script === "skills/ai-verify/scripts/blast_radius.ts",
+    reason: "setup_harness reports one ready status and second-opinion relays one independent reviewer's report verbatim; neither emits a collection an agent would total",
     assert: (_script, fixture) => {
       expect(fixture.aggregate).toBeTruthy();
       expect(fixture.success.stdout).toMatch(fixture.aggregate ?? /$^/);
@@ -426,6 +472,11 @@ const PRINCIPLES: readonly Principle[] = [
           expect(fixture.runtimeFailure.run.stderr).toBe("");
         }
       }
+      if (fixture.failureDetail !== undefined) {
+        expectStructuredError(fixture.failureDetail.run, 1);
+        for (const pattern of fixture.failureDetail.present) expect(fixture.failureDetail.run.stdout).toMatch(pattern);
+        for (const pattern of fixture.failureDetail.absent ?? []) expect(fixture.failureDetail.run.stdout).not.toMatch(pattern);
+      }
       if (fixture.repeat !== undefined) {
         expect(fixture.repeat.status).toBe(0);
         expect(fixture.repeat.stderr).toBe("");
@@ -453,8 +504,9 @@ const PRINCIPLES: readonly Principle[] = [
     applies: () => true,
     assert: (_script, fixture) => {
       expectResultHelp(fixture.success);
+      for (const pattern of fixture.helpSamples ?? []) expect(fixture.success.stdout).toMatch(pattern);
       expect(fixture.unknownFlag.stdout).toMatch(/help\[[1-9]\d*\]:/);
-      if (fixture.runtimeFailure?.isStructuredError === true) expectResultHelp(fixture.runtimeFailure.run);
+      if (fixture.runtimeFailure?.isStructuredError === true) expectResultHelp(fixture.runtimeFailure.run, false);
     },
   },
   {

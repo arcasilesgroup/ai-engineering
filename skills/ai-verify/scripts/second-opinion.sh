@@ -93,7 +93,12 @@ claude -p "Read $PACKET and follow its instructions exactly." \
 STATUS=$?
 
 if [[ $STATUS -ne 0 ]]; then
-  run_error "reviewer exited with status $STATUS; its output is in ${OUT##*/}" "REVIEWER_FAILED" "Read the saved \`.review.md\` file beside the packet, then rerun."
+  printf 'error: %s\ncode: %s\nhelp[1]:\n  %s\n' \
+    "reviewer exited with status $STATUS; its output is in ${OUT##*/}" \
+    "REVIEWER_FAILED" \
+    "Read the saved \`.review.md\` file beside the packet, then rerun."
+  tail -n 10 "$OUT"
+  exit 1
 fi
 
 # An empty report means the reviewer failed silently rather than finding
