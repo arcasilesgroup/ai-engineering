@@ -210,8 +210,17 @@ function routeUrl(rel: string, kind: string): string | null {
 }
 
 const PROG = "blast_radius.ts";
-const USAGE = `usage: ${PROG} [-h] [--repo REPO] --changed CHANGED [CHANGED ...] [--json]\n` +
-  `                    [--max-depth MAX_DEPTH]`;
+const USAGE = [
+  `usage: ${PROG} [--repo DIR] --changed FILE [FILE ...] [--json] [--max-depth N]`,
+  "Trace which route entrypoints transitively depend on a set of changed files.",
+  "flags:",
+  "  --repo DIR       repository root (default: .)",
+  "  --changed FILE   changed file to trace (required; one or more)",
+  "  --json           print the report as JSON instead of compact rows",
+  "  --max-depth N    maximum import hops (default: 12)",
+  "  -h, --help       print this help",
+  "exit codes: 0 ok, 1 findings or failure, 2 usage error",
+].join("\n");
 
 // argparse only refuses a following token as an option when it is not a
 // negative number (this parser declares no options that look like one), and it
@@ -227,8 +236,10 @@ function isValueToken(token: string | undefined): token is string {
   return token !== undefined && (!token.startsWith("-") || token === "-" || NEGATIVE_NUMBER_RE.test(token));
 }
 
-function fail(message: string): never {
-  process.stderr.write(USAGE + "\n" + `${PROG}: error: ${message}\n`);
+function fail(message: string, code = "INVALID_ARGUMENT"): never {
+  process.stdout.write(
+    `error: ${message}\ncode: ${code}\nhelp[2]:\n  Run \`bun ${PROG} --repo <repo> --changed <file>\`\n  Run \`${PROG} --help\` for flags and exit codes\n`,
+  );
   process.exit(2);
 }
 
@@ -247,7 +258,7 @@ function parseArgs(argv: string[]): Args {
     switch (flag) {
       case "--repo": {
         const value = take();
-        if (value === null) fail("argument --repo: expected one argument");
+        if (value === null) fail("argument --repo: expected one argument", "MISSING_ARGUMENT");
         args.repo = value;
         break;
       }
@@ -257,7 +268,7 @@ function parseArgs(argv: string[]): Args {
         // trailing bare argument, so this must not sweep it up either.
         const inline = inlineValue !== null;
         const first = take();
-        if (first === null) fail("argument --changed: expected at least one argument");
+        if (first === null) fail("argument --changed: expected at least one argument", "MISSING_ARGUMENT");
         const values = [first];
         if (!inline) {
           while (isValueToken(argv[i + 1])) values.push(argv[++i]!);
@@ -273,7 +284,7 @@ function parseArgs(argv: string[]): Args {
         // is 0 and Number("1.0") is 1, so neither may be used here.
         const value = take();
         const text = value === null ? null : value.trim();
-        if (text === null) fail("argument --max-depth: expected one argument");
+        if (text === null) fail("argument --max-depth: expected one argument", "MISSING_ARGUMENT");
         const hops = PY_INT_RE.test(text) ? Number(text.replace(/_/g, "")) : NaN;
         if (!Number.isInteger(hops)) fail(`argument --max-depth: invalid int value: '${value}'`);
         args.maxDepth = hops;
@@ -281,14 +292,14 @@ function parseArgs(argv: string[]): Args {
       }
       case "-h":
       case "--help":
-        process.stdout.write(USAGE + `\n\nTrace which route entrypoints transitively depend on a set of changed files.\n`);
+        process.stdout.write(`${USAGE}\n`);
         process.exit(0);
         break;
       default:
-        fail(`unrecognized arguments: ${arg}`);
+        fail(`unrecognized arguments: ${arg}`, arg.startsWith("-") ? "UNKNOWN_FLAG" : "INVALID_ARGUMENT");
     }
   }
-  if (args.changed.length === 0) fail("the following arguments are required: --changed");
+  if (args.changed.length === 0) fail("the following arguments are required: --changed", "MISSING_ARGUMENT");
   return args;
 }
 
@@ -375,7 +386,11 @@ function main(): number {
     return 0;
   }
 
-  const out: string[] = ["BLAST RADIUS", "=".repeat(60)];
+  const out: string[] = [
+    "BLAST RADIUS",
+    "=".repeat(60),
+    `count: ${Object.keys(report).length} of ${args.changed.length} changed, ${Object.keys(allRoutes).length} routes`,
+  ];
   for (const [changedFile, data] of Object.entries(report)) {
     out.push("", changedFile);
     const routes = Object.entries(data.routes).sort((a, b) => a[1].hops - b[1].hops);
@@ -406,9 +421,19 @@ function main(): number {
     "",
     "Import edges only. Shared API responses, storage keys, global CSS, and",
     "env vars create coupling this cannot see -- add those targets yourself.",
+    "",
+    "help[2]:",
+    "  Run `bun blast_radius.ts --repo <repo> --changed <file> --json` for machine output",
+    "  Add runtime coupling targets to `--changed` (API responses, storage keys, global CSS, env vars)",
   );
   process.stdout.write(out.join("\n") + "\n");
   return 0;
 }
 
-process.exit(main());
+try {
+  process.exit(main());
+} catch (error) {
+  const reason = String(error instanceof Error ? error.message : error).replace(/\s+/g, " ");
+  process.stdout.write(`error: ${reason}\ncode: FAILED\nhelp[1]:\n  Run \`${PROG} --help\` for flags and exit codes\n`);
+  process.exit(1);
+}

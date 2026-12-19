@@ -81,9 +81,10 @@ node <skill-dir>/scripts/probe.mjs https://example.com --page / --page /pricing 
 `<skill-dir>` is the directory that holds this `SKILL.md`. Keep `before.json` and
 `after.json` outside the project tree, in a temporary directory. The probe
 only sends GET requests, needs Node 18+ or Bun and nothing else. It exits `1` when the
-report holds a `fail` finding, `0` otherwise (a `warn` alone still exits `0`), and `2` when
-it could not run. Without network access to the live site, run it against a local build
-served on `http://127.0.0.1:<port>`.
+report holds a `fail` finding or the site cannot be reached, `0` otherwise (a `warn`
+alone still exits `0`), and `2` for a usage error (an unknown flag is one). Errors print
+`error:`, `code:` and `help[]` on stdout. Without network access to the live site, run it
+against a local build served on `http://127.0.0.1:<port>`.
 
 Then locate each surface in the code: the robots policy, the sitemap generator, the head or
 metadata helper, the JSON-LD builders, `llms.txt`, redirects, and any API or CLI.
@@ -183,7 +184,7 @@ the first fix on a new product.
 1. The probe is code because its decisions always come out the same; the ranking, the copy and
    the checklist are judgement and stay in this document.
 2. Result: the report path in "What it produces", plus the project's own commits.
-3. Output format: the probe prints compact rows (axi.md), `--json` for machines.
+3. Output format: the probe prints compact rows (axi.md) with totals and a `help[]` block, `--json` for machines, and one `error:`/`code:`/`help[]` shape on stdout for failures.
 
 ## Lifecycle
 

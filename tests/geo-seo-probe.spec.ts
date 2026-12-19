@@ -447,11 +447,14 @@ describe("command line", () => {
     expect(failing.exitCode).toBe(1);
     expect(JSON.parse(failing.stdout).findings.length).toBeGreaterThan(0);
     expect(usage.exitCode).toBe(2);
-    expect(usage.stderr).toStartWith("error: unknown flag --nope");
+    expect(usage.stderr).toBe("");
+    expect(usage.stdout).toStartWith("error: unknown flag --nope\ncode: UNKNOWN_FLAG\nhelp[2]:");
     expect(missingCompare.exitCode).toBe(2);
-    expect(missingCompare.stderr).toStartWith("error: ");
+    expect(missingCompare.stderr).toBe("");
+    expect(missingCompare.stdout).toStartWith("error: ");
     expect(invalidPage.exitCode).toBe(2);
-    expect(invalidPage.stderr).toStartWith("error: ");
+    expect(invalidPage.stderr).toBe("");
+    expect(invalidPage.stdout).toStartWith("error: ");
   }, 20_000);
 
   test("a warn alone exits 0 and compare exits 1 when a warn was added", async () => {
@@ -498,14 +501,18 @@ describe("command line", () => {
       expect(improved.stdout).toStartWith(`readiness: ${bad.score.passed}/${bad.score.total} → ${good.score.passed}/${good.score.total}`);
       expect(regressed.exitCode).toBe(1);
       expect(invalid.exitCode).toBe(2);
-      expect(invalid.stderr).toStartWith("error: ");
+      expect(invalid.stderr).toBe("");
+      expect(invalid.stdout).toStartWith("error: ");
       expect(noScore.exitCode).toBe(2);
-      expect(noScore.stderr).toStartWith("error: ");
-      expect(noScore.stderr).not.toContain("TypeError");
+      expect(noScore.stderr).toBe("");
+      expect(noScore.stdout).toStartWith("error: ");
+      expect(noScore.stdout).not.toContain("TypeError");
       expect(badFinding.exitCode).toBe(2);
-      expect(badFinding.stderr).toStartWith("error: ");
+      expect(badFinding.stderr).toBe("");
+      expect(badFinding.stdout).toStartWith("error: ");
       expect(critical.exitCode).toBe(2);
-      expect(critical.stderr).toStartWith("error: ");
+      expect(critical.stderr).toBe("");
+      expect(critical.stdout).toStartWith("error: ");
     } finally {
       rmSync(scratch, { recursive: true, force: true });
     }

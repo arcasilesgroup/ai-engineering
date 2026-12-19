@@ -245,6 +245,7 @@ tests/
   arch.spec.ts                 The layer rules in .ai-engineering/arch.rules.json, enforced
   generated-payload.spec.ts   Assert generated assets match their source files
   triage-*.spec.ts             Synthetic GitHub, Azure, routing and report contract tests for skills/ai-triage
+  axi.spec.ts                  The ten AXI assertions against every executable script under skills/*/scripts/, with a byte budget per fixture response
   test-hygiene.spec.ts         No suite writes under tests/; sandboxed suites restore env and cwd
   package-consumer.spec.ts     The packed tarball installs and reports its version, Bun-only PATH included
   release-sbom.spec.ts         The SBOM lists only the installed runtime graph, deterministically

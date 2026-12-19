@@ -17,21 +17,79 @@
 
 set -euo pipefail
 
-REPO="${1:-.}"; shift || true
+display_path() {
+  case "$1" in
+    "${HOME:-/nonexistent}"/*) printf '~%s' "${1#"${HOME:-/nonexistent}"}" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+
+usage() {
+  cat <<'EOF'
+usage: bash setup_harness.sh [repo] [--port N] [--cmd "COMMAND"]
+Prepare a throwaway browser-verification harness in <repo>/.feature-verify.
+flags:
+  --port N        dev-server port to probe (default: detected)
+  --cmd COMMAND   dev-server command (default: detected)
+  -h, --help      print this help
+exit codes: 0 ok, 1 findings or failure, 2 usage error
+EOF
+}
+
+usage_error() {
+  local message="$1" code="$2" hint="${3:-Run \`bash setup_harness.sh --help\` for flags and exit codes}"
+  printf 'error: %s\ncode: %s\nhelp[1]:\n  %s\n' "$message" "$code" "$hint"
+  exit 2
+}
+
+run_error() {
+  local message="$1" code="$2" hint="$3"
+  printf 'error: %s\ncode: %s\nhelp[1]:\n  %s\n' "$message" "$code" "$hint"
+  exit 1
+}
+
+REPO=""
 FORCE_PORT=""; FORCE_CMD=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --port)     FORCE_PORT="$2"; shift 2 ;;
-    --cmd)      FORCE_CMD="$2";  shift 2 ;;
-    *) echo "unknown arg: $1" >&2; exit 2 ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    --port)
+      if [ $# -lt 2 ] || [ -z "$2" ] || [[ "$2" == -* ]]; then
+        usage_error "--port needs a value" "MISSING_ARGUMENT" "Run \`bash setup_harness.sh <repo> --port <number>\`"
+      fi
+      FORCE_PORT="$2"; shift 2
+      ;;
+    --cmd)
+      if [ $# -lt 2 ] || [ -z "$2" ]; then
+        usage_error "--cmd needs a value" "MISSING_ARGUMENT" "Run \`bash setup_harness.sh <repo> --cmd \"<command>\"\`"
+      fi
+      FORCE_CMD="$2"; shift 2
+      ;;
+    -*)
+      usage_error "unknown flag $1" "UNKNOWN_FLAG" "Run \`bash setup_harness.sh --help\` for flags and exit codes"
+      ;;
+    *)
+      if [ -n "$REPO" ]; then
+        usage_error "unexpected argument $1" "INVALID_ARGUMENT" "Pass one repository directory: \`bash setup_harness.sh <repo>\`"
+      fi
+      REPO="$1"; shift
+      ;;
   esac
 done
+REPO="${REPO:-.}"
 
-cd "$REPO"
+if ! cd "$REPO" 2>/dev/null; then
+  run_error "repository not found: $REPO" "REPO_NOT_FOUND" "Pass a repository directory: \`bash setup_harness.sh <repo>\`"
+fi
 REPO_ABS="$(pwd)"
 RUN_DIR="$REPO_ABS/.feature-verify"
 
-[ -f package.json ] || { echo "ERROR: no package.json in $REPO_ABS -- is this the project root?" >&2; exit 1; }
+if [ ! -f package.json ]; then
+  run_error "no package.json in $(display_path "$REPO_ABS") -- is this the project root?" "NOT_A_PROJECT" "Pass the repository root that contains \`package.json\`."
+fi
 
 # --- package manager ---------------------------------------------------------
 if   [ -f pnpm-lock.yaml ];               then PM=pnpm; ADD="pnpm add -D";     DLX="pnpm dlx"
@@ -71,7 +129,6 @@ elif [ -n "$DEV_SCRIPT" ]; then
     yarn)         DEV_CMD="yarn $DEV_SCRIPT" ;;
   esac
 else
-  echo "WARNING: no dev/start/serve script found. Pass --cmd \"<command>\" or start the server yourself." >&2
   DEV_CMD=""
 fi
 
@@ -85,11 +142,9 @@ echo "Resolving chrome-headless-shell..."
 CHS_OUT="$($DLX @puppeteer/browsers install chrome-headless-shell@stable --path "$HOME/.cache/puppeteer" 2>&1 | tail -1)"
 CHS_PATH="${CHS_OUT#* }"
 if [ ! -x "$CHS_PATH" ]; then
-  echo "ERROR: could not resolve chrome-headless-shell. Installer said:" >&2
-  echo "$CHS_OUT" >&2
-  exit 1
+  run_error "could not resolve chrome-headless-shell" "BROWSER_INSTALL_FAILED" "Check network access or install chrome-headless-shell, then rerun \`bash setup_harness.sh <repo>\`"
 fi
-echo "chrome-headless-shell: $CHS_PATH"
+echo "chrome-headless-shell: $(display_path "$CHS_PATH")"
 
 # --- puppeteer-core (only needed for 2+ shots / waits / interaction) ----------
 if [ ! -d node_modules/puppeteer-core ]; then
@@ -272,22 +327,25 @@ if [ -d .git ] || git rev-parse --git-dir >/dev/null 2>&1; then
   fi
 fi
 
+DISPLAY_RUN_DIR="$(display_path "$RUN_DIR")"
+DISPLAY_REPO="$(display_path "$REPO_ABS")"
+DISPLAY_CHROME="$(display_path "$CHS_PATH")"
+
 cat <<EOF
 
 Harness ready.
-  run dir     : $RUN_DIR
-  specs go in : $RUN_DIR/specs/*.test.mjs   (import from '../harness.mjs')
-  config      : $RUN_DIR/config.json
-  browser     : $CHS_PATH
+count: 1 of 1 harness ready
+  run dir     : $DISPLAY_RUN_DIR
+  specs go in : $DISPLAY_RUN_DIR/specs/*.test.mjs   (import from '../harness.mjs')
+  config      : $DISPLAY_RUN_DIR/config.json
+  browser     : $DISPLAY_CHROME
   base URL    : $BASE_URL
   dev server  : $SERVER_NOTE
   package mgr : $PM
   .gitignore  : $GITIGNORE_NOTE
 
-Run with (pass the files, not the directory -- node --test skips dot-directories):
-  cd "$REPO_ABS" && node --test .feature-verify/specs/*.test.mjs
-
-One-off screenshot, no node needed (~0.85s):
-  "$CHS_PATH" --headless --disable-gpu --hide-scrollbars \\
-    --screenshot=shot.png --window-size=1280,720 --force-device-scale-factor=1 "$BASE_URL"
+help[3]:
+  Run \`cd $DISPLAY_REPO && node --test .feature-verify/specs/*.test.mjs\` (pass the files, not the directory)
+  Take a screenshot with \`$DISPLAY_CHROME --headless --disable-gpu --hide-scrollbars --screenshot=shot.png --window-size=1280,720 $BASE_URL\`
+  Rerun \`bash setup_harness.sh <repo>\` to refresh files; node_modules and the browser stay installed
 EOF

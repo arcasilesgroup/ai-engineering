@@ -1,0 +1,41 @@
+{
+  "id": "V2-11-AXI-SHIPPED-SCRIPTS",
+  "title": "The shipped skill scripts answer AXI",
+  "milestone": "V2",
+  "role": "implementer",
+  "why": "V2-11 covers tests/axi.spec.ts but the scripts it tests and the skill text that describes their output live in files V2-11 does not declare, so a follow-up record brings them into the same pull request without widening V2-11.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "15.10",
+      "24.1"
+    ],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      ".changeset/axi-shipped-scripts.md",
+      "FILEMAP.md",
+      "skills/ai-geo-seo/SKILL.md",
+      "skills/ai-geo-seo/scripts/probe.mjs",
+      "skills/ai-verify/lanes/feature-verify.md",
+      "skills/ai-verify/lanes/second-opinion.md",
+      "skills/ai-verify/scripts/blast_radius.ts",
+      "skills/ai-verify/scripts/second-opinion.sh",
+      "skills/ai-verify/scripts/setup_harness.sh",
+      "tests/axi.spec.ts",
+      "tests/geo-seo-probe.spec.ts"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "tests/axi.spec.ts discovers every executable script under skills/*/scripts/, skips imported library modules, runs the same ten AXI assertions against each script where they apply, and fails a response over its recorded byte budget",
+    "every shipped script answers unknown flags and missing arguments with error:, code: and help[] on stdout and exit 2, and findings or failures with exit 1",
+    "every shipped script prints a short --help in the same order: usage, description, flags, exit codes"
+  ],
+  "depends_on": [
+    "V2-11"
+  ],
+  "done_when": "tests/axi.spec.ts discovers and asserts the shared AXI contract against every shipped script, the byte budget fails an oversized response, and the skill text matches the new output"
+}
