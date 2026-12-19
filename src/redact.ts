@@ -131,11 +131,11 @@ type StringToken = {
   readonly closer: string;
 };
 
-function readPlainStringToken(text: string, start: number): StringToken | null {
+function readPlainStringToken(text: string, start: number, limit = text.length): StringToken | null {
   const quote = text.charAt(start);
   if (quote !== '"' && quote !== "'") return null;
   let index = start + 1;
-  while (index < text.length) {
+  while (index < limit) {
     const char = text.charAt(index);
     if (char === "\\") {
       index += 2;
@@ -153,18 +153,24 @@ function escapedOpener(quote: string, slashCount: number): string {
   return `${"\\".repeat(slashCount)}${quote}`;
 }
 
-function readEscapedStringToken(text: string, start: number, quote: string, slashCount: number): StringToken | null {
+function readEscapedStringToken(
+  text: string,
+  start: number,
+  quote: string,
+  slashCount: number,
+  limit = text.length,
+): StringToken | null {
   const opener = escapedOpener(quote, slashCount);
-  if (!text.startsWith(opener, start)) return null;
+  if (start + opener.length > limit || !text.startsWith(opener, start)) return null;
   let index = start + opener.length;
-  while (index < text.length) {
+  while (index < limit) {
     if (text.charAt(index) !== "\\") {
       index++;
       continue;
     }
     let runEnd = index;
-    while (text.charAt(runEnd) === "\\") runEnd++;
-    if (text.charAt(runEnd) === quote) {
+    while (runEnd < limit && text.charAt(runEnd) === "\\") runEnd++;
+    if (runEnd < limit && text.charAt(runEnd) === quote) {
       if (runEnd - index === slashCount) {
         return {
           start,
@@ -189,14 +195,21 @@ function isStringTokenStart(text: string, index: number, escaped: boolean, quote
   return char === '"' || char === "'";
 }
 
-function findJsonContainerEnd(text: string, start: number, escaped: boolean, quote: string, slashCount: number): number {
+function findJsonContainerEnd(
+  text: string,
+  start: number,
+  escaped: boolean,
+  quote: string,
+  slashCount: number,
+  limit = text.length,
+): number {
   let depth = 0;
   let index = start;
-  while (index < text.length) {
+  while (index < limit) {
     if (isStringTokenStart(text, index, escaped, quote, slashCount)) {
       const token = escaped
-        ? readEscapedStringToken(text, index, quote, slashCount)
-        : readPlainStringToken(text, index);
+        ? readEscapedStringToken(text, index, quote, slashCount, limit)
+        : readPlainStringToken(text, index, limit);
       if (token === null) return -1;
       index = token.end;
       continue;
@@ -217,23 +230,39 @@ function redactJsonHeaderSpan(span: string, escaped: boolean, quote: string, sla
   let copiedUntil = 0;
   let index = 0;
   while (index < span.length) {
-    if (!isStringTokenStart(span, index, escaped, quote, slashCount)) {
+    if (isStringTokenStart(span, index, escaped, quote, slashCount)) {
+      const token = escaped
+        ? readEscapedStringToken(span, index, quote, slashCount)
+        : readPlainStringToken(span, index);
+      if (token === null) break;
+      let afterToken = token.end;
+      while (afterToken < span.length && /\s/.test(span.charAt(afterToken))) afterToken++;
+      const isKey = span.charAt(afterToken) === ":";
+      const content = span.slice(token.contentStart, token.contentEnd);
+      if (!isKey && content.trim().length > 0) {
+        parts.push(span.slice(copiedUntil, token.start), token.opener, REDACTED, token.closer);
+        copiedUntil = token.end;
+      }
+      index = token.end;
+      continue;
+    }
+    const char = span.charAt(index);
+    if (char === "\n" || char === "\r" || char === " " || char === "\t" || isStructuralChar(char)) {
       index++;
       continue;
     }
-    const token = escaped
-      ? readEscapedStringToken(span, index, quote, slashCount)
-      : readPlainStringToken(span, index);
-    if (token === null) break;
-    let afterToken = token.end;
-    while (afterToken < span.length && /\s/.test(span.charAt(afterToken))) afterToken++;
-    const isKey = span.charAt(afterToken) === ":";
-    const content = span.slice(token.contentStart, token.contentEnd);
-    if (!isKey && content.trim().length > 0) {
-      parts.push(span.slice(copiedUntil, token.start), token.opener, REDACTED, token.closer);
-      copiedUntil = token.end;
+    let runEnd = index;
+    while (runEnd < span.length) {
+      const runChar = span.charAt(runEnd);
+      if (runChar === "\n" || runChar === "\r" || isStructuralChar(runChar)) break;
+      runEnd++;
     }
-    index = token.end;
+    const run = span.slice(index, runEnd);
+    if (!isJsonPrimitive(run)) {
+      parts.push(span.slice(copiedUntil, index), REDACTED);
+      copiedUntil = runEnd;
+    }
+    index = runEnd;
   }
   parts.push(span.slice(copiedUntil));
   return parts.join("");
@@ -241,6 +270,10 @@ function redactJsonHeaderSpan(span: string, escaped: boolean, quote: string, sla
 
 function isStructuralChar(char: string): boolean {
   return char === "[" || char === "]" || char === "{" || char === "}" || char === "," || char === ":";
+}
+
+function isJsonPrimitive(text: string): boolean {
+  return /^(?:true|false|null|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)$/.test(text.trim());
 }
 
 function redactBrokenHeaderSpan(span: string, escaped: boolean, quote: string, slashCount: number): string {
@@ -418,9 +451,10 @@ function redactHeaders(text: string): string {
       }
       const valueChar = text.charAt(valueStart);
       if (valueChar === "[" || valueChar === "{") {
-        const containerEnd = findJsonContainerEnd(text, valueStart, escapedKey, keyQuote, slashCount);
+        const continuationEnd = headerValueContinuationEnd(text, valueStart);
+        const containerEnd = findJsonContainerEnd(text, valueStart, escapedKey, keyQuote, slashCount, continuationEnd);
         const isBalanced = containerEnd >= 0;
-        const spanEnd = isBalanced ? containerEnd : headerValueContinuationEnd(text, valueStart);
+        const spanEnd = isBalanced ? containerEnd : continuationEnd;
         const span = text.slice(valueStart, spanEnd);
         const redactedSpan = isBalanced
           ? redactJsonHeaderSpan(span, escapedKey, keyQuote, slashCount)
@@ -465,9 +499,10 @@ function redactHeaders(text: string): string {
         continue;
       }
     } else if (firstChar === "[" || firstChar === "{") {
-      const containerEnd = findJsonContainerEnd(text, valueStart, false, '"', 0);
+      const continuationEnd = headerValueContinuationEnd(text, valueStart);
+      const containerEnd = findJsonContainerEnd(text, valueStart, false, '"', 0, continuationEnd);
       const isBalanced = containerEnd >= 0;
-      valueEnd = isBalanced ? containerEnd : headerValueContinuationEnd(text, valueStart);
+      valueEnd = isBalanced ? containerEnd : continuationEnd;
       const span = text.slice(valueStart, valueEnd);
       const redactedSpan = isBalanced
         ? redactJsonHeaderSpan(span, false, '"', 0)

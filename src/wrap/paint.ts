@@ -193,7 +193,9 @@ export function redactJsonStrings(text: string): string {
     if (value === null || typeof value !== "object") return value;
     const next: Record<string, unknown> = {};
     for (const [key, item] of Object.entries(value)) {
-      next[key] = walk(item, isCredentialHeaderName(key) ? key : headerName);
+      const safeKey = redact(key);
+      if (safeKey !== key) stringsChanged = true;
+      next[safeKey] = walk(item, isCredentialHeaderName(key) ? key : headerName);
     }
     return next;
   };
