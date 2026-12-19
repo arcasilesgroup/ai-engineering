@@ -433,6 +433,16 @@ describe("build.settings-protected", () => {
     }
   });
 
+  test("a trailing comma after a protected setting is not a change", () => {
+    const root = scratch();
+    try {
+      const result = edit(root, "tsconfig.json", '{\n  "compilerOptions": {\n    "strict": true\n  }\n}\n', '"strict": true', '"strict": true,');
+      expect(result).toBeUndefined();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   test("Edit with replace_all lowers every occurrence, not only the first", () => {
     const root = scratch();
     try {
@@ -540,7 +550,12 @@ describe("planted warnings cannot end the turn", () => {
           expect(report.problems.join("\n")).toContain(fixture.signal);
           const stop = runCheckpointGuard({ ...STOP, session_id: `settings-${fixture.name}` }, root);
           expect(stop?.deny).toBe(true);
-          if (stop?.deny === true) expect(stop.reason).toContain(fixture.signal);
+          if (stop?.deny === true) {
+            expect(stop.reason).toContain(fixture.signal);
+            expect(stop.reason).toContain("build.settings-protected");
+            expect(stop.reason).toContain("fix the warning");
+            expect(stop.reason).not.toContain("Checkpoint cannot pass");
+          }
         });
       } finally {
         rmSync(bin, { recursive: true, force: true });
@@ -617,12 +632,45 @@ describe("planted warnings cannot end the turn", () => {
     }
   });
 
+  test("a diagnostic in an unchanged file is not attributed to a changed file", () => {
+    const root = gitRepo();
+    const bin = fakeTools({ tsc: failingTool("data.ts:1:1 error TS6133 planted") });
+    try {
+      writeTree(root, { "tsconfig.json": "{}\n", "a.ts": "export const planted = 0;\n" });
+      withPath(`${bin}:${process.env.PATH ?? ""}`, () => {
+        const report = plantedWarnings(root);
+        expect(report.problems).toEqual([]);
+        expect(report.skipped.join("\n")).toContain("data.ts:1:1");
+      });
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("a manifest error without a diagnostic position is not a warning", () => {
+    const root = gitRepo();
+    const bin = fakeTools({ cargo: failingTool("Cargo.toml: error: failed to parse manifest") });
+    try {
+      writeTree(root, { "Cargo.toml": '[package]\nname = "planted"\nversion = "0.1.0"\n' });
+      withPath(`${bin}:${process.env.PATH ?? ""}`, () => {
+        const report = plantedWarnings(root);
+        expect(report.problems).toEqual([]);
+        expect(report.skipped.join("\n")).toContain("failed to parse manifest");
+      });
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   test("a deleted script is not passed to shellcheck", () => {
     const root = gitRepo();
-    const bin = fakeTools({ shellcheck: failingTool("SC2086 planted") });
+    const bin = fakeTools({ shellcheck: failingTool("removed.sh:1:1 SC2086 planted") });
     try {
       writeTree(root, { "removed.sh": "#!/bin/sh\necho hi\n" });
       expect(spawnSync("git", ["add", "removed.sh"], { cwd: root }).status).toBe(0);
+      expect(spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "base"], { cwd: root, env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" } }).status).toBe(0);
       rmSync(join(root, "removed.sh"));
       withPath(`${bin}:${process.env.PATH ?? ""}`, () => {
         expect(plantedWarnings(root).problems).toEqual([]);

@@ -39,8 +39,6 @@ import { embeddedPatchPaths } from "../payload.ts";
 import type { GuardResult as CheckpointGuardResult } from "./result.ts";
 import { applyEdit, plantedWarnings } from "./settings-protected.ts";
 
-export { applyEdit };
-
 const GATES = ["behavior", "ui", "review"] as const;
 const STAGES = new Set(["tests", "implement", "behavior", "ui", "review", "fix"]);
 const MARKER = /^\s*\[checkpoint\s+([\w.-]+)#(\d+)\s+(\w+)\]/;
@@ -939,7 +937,7 @@ function checkStop(payload: Payload, repoRoot: string): CheckpointGuardResult {
   const hasRepo = existsSync(join(repoRoot, ".git"));
   if ((hasRepo && !existsSync(join(repoRoot, ".ai-engineering", "workflow", "checkpoints")))
     || (!hasRepo && existsSync(join(repoRoot, ".ai-engineering", "config.toml")))) {
-    return planted.length === 0 ? { deny: false } : decideStop(payload, repoRoot, planted);
+    return planted.length === 0 ? { deny: false } : decideStop(payload, repoRoot, planted, []);
   }
 
   // One resolution serves every plan: the base is the repository's, not the plan's.
@@ -958,13 +956,13 @@ function checkStop(payload: Payload, repoRoot: string): CheckpointGuardResult {
     files = readdirSync(folder).filter((file) => file.endsWith(".json")).sort();
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      return planted.length === 0 ? { deny: false } : decideStop(payload, root, planted);
+      return planted.length === 0 ? { deny: false } : decideStop(payload, root, planted, []);
     }
     return faultRefusal(payload, deny("Checkpoint", "Stop gate", `cannot list ${folder} (${error instanceof Error ? error.message : String(error)})`, "restore access to the checkpoint directory before stopping"));
   }
 
   const transcript = orchestratorTranscript(payload);
-  const problems: string[] = [...planted];
+  const problems: string[] = [];
   for (const file of files) {
     const slug = file.slice(0, -".json".length);
     if (transcript === null || !drivesPlan(transcript, slug)) continue;
@@ -999,21 +997,22 @@ function checkStop(payload: Payload, repoRoot: string): CheckpointGuardResult {
     }
   }
 
-  return decideStop(payload, root, problems);
+  return decideStop(payload, root, planted, problems);
 }
 
 function decideStop(
   payload: Payload,
   root: string,
+  planted: readonly string[],
   problems: readonly string[],
 ): CheckpointGuardResult {
   const counter = stopCounterPath(root, payload.session_id);
-  if (problems.length === 0) {
+  if (planted.length === 0 && problems.length === 0) {
     resetStopCounter(counter);
     return { deny: false };
   }
 
-  const reason = problems.join("; ");
+  const reason = [...planted, ...problems].join("; ");
   let blocks: number;
   try {
     blocks = bumpStopCounter(counter, root, reason);
@@ -1023,8 +1022,16 @@ function decideStop(
   // Past the limit the same open checkpoint (a background worker still running) lets every
   // Stop through: refusing again only burns the turns it is waiting with.
   if (blocks > MAX_STOP_BLOCKS) {
-    warnOnce(root, payload.session_id, `[ai-eng] checkpoint: warning: Stop allowed after ${MAX_STOP_BLOCKS} refusals; the checkpoint is still open: ${reason}`);
+    warnOnce(root, payload.session_id, planted.length > 0 && problems.length === 0
+      ? `[ai-eng] build.settings-protected: warning: Stop allowed after ${MAX_STOP_BLOCKS} refusals; a planted warning is still open: ${reason}`
+      : `[ai-eng] checkpoint: warning: Stop allowed after ${MAX_STOP_BLOCKS} refusals; the checkpoint is still open: ${reason}`);
     return { deny: false };
+  }
+  if (planted.length > 0 && problems.length === 0) {
+    return deny("build.settings-protected", "Stop gate", planted.join("; "), "fix the warning");
+  }
+  if (planted.length > 0) {
+    return deny("build.settings-protected", "Stop gate", `${planted.join("; ")}; ${problems.join("; ")}. Continue the checkpoint loop; if a human must take over, record halted with its reason and checkpoint`, "fix the warning and continue the checkpoint loop");
   }
   return deny("Checkpoint", "Stop gate", `${reason}. Continue the checkpoint loop; if a human must take over, record halted with its reason and checkpoint`, "continue the loop or set the top-level halted reason before stopping");
 }

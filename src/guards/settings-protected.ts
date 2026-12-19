@@ -2,7 +2,9 @@
 // must still exist, and a new line may not loosen the setting. Changing an existing
 // protected line is refused even when the change is stricter: that needs a person, who
 // records a no-verify exception in .ai-engineering/overrides.toml.
-// Shell writes to a protected file are refused: use the edit tool so the change is checked.
+// Shell redirects, `tee` and in-place edits to a protected file are refused: use the edit
+// tool so the change is checked. Other shell writes, like cp, mv, rm and git checkout, are
+// left to CI.
 
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
@@ -130,7 +132,7 @@ function scan(row: Row, text: string): { protectedLines: string[]; weakeningLine
   const weakeningLines: string[] = [];
   let section = "";
   for (const raw of text.split(/\r?\n/)) {
-    const line = raw.trim();
+    const line = raw.trim().replace(/[,;]+$/, "");
     if (!isContent(line)) continue;
     if (row.protected(line, section)) protectedLines.push(line);
     if (row.weakening(line, section)) weakeningLines.push(line);
@@ -437,8 +439,9 @@ export function plantedWarnings(root: string): { problems: string[]; skipped: st
       continue;
     }
     if (run.status === 0) continue;
-    const detail = `${run.stdout ?? ""}\n${run.stderr ?? ""}`.replace(/\s+/g, " ").trim();
-    if (!paths.some((path) => detail.replaceAll("\\", "/").includes(path))) {
+    const raw = `${run.stdout ?? ""}\n${run.stderr ?? ""}`;
+    const detail = raw.replaceAll("\\", "/").replaceAll(`${root.replaceAll("\\", "/").replace(/\/+$/, "")}/`, "").replace(/\s+/g, " ").trim();
+    if (!paths.some((path) => new RegExp(`(?:^|[\\s"'(\\[{])(?:\\.\\/)?${path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?::\\d+|\\(\\d+|\\s+\\d+:\\d+|\\s+line\\s+\\d+)`).test(detail))) {
       skipped.push(`${display} was not run: ${detail.slice(0, 200)}`);
       continue;
     }
