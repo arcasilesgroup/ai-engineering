@@ -104,6 +104,36 @@ function expectQuiet(result: { status: number; stdout: string; stderr: string })
   expect(result.stdout).not.toContain("credential");
 }
 
+function postInProcess(repo: string, tool: string, response: unknown, surface = "claude-code") {
+  return runChain(
+    {
+      tool_name: tool,
+      tool_input: tool === "Bash" ? { command: "printf ok" } : {},
+      tool_response: response,
+      cwd: repo,
+      session_id: randomUUID(),
+      tool_use_id: randomUUID(),
+    },
+    "PostToolUse",
+    { inProcess: true, surface },
+  );
+}
+
+function expectReview(
+  outcome: ReturnType<typeof runChain>,
+  kind: string,
+  secret: string,
+): Extract<ReturnType<typeof runChain>, { action: "review" }> {
+  expect(outcome.action).toBe("review");
+  if (outcome.action !== "review") throw new Error("expected a review outcome");
+  expect(outcome.reason).toContain(`the result has a credential (${kind})`);
+  expect(outcome.reason).not.toContain(secret);
+  expect(outcome.replacement?.text).toContain("<redacted>");
+  expect(outcome.replacement?.text).not.toContain(secret);
+  expect(JSON.stringify(outcome.replacement?.value)).not.toContain(secret);
+  return outcome;
+}
+
 describe("spoken-secret on a tool result", () => {
   test("a PEM private key in a shell result is named and not shown", () => {
     const secret = privateKey();
@@ -226,23 +256,43 @@ describe("spoken-secret on a tool result", () => {
   test("an in-process review carries the redacted text and not the token", () => {
     const repo = govern();
     const secret = providerToken();
-    const outcome = runChain(
-      {
-        tool_name: "Bash",
-        tool_input: { command: "printf ok" },
-        tool_response: secret,
-        cwd: repo,
-        session_id: randomUUID(),
-        tool_use_id: randomUUID(),
-      },
-      "PostToolUse",
-      { inProcess: true, surface: "pi" },
-    );
+    const outcome = postInProcess(repo, "Bash", secret, "pi");
+    expectReview(outcome, "provider token", TOKEN_BODY);
+  });
+
+  test("an in-process scan names and redacts private key, JWT and URL password shapes", () => {
+    const repo = govern();
+    const full = expectReview(postInProcess(repo, "Read", `${privateKey()}\n`), "private key", PEM_BODY);
+    expect(full.replacement?.text).toContain("<redacted>");
+
+    const begin = ["-----", "BEGIN RSA PRIVATE KEY", "-----"].join("");
+    const end = ["-----", "END RSA PRIVATE KEY", "-----"].join("");
+    const headers = ["Proc-Type: 4,ENCRYPTED", "DEK-Info: AES-128-CBC,00112233445566778899AABBCCDDEEFF"];
+    const encrypted = `${begin}\n${headers.join("\n")}\n\n${PEM_BODY}\n${end}\n`;
+    expectReview(postInProcess(repo, "Read", encrypted), "private key", PEM_BODY);
+    const escaped = `${begin}\\r\\n${headers.join("\\r\\n")}\\r\\n\\r\\n${PEM_BODY}\\r\\n${end}`;
+    expectReview(postInProcess(repo, "Read", `const key = "${escaped}";\n`), "private key", PEM_BODY);
+
+    const unterminated = `${begin}\n${headers.join("\n")}\n\n${PEM_BODY}\n\nkept tail`;
+    const partial = expectReview(postInProcess(repo, "Read", unterminated), "private key", PEM_BODY);
+    expect(partial.replacement?.text).toContain("kept tail");
+
+    expectReview(postInProcess(repo, "mcp__vault__read", { text: `session ${jsonWebToken()}` }), "jwt", JWT_SIGNATURE);
+    expectReview(postInProcess(repo, "WebFetch", `clone ${credentialUrl()}.`), "url password", URL_PASSWORD);
+
+    for (const quiet of [`${end}\n`, `${begin}\n${headers.join("\n")}\n${end}\n`]) {
+      expect(postInProcess(repo, "Read", quiet).action, quiet).toBe("allow");
+    }
+  });
+
+  test("an in-process result over the scan size is annotated and carries no replacement", () => {
+    const repo = govern();
+    const outcome = postInProcess(repo, "Bash", `${"a".repeat(MAX_BYTES)}\n${providerToken()}`);
     expect(outcome.action).toBe("review");
     if (outcome.action !== "review") return;
-    expect(outcome.replacement?.text).not.toContain(TOKEN_BODY);
-    expect(JSON.stringify(outcome.replacement?.value)).not.toContain(TOKEN_BODY);
+    expect(outcome.reason).toContain("larger than the credential scan can cover");
     expect(outcome.reason).not.toContain(TOKEN_BODY);
+    expect(outcome.replacement).toBeUndefined();
   });
 
   test("a BEGIN line without a key body does not cut the rest of the file", () => {
