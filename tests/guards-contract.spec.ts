@@ -692,10 +692,10 @@ describe("policy: what a command needs", () => {
 
   test("a Windows home is read in its Git Bash spelling, so a .. detour still lands in ~/.ssh", () => {
     // The home is passed in, never faked in process.env: Bun writes its cache under $HOME.
-    const windowsHome = "C:\\Users\\Me";
-    expect(resolveParentSegments("~/x/../.ssh/id_rsa", "/c/users/me/repo", windowsHome)).toBe("~/.ssh/id_rsa");
-    expect(resolveParentSegments("~/x/../.ssh/authorized_keys", "/c/users/me/repo", windowsHome)).toBe("~/.ssh/authorized_keys");
-    expect(resolveParentSegments("~/../other/x", "/c/users/me/repo", windowsHome)).toBe("/c/users/other/x");
+    const windowsHome = "C:\\Work\\Me";
+    expect(resolveParentSegments("~/x/../.ssh/id_rsa", "/c/work/me/repo", windowsHome)).toBe("~/.ssh/id_rsa");
+    expect(resolveParentSegments("~/x/../.ssh/authorized_keys", "/c/work/me/repo", windowsHome)).toBe("~/.ssh/authorized_keys");
+    expect(resolveParentSegments("~/../other/x", "/c/work/me/repo", windowsHome)).toBe("/c/work/other/x");
   });
 });
 

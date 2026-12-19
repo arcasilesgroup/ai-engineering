@@ -3078,14 +3078,14 @@ describe("ai-eng worktree merge (checkpoint 7)", () => {
       editPlan: (plan) => {
         const first = (plan.checkpoints as Array<Record<string, unknown>>)[0];
         if (!first) throw new Error("merge fixture needs a checkpoint");
-        first.files = ["/Users/someone/src/approved.ts", "./src/approved.ts"];
+        first.files = ["/srv/app/src/approved.ts", "./src/approved.ts"];
       },
     });
     expectCanonicalMergePremise(approved);
     const reviewedPlan = JSON.parse(git(["show", `${approved.reviewedFeature}:${approved.checkpointPath}`], repo)) as {
       checkpoints: Array<{ files: string[] }>;
     };
-    expect(reviewedPlan.checkpoints[0]?.files).toContain("/Users/someone/src/approved.ts");
+    expect(reviewedPlan.checkpoints[0]?.files).toContain("/srv/app/src/approved.ts");
 
     const run = runCli(["worktree", "merge", approved.slug], repo);
 

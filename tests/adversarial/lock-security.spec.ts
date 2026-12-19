@@ -1,7 +1,7 @@
 // Adversarial: the lock is untrusted input and the ownership ledger.
 // 1. Path traversal: `uninstall` sweeps every file the lock's [assets] table
 //    declares, keyed by repo-relative path. A crafted lock can key a file OUTSIDE
-//    the repo ("../../../Users/x/victim.txt") — TOML keys may be quoted, and
+//    the repo ("../../../outside/victim.txt") — TOML keys may be quoted, and
 //    when the on-disk file's sha256 matches the recorded one the sweep unlinks it.
 //    The sweep must refuse any path that escapes repoRoot.
 // 2. Ownership ledger: with no prior lock (the recovery state), update must rebuild

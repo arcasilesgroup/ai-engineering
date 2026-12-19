@@ -419,7 +419,7 @@ describe("task markers are checked against the plan, not believed", () => {
 
   test("a files entry outside the repository is accepted until a [P] task rests on it", () => {
     const fixture = createFixture("parallel-file-outside");
-    const untagged = marked(fixture, { tasks: ["add the lexer"], files: ["/Users/someone/src/lexer.ts", "./src/lexer.ts"] });
+    const untagged = marked(fixture, { tasks: ["add the lexer"], files: ["/srv/app/src/lexer.ts", "./src/lexer.ts"] });
     seed(fixture, text(untagged));
 
     const accepted = writeCheckpoint(fixture, text(untagged));
@@ -427,11 +427,11 @@ describe("task markers are checked against the plan, not believed", () => {
     expect(accepted.stderr).not.toContain("plan task markers");
     expect(accepted.status).toBe(0);
 
-    const tagged = marked(fixture, { tasks: ["[P] add the lexer"], files: ["/Users/someone/src/lexer.ts"] });
+    const tagged = marked(fixture, { tasks: ["[P] add the lexer"], files: ["/srv/app/src/lexer.ts"] });
     const refused = writeCheckpoint(fixture, text(tagged));
 
     expect(refused.status).toBe(2);
-    expect(refused.stderr).toContain("CP1 declares a [P] task and a files entry that names no file inside the repository: /Users/someone/src/lexer.ts");
+    expect(refused.stderr).toContain("CP1 declares a [P] task and a files entry that names no file inside the repository: /srv/app/src/lexer.ts");
     expect(refused.stderr).not.toContain("checkpoint schema");
   });
 
@@ -681,18 +681,18 @@ describe("the marker verdict, read in process", () => {
       what: "[P] checkpoints with no file the plan can hold them to",
       items: [
         { tasks: ["[P] add the lexer"], files: [] },
-        { tasks: ["[P] add the parser"], files: ["/Users/someone/src/lexer.ts", "./", "../elsewhere.ts"] },
+        { tasks: ["[P] add the parser"], files: ["/srv/app/src/lexer.ts", "./", "../elsewhere.ts"] },
       ],
       problems: [
         "CP1 declares a [P] task and no files, so the plan cannot show what it runs beside",
-        "CP2 declares a [P] task and a files entry that names no file inside the repository: /Users/someone/src/lexer.ts, ./, ../elsewhere.ts",
+        "CP2 declares a [P] task and a files entry that names no file inside the repository: /srv/app/src/lexer.ts, ./, ../elsewhere.ts",
       ],
     },
     {
       what: "an untagged checkpoint is held to nothing: its files may be odd or shared",
       items: [
         { tasks: ["[P] add the lexer"], files: ["src/lexer.ts"] },
-        { tasks: ["add the parser"], files: ["src/lexer.ts", "/Users/someone/src/parser.ts"] },
+        { tasks: ["add the parser"], files: ["src/lexer.ts", "/srv/app/src/parser.ts"] },
       ],
       problems: [],
     },

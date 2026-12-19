@@ -580,7 +580,7 @@ describe("isolated runs ignore the repository-discovery environment a hook inher
       expect(spawnSync("git", ["symbolic-ref", "--short", "HEAD"], { cwd: work, encoding: "utf8", env: process.env }).stdout.trim()).toBe("other");
       expect(runGit(["symbolic-ref", "--short", "HEAD"], { cwd: work }).stdout.trim()).toBe("other");
 
-      // git prints paths with `/` on every platform (C:/Users/... on Windows).
+      // git prints paths with `/` on every platform (C:/repo/... on Windows).
       expect(runGit(["rev-parse", "--show-toplevel"], { cwd: work, isolated: true })).toEqual({ status: 0, stdout: `${work.split(sep).join("/")}\n`, stderr: "" });
       expect(view(resolveContext(work))).toEqual({
         root: work,

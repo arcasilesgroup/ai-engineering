@@ -152,7 +152,7 @@ describe("classification — win32 drives and UNC shares", () => {
       ["cat src\\lib.rs", "0004"],
       ["echo hi > C:\\proyecto\\test.txt", "0002"],
       ["rm C:\\proyecto\\new.txt", "0006"],
-      ["cat C:\\Users\\me\\notes.txt", "0400"],
+      ["cat C:\\Work\\notes.txt", "0400"],
       ["echo hi > D:\\temp\\out.txt", "0200"],
       ["cat C:\\proyecto\\..\\sibling\\file", "0400"],
     ]);
@@ -251,7 +251,7 @@ describe("classification — build tools and control structures", () => {
 // absolute verb is a program run and never written. These departures from policy.rs are
 // deliberate. A heredoc's lines are still judged as commands (see the denies below).
 describe("classification — agentic commands under the default mode", () => {
-  const REPO = "/home/dev/repos/ai-engineering";
+  const REPO = "/srv/repos/ai-engineering";
   const MESSAGE = "The /var alias on macOS and rm of report files.";
   test.each([
     ["case 12: cd <repo> then git push by absolute path", `cd ${REPO} && /usr/bin/git push -u origin fix/x 2>&1 | tail -5`],
@@ -325,7 +325,7 @@ describe("classification — agentic commands under the default mode", () => {
     ["touch after a backtick substitution", "touch `date +%s` /etc/probe-x"],
     ["mv after a backtick substitution", "mv `mktemp` /usr/local/probe-x"],
   ])("denies %s", (_label, command) => {
-    expect(evaluate(command, "/home/dev/repos/ai-engineering", DEFAULT_MODE).allowed).toBe(false);
+    expect(evaluate(command, "/srv/repos/ai-engineering", DEFAULT_MODE).allowed).toBe(false);
   });
 });
 
