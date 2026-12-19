@@ -31,7 +31,7 @@ The Arcasiles platform lets one person run several coding agents across many pro
 6. **platform.arcasiles.com** (section 20). One site that tells the story and sells the service. `/docs` is public for the open core only, generated from the tools so it cannot drift.
 7. **Chrome per measurement** (section 13). Keep Chrome. Web Quality runs one browser per run with a fresh context per measurement. It uses `chrome-headless-shell` for axe-core and screenshots and full Chrome for Lighthouse. Lightpanda is rejected: it has no layout engine and is AGPL.
 8. **How the orchestrator opens every message** (section 3). With your name ("<Name>, …"), then the outcome, the consequence and at most one decision. A fixed reply says that nothing changed. `message-lint` checks every message before you read it (DV13 A).
-9. **Two coding agents** (section 6, diagram 1). v6 promises Claude Code and Pi (DV43). Support comes in three tiers, which `doctor` reports.
+9. **Two coding agents** (section 6, diagram 1). v6 promises Claude Code and Pi (DV43). Support has three tiers for Claude Code and Pi; `doctor` reports the rest as not tested.
 10. **Arcasiles Artifacts** (section 14). It is a review surface that runs on your machine, replacing Lavish. Every publish is an immutable version with a hash. You compare versions and pick one, annotate elements and text, and talk to the agent in a side panel; each pick and note becomes an event. It is compared with Lavish and with Claude artifacts in 14.3 and 14.4.
 11. **All engineering, laws kept visible** (sections 9 and 11). Coverage reaches front end, back end and APIs, data, infrastructure and documentation. One map shows every law and standard with what it asks of engineering, our rules, the evidence and its deadline. The map covers the EU AI Act, the CRA, the PLD, the GDPR, the EAA with EN 301 549, NIS2, DORA, the ISO standards, NIST, OWASP and SLSA.
 12. **Setup installs what each machine needs** (section 16.3). `aorc setup` installs from `toolchain.lock`, which pins each tool by version, SHA-256 and signature, in tiers: the platform on every machine; the forge tools per remote; a language toolchain, the browser and Web Quality only when a registered project needs them; release-only tools only in CI. Node.js is on every machine because the agent tools run on it, not because a project is TypeScript; Bun is not, because AI Engineering ships as a compiled binary. `doctor` re-verifies the hashes daily.
@@ -792,7 +792,7 @@ Read plainly:
 4. **Hooks and guards without bash.** Today the floor's hooks are `#!/bin/sh` scripts (`templates/git-pre-commit.tpl:1`), which is an `sh.exe` in the hot path on Windows. There, `ai-eng git install` points `core.hooksPath` at a directory holding one native launcher git executes directly (a small executable from the same build), so a commit starts one process and no shell. `doctor` proves which form is active, and a parity test asserts that no `sh.exe` or `powershell.exe` appears in the commit's process tree. The coding agents' PreToolUse carriers are the vendors' native hooks, and the guards run in process inside the compiled binary, unchanged.
 5. **Worktrees, long paths and line endings.** `git worktree` works natively on Windows, and treehouse 3.1.8 ships Windows amd64 and arm64 builds. Setup sets `core.longpaths=true`, keeps each lane's copy at a short, long-path-safe location, refuses a path the toolchain cannot handle, and keeps `core.autocrlf=false` with a `.gitattributes` that pins the repository's line endings, so a Windows checkout is byte-identical to a Linux one; the parity suite compares the tree hashes of a commit made on each. herdr-core on Windows uses a named pipe (5.7).
 6. **Windows in the CI matrix and in the parity tests.** `windows-latest` runs the install, the guards' planted-defect fixtures and P1 to P24 beside Ubuntu and macOS, and the 760 s serial suite is split across four runners as the CI budget already says (7.3). A red Windows leg blocks the merge like any other.
-7. **Host coding agents on Windows.** v6 builds Claude Code and Pi (DV43). Their Windows support is filled from each vendor's docs, with the date, when V8 measures it. Every other agent is not tested. A host with no Windows support gets the Standard tier, where the git floor still runs and `doctor` names the missing hooks.
+7. **Host coding agents on Windows.** v6 builds Claude Code and Pi (DV43). Their Windows support is filled from each vendor's docs, with the date, when V8 measures it. Every other agent is not tested. A promised agent with no Windows support gets the Standard tier, where the git floor still runs and `doctor` names the missing hooks.
 
 **Where WSL2 still fits.** A Linux-only toolchain; Claude Code's sandbox; Windows on ARM, where herdr-core has no arm64 build and WSL2 can run the Linux aarch64 one. It is an option, not the default, and it is not what the regulated profile uses.
 
@@ -969,7 +969,7 @@ v6 promises Claude Code and Pi (DV43), and V3 builds those two.
 
 ### 6.1 Three support tiers
 
-`aorc doctor` shows the tier of each agent it finds. The tier says how early a mistake is caught; no tier skips a check, because stages 3, 4 and 7 run for every agent.
+`aorc doctor` shows Claude Code's and Pi's tier and reports the rest as not tested. The tier says how early a mistake is caught; no tier skips a check, because stages 3, 4 and 7 run for every agent.
 
 | Tier | What the agent has | What the pipeline does with it |
 |---|---|---|
@@ -992,7 +992,7 @@ The tiers are per operating system, because an agent's hooks are. Since native W
 | Grok CLI | documented PreToolUse hooks; AI Engineering has no carrier yet | — | not tested (DV43) |
 | Antigravity, Gemini CLI, Zed and others | advisory only: nothing of ours can deny | — | not tested (DV43) |
 
-**What it means for the pipeline.** Stages 1-2 are the earliest checks: the PreToolUse guards (stage 1) and the Stop stage (stage 2). A Full agent gets both while it works, and a Guarded agent gets stage 1. The tiers were measured without the full-permission flags of 6.4. V3 measures Claude Code and Pi again under their launch lines (DV43). Every agent still gets stages 3 and 4 at commit and push, and stage 7 in CI, so nothing is skipped; only the moment of the catch changes.
+**What it means for the pipeline.** Stages 1-2 are the earliest checks: the PreToolUse guards (stage 1) and the Stop stage (stage 2). A Full agent gets both, and a Guarded agent gets stage 1. The tiers were measured without the full-permission flags of 6.4. V3 measures Claude Code and Pi again under their launch lines (DV43). Every agent still gets stages 3 and 4 at commit and push, and stage 7 in CI; only the catch moment changes.
 
 ### 6.2 Host adapters
 
