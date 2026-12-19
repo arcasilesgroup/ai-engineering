@@ -5,7 +5,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { runChain } from "../src/chain/mod.ts";
 import { runCheckpointGuard } from "../src/guards/checkpoint.ts";
@@ -281,12 +281,21 @@ function writeTree(root: string, files: Record<string, string>): void {
 
 const TOOLS = ["tsc", "eslint", "svelte-check", "dotnet", "cargo", "actionlint", "shellcheck"] as const;
 
+function writeFakeTool(directory: string, tool: string, script: string): void {
+  const scriptPath = join(directory, `${tool}.mjs`);
+  writeFileSync(scriptPath, script);
+  if (process.platform === "win32") {
+    writeFileSync(join(directory, `${tool}.cmd`), `@echo off\r\n"${process.execPath}" "${scriptPath}" %*\r\n`);
+    return;
+  }
+  const shim = join(directory, tool);
+  writeFileSync(shim, `#!/bin/sh\nexec "${process.execPath}" "${scriptPath}" "$@"\n`);
+  chmodSync(shim, 0o755);
+}
+
 function fakeTools(failing: Record<string, string> = {}): string {
   const bin = mkdtempSync(join(tmpdir(), "settings-tools-"));
-  for (const tool of TOOLS) {
-    writeFileSync(join(bin, tool), failing[tool] ?? "#!/bin/sh\nexit 0\n");
-    chmodSync(join(bin, tool), 0o755);
-  }
+  for (const tool of TOOLS) writeFakeTool(bin, tool, failing[tool] ?? "process.exit(0);\n");
   return bin;
 }
 
@@ -300,8 +309,8 @@ function withPath<T>(path: string, run: () => T): T {
   }
 }
 
-function failingTool(signal: string): string {
-  return `#!/bin/sh\necho '${signal}' >&2\nexit 1\n`;
+function failingTool(signal: string, exitCode = 1): string {
+  return `process.stderr.write(${JSON.stringify(`${signal}\n`)});\nprocess.exit(${exitCode});\n`;
 }
 
 describe("build.settings-protected", () => {
@@ -563,7 +572,7 @@ describe("planted warnings cannot end the turn", () => {
       const bin = fakeTools({ [fixture.tool]: failingTool(fixture.signal) });
       try {
         writeTree(root, fixture.files);
-        withPath(`${bin}:${process.env.PATH ?? ""}`, () => {
+        withPath([bin, process.env.PATH ?? ""].join(delimiter), () => {
           const report = plantedWarnings(root);
           expect(report.problems.join("\n")).toContain(fixture.signal);
           const stop = runCheckpointGuard({ ...STOP, session_id: `settings-${fixture.name}` }, root);
@@ -587,7 +596,7 @@ describe("planted warnings cannot end the turn", () => {
     const bin = fakeTools({ tsc: failingTool("planted.ts:1:1 TS6133 planted is declared but never used") });
     try {
       writeTree(root, { "tsconfig.json": "{}\n", "planted.ts": "export const planted = 0;\n" });
-      withPath(`${bin}:${process.env.PATH ?? ""}`, () => {
+      withPath([bin, process.env.PATH ?? ""].join(delimiter), () => {
         const session = { ...STOP, session_id: "settings-limit" };
         expect(runCheckpointGuard({ ...session, stop_reason: "user_interrupt" }, root)).toEqual({ deny: false });
         for (let block = 1; block <= 3; block++) expect(runCheckpointGuard(session, root)?.deny).toBe(true);
@@ -604,16 +613,20 @@ describe("planted warnings cannot end the turn", () => {
     const bin = mkdtempSync(join(tmpdir(), "settings-bin-"));
     const git = Bun.which("git");
     expect(git).not.toBeNull();
+    let searchPath = bin;
     try {
       writeTree(root, PLANTED[1]!.files);
-      if (git !== null) symlinkSync(git, join(bin, "git"));
+      if (git !== null) {
+        if (process.platform === "win32") searchPath = [bin, dirname(git)].join(delimiter);
+        else symlinkSync(git, join(bin, "git"));
+      }
       const warnings: string[] = [];
       const spy = spyOn(process.stderr, "write").mockImplementation(((chunk: string) => {
         warnings.push(String(chunk));
         return true;
       }) as never);
       try {
-        withPath(bin, () => {
+        withPath(searchPath, () => {
           const report = plantedWarnings(root);
           expect(report.problems).toEqual([]);
           expect(report.skipped.join("\n")).toContain("eslint is not installed");
@@ -638,9 +651,8 @@ describe("planted warnings cannot end the turn", () => {
       writeTree(root, { "tsconfig.json": "{}\n", "planted.ts": "export const planted = 0;\n" });
       const local = join(root, "node_modules", ".bin");
       mkdirSync(local, { recursive: true });
-      writeFileSync(join(local, "tsc"), failingTool("planted.ts:1:1 TS6133 planted is declared but never used"));
-      chmodSync(join(local, "tsc"), 0o755);
-      withPath(`${bin}:${process.env.PATH ?? ""}`, () => {
+      writeFakeTool(local, "tsc", failingTool("planted.ts:1:1 TS6133 planted is declared but never used"));
+      withPath([bin, process.env.PATH ?? ""].join(delimiter), () => {
         const report = plantedWarnings(root);
         expect(report.problems.join("\n")).toContain("planted.ts:1:1 TS6133 planted is declared but never used");
       });
@@ -655,7 +667,7 @@ describe("planted warnings cannot end the turn", () => {
     const bin = fakeTools({ tsc: failingTool("data.ts:1:1 error TS6133 planted") });
     try {
       writeTree(root, { "tsconfig.json": "{}\n", "a.ts": "export const planted = 0;\n" });
-      withPath(`${bin}:${process.env.PATH ?? ""}`, () => {
+      withPath([bin, process.env.PATH ?? ""].join(delimiter), () => {
         const report = plantedWarnings(root);
         expect(report.problems).toEqual([]);
         expect(report.skipped.join("\n")).toContain("data.ts:1:1");
@@ -671,7 +683,7 @@ describe("planted warnings cannot end the turn", () => {
     const bin = fakeTools({ cargo: failingTool("Cargo.toml: error: failed to parse manifest") });
     try {
       writeTree(root, { "Cargo.toml": '[package]\nname = "planted"\nversion = "0.1.0"\n' });
-      withPath(`${bin}:${process.env.PATH ?? ""}`, () => {
+      withPath([bin, process.env.PATH ?? ""].join(delimiter), () => {
         const report = plantedWarnings(root);
         expect(report.problems).toEqual([]);
         expect(report.skipped.join("\n")).toContain("failed to parse manifest");
@@ -690,7 +702,7 @@ describe("planted warnings cannot end the turn", () => {
       expect(spawnSync("git", ["add", "removed.sh"], { cwd: root }).status).toBe(0);
       expect(spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "base"], { cwd: root, env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" } }).status).toBe(0);
       rmSync(join(root, "removed.sh"));
-      withPath(`${bin}:${process.env.PATH ?? ""}`, () => {
+      withPath([bin, process.env.PATH ?? ""].join(delimiter), () => {
         expect(plantedWarnings(root).problems).toEqual([]);
       });
     } finally {
@@ -707,7 +719,7 @@ describe("planted warnings cannot end the turn", () => {
     try {
       writeTree(root, { "planted.sh": "#!/bin/sh\necho $X\n" });
       process.env.GIT_DIR = join(other, ".git");
-      withPath(`${bin}:${process.env.PATH ?? ""}`, () => {
+      withPath([bin, process.env.PATH ?? ""].join(delimiter), () => {
         expect(plantedWarnings(root).problems.join("\n")).toContain("planted.sh:1:1 SC2086 planted");
       });
     } finally {
@@ -724,7 +736,7 @@ describe("planted warnings cannot end the turn", () => {
     const bin = fakeTools({ shellcheck: failingTool("my file.sh:1:1 SC2086 planted") });
     try {
       writeTree(root, { "my file.sh": "#!/bin/sh\necho hi\n" });
-      withPath(`${bin}:${process.env.PATH ?? ""}`, () => {
+      withPath([bin, process.env.PATH ?? ""].join(delimiter), () => {
         expect(plantedWarnings(root).problems.join("\n")).toContain("my file.sh:1:1 SC2086 planted");
       });
     } finally {
@@ -741,9 +753,20 @@ describe("planted warnings cannot end the turn", () => {
       expect(spawnSync("git", ["add", "."], { cwd: parent }).status).toBe(0);
       expect(spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "base"], { cwd: parent, env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" } }).status).toBe(0);
       writeTree(parent, { "sub/script.sh": "#!/bin/sh\necho bye\n" });
-      writeFileSync(join(bin, "shellcheck"), '#!/bin/sh\nif [ -f "$1" ]; then echo "$1:1:1: SC2086 planted"; exit 1; fi\nexit 2\n');
-      chmodSync(join(bin, "shellcheck"), 0o755);
-      withPath(`${bin}:${process.env.PATH ?? ""}`, () => {
+      writeFakeTool(
+        bin,
+        "shellcheck",
+        [
+          'import { existsSync } from "node:fs";',
+          'const file = process.argv[2] ?? "";',
+          "if (existsSync(file)) {",
+          '  process.stderr.write(file + ":1:1: SC2086 planted\\n");',
+          "  process.exit(1);",
+          "}",
+          "process.exit(2);",
+        ].join("\n"),
+      );
+      withPath([bin, process.env.PATH ?? ""].join(delimiter), () => {
         expect(plantedWarnings(join(parent, "sub")).problems.join("\n")).toContain("script.sh:1:1: SC2086 planted");
       });
     } finally {
@@ -758,7 +781,7 @@ describe("planted warnings cannot end the turn", () => {
     try {
       writeTree(root, { "planted.sh": "#!/bin/sh\necho $X\n" });
       expect(spawnSync("git", ["add", "planted.sh"], { cwd: root }).status).toBe(0);
-      withPath(`${bin}:${process.env.PATH ?? ""}`, () => {
+      withPath([bin, process.env.PATH ?? ""].join(delimiter), () => {
         expect(plantedWarnings(root).problems.join("\n")).toContain("planted.sh:1:1 SC2086 planted");
         expect(runCheckpointGuard({ ...STOP, session_id: "settings-unborn" }, root)?.deny).toBe(true);
       });
@@ -786,10 +809,10 @@ describe("planted warnings cannot end the turn", () => {
 
   test("a tool that reports a configuration error is not run, with its message, not a warning", () => {
     const root = gitRepo();
-    const bin = fakeTools({ eslint: "#!/bin/sh\necho \"ESLint couldn't find an eslint.config.(js|mjs|cjs) file.\" >&2\nexit 2\n" });
+    const bin = fakeTools({ eslint: failingTool("ESLint couldn't find an eslint.config.(js|mjs|cjs) file.", 2) });
     try {
       writeTree(root, PLANTED[1]!.files);
-      withPath(`${bin}:${process.env.PATH ?? ""}`, () => {
+      withPath([bin, process.env.PATH ?? ""].join(delimiter), () => {
         const report = plantedWarnings(root);
         expect(report.problems).toEqual([]);
         expect(report.skipped.join("\n")).toContain("couldn't find an eslint.config");

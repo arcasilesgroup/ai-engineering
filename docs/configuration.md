@@ -74,7 +74,7 @@ until  = "2026-12-20"
 | Key | What the exception lets through |
 |---|---|
 | `self-protect` | a write to `arch.rules.json` |
-| `no-verify` | a skipped hook, a silenced check, or an edit or shell write to a protected warning setting |
+| `no-verify` | a skipped hook or a silenced check |
 | `no-stash` | `git stash` |
 | `policy` | a command outside the command-scope policy |
 | `injection` | a read the injection scan refuses |
