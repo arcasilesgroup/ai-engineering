@@ -16,6 +16,7 @@
     "files": [
       ".changeset/release-env-overrides.md",
       "docs/configuration.md",
+      "docs/global-carriers.md",
       "scripts/proof-cli.sh",
       "src/commands/doctor.ts",
       "src/embed.ts",

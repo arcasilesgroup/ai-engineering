@@ -20,7 +20,7 @@ reads, external and network reads and writes, and everything in the workspace.
 
 | Variable | Effect |
 |---|---|
-| `AI_ENG_HOME` | Moves the folder that holds this machine's canon, carriers, rules and git template to that path. `ai-eng doctor` shows a warning row while it is set; `unset AI_ENG_HOME` returns to the default. A path inside a repository is refused. |
+| `AI_ENG_HOME` | Moves the folder that holds this machine's canon, carriers, rules and git template to that path. `ai-eng doctor` shows a warning row while it is set; `unset AI_ENG_HOME` returns to the default. An empty value counts as unset, and a path inside a repository is refused. |
 | `AI_ENG_NO_UPDATE_NOTICES` | Skips the registry check and the update notice. |
 | `AI_ENG_REGISTRY_URL` | Source runs in a checkout and tests only: points the update check at another URL. The released `ai-eng` ignores it. |
 | `AI_ENG_OPENCODE_MAJOR` | Source runs in a checkout and tests only: pins the OpenCode major version for its carrier. The released `ai-eng` probes the installed host instead. |
