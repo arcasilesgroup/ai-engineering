@@ -26,18 +26,26 @@ type PluginContext = {
   location?: { directory?: string };
 };
 
-function withRedactedText(value: unknown, redacted: string): unknown {
-  if (typeof value === "string") return redacted;
-  if (Array.isArray(value)) return [{ type: "text", text: redacted }];
+function withRedactedText(value: unknown, note: string, redacted: string): unknown {
+  const body = `${note}\n${redacted}`;
+  if (typeof value === "string") return body;
+  if (Array.isArray(value)) return [{ type: "text", text: body }];
   if (value !== null && typeof value === "object") {
     const record = { ...(value as Record<string, unknown>) };
     if (typeof record.text === "string") {
-      record.text = redacted;
+      record.text = body;
       return record;
     }
-    if (record.content !== undefined) record.content = typeof record.content === "string" ? redacted : [{ type: "text", text: redacted }];
-    if (record.output !== undefined) record.output = typeof record.output === "string" ? redacted : [{ type: "text", text: redacted }];
-    return record;
+    let hasKnownField = false;
+    if (record.content !== undefined) {
+      record.content = typeof record.content === "string" ? body : [{ type: "text", text: body }];
+      hasKnownField = true;
+    }
+    if (record.output !== undefined) {
+      record.output = typeof record.output === "string" ? body : [{ type: "text", text: body }];
+      hasKnownField = true;
+    }
+    return hasKnownField ? record : body;
   }
   return value;
 }
@@ -91,7 +99,7 @@ export default {
               if (errorVerdict.action === "review") {
                 process.stderr.write(`[ai-eng] ${errorVerdict.by}: ${errorVerdict.reason}\n`);
                 const replacement = (errorVerdict as { replacement?: { text?: string } }).replacement;
-                if (typeof replacement?.text === "string") throw new Error(replacement.text);
+                if (typeof replacement?.text === "string") throw new Error(`[ai-eng] ${errorVerdict.by}: ${errorVerdict.reason}\n${replacement.text}`);
               }
               throw error;
             }
@@ -106,7 +114,9 @@ export default {
             if (after.action === "review") {
               process.stderr.write(`[ai-eng] ${after.by}: ${after.reason}\n`);
               const replacement = (after as { replacement?: { text?: string } }).replacement;
-              if (typeof replacement?.text === "string") return withRedactedText(result, replacement.text);
+              if (typeof replacement?.text === "string") {
+                return withRedactedText(result, `[ai-eng] ${after.by}: ${after.reason}`, replacement.text);
+              }
             }
             return result;
           };

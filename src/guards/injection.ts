@@ -17,7 +17,7 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Payload } from "../payload.ts";
-import { collectStrings, evaluateLocalRules, localRuleReason, type LocalRule } from "./local-rules.ts";
+import { evaluateLocalRules, localRuleReason, responseText, type LocalRule } from "./local-rules.ts";
 import type { GuardResult } from "./result.ts";
 import { isNetworkPath } from "./self-protect.ts";
 import { inlineShellPrograms, printsFileContent, readCommands, readCommandsLenient } from "./shell.ts";
@@ -149,15 +149,6 @@ function firstHit(folded: string, rules: readonly RegExp[]): string | null {
 /** First matching IOC excerpt (≤80 chars) or null. */
 export function hit(text: string): string | null {
   return firstHit(fold(text), COMPILED);
-}
-
-/** The text a tool response carries, out of whatever envelope the host wrapped it in: a
- *  structured `{ text, isError }` answer is read as its text, not as escaped JSON. */
-function responseText(response: unknown): string {
-  if (typeof response === "string") return response;
-  const parts: string[] = [];
-  collectStrings(response, parts);
-  return parts.reverse().join("\n");
 }
 
 /** Tools that run a command line: a `cat` through one of these reads exactly what the

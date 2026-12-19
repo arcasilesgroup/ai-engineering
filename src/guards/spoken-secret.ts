@@ -16,9 +16,9 @@
 
 import type { Payload } from "../payload.ts";
 import type { GuardResult } from "./result.ts";
-import { collectStrings } from "./local-rules.ts";
+import { responseText } from "./local-rules.ts";
 import { MAX_BYTES } from "./injection.ts";
-import { ENV_SECRET_NAMES, JWT_THREE_PART, RAW_TOKEN_PATTERNS, URL_CREDS, URL_TRAILING_PUNCTUATION, URL_WITH_CREDS } from "../redact.ts";
+import { ENV_SECRET_NAMES, JWT_THREE_PART, PEM_BEGIN, PEM_END, RAW_TOKEN_PATTERNS, URL_CREDS, URL_TRAILING_PUNCTUATION, URL_WITH_CREDS } from "../redact.ts";
 
 export const MIN_BYTES = 8;
 
@@ -239,9 +239,10 @@ const ROTATE = "Do not repeat it, write it or send it; tell the person to rotate
 const REDACTED = "<redacted>";
 /** Said only when the host is shown a replaced value, so it does not write that marker back. */
 export const REDACTED_FILE_NOTE = "The value is shown as <redacted>; this part of the file must stay as it is on disk.";
-const PEM_BEGIN = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----/gi;
-const PEM_END = /-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----/gi;
 const BASE64_LINE = /^[A-Za-z0-9+/=]+$/;
+const PEM_BREAK = /\\r\\n|\\n|\\r|\r\n|\n|\r/;
+const PEM_BREAK_ALL = /\\r\\n|\\n|\\r|\r\n|\n|\r/g;
+const PEM_HEADER_LINE = /^[A-Za-z][A-Za-z0-9-]*:/;
 const RESULT_RULE = {
   id: "spoken-secret-result",
   name: "credential in a tool result",
@@ -259,13 +260,6 @@ function patternMatches(pattern: RegExp, text: string): RegExpMatchArray[] {
   return [...text.matchAll(new RegExp(pattern.source, pattern.flags))];
 }
 
-function responseText(response: unknown): string {
-  if (typeof response === "string") return response;
-  const parts: string[] = [];
-  collectStrings(response, parts);
-  return parts.reverse().join("\n");
-}
-
 function keepNonOverlapping(hits: readonly Hit[]): Hit[] {
   const ordered = [...hits].sort((left, right) => left.start - right.start || right.end - left.end);
   const kept: Hit[] = [];
@@ -278,45 +272,50 @@ function keepNonOverlapping(hits: readonly Hit[]): Hit[] {
   return kept;
 }
 
+function isPemHeader(line: string): boolean {
+  return PEM_HEADER_LINE.test(line);
+}
+
+function compactKeyBody(body: string): string {
+  return body
+    .split(PEM_BREAK)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && !isPemHeader(line))
+    .join("");
+}
+
 function isPrivateKeyBody(body: string): boolean {
-  const compact = body.replace(/\\n/g, "").replace(/\s+/g, "");
-  return BASE64_LINE.test(compact) && isUsableValue(compact);
+  const compact = compactKeyBody(body);
+  return compact.length > 0 && BASE64_LINE.test(compact) && isUsableValue(compact);
 }
 
-function skipPemBreaks(text: string, index: number): number {
-  let cursor = index;
-  while (cursor < text.length) {
-    if (text.startsWith("\\n", cursor) || text.startsWith("\r\n", cursor)) {
-      cursor += 2;
-      continue;
-    }
-    if (text[cursor] === "\n" || text[cursor] === "\r") {
-      cursor += 1;
-      continue;
-    }
-    break;
-  }
-  return cursor;
+function nextLineEnd(text: string, from: number): { end: number; next: number } {
+  PEM_BREAK_ALL.lastIndex = from;
+  const breakMatch = PEM_BREAK_ALL.exec(text);
+  if (breakMatch === null) return { end: text.length, next: text.length };
+  return { end: breakMatch.index, next: breakMatch.index + breakMatch[0].length };
 }
 
-function nextPemBreak(text: string, index: number): number {
-  const points = ["\n", "\\n", "\r"].map((mark) => text.indexOf(mark, index)).filter((point) => point >= 0);
-  return points.length === 0 ? text.length : Math.min(...points);
-}
-
-/** Base64 lines that follow a BEGIN line. A real newline and the two-character `\\n` both end a line. */
+/** Base64 lines that follow a BEGIN line, past any PEM headers and blank lines.
+ *  Real and escaped line breaks all end a line. */
 function base64AfterBegin(text: string, from: number): { start: number; end: number } | undefined {
-  let cursor = skipPemBreaks(text, from);
   let start = -1;
   let end = -1;
+  let cursor = from;
   while (cursor < text.length) {
-    const lineEnd = nextPemBreak(text, cursor);
-    if (lineEnd === cursor || !BASE64_LINE.test(text.slice(cursor, lineEnd))) break;
+    const line = nextLineEnd(text, cursor);
+    const content = text.slice(cursor, line.end).trim();
+    if (content.length === 0 || isPemHeader(content)) {
+      if (start < 0) {
+        cursor = line.next;
+        continue;
+      }
+      break;
+    }
+    if (!BASE64_LINE.test(content)) break;
     if (start < 0) start = cursor;
-    end = lineEnd;
-    const next = skipPemBreaks(text, lineEnd);
-    if (next === lineEnd) break;
-    cursor = next;
+    end = line.end;
+    cursor = line.next;
   }
   return start < 0 ? undefined : { start, end };
 }
@@ -326,23 +325,33 @@ function base64AfterBegin(text: string, from: number): { start: number; end: num
  *  redactor keeps its own pattern: a missing END there still runs to the end of the text. */
 function privateKeyHits(text: string): Hit[] {
   const hits: Hit[] = [];
-  for (const begin of patternMatches(PEM_BEGIN, text)) {
-    const start = begin.index ?? 0;
-    const after = start + begin[0].length;
-    const rest = text.slice(after);
-    const endMatch = new RegExp(PEM_END.source, PEM_END.flags).exec(rest);
-    const nextBegin = new RegExp(PEM_BEGIN.source, PEM_BEGIN.flags).exec(rest);
-    const endIsThisBlock = endMatch !== null && (nextBegin === null || (endMatch.index ?? 0) <= (nextBegin.index ?? 0));
-    if (endIsThisBlock && endMatch !== null && isPrivateKeyBody(rest.slice(0, endMatch.index))) {
-      hits.push({ start, end: after + (endMatch.index ?? 0) + endMatch[0].length, kind: "private key" });
+  const pending = { start: -1, after: -1 };
+  const closeUnterminated = (): void => {
+    if (pending.start < 0) return;
+    const span = base64AfterBegin(text, pending.after);
+    if (span !== undefined && isUsableValue(compactKeyBody(text.slice(span.start, span.end)))) {
+      hits.push({ start: span.start, end: span.end, kind: "private key" });
+    }
+    pending.start = -1;
+  };
+  const marker = new RegExp(`${PEM_BEGIN.source}|${PEM_END.source}`, "gi");
+  for (const match of text.matchAll(marker)) {
+    const at = match.index ?? 0;
+    if (match[0].startsWith("-----BEGIN")) {
+      closeUnterminated();
+      pending.start = at;
+      pending.after = at + match[0].length;
       continue;
     }
-    const span = base64AfterBegin(text, after);
-    if (span === undefined) continue;
-    const compact = text.slice(span.start, span.end).replace(/\\n/g, "").replace(/\s+/g, "");
-    if (!isUsableValue(compact)) continue;
-    hits.push({ start: span.start, end: span.end, kind: "private key" });
+    if (pending.start < 0) continue;
+    if (isPrivateKeyBody(text.slice(pending.after, at))) {
+      hits.push({ start: pending.start, end: at + match[0].length, kind: "private key" });
+      pending.start = -1;
+      continue;
+    }
+    closeUnterminated();
   }
+  closeUnterminated();
   return hits;
 }
 

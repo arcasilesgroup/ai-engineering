@@ -16,6 +16,30 @@ type CallArgs = { args: Record<string, unknown> };
 type CallResult = { output: unknown };
 type AfterCall = Call & { args?: Record<string, unknown> };
 
+function withNote(value: unknown, note: string, redacted: string): unknown {
+  const body = `${note}\n${redacted}`;
+  if (typeof value === "string") return body;
+  if (Array.isArray(value)) return [{ type: "text", text: body }];
+  if (value !== null && typeof value === "object") {
+    const record = { ...(value as Record<string, unknown>) };
+    if (typeof record.text === "string") {
+      record.text = body;
+      return record;
+    }
+    let hasKnownField = false;
+    if (record.content !== undefined) {
+      record.content = typeof record.content === "string" ? body : [{ type: "text", text: body }];
+      hasKnownField = true;
+    }
+    if (record.output !== undefined) {
+      record.output = typeof record.output === "string" ? body : [{ type: "text", text: body }];
+      hasKnownField = true;
+    }
+    return hasKnownField ? record : body;
+  }
+  return body;
+}
+
 export async function AiEng(host: { directory?: string } = {}) {
   // The host's workspace is the root the gate has to ask: the process may have been
   // started somewhere else entirely.
@@ -54,8 +78,8 @@ export async function AiEng(host: { directory?: string } = {}) {
       if (outcome.action === "deny") throw new Error(`[ai-eng] ${outcome.by}: ${outcome.reason}`);
       if (outcome.action === "review") {
         process.stderr.write(`[ai-eng] ${outcome.by}: ${outcome.reason}\n`);
-        const replacement = (outcome as { replacement?: { value?: unknown } }).replacement;
-        if (replacement !== undefined) result.output = replacement.value;
+        const replacement = (outcome as { replacement?: { value?: unknown; text?: string } }).replacement;
+        if (replacement?.text !== undefined) result.output = withNote(replacement.value, `[ai-eng] ${outcome.by}: ${outcome.reason}`, replacement.text);
       }
     },
   };

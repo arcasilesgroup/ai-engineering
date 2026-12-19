@@ -53,6 +53,15 @@ export function collectStrings(value: unknown, output: string[]): void {
   }
 }
 
+/** The text a tool response carries, out of whatever envelope the host wrapped it in: a
+ *  structured `{ text, isError }` answer is read as its text, not as escaped JSON. */
+export function responseText(response: unknown): string {
+  if (typeof response === "string") return response;
+  const parts: string[] = [];
+  collectStrings(response, parts);
+  return parts.reverse().join("\n");
+}
+
 /** Collect tool/function names from a nested object (Pyro pattern). */
 function collectToolNames(value: unknown, output: string[]): void {
   const pending = [value];

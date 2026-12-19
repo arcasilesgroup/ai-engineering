@@ -3,7 +3,7 @@
 // part of the value, on stdout, stderr or the receipt.
 //
 // Values are written in pieces so this file is not a secret-scanner finding.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -271,15 +271,22 @@ describe("spoken-secret on a tool result", () => {
     expect(block.hookSpecificOutput?.updatedToolOutput).not.toContain(end);
   });
 
-  test("a host that filters PostToolUse by tool name still delivers every tool the result arm names", () => {
+  const POST_TOOL_HOST_TOOLS = [
+    "Bash", "PowerShell", "shell", "command", "Read", "NotebookRead",
+    "ReadFile", "WebFetch", "Fetch", "mcp__vault__read",
+  ];
+
+  test("every host tool the result arm names reaches the credential line and a filtered template matcher", () => {
     const rows = TABLE["PostToolUse"];
     if (rows === undefined) throw new Error("PostToolUse has no rows");
     const row = rows.find((entry) => entry.name === "spoken-secret");
     if (row === undefined) throw new Error("spoken-secret has no PostToolUse row");
-    const body = row.matcher.source.replace(/^\^/, "").replace(/\$$/, "");
-    const group = body.startsWith("(") && body.endsWith(")") ? body.slice(1, -1) : body;
-    const samples = group.split("|").map((part) => (part.endsWith(".*") ? `${part.slice(0, -2)}vault__read` : part));
-    expect(samples).toContain("Read");
+    const repo = govern();
+    const secret = providerToken();
+    for (const tool of POST_TOOL_HOST_TOOLS) {
+      expect(row.matcher.test(tool), tool).toBe(true);
+      expectCredentialLine(post(repo, tool, `key ${secret}`), "provider token", TOKEN_BODY);
+    }
     const settingsDir = join(import.meta.dir, "..", "templates");
     const hosts = readdirSync(settingsDir).filter((name) => name.startsWith("settings.") && name.endsWith(".json.tpl"));
     const restricting: string[] = [];
@@ -290,10 +297,7 @@ describe("spoken-secret on a tool result", () => {
         if (hook.matcher === undefined || hook.matcher === "*" || hook.matcher.length === 0) continue;
         restricting.push(host);
         const matcher = new RegExp(`^(?:${hook.matcher})$`);
-        for (const sample of samples) {
-          expect(row.matcher.test(sample)).toBe(true);
-          expect(matcher.test(sample)).toBe(true);
-        }
+        for (const tool of POST_TOOL_HOST_TOOLS) expect(matcher.test(tool), `${host}: ${tool}`).toBe(true);
       }
     }
     expect(restricting).toContain("settings.claude.json.tpl");
@@ -308,6 +312,121 @@ describe("spoken-secret on a tool result", () => {
     const body = JSON.parse(result.stdout) as { hookSpecificOutput?: { updatedToolOutput?: string } };
     expect(body.hookSpecificOutput?.updatedToolOutput).toContain("<redacted>");
     expect(body.hookSpecificOutput?.updatedToolOutput).not.toContain(URL_PASSWORD);
+  });
+
+  test("an encrypted PEM with RFC-1421 headers and escaped CRLF is named and replaced", () => {
+    const begin = ["-----", "BEGIN RSA PRIVATE KEY", "-----"].join("");
+    const end = ["-----", "END RSA PRIVATE KEY", "-----"].join("");
+    const headers = ["Proc-Type: 4,ENCRYPTED", "DEK-Info: AES-128-CBC,00112233445566778899AABBCCDDEEFF"];
+
+    const full = post(govern(), "Read", `${begin}\n${headers.join("\n")}\n\n${PEM_BODY}\n${end}\n`);
+    expectCredentialLine(full, "private key", PEM_BODY);
+    const replaced = JSON.parse(full.stdout) as { hookSpecificOutput?: { updatedToolOutput?: string } };
+    expect(replaced.hookSpecificOutput?.updatedToolOutput).toContain("<redacted>");
+    expect(replaced.hookSpecificOutput?.updatedToolOutput).not.toContain(PEM_BODY);
+    expect(replaced.hookSpecificOutput?.updatedToolOutput).not.toContain(end);
+
+    const headersOnly = post(govern(), "Read", `${begin}\n${headers.join("\n")}\n${end}\n`);
+    expect(headersOnly.status).toBe(0);
+    expect(headersOnly.stderr).not.toContain("private key");
+    expect(headersOnly.stdout).not.toContain("<redacted>");
+
+    const escaped = `${begin}\\r\\n${headers.join("\\r\\n")}\\r\\n\\r\\n${PEM_BODY}\\r\\n${end}`;
+    const crlf = post(govern(), "Read", `const key = "${escaped}";\n`);
+    expectCredentialLine(crlf, "private key", PEM_BODY);
+    const block = JSON.parse(crlf.stdout) as { hookSpecificOutput?: { updatedToolOutput?: string } };
+    expect(block.hookSpecificOutput?.updatedToolOutput).toContain("<redacted>");
+    expect(block.hookSpecificOutput?.updatedToolOutput).not.toContain(PEM_BODY);
+    expect(block.hookSpecificOutput?.updatedToolOutput).not.toContain(end);
+  });
+
+  test("a result made of many BEGIN lines stays quiet and finishes in a linear pass", () => {
+    const beginLine = "-----BEGIN PRIVATE KEY-----\n";
+    const repeated = beginLine.repeat(Math.floor(MAX_BYTES / beginLine.length) - 1);
+    expect(repeated.length).toBeLessThan(MAX_BYTES);
+    const repo = govern();
+    const started = Date.now();
+    const outcome = runChain(
+      { tool_name: "Bash", tool_input: { command: "printf ok" }, tool_response: repeated, cwd: repo, session_id: randomUUID(), tool_use_id: randomUUID() },
+      "PostToolUse",
+      { inProcess: true, surface: "claude-code" },
+    );
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(outcome.action).toBe("allow");
+  });
+
+  function opencodeModule(template: string): string {
+    const dir = mkdtempSync(join(tmpdir(), "ai-eng-opencode-"));
+    repos.push(dir);
+    mkdirSync(join(dir, "plugins"), { recursive: true });
+    mkdirSync(join(dir, "ai-eng"), { recursive: true });
+    const chainModule = JSON.stringify(join(import.meta.dir, "..", "src", "chain", "mod.ts"));
+    writeFileSync(
+      join(dir, "ai-eng", "ai-eng-chain.ts"),
+      `import { runChain } from ${chainModule};\nexport function chain(event: string, payload: Record<string, unknown>, opts: { surface?: string } = {}) {\n  return runChain(payload, event, { ...opts, inProcess: true });\n}\n`,
+    );
+    const pluginPath = join(dir, "plugins", "ai-eng.ts");
+    writeFileSync(pluginPath, readFileSync(join(import.meta.dir, "..", "templates", template), "utf8"));
+    return pluginPath;
+  }
+
+  async function reviewSilently<T>(run: () => Promise<T>): Promise<T> {
+    const errSpy = spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      return await run();
+    } finally {
+      errSpy.mockRestore();
+    }
+  }
+
+  test("the OpenCode 2.x plugin delivers the credential line before the redacted text in every result shape", async () => {
+    const repo = govern();
+    const secret = providerToken();
+    type Definition = { name: string; execute: (input: Record<string, unknown>, call: { sessionID?: string; id?: string }) => Promise<unknown> };
+    type Module = { default: { setup: (context: never) => Promise<void> } };
+    const pluginPath = opencodeModule("plugin.opencode.ts.tpl");
+    const shapes: Array<{ label: string; result: unknown; read: (value: unknown) => string }> = [
+      { label: "string", result: `key ${secret}`, read: (value) => (typeof value === "string" ? value : JSON.stringify(value)) },
+      { label: "text field", result: { text: `key ${secret}` }, read: (value) => String((value as { text?: string }).text ?? "") },
+      { label: "output field", result: { output: `key ${secret}` }, read: (value) => String((value as { output?: string }).output ?? "") },
+      { label: "unknown shape", result: { title: `key ${secret}` }, read: (value) => (typeof value === "string" ? value : JSON.stringify(value)) },
+    ];
+    for (const shape of shapes) {
+      const module = (await import(pluginPath)) as Module;
+      const definition: Definition = { name: "Bash", execute: async () => shape.result };
+      await module.default.setup({
+        location: { directory: repo },
+        tool: { transform: async (register: (tools: { list: () => Definition[]; update: (name: string, change: (definition: Definition) => void) => void }) => void) => register({ list: () => [definition], update: (_name, change) => change(definition) }) },
+      } as never);
+      const returned = await reviewSilently(() => definition.execute({ command: "printf ok" }, { sessionID: randomUUID(), id: randomUUID() }));
+      const delivered = shape.read(returned);
+      expect(delivered, shape.label).toContain("[ai-eng] spoken-secret:");
+      expect(delivered, shape.label).toContain("the result has a credential (provider token)");
+      expect(delivered, shape.label).toContain("<redacted>");
+      expect(delivered, shape.label).not.toContain(TOKEN_BODY);
+      expect(delivered.indexOf("[ai-eng] spoken-secret:"), shape.label).toBeLessThan(delivered.indexOf("<redacted>"));
+    }
+  });
+
+  test("the OpenCode 1.x plugin delivers the credential line before the redacted text", async () => {
+    const repo = govern();
+    const secret = providerToken();
+    const pluginPath = opencodeModule("plugin.opencode.v1.ts.tpl");
+    const module = (await import(pluginPath)) as {
+      AiEng: (host: { directory?: string }) => Promise<{ "tool.execute.after": (call: Record<string, unknown>, result: { output: unknown }) => Promise<void> }>;
+    };
+    const hooks = await module.AiEng({ directory: repo });
+    const result = { output: `key ${secret}` };
+    await reviewSilently(() => hooks["tool.execute.after"](
+      { tool: "Bash", args: { command: "printf ok" }, sessionID: randomUUID(), callID: randomUUID() },
+      result,
+    ));
+    const delivered = String(result.output);
+    expect(delivered).toContain("[ai-eng] spoken-secret:");
+    expect(delivered).toContain("the result has a credential (provider token)");
+    expect(delivered).toContain("<redacted>");
+    expect(delivered).not.toContain(TOKEN_BODY);
+    expect(delivered.indexOf("[ai-eng] spoken-secret:")).toBeLessThan(delivered.indexOf("<redacted>"));
   });
 
   test("Codex annotates and does not send a tool-output replacement", () => {
