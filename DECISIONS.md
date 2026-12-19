@@ -471,7 +471,7 @@ Status: Accepted · Date: 2026-12-14
 
 ## D-021: The npm package carries the release binary for the host that packs it
 
-Status: Accepted · Date: 2026-12-14 · Amended by D-023
+Status: Accepted · Date: 2026-12-14 · Amended by D-024
 
 ### Context
 
@@ -524,7 +524,7 @@ V1-03 published `@arcasiles/engineering-rules` 1.0.0. Copying those rules into t
 - **Copy the JSON into src/:** the copy drifts from the package the moment either side edits. Rejected.
 - **Fetch the catalogue when the command runs:** an offline checkout could not explain a rule. Rejected.
 
-## D-023: The npm package carries linux-x64 and darwin-arm64
+## D-024: The npm package carries linux-x64 and darwin-arm64
 
 Status: Accepted · Date: 2026-12-19 · Amends D-021
 

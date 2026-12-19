@@ -5,7 +5,7 @@
 // inside a stated size. The last case packs this checkout exactly as a developer
 // `npm pack` would and holds the answer to the host rule.
 import { describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { hostTarget } from "../bin/ai-eng.js";
@@ -94,11 +94,19 @@ describe("the two binaries a release carries", () => {
     expect(missedShippedHook([], "darwin-arm64")).toBeNull();
     expect(missedShippedHook([launcher], "windows-x64")).toBeNull();
     expect(missedShippedHook([launcher], null)).toBeNull();
-    const resolvedAtRuntime = [
-      "command -v ai-eng >/dev/null 2>&1 || exit 0; ai-eng chain PreToolUse --surface copilot-cli",
-      "$c = Get-Command ai-eng -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1; if ($null -eq $c) { exit 0 }; & $c.Source chain PreToolUse --surface copilot-cli",
-    ];
-    expect(missedShippedHook(resolvedAtRuntime, "darwin-arm64")).toBeNull();
+    const copilotBash = "command -v ai-eng >/dev/null 2>&1 || exit 0; ai-eng chain PreToolUse --surface copilot-cli";
+    const copilotPowerShell =
+      "$c = Get-Command ai-eng -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1; if ($null -eq $c) { exit 0 }; & $c.Source chain PreToolUse --surface copilot-cli";
+    const rewrittenCopilotBash = "command -v '/opt/ai-engineering/prebuilt/ai-eng-darwin-arm64' >/dev/null 2>&1 || exit 0; '/opt/ai-engineering/prebuilt/ai-eng-darwin-arm64' chain PreToolUse --surface copilot-cli";
+    expect(hookOmitsShippedBinary(copilotBash, "darwin-arm64")).toBe(true);
+    expect(hookOmitsShippedBinary(copilotPowerShell, "darwin-arm64")).toBe(false);
+    expect(hookOmitsShippedBinary(rewrittenCopilotBash, "darwin-arm64")).toBe(false);
+    expect(missedShippedHook([copilotBash], "darwin-arm64")).toEqual({
+      check: "hook lines name prebuilt/ai-eng-darwin-arm64",
+      detail: copilotBash,
+    });
+    expect(missedShippedHook([copilotPowerShell], "darwin-arm64")).toBeNull();
+    expect(missedShippedHook([rewrittenCopilotBash], "darwin-arm64")).toBeNull();
   });
 
   test("the release workflow uploads the stamp, stages darwin-arm64, and keeps stamps out of the assets", () => {
@@ -251,7 +259,7 @@ describe("a companion staged from the macOS build artifact", () => {
         version: VERSION,
         hostTarget: "darwin-arm64",
       });
-      expect(statSync(prebuiltDir).isDirectory()).toBe(true);
+      expect(readdirSync(prebuiltDir)).toEqual([]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
