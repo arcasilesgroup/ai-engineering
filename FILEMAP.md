@@ -111,7 +111,7 @@ scripts/                         Maintenance and release tooling, none of it on 
   release-flags.ts               The version decides the release flags: a prerelease never claims Latest
   release-policy.ts              Release gate: a signed annotated tag on the dispatched SHA by an allowlisted key, NOTICE.md rights
   release-sbom.ts                Runtime-only CycloneDX SBOM for a packed tarball, named by its sha256
-  release-version.ts             Release test for design 24.2 S10: package and changelog agree, the platform-contracts envelope matches its pin, and a schema field removed since the base commit needs a major bump
+  release-version.ts             Release test for design 24.2 S10: package and changelog agree, the platform-contracts envelope matches its pin, and a schema field removed or a blocking rule added since the base commit needs a major bump
   surface-docs.ts                `bun scripts/surface-docs.ts`: writes docs/configuration.md's standing table and the README's host lines from src/surfaces/surfaces.json
   sync-ci-template-pins.ts       `bun run version-packages` step: rewrite AI_ENG_VERSION in both CI templates from package.json
   test-shard.ts                  One time-balanced shard of the test suite, for the four Windows pull-request runners
