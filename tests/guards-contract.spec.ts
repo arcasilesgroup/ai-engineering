@@ -11,7 +11,7 @@ import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { allowRewrite, deny, overrideActive, overrideDaysLeft, readOverrides } from "../src/chain/dialect.ts";
-import { candidates, judge, runSpokenSecret } from "../src/guards/spoken-secret.ts";
+import { candidates, runSpokenSecret } from "../src/guards/spoken-secret.ts";
 import { evaluateLocalRules, type LocalRule } from "../src/guards/local-rules.ts";
 import { runLoopGuard } from "../src/guards/loop.ts";
 import { checkBash, hooksPathTargets } from "../src/guards/no-verify.ts";
@@ -37,101 +37,79 @@ afterAll(() => {
 
 const assign = (key: string, value: string): string => `${key}${"="}${value}`;
 
-describe("spoken-secret judge", () => {
-  test("each refusal names its reason, at the byte where it flips", () => {
-    expect(judge("public.password", "hunter2-hunter2")).toEqual({ decide: true, reason: "" });
-    expect(judge("password", "Production")).toEqual({ decide: false, reason: "placeholder or non-secret value" });
-    expect(judge("password", "12345678")).toEqual({ decide: false, reason: "numeric value" });
-    expect(judge("password", "123abcdefg")).toEqual({ decide: true, reason: "" });
-    expect(judge("password", "/etc/secret-file")).toEqual({ decide: false, reason: "filesystem path" });
-    expect(judge("password", "abc")).toEqual({ decide: false, reason: "3 bytes: too short for any rule" });
-    expect(judge("password", "abcd")).toEqual({ decide: false, reason: "4 bytes: below the 8-byte floor; handle by hand" });
-    expect(judge("password", "abcdefg")).toEqual({ decide: false, reason: "7 bytes: below the 8-byte floor; handle by hand" });
-    expect(judge("password", "abcdefgh")).toEqual({ decide: true, reason: "" });
-  });
-});
-
 describe("spoken-secret candidates", () => {
-  const auto = (value: string) => ({ auto: [{ value, label: "prompt-db-token" }], manual: [] });
-  const none = { auto: [], manual: [] };
+  const auto = (value: string, label = "prompt-db-token") => ({ auto: [{ value, label }] });
+  const none = { auto: [] };
 
-  test("a bare value is taken whole; only a matching pair of quotes is stripped", () => {
-    expect(candidates(assign("db_token", "abcdefgha"))).toEqual(auto("abcdefgha"));
-    expect(candidates(assign("db_token", '"abcdefghij'))).toEqual(auto('"abcdefghij'));
-    expect(candidates(assign("db_token", '" abcdefghij "'))).toEqual(auto("abcdefghij"));
-  });
-
-  test("only trailing punctuation is trimmed, all of it", () => {
-    expect(candidates(assign("db_token", "abc.defghij"))).toEqual(auto("abc.defghij"));
-    expect(candidates(assign("db_token", "abcdefghij!!"))).toEqual(auto("abcdefghij"));
-  });
-
-  test("usable means 8 bytes or more, not all digits, not a placeholder in any case", () => {
-    expect(candidates(assign("db_token", "abcdefgh"))).toEqual(auto("abcdefgh"));
-    expect(candidates(assign("db_token", "123abcdefgh"))).toEqual(auto("123abcdefgh"));
-    expect(candidates(assign("db_token", "12345678"))).toEqual(none);
-    expect(candidates(assign("db_token", "Production"))).toEqual(none);
-    expect(candidates(assign("db_password", "abc"))).toEqual(none);
-  });
-
-  test("a quoted value is exact: unusable means nothing, never a free-text guess", () => {
-    expect(candidates(assign("db_password", '"short"'))).toEqual(none);
-    expect(candidates(assign("db_password", '"your password here"'))).toEqual(none);
-  });
-
-  test("free text is handed over only when the trimmed clause has a space and 8 bytes", () => {
-    expect(candidates("my password is ab cd ef")).toEqual({ auto: [], manual: ["my password"] });
-    expect(candidates("my password is ab cd")).toEqual(none);
-    expect(candidates("my password is ab cd     , ok")).toEqual(none);
-    expect(candidates("my password is ... and more words")).toEqual(none);
-  });
-
-  test("a label or manual key never carries a word of any value the prompt holds", () => {
-    const apiKey = { auto: [{ value: "qwertyuiop", label: "prompt-api-key" }], manual: [] };
-    expect(candidates(`${assign("token", "abcdefghij")} and api key: qwertyuiop`)).toEqual(apiKey);
-    expect(candidates("my pin is abcdefghij and api key: qwertyuiop")).toEqual(apiKey);
-    expect(candidates(`${assign("db_token", "abcdefghij")} and abcdefghijxx password is ab cd ef`)).toEqual({
-      auto: [{ value: "abcdefghij", label: "prompt-db-token" }],
-      manual: ["and password"],
+  test("a standalone uppercase .env assignment with a secret key is taken whole", () => {
+    expect(candidates(assign("DB_TOKEN", "abcdefgha"))).toEqual(auto("abcdefgha"));
+    expect(candidates(`export DB_TOKEN=abcdefgha`)).toEqual(auto("abcdefgha"));
+    expect(candidates(`DB_TOKEN=abcdefgha\nADMIN_PASSWORD=123abcdefgh`)).toEqual({
+      auto: [
+        { value: "abcdefgha", label: "prompt-db-token" },
+        { value: "123abcdefgh", label: "prompt-admin-password" },
+      ],
     });
-    expect(candidates(`${assign("token", "abcdefghij")} abcdefghij-token: qwertyuiop`)).toEqual({
-      auto: [{ value: "qwertyuiop", label: "prompt-token" }],
-      manual: [],
+  });
+
+  test("quoted, embedded and lowercase assignments stay allowed", () => {
+    expect(candidates(assign("DB_TOKEN", '"abcdefghij"'))).toEqual(none);
+    expect(candidates(`let fixture = "${assign("DB_TOKEN", "abcdefghij")}"`)).toEqual(none);
+    expect(candidates(`the note reads ${assign("db_token", "abcdefghij")}`)).toEqual(none);
+    expect(candidates(assign("db_token", "abcdefghij"))).toEqual(none);
+  });
+
+  test("usable means 8 bytes or more, not all digits, not a placeholder, not a path", () => {
+    expect(candidates(assign("DB_TOKEN", "123abcdefgh"))).toEqual(auto("123abcdefgh"));
+    expect(candidates(assign("DB_TOKEN", "12345678"))).toEqual(none);
+    expect(candidates(assign("DB_TOKEN", "Production"))).toEqual(none);
+    expect(candidates(assign("DB_TOKEN", "abc"))).toEqual(none);
+    expect(candidates(assign("DB_TOKEN", "/etc/passwd"))).toEqual(none);
+    expect(candidates(assign("DB_TOKEN", "your-token-here"))).toEqual(none);
+    expect(candidates(assign("DB_TOKEN", "abcdefghij..."))).toEqual(none);
+  });
+
+  test("only exact secret-name endings qualify as env keys", () => {
+    expect(candidates(assign("DB_TOKEN", "abcdefghij"))).toEqual(auto("abcdefghij"));
+    expect(candidates(assign("MY_API_KEY", "abcdefghij"))).toEqual(auto("abcdefghij", "prompt-my-api-key"));
+    expect(candidates(assign("SOME_PASSWORD", "abcdefghij"))).toEqual(auto("abcdefghij", "prompt-some-password"));
+    expect(candidates(assign("MY_PASS", "abcdefghij"))).toEqual(none);
+    expect(candidates(assign("DB_TOKENISH", "abcdefghij"))).toEqual(none);
+  });
+
+  test("provider tokens and inline credential URLs are candidates in any context", () => {
+    const ghp = ["ghp", "abcdefghijklmnopqrstuvwxyz0123456789"].join("_");
+    expect(candidates(`use ${ghp} for the deploy`)).toEqual({
+      auto: [{ value: ghp, label: "raw token" }],
     });
+    expect(candidates("connect postgres://admin:correct-horse@db:5432/app now")).toEqual({
+      auto: [{ value: "postgres://admin:correct-horse@db:5432/app", label: "prompt-credential-url" }],
+    });
+    expect(candidates("connect postgres://admin:your-password-here@db:5432/app")).toEqual(none);
   });
 });
 
 describe("spoken-secret runSpokenSecret", () => {
   const tail = " The prompt text itself is the leak surface: treat every value it carried as something to keep out of the repo.";
-  test("auto-only, manual-only and plural reasons are exact", () => {
-    expect(runSpokenSecret({ prompt: `${assign("db_token", "qwertyuiop")} and ${assign("my_secret", "asdfghjkl")}` } as unknown as Payload)).toEqual({
+  test("one and two credentials keep their exact denial text", () => {
+    expect(runSpokenSecret({ prompt: `${assign("DB_TOKEN", "qwertyuiop")}\n${assign("SECRET", "asdfghjkl")}` } as unknown as Payload)).toEqual({
       deny: true,
       reason:
         "spoken-secret: the prompt carries 2 probable credentials (labels: prompt-db-token, prompt-secret). Do not write the value into code, .env or a commit: put it in a gitignored file (or the user's secret store) and refer to it by label." +
         tail,
     });
-    expect(runSpokenSecret({ prompt: assign("db_token", "qwertyuiop") } as unknown as Payload)).toEqual({
+    expect(runSpokenSecret({ prompt: assign("DB_TOKEN", "qwertyuiop") } as unknown as Payload)).toEqual({
       deny: true,
       reason:
         "spoken-secret: the prompt carries 1 probable credential (label: prompt-db-token). Do not write the value into code, .env or a commit: put it in a gitignored file (or the user's secret store) and refer to it by label." +
         tail,
     });
-    expect(runSpokenSecret({ prompt: "my password is ab cd ef" } as unknown as Payload)).toEqual({
-      deny: true,
-      reason:
-        "spoken-secret: the prompt names a credential (my password) as free text whose exact value cannot be pinned automatically. Ask the user to move it to a gitignored file or a secret store before acting on anything else in this prompt." +
-        tail,
-    });
   });
 
-  test("a deny reason never repeats an earlier value through a key that reaches back over it", () => {
-    const result = runSpokenSecret({ prompt: `${assign("token", "abcdefghij")} and api key: qwertyuiop` } as unknown as Payload);
-    expect(result).toEqual({
-      deny: true,
-      reason:
-        "spoken-secret: the prompt carries 1 probable credential (label: prompt-api-key). Do not write the value into code, .env or a commit: put it in a gitignored file (or the user's secret store) and refer to it by label." +
-        tail,
-    });
+  test("a spoken phrase is allowed and a deny reason never repeats a value", () => {
+    expect(runSpokenSecret({ prompt: "my password is ab cd ef" } as unknown as Payload)).toBeUndefined();
+    const result = runSpokenSecret({ prompt: assign("DB_TOKEN", "qwertyuiop") } as unknown as Payload);
+    expect(JSON.stringify(result)).not.toContain("qwertyuiop");
   });
 });
 

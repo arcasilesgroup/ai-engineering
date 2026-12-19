@@ -119,14 +119,20 @@ describe("UserPromptSubmit — the spoken-secret arm", () => {
   const promptRun = (prompt: string): ChainOutcome =>
     RUN({ prompt, session_id: "prompt-arm" }, "UserPromptSubmit");
 
-  test("a prompt carrying a spoken credential is denied, by name and never by value", () => {
-    const outcome = promptRun("my staging password is velvet-anchor-thistle-21");
+  test("a prompt carrying a high-confidence credential is denied, by name and never by value", () => {
+    const value = ["velvet-anchor", "thistle-21"].join("-");
+    const outcome = promptRun("ADMIN_PASSWORD=" + value);
     expect(outcome.action).toBe("deny");
     if (outcome.action === "deny") {
       expect(outcome.by).toBe("spoken-secret");
-      expect(outcome.reason).toInclude("prompt-staging-password");
-      expect(outcome.reason).not.toInclude("velvet-anchor-thistle-21");
+      expect(outcome.reason).toInclude("prompt-admin-password");
+      expect(outcome.reason).not.toInclude(value);
     }
+  });
+
+  test("a spoken phrase is allowed by design", () => {
+    const outcome = promptRun("my staging password is velvet-anchor-thistle-21");
+    expect(outcome.action).toBe("allow");
   });
 
   test("an ordinary prompt passes with the guard in the ran list", () => {

@@ -19,7 +19,7 @@ import { runLoopGuard } from "../src/guards/loop.ts";
 import { runCheckpointGuard } from "../src/guards/checkpoint.ts";
 import { runLease } from "../src/guards/lease.ts";
 import { readNoFollowFile, writeNoFollowFile } from "../src/shared-project-fs.ts";
-import { candidates, judge, runSpokenSecret } from "../src/guards/spoken-secret.ts";
+import { candidates, runSpokenSecret } from "../src/guards/spoken-secret.ts";
 import { compileGitleaksShim, useGitleaksShim } from "./fixtures/gitleaks-shim.ts";
 
 const tempDirs: string[] = [];
@@ -885,8 +885,9 @@ describe("verdict cache, checkpoint-stop counter, and brainstorm symlink protect
 
 describe("spoken-secret and floor close raw tokens, my- placeholders, and orphan Receipt-Id; an existing DECISIONS.md block still counts", () => {
   test("my-password is a placeholder; my-prod-pass-9876 and raw tokens are caught without double counting", () => {
-    expect(judge("ADMIN_PASSWORD", "my-password").decide).toBe(false);
-    expect(judge("ADMIN_PASSWORD", "my-prod-" + "pass-9876").decide).toBe(true);
+    const envLine = (key: string, value: string): string => `${key}=${value}`;
+    expect(candidates(envLine("ADMIN_PASSWORD", "my-password"))).toEqual({ auto: [] });
+    expect(runSpokenSecret({ tool_name: "", tool_input: {}, prompt: envLine("ADMIN_PASSWORD", "my-prod-" + "pass-9876") })?.deny).toBe(true);
     const ghp = "ghp_" + "abcdefghijklmnopqrstuvwxyz0123456789";
     const skProj = "sk-proj-" + "aBcDeFgHiJkLmNoPqRsTuVwXyZ012345";
     const placeholder = "ghp_" + "xxxxxxxxxxxxxxxxxxxxxxxxxxxx";
