@@ -25,10 +25,9 @@ Bundled third-party content:
   2026-11-06, so no third-party license applies and no permission is outstanding
 
 Every bundled item above except the brand palette (which NOTICE.md treats separately,
-under "The brand") and the copied DESIGN.md specification, whose attribution is the entry
-above and the header of the copied file, has a row in NOTICE.md's attribution table, and its
-Redistribution column records which rows are verified; publication is refused while any row
-is unresolved (`scripts/release-policy.ts`).
+under "The brand") has a row in NOTICE.md's attribution table, and its Redistribution
+column records which rows are verified; publication is refused while any row is
+unresolved (`scripts/release-policy.ts`).
 
 No longer bundled: unlazy (Leonxlnx), wayfinder (mattpocock), Loop-Engineering and
 design-orchestrator (claude-design-skills) shipped only inside the `ai-proof`, `ai-plan`,
