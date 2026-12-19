@@ -26,7 +26,7 @@ import { runChain } from "../src/chain/mod.ts";
 import { declaration, governanceGap, home, receiptsDir, repoRoot } from "../src/env.ts";
 import { floor } from "../src/floor/entry.ts";
 import { runSelfProtect } from "../src/guards/self-protect.ts";
-import { compileGitleaksShim, useGitleaksShim } from "./fixtures/gitleaks-shim.ts";
+import { compileGitleaksShim, GITLEAKS_SHIM_BUILD_TIMEOUT_MS, useGitleaksShim } from "./fixtures/gitleaks-shim.ts";
 import { restoreSandboxEnv, snapshotSandboxEnv } from "./fixtures/sandbox-env.ts";
 
 const CWD_BEFORE = process.cwd();
@@ -37,7 +37,7 @@ let shimDir = "";
 
 beforeAll(() => {
   shimDir = compileGitleaksShim();
-});
+}, { timeout: GITLEAKS_SHIM_BUILD_TIMEOUT_MS });
 
 afterAll(() => {
   if (shimDir) rmSync(shimDir, { recursive: true, force: true });

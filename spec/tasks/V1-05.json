@@ -19,7 +19,8 @@
     "records": []
   },
   "acceptance": [
-    "on a clean container, aorc setup --dry-run prints the plan, aorc setup asks exactly three questions, and a second run prints unchanged for every answer"
+    "on a clean container, aorc setup --dry-run prints the plan, aorc setup asks exactly three questions, and a second run prints unchanged for every answer",
+    "aorc doctor names a newer signed release when one exists and prints the exact update command for the way aorc was installed"
   ],
   "depends_on": [
     "V1-01"

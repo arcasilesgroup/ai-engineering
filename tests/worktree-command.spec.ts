@@ -29,8 +29,9 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import { runWorktreeCommand } from "./fixtures/worktree-command.ts";
 
 // Each case drives dozens of real git processes; on Windows a process start costs
-// ~10× more, and the slowest cases land at ~5 s against Bun's 5 s default.
-if (process.platform === "win32") setDefaultTimeout(20_000);
+// ~10× more, and the slowest cases land at ~5 s against Bun's 5 s default. Parallel
+// cases also contend for process starts, so keep generous headroom.
+if (process.platform === "win32") setDefaultTimeout(45_000);
 
 const CLI = join(import.meta.dir, "..", "src", "cli.ts");
 const REAL_GIT = Bun.which("git") ?? "git";
@@ -2795,10 +2796,13 @@ describe("ai-eng worktree merge (checkpoint 6)", () => {
       [
         "printf '%s\\t%s\\n' \"$(git rev-parse HEAD)\" \"$PWD\" >> \"$AI_ENG_TEST_BARRIER_LOG\"",
         "waits=0",
-        "while [ \"$(wc -l < \"$AI_ENG_TEST_BARRIER_LOG\")\" -lt 2 ]; do",
+        "while :; do",
+        "  lines=0",
+        "  while IFS= read -r _; do lines=$((lines + 1)); done < \"$AI_ENG_TEST_BARRIER_LOG\"",
+        "  if [ \"$lines\" -ge 2 ]; then break; fi",
         "  waits=$((waits + 1))",
-        "  [ \"$waits\" -lt 401 ] || exit 91",
-        "  sleep 0.025",
+        "  if [ \"$waits\" -ge 401 ]; then exit 91; fi",
+        "  sleep 0.05",
         "done",
       ].join("\n"),
     );

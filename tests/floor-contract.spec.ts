@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { restoreTemplateDir } from "../src/floor/template.ts";
 import { floor } from "../src/floor/entry.ts";
 import { prePush } from "../src/floor/index.ts";
-import { compileGitleaksShim, useGitleaksShim } from "./fixtures/gitleaks-shim.ts";
+import { compileGitleaksShim, GITLEAKS_SHIM_BUILD_TIMEOUT_MS, useGitleaksShim } from "./fixtures/gitleaks-shim.ts";
 
 const GLOBAL = "GIT_CONFIG_" + "GLOBAL";
 const SAVED = ["HOME", "AI_ENG_HOME", GLOBAL, "XDG_CONFIG_HOME", "GIT_CONFIG_NOSYSTEM"] as const;
@@ -111,7 +111,7 @@ describe("pre-push through the hook entry", () => {
 
   beforeAll(() => {
     shimDir = compileGitleaksShim();
-  });
+  }, { timeout: GITLEAKS_SHIM_BUILD_TIMEOUT_MS });
   afterAll(() => {
     rmSync(shimDir, { recursive: true, force: true });
   });

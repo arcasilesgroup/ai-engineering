@@ -1,0 +1,70 @@
+{
+  "id": "AIE-V6-DESIGN-VISION",
+  "title": "Make the v6 design say what the vision says",
+  "milestone": "AIE",
+  "role": "implementer",
+  "why": "On 2026-12-19 the one-page vision was approved. The design has to say what it says, once, without a new section or a longer document.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "1",
+      "2",
+      "4.4",
+      "6.4",
+      "7.2",
+      "7.3",
+      "7.5",
+      "7.7",
+      "8.3",
+      "8.6",
+      "16.2",
+      "17.4",
+      "17.5",
+      "18",
+      "21",
+      "22",
+      "23.1",
+      "25.6",
+      "26.4"
+    ],
+    "files": [
+      "docs/v6/design.md"
+    ],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      "docs/v6/design.md",
+      "spec/design.lock",
+      "spec/tasks/AIE-V6-DESIGN-VISION.json",
+      "spec/tasks/V1-04.json",
+      "spec/tasks/V1-05.json",
+      "spec/tasks/V2-09.json",
+      "tests/fixtures/gitleaks-shim.ts",
+      "tests/floor-contract.spec.ts",
+      "tests/floor-gates.spec.ts",
+      "tests/floor-hooks.spec.ts",
+      "tests/hardening.spec.ts",
+      "tests/repo-root-precedence.spec.ts",
+      "tests/worktree-command.spec.ts"
+    ],
+    "records": [
+      "task"
+    ]
+  },
+  "acceptance": [
+    "DV6 says medium risk merges on green only where you allowed it, the permission is explicit and not deduced, and high risk always waits",
+    "DV47 states three wrong refusals in one day, you decide a refusal was wrong, the refused agent never does, and secrets and deletion never relax",
+    "DV48 says an urgency changes the order of the checks, never the list, and security always runs before publishing",
+    "DV7 says that when quota ends the next allowed model continues the work and you are told",
+    "DV49 says work with nothing to measure still ends, the check is your eyes, and it needs no test",
+    "DV50 says every project declares its personal data, a small one included",
+    "DV51 says the same error is repaired in every place it appears, in one change",
+    "publishing with watch and undo, teams, and the anonymous count are on the after-the-switch list, their text is kept in 25.6 as bullets, and the totals stay 32 and 166",
+    "with one pull request merged, one ready and two other open decisions since the last message, aorc brief names both pull requests, asks one question, and shows the next question only after you answer the first",
+    "section 17.5 says a package manager updates a package-manager install and the same signed installer updates a script, archive or MSI install, aorc doctor names a newer signed release and prints the exact update command, a new version never replaces a service that has live work, and there is no updater of our own",
+    "the branch fm/aie-v6-design-vision maps to task AIE-V6-DESIGN-VISION"
+  ],
+  "depends_on": [],
+  "done_when": "bun test tests/design-lock.spec.ts tests/traceability.spec.ts tests/docs-lint.spec.ts passes, and spec/design.lock matches the SHA-256 of docs/v6/design.md"
+}

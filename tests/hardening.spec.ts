@@ -20,7 +20,7 @@ import { runCheckpointGuard } from "../src/guards/checkpoint.ts";
 import { runLease } from "../src/guards/lease.ts";
 import { readNoFollowFile, writeNoFollowFile } from "../src/shared-project-fs.ts";
 import { candidates, runSpokenSecret } from "../src/guards/spoken-secret.ts";
-import { compileGitleaksShim, useGitleaksShim } from "./fixtures/gitleaks-shim.ts";
+import { compileGitleaksShim, GITLEAKS_SHIM_BUILD_TIMEOUT_MS, useGitleaksShim } from "./fixtures/gitleaks-shim.ts";
 
 const tempDirs: string[] = [];
 
@@ -952,5 +952,5 @@ describe("spoken-secret and floor close raw tokens, my- placeholders, and orphan
     } finally {
       process.chdir(prevCwd);
     }
-  }));
+  }), { timeout: GITLEAKS_SHIM_BUILD_TIMEOUT_MS });
 });
