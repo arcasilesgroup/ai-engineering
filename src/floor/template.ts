@@ -10,7 +10,7 @@ const MARKER = "ai-eng git floor shim";
 
 /** Keep Git config isolated when uninstall runs under a sandboxed machine home. */
 function gitEnv(): NodeJS.ProcessEnv {
-  if (process.env["AI_ENG_HOME"] === undefined) return process.env;
+  if (!process.env["AI_ENG_HOME"]) return process.env;
   if (process.env["GIT_CONFIG_GLOBAL"] !== undefined) return process.env;
   return { ...process.env, GIT_CONFIG_GLOBAL: join(home(), "gitconfig") };
 }

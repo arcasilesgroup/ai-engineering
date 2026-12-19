@@ -16,8 +16,9 @@ esac
 SANDBOX="$(mktemp -d)"
 export AI_ENG_HOME="$SANDBOX/home"
 export CI=1 NO_COLOR=1
-# Offline by construction: the registry is a closed local port, so update syncs only.
-export AI_ENG_REGISTRY_URL="http://127.0.0.1:9/ai-engineering/latest"
+# Offline by construction: notices are off, so neither source nor the release binary
+# asks the registry; the test-only AI_ENG_REGISTRY_URL seam is ignored by the released program.
+export AI_ENG_NO_UPDATE_NOTICES=1
 FAILED=0
 say() { printf '%s\n' "$*"; }
 die() { printf 'PROOF FAIL: %s\n' "$*" >&2; FAILED=1; }

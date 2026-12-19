@@ -49,6 +49,20 @@ function checkAgents(root: string | null): CheckResult {
   return { name: "AGENTS.md", status: lines <= 120 && rules >= 6 ? "ok" : "warn", detail: `${rules} rules · ${lines} lines${lines > 120 ? " (over the context ceiling)" : ""}` };
 }
 
+function checkEngHome(): CheckResult | null {
+  const override = process.env["AI_ENG_HOME"];
+  if (!override) return null;
+  const effective = home();
+  const where = effective === override
+    ? `AI_ENG_HOME=${override} moves the machine home (canon, carriers and rules) there`
+    : `AI_ENG_HOME=${override} is refused inside a repository — the machine home stays ${effective}`;
+  return {
+    name: "AI_ENG_HOME",
+    status: "warn",
+    detail: `${where} · unset AI_ENG_HOME (remove it from the environment) to return to ~/.ai-engineering`,
+  };
+}
+
 function checkConfig(gap: string | null, surfaces: string[]): CheckResult {
   // 3. config.toml — this IS the gate. Absent, corrupt and declared are three
   //    different states, and "I could not read it" must never read as ok: the chain
@@ -844,6 +858,8 @@ async function runChecks(cwd = process.cwd(), isVerbose = false): Promise<{ resu
   const gap = governanceGap(root);
   const surfaces = gap === null ? enabledSurfaces() : [];
   const results: CheckResult[] = [checkAgents(root), checkConfig(gap, surfaces)];
+  const engHome = checkEngHome();
+  if (engHome) results.push(engHome);
   const mirrors = await checkMirrors(root);
   if (mirrors) results.push(mirrors);
   results.push(checkCanon());

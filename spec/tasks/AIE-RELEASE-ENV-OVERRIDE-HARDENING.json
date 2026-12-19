@@ -1,0 +1,38 @@
+{
+  "id": "AIE-RELEASE-ENV-OVERRIDE-HARDENING",
+  "title": "Keep test-only environment overrides out of the compiled release",
+  "milestone": "AIE",
+  "role": "implementer",
+  "why": "AI_ENG_REGISTRY_URL and AI_ENG_OPENCODE_MAJOR are test seams, yet they still changed the compiled release's update check and OpenCode carrier; AI_ENG_HOME keeps working but doctor never said it was active.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "17.3"
+    ],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      ".changeset/release-env-overrides.md",
+      "docs/configuration.md",
+      "docs/global-carriers.md",
+      "scripts/proof-cli.sh",
+      "src/commands/doctor.ts",
+      "src/embed.ts",
+      "src/env.ts",
+      "src/floor/template.ts",
+      "src/notice.ts",
+      "src/surfaces/adapters.ts",
+      "tests/release-env-overrides.spec.ts"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "AI_ENG_REGISTRY_URL and AI_ENG_OPENCODE_MAJOR have no effect in the compiled release binary and still work from source",
+    "AI_ENG_HOME keeps working, and ai-eng doctor shows one warning row with its path and how to remove it only while it is set",
+    "the compiled-CLI smoke check stays offline through AI_ENG_NO_UPDATE_NOTICES instead of the test-only registry seam"
+  ],
+  "depends_on": [],
+  "done_when": "the compiled release ignores AI_ENG_REGISTRY_URL and AI_ENG_OPENCODE_MAJOR while source runs still honor them, AI_ENG_HOME keeps working with a doctor warning row only while it is set, and conformance.traceability maps the branch to task AIE-RELEASE-ENV-OVERRIDE-HARDENING"
+}

@@ -10,7 +10,7 @@ evidence changes; this guide covers the installation behavior around those decla
 `self-protect` derives the carrier paths it defends from the same declarations, in both
 scopes, so a carrier added there is agent-unwritable without a second list to fall behind.
 
-Machine paths are relative to the base every machine-side path hangs off (`machineBase()` in `src/surfaces/adapters.ts`): the physical home by default, or the alternate base supplied by `AI_ENG_HOME`. A test install must never rewrite the real `~/.claude`, `~/.omp`, `~/.pi`, `~/.config` or `~/.gemini`.
+Machine paths are relative to the base every machine-side path hangs off (`machineBase()` in `src/env.ts`): the physical home by default, or the alternate base supplied by `AI_ENG_HOME`. A test install must never rewrite the real `~/.claude`, `~/.omp`, `~/.pi`, `~/.config` or `~/.gemini`.
 
 When `PI_CODING_AGENT_DIR` is set, Oh My Pi and Pi carriers are placed under that host-provided agent directory instead of the default `.omp/agent` or `.pi/agent` path.
 
