@@ -158,7 +158,8 @@ describe("the two binaries a release carries", () => {
     expect(companionDownload?.with?.["path"]).toBe(RELEASE_ARTIFACT_DIR);
 
     const attestation = stepsOf("build").find((step) => step.uses?.startsWith("actions/attest-build-provenance@"));
-    const subjectPattern = String(attestation?.with?.["subject-path"] ?? "");
+    const subjectPath = attestation?.with?.["subject-path"];
+    const subjectPattern = typeof subjectPath === "string" ? subjectPath : "";
     for (const target of SHIPPED_TARGETS) {
       expect(matchesGlob(withTarget(subjectPattern, target), `dist/ai-eng-${target}`)).toBe(true);
       expect(matchesGlob(withTarget(subjectPattern, target), `dist/BUILD-VERSION-ai-eng-${target}`)).toBe(false);
