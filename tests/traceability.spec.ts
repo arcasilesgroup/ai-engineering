@@ -166,7 +166,6 @@ type Divergence = {
   readonly onBase: Files;
   readonly onHead: Files;
   readonly baseRemoved?: readonly string[];
-  readonly headRemoved?: readonly string[];
 };
 
 /** Ancestor, then the base tip and the branch each commit their own files. `main` is the base ref. */
@@ -182,7 +181,6 @@ function divergedCheckout(divergence: Divergence): { readonly root: string; read
   gitRun(root, ["add", "-A"]);
   gitRun(root, ["commit", "-q", "-m", "base tip"]);
   gitRun(root, ["checkout", "-q", "feature"]);
-  for (const path of divergence.headRemoved ?? []) rmSync(join(root, path), { force: true });
   writeTree(root, divergence.onHead);
   gitRun(root, ["add", "-A"]);
   gitRun(root, ["commit", "-q", "-m", "feature"]);
