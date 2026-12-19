@@ -37,6 +37,7 @@ import type { Payload } from "../payload.ts";
 import { embeddedPatchPaths } from "../payload.ts";
 // The shared verdict, under the name this module's readers know; result.ts declares it once.
 import type { GuardResult as CheckpointGuardResult } from "./result.ts";
+import { applyEdit, plantedWarnings } from "./settings-protected.ts";
 
 const GATES = ["behavior", "ui", "review"] as const;
 const STAGES = new Set(["tests", "implement", "behavior", "ui", "review", "fix"]);
@@ -197,15 +198,6 @@ function aliasedCheckpoint(repoRoot: string, filePath: unknown, baseDir: string 
   const sameFile = checkpointWithSameInode(join(repo.root, CHECKPOINTS_DIR), absolutePath);
   if (sameFile !== null) return sameFile;
   return CHECKPOINT_PATH.exec(landsAt(repo, absolutePath))?.[1] ?? null;
-}
-
-function applyEdit(contents: string, edit: Record<string, unknown>): string | null {
-  const oldString = edit.old_string ?? edit.oldString;
-  const newString = edit.new_string ?? edit.newString;
-  if (typeof oldString !== "string" || oldString.length === 0 || typeof newString !== "string") return null;
-  if (!contents.includes(oldString)) return null;
-  if (edit.replace_all === true || edit.replaceAll === true) return contents.split(oldString).join(newString);
-  return contents.replace(oldString, newString);
 }
 
 function proposedContents(payload: Payload, target: { path: string; slug: string }, context: CheckpointContext): string | null {
@@ -937,10 +929,15 @@ function checkStop(payload: Payload, repoRoot: string): CheckpointGuardResult {
   if (payload.stop_reason === "user_interrupt" || payload.stop_reason === "ask_user_question") {
     return { deny: false };
   }
+  const plantedReport = plantedWarnings(repoRoot);
+  for (const notice of plantedReport.skipped) {
+    warnOnce(repoRoot, payload.session_id, `[ai-eng] settings-protected: ${notice}`);
+  }
+  const planted = plantedReport.problems;
   const hasRepo = existsSync(join(repoRoot, ".git"));
   if ((hasRepo && !existsSync(join(repoRoot, ".ai-engineering", "workflow", "checkpoints")))
     || (!hasRepo && existsSync(join(repoRoot, ".ai-engineering", "config.toml")))) {
-    return { deny: false };
+    return planted.length === 0 ? { deny: false } : decideStop(payload, repoRoot, planted, []);
   }
 
   // One resolution serves every plan: the base is the repository's, not the plan's.
@@ -958,7 +955,9 @@ function checkStop(payload: Payload, repoRoot: string): CheckpointGuardResult {
   try {
     files = readdirSync(folder).filter((file) => file.endsWith(".json")).sort();
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { deny: false };
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return planted.length === 0 ? { deny: false } : decideStop(payload, root, planted, []);
+    }
     return faultRefusal(payload, deny("Checkpoint", "Stop gate", `cannot list ${folder} (${error instanceof Error ? error.message : String(error)})`, "restore access to the checkpoint directory before stopping"));
   }
 
@@ -998,13 +997,22 @@ function checkStop(payload: Payload, repoRoot: string): CheckpointGuardResult {
     }
   }
 
+  return decideStop(payload, root, planted, problems);
+}
+
+function decideStop(
+  payload: Payload,
+  root: string,
+  planted: readonly string[],
+  problems: readonly string[],
+): CheckpointGuardResult {
   const counter = stopCounterPath(root, payload.session_id);
-  if (problems.length === 0) {
+  if (planted.length === 0 && problems.length === 0) {
     resetStopCounter(counter);
     return { deny: false };
   }
 
-  const reason = problems.join("; ");
+  const reason = [...planted, ...problems].join("; ");
   let blocks: number;
   try {
     blocks = bumpStopCounter(counter, root, reason);
@@ -1014,8 +1022,16 @@ function checkStop(payload: Payload, repoRoot: string): CheckpointGuardResult {
   // Past the limit the same open checkpoint (a background worker still running) lets every
   // Stop through: refusing again only burns the turns it is waiting with.
   if (blocks > MAX_STOP_BLOCKS) {
-    warnOnce(root, payload.session_id, `[ai-eng] checkpoint: warning: Stop allowed after ${MAX_STOP_BLOCKS} refusals; the checkpoint is still open: ${reason}`);
+    warnOnce(root, payload.session_id, planted.length > 0 && problems.length === 0
+      ? `[ai-eng] build.settings-protected: warning: Stop allowed after ${MAX_STOP_BLOCKS} refusals; a planted warning is still open: ${reason}`
+      : `[ai-eng] checkpoint: warning: Stop allowed after ${MAX_STOP_BLOCKS} refusals; the checkpoint is still open: ${reason}`);
     return { deny: false };
+  }
+  if (planted.length > 0 && problems.length === 0) {
+    return deny("build.settings-protected", "Stop gate", planted.join("; "), "fix the warning");
+  }
+  if (planted.length > 0) {
+    return deny("build.settings-protected", "Stop gate", `${planted.join("; ")}; ${problems.join("; ")}. Continue the checkpoint loop; if a human must take over, record halted with its reason and checkpoint`, "fix the warning and continue the checkpoint loop");
   }
   return deny("Checkpoint", "Stop gate", `${reason}. Continue the checkpoint loop; if a human must take over, record halted with its reason and checkpoint`, "continue the loop or set the top-level halted reason before stopping");
 }

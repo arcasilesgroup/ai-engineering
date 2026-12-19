@@ -60,6 +60,7 @@ src/                             The governor: the CLI, the chain of guards, the
     policy.ts                    Command-scope policy: the classification core of bash-guard, ported and verified against the original
     result.ts                    The verdict union every guard answers with, declared once so a new member lands in all of them
     self-protect.ts              Writes against the things that govern the agent, and nothing else
+    settings-protected.ts        The settings guard: one table of protected line patterns, shell write refusals, and the planted-warning Stop check
     shell.ts                     Just enough POSIX shell grammar to read a command the way the shell will
     spoken-secret.ts             The spoken-secret classifier: a submitted prompt that seems to carry a credential
     wrap.ts                      Test-command detector and the rewrite to `ai-eng wrap test` before the command runs
