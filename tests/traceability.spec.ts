@@ -1460,37 +1460,39 @@ function traceabilityStepScript(): string {
   return step.run;
 }
 
-function runTraceabilityStep(input: {
-  readonly tasks: readonly string[];
+type StepInput = {
   readonly headRef: string;
   readonly eventName: string;
   readonly baseRef?: string;
-  readonly eventBefore?: string;
   readonly defaultBranch?: string;
   readonly headRepo?: string;
   readonly repository?: string;
   readonly prAuthor?: string;
   readonly actor?: string;
-}): { readonly status: number | null; readonly stderr: string; readonly cliArgs: readonly string[]; readonly baseSha: string; readonly headSha: string } {
-  const root = mkdtempSync(join(tmpdir(), "ai-eng-traceability-step-"));
+};
+
+type StepRun = {
+  readonly status: number | null;
+  readonly stderr: string;
+  readonly cliArgs: readonly string[];
+};
+
+function revParse(cwd: string, ref: string): string {
+  const run = spawnSync("git", ["rev-parse", ref], { cwd, encoding: "utf8" });
+  if (run.status !== 0) throw new Error(`git rev-parse ${ref} failed: ${run.stderr}`);
+  return run.stdout.trim();
+}
+
+/** Run the traceability step's shell against a fixture repository, recording the CLI
+ *  arguments the step hands to bun. */
+function runStepIn(root: string, input: StepInput): StepRun {
   const bin = join(root, "bin");
   const argsPath = join(root, "bun-args.txt");
   const scriptPath = join(root, "step.sh");
   try {
-    mkdirSync(join(root, "spec", "tasks"), { recursive: true });
     mkdirSync(bin, { recursive: true });
-    for (const id of input.tasks) writeFileSync(join(root, "spec", "tasks", `${id}.json`), "{}\n");
-    gitRun(root, ["init", "-q"]);
-    gitRun(root, ["add", "-A"]);
-    gitRun(root, ["commit", "-q", "-m", "base"]);
-    const baseSha = (spawnSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).stdout ?? "").trim();
-    writeFileSync(join(root, "README.md"), "head\n");
-    gitRun(root, ["add", "-A"]);
-    gitRun(root, ["commit", "-q", "-m", "head"]);
-    const headSha = (spawnSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).stdout ?? "").trim();
     writeFileSync(join(bin, "bun"), "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$FAKE_BUN_ARGS\"\n", { mode: 0o755 });
     writeFileSync(scriptPath, traceabilityStepScript());
-    const eventBefore = input.eventBefore === "HEAD" ? headSha : (input.eventBefore ?? "");
     const repository = input.repository ?? "arcasilesgroup/ai-engineering";
     const prAuthor = input.prAuthor ?? "contributor";
     const run = spawnSync("bash", ["-e", scriptPath], {
@@ -1502,8 +1504,7 @@ function runTraceabilityStep(input: {
         FAKE_BUN_ARGS: argsPath,
         EVENT_NAME: input.eventName,
         HEAD_REF: input.headRef,
-        BASE_REF: input.baseRef ?? baseSha,
-        EVENT_BEFORE: eventBefore,
+        BASE_REF: input.baseRef ?? "",
         DEFAULT_BRANCH: input.defaultBranch ?? "main",
         PR_AUTHOR: prAuthor,
         ACTOR: input.actor ?? prAuthor,
@@ -1517,10 +1518,81 @@ function runTraceabilityStep(input: {
           .split("\n")
           .filter((line) => line !== "")
       : [];
-    return { status: run.status, stderr: run.stderr ?? "", cliArgs, baseSha, headSha };
+    return { status: run.status, stderr: run.stderr ?? "", cliArgs };
+  } finally {
+    rmSync(scriptPath, { force: true });
+    rmSync(argsPath, { force: true });
+    rmSync(bin, { recursive: true, force: true });
+  }
+}
+
+function runTraceabilityStep(input: StepInput & { readonly tasks: readonly string[] }): StepRun & { readonly baseSha: string; readonly headSha: string } {
+  const root = mkdtempSync(join(tmpdir(), "ai-eng-traceability-step-"));
+  try {
+    mkdirSync(join(root, "spec", "tasks"), { recursive: true });
+    for (const id of input.tasks) writeFileSync(join(root, "spec", "tasks", `${id}.json`), "{}\n");
+    gitRun(root, ["init", "-q", "-b", "main"]);
+    gitRun(root, ["add", "-A"]);
+    gitRun(root, ["commit", "-q", "-m", "base"]);
+    const baseSha = revParse(root, "HEAD");
+    writeFileSync(join(root, "README.md"), "head\n");
+    gitRun(root, ["add", "-A"]);
+    gitRun(root, ["commit", "-q", "-m", "head"]);
+    const headSha = revParse(root, "HEAD");
+    // Point origin/<default> at HEAD so a branch push resolves a base equal to HEAD.
+    gitRun(root, ["update-ref", `refs/remotes/origin/${input.defaultBranch ?? "main"}`, headSha]);
+    return { ...runStepIn(root, { ...input, baseRef: input.baseRef ?? baseSha }), baseSha, headSha };
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+}
+
+/** A pushed branch whose latest push merged a newer default branch, with the real
+ *  origin/<default> ref the step resolves its merge base against. */
+function mergedBranchFixture(branchFile: string, mainFile: string): { readonly root: string; readonly branchSha: string; readonly mainSha: string } {
+  const root = mkdtempSync(join(tmpdir(), "ai-eng-traceability-merged-"));
+  try {
+    writeTree(root, {
+      ...designFiles(),
+      "spec/requirements.json": requirementFile([]),
+      "spec/tasks/V1-11.json": taskRecord({
+        id: "V1-11",
+        specIds: [],
+        inputsFiles: ["spec/requirements.json"],
+        outputsFiles: ["allowed/"],
+      }),
+    });
+    gitRun(root, ["init", "-q", "-b", "main"]);
+    gitRun(root, ["add", "-A"]);
+    gitRun(root, ["commit", "-q", "-m", "base"]);
+    gitRun(root, ["checkout", "-q", "-b", "fm/aie-v1-11-push-base"]);
+    writeTree(root, { [branchFile]: "branch change\n" });
+    gitRun(root, ["add", "-A"]);
+    gitRun(root, ["commit", "-q", "-m", "branch change"]);
+    const branchSha = revParse(root, "HEAD");
+    gitRun(root, ["checkout", "-q", "main"]);
+    writeTree(root, { [mainFile]: "main change\n" });
+    gitRun(root, ["add", "-A"]);
+    gitRun(root, ["commit", "-q", "-m", "main change"]);
+    const mainSha = revParse(root, "HEAD");
+    gitRun(root, ["checkout", "-q", "fm/aie-v1-11-push-base"]);
+    gitRun(root, ["merge", "-q", "--no-edit", "main"]);
+    gitRun(root, ["update-ref", "refs/remotes/origin/main", mainSha]);
+    return { root, branchSha, mainSha };
+  } catch (error) {
+    rmSync(root, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+function gateOptionsFromStepArgs(args: readonly string[]): { readonly base?: string; readonly task?: string } {
+  const flagValue = (flag: string): string | undefined => {
+    const index = args.indexOf(flag);
+    return index === -1 ? undefined : args[index + 1];
+  };
+  const base = flagValue("--base");
+  const task = flagValue("--task");
+  return { ...(base === undefined ? {} : { base }), ...(task === undefined ? {} : { task }) };
 }
 
 describe("check.yml: the traceability step scopes the gate truthfully", () => {
@@ -1529,7 +1601,6 @@ describe("check.yml: the traceability step scopes the gate truthfully", () => {
       tasks: ["V1-11"],
       headRef: "main",
       eventName: "push",
-      eventBefore: "0000000000000000000000000000000000000000",
     });
     expect(run.status).toBe(0);
     expect(run.cliArgs).toEqual(["src/cli.ts", "check", "run", "--json", "conformance.traceability"]);
@@ -1635,10 +1706,65 @@ describe("check.yml: the traceability step scopes the gate truthfully", () => {
       tasks: ["V1-11"],
       headRef: "fm/aie-v1-11-traceability-audit-fixes",
       eventName: "push",
-      eventBefore: "HEAD",
     });
     expect(run.status).toBe(0);
     expect(run.cliArgs).toEqual(["src/cli.ts", "check", "run", "--json", "conformance.traceability"]);
+  });
+
+  test("a push whose branch merged main compares against its merge base and passes", () => {
+    const fixture = mergedBranchFixture("allowed/own.md", "unrelated/main.md");
+    try {
+      const run = runStepIn(fixture.root, {
+        headRef: "fm/aie-v1-11-push-base",
+        eventName: "push",
+      });
+      expect(run.status).toBe(0);
+      expect(run.cliArgs).toEqual([
+        "src/cli.ts",
+        "check",
+        "run",
+        "--json",
+        "--base",
+        fixture.mainSha,
+        "--task",
+        "V1-11",
+        "conformance.traceability",
+      ]);
+      const gate = runTraceabilityGate(fixture.root, gateOptionsFromStepArgs(run.cliArgs));
+      expect(gate.report.outcome).toBe("pass");
+      expect(gate.report.findings).toEqual([]);
+    } finally {
+      rmSync(fixture.root, { recursive: true, force: true });
+    }
+  });
+
+  test("a push whose branch changes a file outside its task still fails", () => {
+    const fixture = mergedBranchFixture("stray/outside.md", "unrelated/main.md");
+    try {
+      const run = runStepIn(fixture.root, {
+        headRef: "fm/aie-v1-11-push-base",
+        eventName: "push",
+      });
+      expect(run.status).toBe(0);
+      expect(run.cliArgs).toEqual([
+        "src/cli.ts",
+        "check",
+        "run",
+        "--json",
+        "--base",
+        fixture.mainSha,
+        "--task",
+        "V1-11",
+        "conformance.traceability",
+      ]);
+      const gate = runTraceabilityGate(fixture.root, gateOptionsFromStepArgs(run.cliArgs));
+      expect(gate.report.outcome).toBe("fail");
+      expect(gate.report.findings).toEqual([
+        expect.objectContaining({ rule: "uncovered-file", file: "stray/outside.md" }),
+      ]);
+    } finally {
+      rmSync(fixture.root, { recursive: true, force: true });
+    }
   });
 });
 
