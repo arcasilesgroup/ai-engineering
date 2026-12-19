@@ -545,6 +545,7 @@ D-014 named three tools (dependency-cruiser, import-linter, depguard) and left e
 ### Alternatives considered
 
 - **A generated architecture test and a second rule declaration inside ai-eng:** repeats the layer engine D-014 rejected. Rejected.
+
 ## D-024: The npm package carries linux-x64 and darwin-arm64
 
 Status: Accepted · Date: 2026-12-19 · Amends D-021
