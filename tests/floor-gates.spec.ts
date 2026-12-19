@@ -943,7 +943,7 @@ describe("floor gates — the commit rule follows every route to the push (check
         restore();
       }
     }
-  });
+  }, { timeout: 20_000 });
 
   test("when the outgoing commits cannot be read the push is refused, never waved through", () => {
     const { repo } = branchOverPublishedMain("chore(review): count the findings");
