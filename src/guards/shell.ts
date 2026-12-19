@@ -855,7 +855,7 @@ export function withWords(segment: ShellSegment, words: readonly ShellWord[]): S
   const verbIndex = commandIndex(plain.map((word) => word.value));
   const writes = redirects.flatMap(({ operator, target }) => ((operator.startsWith(">") || operator === "<>") && isFileTarget(target) ? [target] : []));
   const stdoutWrites = redirects.flatMap(({ operator, fd, target }) =>
-    (operator.startsWith(">") && (fd === null || fd === "1") && isFileTarget(target) ? [target] : []));
+    (operator.startsWith(">") && (fd === null || fd === "1") && target !== null && (isFileTarget(target) || target.value === "/dev/null") ? [target] : []));
   const reads = redirects.flatMap(({ operator, target }) => ((operator === "<" || operator === "<>") && isFileTarget(target) ? [target] : []));
   const stdinReads = redirects.flatMap(({ operator, fd, target }) =>
     ((operator === "<" || operator === "<>") && (fd === null || fd === "0") && isFileTarget(target) ? [target] : []));

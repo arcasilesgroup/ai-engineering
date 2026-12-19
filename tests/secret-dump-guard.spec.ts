@@ -358,12 +358,14 @@ describe("quoted mentions and values passed on without being shown", () => {
     }
     for (const [command, tool] of [
       ["gh auth token > /tmp/out", "Bash"],
+      ["gh auth token >/dev/null 2>&1", "Bash"],
       ["cat ~/.aws/credentials > /tmp/out", "Bash"],
       ["cat 2< ~/.aws/credentials", "Bash"],
       ["cat 3< ~/.aws/credentials", "Bash"],
     ] as const) {
       expect(guard(command, tool), `${tool} ${command}`).toBeUndefined();
     }
+    expect(guard("gh auth token >/dev/tty")?.deny, "/dev/tty still shows output").toBe(true);
   });
 });
 
