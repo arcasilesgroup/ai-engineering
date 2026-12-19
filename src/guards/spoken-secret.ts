@@ -1,5 +1,5 @@
-// Spoken-secret guard — a high-confidence prompt classifier. It refuses only
-// three unmistakable shapes:
+// Spoken-secret guard — a high-confidence credential classifier. On a prompt it
+// refuses only three unmistakable shapes:
 //
 //   1. A provider token with a known prefix (GitHub, Stripe, AWS, Slack).
 //   2. A URL/DSN with an inline non-placeholder password.
@@ -10,9 +10,13 @@
 // Those three shapes are refused in any context. Everything else — spoken
 // phrases, ordinary prose, quoted or embedded assignment examples with benign
 // values, fixtures, partial keys and short or placeholder values — is allowed by
-// design: a false refusal costs as much as a missed guess. The verdict is advice,
+// design: a false refusal costs as much as a missed guess. The prompt verdict is advice,
 // never an action: candidates() returns labels and values for the caller to
 // handle, never printing or logging a value.
+//
+// The PostToolUse arm reads a tool result instead: it never refuses, names the kind
+// on one line without the value, and on a host whose hook may replace the output
+// sends the result with the value redacted.
 
 import type { Payload } from "../payload.ts";
 import type { GuardResult } from "./result.ts";

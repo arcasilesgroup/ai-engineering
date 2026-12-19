@@ -83,6 +83,7 @@ The spoken-secret guard blocks a prompt that carries a low-entropy credential, w
 - Hosts without a prompt hook are named, not pretended.
 - Corrected 2026-11-23: `agy` joined the hosts with no prompt event, measured on 1.5.14. `docs/surface-capability-matrix.md` owns the current list, host by host, with its measurement dates.
 - Corrected 2026-12-17: the guard now refuses only high-confidence shapes — a provider token with a known format, a URL/DSN with an inline non-placeholder password, or a standalone unquoted `.env` assignment whose uppercase key ends in an exact secret name (public-by-design keys stay allowed). Those three shapes are refused in any context; spoken phrases, ordinary prose, quoted or embedded assignment examples with benign values, fixtures, partial keys and short or placeholder values stay allowed by design: guessing at ambiguous shapes caused false refusals as costly as the misses it tried to close.
+- Corrected 2026-12-19: the guard also reads a tool result on PostToolUse, annotating it and redacting it where the host's hook may replace the tool output. `README.md` owns the behaviour and `docs/surface-capability-matrix.md` owns the hosts.
 
 ### Alternatives considered
 
