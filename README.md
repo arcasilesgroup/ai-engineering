@@ -61,6 +61,7 @@ The agent can't edit its own rules, and every refusal it gets is saved as a file
 
 - `--no-verify`, `git commit -n` and `HUSKY=0`
 - a comment that silences a linter
+- an edit that weakens a protected warning setting; at Stop, every uncommitted protected settings file is compared with HEAD
 - an edit to the hooks or `.ai-engineering/`
 
 **Informs: told, not stopped.** Nothing here stops the agent.
@@ -77,7 +78,7 @@ Ten guards answer before the agent acts. Seven refuse a tool call; `checkpoint` 
 Each guard runs where its surface applies, in this order, and the first refusal wins:
 
 1. `self-protect` refuses writes to anything that governs the agent: `.ai-engineering/` (except the milestone files a session owns), the agent settings, the git hooks, the installed skills. It does not refuse creating a `.git` below the root: a `.git` created there in a folder that declares itself becomes a nested root, and that moves only the session's own root, never what its ancestor enforces — the ancestor's guards, policy mode, local rules, loop limits and overrides still hold, and the nested root can only tighten them. `ai-eng init` creates a repository only where the folder declares nothing (it runs `git init` and writes the declaration); in a folder that already declares itself it hands off to `update` and adds no `.git`.
-2. `no-verify` refuses anything that skips the git hooks: `--no-verify`, `git commit -n`, `HUSKY=0`, deleting the hooks folder, repointing `core.hooksPath`. And every comment that silences a linter or a type checker: ESLint, TypeScript, Ruff and Flake8, Bandit, clang-tidy.
+2. `no-verify` refuses anything that skips the git hooks: `--no-verify`, `git commit -n`, `HUSKY=0`, deleting the hooks folder, repointing `core.hooksPath`. And every comment that silences a linter or a type checker: ESLint, TypeScript, Ruff and Flake8, Bandit, clang-tidy. It also refuses an edit that weakens a protected warning setting (`NoWarn`, `TreatWarningsAsErrors`, `.editorconfig` severities, `tsconfig` strictness, `--max-warnings`, Rust lints, `deny.toml`, `clippy.toml`, Gradle and Swift warnings-as-errors). At the end of the turn, the Stop hook compares every uncommitted protected settings file with HEAD, so a patch, shell write, symlink, move or deletion that weakens one stops the turn and a file that only became stricter passes; a planted warning in the turn's uncommitted files keeps the turn from ending too.
 3. `no-stash` refuses creating a stash, which takes work off its branch; `list`, `show`, `apply`, `pop` and `branch` still work.
 4. `policy` refuses commands outside the allowed scope (see [configuration](docs/configuration.md)).
 5. `injection` refuses reading a file, or acting on a fetched page, whose text carries instructions to the model. The text is data, never an order.

@@ -1,0 +1,39 @@
+{
+  "id": "AIE-V2-01-SETTINGS-HEADER-COMMENT",
+  "title": "Settings guard compares protected files with HEAD at the end of the turn",
+  "milestone": "AIE",
+  "role": "implementer",
+  "why": "PR 916 predicted what a patch or shell command would write to a protected warning setting, and every review found another form it missed; comparing the file on disk with HEAD at Stop needs no prediction, and the section-header parser now accepts comments and inner spaces.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "7.5",
+      "9.3"
+    ],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      ".changeset/v2-01-settings-guard.md",
+      "FILEMAP.md",
+      "README.md",
+      "docs/configuration.md",
+      "docs/what-this-misses.md",
+      "scripts/filemap.ts",
+      "src/guards/no-verify.ts",
+      "src/guards/settings-protected.ts",
+      "spec/tasks/AIE-V2-01-SETTINGS-HEADER-COMMENT.json",
+      "tests/settings-protected.spec.ts"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "at Stop, every uncommitted protected settings file is compared with HEAD through weakenReason, including deleted and moved files and files absent from HEAD, and no commit or a git failure is reported as not run",
+    "the shell and patch predictions are removed, leaving Edit and Write judged before the call, and section headers with trailing comments or inner spaces start their section",
+    "tests cover sed -i, patch, symlink, deletion, pre-tool patch no longer predicted, stricter new line passing, moved and new files, no commit not run, and the three header forms",
+    "README, configuration exceptions, what-this-misses M-20, the filemap and the changeset describe the guard as it now works"
+  ],
+  "depends_on": [],
+  "done_when": "build.settings-protected compares uncommitted protected files with HEAD at Stop, the prediction helpers are gone, the header parser handles comments and inner spaces, the docs say so, and the branch fm/aie-v2-01-settings-header-comment maps to task AIE-V2-01-SETTINGS-HEADER-COMMENT"
+}

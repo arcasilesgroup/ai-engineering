@@ -1,10 +1,6 @@
-// build.settings-protected: one table of line patterns. A protected line that existed
-// must still exist, and a new line may not loosen the setting. Changing an existing
-// protected line is refused even when the change is stricter: that needs a person, who
-// records a no-verify exception in .ai-engineering/overrides.toml.
-// Shell redirects, `tee` and in-place edits to a protected file are refused: use the edit
-// tool so the change is checked. Other shell writes, like cp, mv, rm and git checkout, are
-// not blocked by this guard; the change shows in the diff.
+// build.settings-protected: one table of line patterns; a protected line must still exist
+// and a new line may not loosen it. An Edit or Write is judged before it runs; at Stop,
+// uncommitted protected files are compared with HEAD. A turn-internal commit or no Stop hook escapes.
 
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
@@ -46,7 +42,7 @@ const XCCONFIG_NO = /SWIFT_TREAT_WARNINGS_AS_ERRORS\s*=\s*NO\b/i;
 const SHELLCHECK_DISABLE = /^disable\s*=/i;
 const SHELLCHECK_ADDED_DISABLE = /^disable\s*=\s*\S/i;
 
-const isLintsHeader = (line: string): boolean => /^\[(?:workspace\.)?lints(?:\]|\.)/.test(line);
+const isLintsHeader = (line: string): boolean => /^\[{1,2}\s*(?:workspace\.)?lints(?:\]|\.)/.test(line);
 const isLintsSection = (section: string): boolean => /^(?:workspace\.)?lints(?:\.|$)/.test(section);
 const isSwiftlint = (path: string): boolean => basename(path) === ".swiftlint.yml" || basename(path) === "swiftlint.yml";
 const isShellcheckrc = (path: string): boolean => basename(path) === ".shellcheckrc" || basename(path) === "shellcheckrc";
@@ -137,10 +133,10 @@ function scan(row: Row, text: string): { protectedLines: string[]; weakeningLine
     if (!isContent(line)) continue;
     if (row.protected(line, section)) protectedLines.push(line);
     if (row.weakening(line, section)) weakeningLines.push(line);
-    const bracket = /^\[{1,2}([^\]]+)]{1,2}$/.exec(line);
-    if (bracket !== null) section = bracket[1] ?? "";
+    const bracket = /^\[{1,2}([^\]]+)]{1,2}\s*(?:#.*)?$/.exec(line);
+    if (bracket !== null) section = (bracket[1] ?? "").trim();
     else {
-      const yamlKey = /^([A-Za-z_][\w-]*):\s*$/.exec(raw);
+      const yamlKey = /^([A-Za-z_][\w-]*)\s*:\s*(?:#.*)?$/.exec(raw);
       if (yamlKey !== null) section = yamlKey[1] ?? "";
     }
   }
@@ -169,7 +165,9 @@ function newLine(before: readonly string[], after: readonly string[]): string | 
   return null;
 }
 
-function weakenReason(path: string, before: string, after: string): string | null {
+type OverrideKey = "no-verify" | "checkpoint";
+
+function weakenReason(path: string, before: string, after: string, overrideKey: OverrideKey): string | null {
   const row = kindFor(path);
   if (row === undefined) return null;
   const previous = scan(row, before);
@@ -177,11 +175,11 @@ function weakenReason(path: string, before: string, after: string): string | nul
   const hint = row.hint === undefined ? "" : ` (${row.hint})`;
   const gone = goneLine(previous.protectedLines, next.protectedLines);
   if (gone !== null) {
-    return `${path}: the protected line "${gone}" was removed or changed${hint}; a person must approve changing a protected warning setting, even to a stricter value: keep the line, or a person can record a no-verify exception in .ai-engineering/overrides.toml`;
+    return `${path}: the protected line "${gone}" was removed or changed${hint}; restore the line, or ask a person, who commits the change or records a ${overrideKey} exception in .ai-engineering/overrides.toml`;
   }
   const added = newLine(previous.weakeningLines, next.weakeningLines);
   if (added !== null) {
-    return `${path}: the new line "${added}" weakens a protected warning setting${hint}; revert it, or a person can record a no-verify exception in .ai-engineering/overrides.toml`;
+    return `${path}: the new line "${added}" weakens a protected warning setting${hint}; remove it, or ask a person, who commits the change or records a ${overrideKey} exception in .ai-engineering/overrides.toml`;
   }
   return null;
 }
@@ -201,75 +199,6 @@ function readText(absolute: string): string {
   } catch {
     return "";
   }
-}
-
-type PatchPart = { path: string; verb: "add" | "update" | "delete"; lines: string[]; moveTo?: string };
-
-const PATCH_FILE = /^\*\*\* (Add|Update|Delete) File: (.+)$/;
-const PATCH_MOVE = /^\*\*\* Move to: (.+)$/;
-
-function patchParts(patch: string): PatchPart[] {
-  const parts: PatchPart[] = [];
-  let part: PatchPart | null = null;
-  for (const raw of patch.replace(/\r\n?/g, "\n").split("\n")) {
-    const line = raw.trim();
-    const file = PATCH_FILE.exec(line);
-    const move = PATCH_MOVE.exec(line);
-    if (file !== null) {
-      const verb = (file[1] ?? "").toLowerCase();
-      part = { path: (file[2] ?? "").trim(), verb: verb === "add" ? "add" : verb === "delete" ? "delete" : "update", lines: [] };
-      parts.push(part);
-    } else if (move !== null && part?.verb === "update") part.moveTo = (move[1] ?? "").trim();
-    else if (line === "*** Begin Patch" || line === "*** End Patch") part = null;
-    else if (part !== null) part.lines.push(raw);
-  }
-  return parts;
-}
-
-function applyPatch(contents: string, lines: readonly string[]): string | null {
-  let current = contents.replace(/\r\n?/g, "\n");
-  let hunk: string[] = [];
-  const flush = (): string | null => {
-    const oldText = hunk.filter((line) => /^[ -]/.test(line)).map((line) => line.slice(1)).join("\n");
-    const newText = hunk.filter((line) => /^[ +]/.test(line)).map((line) => line.slice(1)).join("\n");
-    if (oldText === "") return current === "" ? newText : `${current}\n${newText}`;
-    return applyEdit(current, { old_string: oldText, new_string: newText });
-  };
-  for (const raw of [...lines, "@@"]) {
-    if (!raw.startsWith("@@")) {
-      if (/^[ +-]/.test(raw)) hunk.push(raw);
-      continue;
-    }
-    if (hunk.length > 0) {
-      const next = flush();
-      if (next === null) return null;
-      current = next;
-    }
-    hunk = [];
-  }
-  return current;
-}
-
-function patchReason(repoRoot: string, cwd: string, part: PatchPart): string | null {
-  const source = insideRoot(repoRoot, cwd, part.path);
-  const sourceBefore = source === null ? "" : readText(resolve(repoRoot, source)).replace(/\r\n?/g, "\n");
-  if (part.verb === "add") {
-    if (source === null) return null;
-    const added = part.lines.filter((line) => line.startsWith("+")).map((line) => line.slice(1)).join("\n");
-    return weakenReason(source, sourceBefore, added);
-  }
-  if (part.verb === "delete") return source === null ? null : weakenReason(source, sourceBefore, "");
-  const updated = applyPatch(sourceBefore, part.lines);
-  if (updated === null) return null;
-  if (part.moveTo === undefined) {
-    return source === null ? null : weakenReason(source, sourceBefore, updated);
-  }
-  if (source !== null) {
-    const removal = weakenReason(source, sourceBefore, "");
-    if (removal !== null) return removal;
-  }
-  const destination = insideRoot(repoRoot, cwd, part.moveTo);
-  return destination === null ? null : weakenReason(destination, readText(resolve(repoRoot, destination)).replace(/\r\n?/g, "\n"), updated);
 }
 
 export function applyEdit(contents: string, edit: Record<string, unknown>): string | null {
@@ -298,46 +227,21 @@ function nextContents(before: string, input: Record<string, unknown>): string | 
   return applyEdit(before, input);
 }
 
-const uncheckedWrite = (path: string): string => `${path} is a protected settings file. A shell write cannot be checked; use the edit tool, so the change can be checked`;
-
 export function guardSettingsEdit(payload: Payload, repoRoot: string | null): GuardResult {
   if (repoRoot === null) return undefined;
   const input = payload.tool_input;
+  if (typeof input["patch"] === "string") return undefined;
   const target = input["file_path"] ?? input["path"];
   const payloadCwd = payload["cwd"];
   const cwd = typeof payloadCwd === "string" && payloadCwd.length > 0 ? payloadCwd : repoRoot;
-  const patch = input["patch"];
-  if (typeof patch === "string") {
-    const parts = patchParts(patch);
-    const described = new Set(parts.flatMap((part) => part.moveTo === undefined ? [part.path] : [part.path, part.moveTo]).map((path) => insideRoot(repoRoot, cwd, path)));
-    for (const part of parts) {
-      const reason = patchReason(repoRoot, cwd, part);
-      if (reason !== null) return deny(reason);
-    }
-    for (const rawPath of [target, ...(Array.isArray(input["file_paths"]) ? input["file_paths"] : [])]) {
-      const path = typeof rawPath === "string" ? insideRoot(repoRoot, cwd, rawPath) : null;
-      if (path !== null && kindFor(path) !== undefined && !described.has(path)) return deny(uncheckedWrite(path));
-    }
-    return undefined;
-  }
   if (typeof target !== "string" || target.length === 0) return undefined;
   const path = insideRoot(repoRoot, cwd, target);
   if (path === null || kindFor(path) === undefined) return undefined;
   const before = readText(resolve(repoRoot, path));
   const after = nextContents(before, input);
   if (after === null) return undefined;
-  const reason = weakenReason(path, before, after);
+  const reason = weakenReason(path, before, after, "no-verify");
   return reason === null ? undefined : deny(reason);
-}
-
-export function guardShellSettings(repoRoot: string | null, cwd: string | null, targets: readonly string[]): GuardResult {
-  if (repoRoot === null) return undefined;
-  for (const target of targets) {
-    const path = insideRoot(repoRoot, cwd ?? repoRoot, target);
-    if (path === null || kindFor(path) === undefined) continue;
-    return deny(uncheckedWrite(path));
-  }
-  return undefined;
 }
 
 type Stack = {
@@ -400,6 +304,59 @@ const STACKS: readonly Stack[] = [
   },
 ];
 
+function repoPath(path: string): string {
+  return path.replaceAll("\\", "/").replace(/^\.\//, "");
+}
+
+function settingsAtStop(root: string, paths: readonly string[], deadline: number): { problems: string[]; skipped: string[] } {
+  const problems: string[] = [];
+  const skipped: string[] = [];
+  if (deadline - Date.now() <= 0) {
+    skipped.push("build.settings-protected was not run: the Stop budget of 20 s ran out");
+    return { problems, skipped };
+  }
+  const git = (args: string[]) => isolatedGit(root, args, {
+    timeout: Math.min(5_000, Math.max(1, deadline - Date.now())),
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  const head = git(["rev-parse", "--verify", "--quiet", "HEAD"]);
+  if (head.status !== 0) {
+    const detail = head.stderr.trim();
+    skipped.push(`build.settings-protected was not run: ${detail === "" ? "the repository has no commit yet" : detail}`);
+    return { problems, skipped };
+  }
+  const deleted = git(["diff", "--name-only", "--relative", "--no-renames", "--diff-filter=D", "-z", "HEAD"]);
+  if (deleted.status !== 0) {
+    skipped.push(`build.settings-protected was not run: ${deleted.stderr.trim() || "git could not list the deleted files"}`);
+    return { problems, skipped };
+  }
+  const removed = new Set(
+    deleted.stdout.split("\0").map(repoPath).filter((path) => path !== "" && !/^(?:bin|obj|target|node_modules|dist)\//.test(path)),
+  );
+  const candidates = [...new Set([...paths, ...removed])].filter((path) => kindFor(path) !== undefined);
+  for (const path of candidates) {
+    if (deadline - Date.now() <= 0) {
+      skipped.push("build.settings-protected was not run: the Stop budget of 20 s ran out");
+      break;
+    }
+    let before = "";
+    const shown = git(["show", `HEAD:./${path}`]);
+    if (shown.status === 0) before = shown.stdout;
+    else {
+      const listed = git(["ls-tree", "--name-only", "-z", "HEAD", "--", `./${path}`]);
+      if (listed.status !== 0 || listed.stdout !== "") {
+        const detail = (shown.stderr || listed.stderr).trim() || `git exited ${shown.status}`;
+        skipped.push(`build.settings-protected was not run: git could not read ${path} at HEAD (${detail})`);
+        continue;
+      }
+    }
+    const after = removed.has(path) ? "" : readText(resolve(root, path));
+    const reason = weakenReason(path, before, after, "checkpoint");
+    if (reason !== null) problems.push(reason);
+  }
+  return { problems, skipped };
+}
+
 /** The uncommitted files of the turn, checked by the stack each one belongs to. A failed
  *  tool stops the turn only when its output names a changed file of the stack; everything
  *  else is "not run", with its message. A tool given no file argument leaves other files to CI. */
@@ -407,11 +364,12 @@ export function plantedWarnings(root: string): { problems: string[]; skipped: st
   const deadline = Date.now() + 20_000;
   const dirty = dirtyPaths(root, deadline);
   if (dirty === null) {
-    return { problems: [], skipped: ["the uncommitted files could not be read because git failed, so no planted warning was checked"] };
+    return { problems: [], skipped: ["the uncommitted files could not be read because git failed, so no planted warning was checked and build.settings-protected was not run"] };
   }
-  if (dirty.length === 0) return { problems: [], skipped: [] };
-  const problems: string[] = [];
-  const skipped: string[] = [];
+  const settings = settingsAtStop(root, dirty, deadline);
+  if (dirty.length === 0) return settings;
+  const problems: string[] = [...settings.problems];
+  const skipped: string[] = [...settings.skipped];
   for (const stack of STACKS) {
     const paths = dirty.filter(stack.touched);
     if (paths.length === 0 || !stack.present(root)) continue;
@@ -491,7 +449,7 @@ function dirtyPaths(root: string, deadline: number): readonly string[] | null {
     ...(tracked.stdout ?? "").split("\0"),
     ...(untracked.stdout ?? "").split("\0"),
   ];
-  const paths = names.map((path) => path.replaceAll("\\", "/").replace(/^\.\//, "")).filter((path) => path !== "" && !/^(?:bin|obj|target|node_modules|dist)\//.test(path));
+  const paths = names.map(repoPath).filter((path) => path !== "" && !/^(?:bin|obj|target|node_modules|dist)\//.test(path));
   return [...new Set(paths)];
 }
 
