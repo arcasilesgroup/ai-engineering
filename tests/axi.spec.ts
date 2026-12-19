@@ -33,19 +33,6 @@ function tempDir(prefix: string): string {
   return dir;
 }
 
-/** A directory at least 110 characters long when tmpdir allows, so a fixture response that
- *  prints an absolute path has a byte budget derived from its actual length. */
-function fixedLengthDir(prefix: string, totalLength = 110): string {
-  const base = resolve(tmpdir());
-  const target = Math.max(totalLength, base.length + 40);
-  const remaining = target - base.length - 1;
-  const suffix = Math.random().toString(36).slice(2, 10).padEnd(8, "0").slice(0, 8);
-  const name = `${prefix}${"x".repeat(Math.max(1, remaining - prefix.length - suffix.length))}${suffix}`.slice(0, remaining);
-  const dir = join(base, name);
-  mkdirSync(dir, { recursive: true });
-  scratch.push(dir);
-  return dir;
-}
 afterAll(() => {
   for (const dir of scratch.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
@@ -128,7 +115,7 @@ type Fixture = {
   readonly success: Run;
   readonly empty: Run;
   readonly json?: Run;
-  readonly runtimeFailure?: { readonly run: Run; readonly isStructuredError: boolean };
+  readonly runtimeFailure?: { readonly run: Run; readonly expectedCode?: RegExp };
   readonly failureDetails?: readonly { readonly run: Run; readonly present: readonly RegExp[]; readonly absent?: readonly RegExp[] }[];
   readonly helpSamples?: readonly RegExp[];
   readonly repeat?: Run;
@@ -176,7 +163,7 @@ function buildProbeFixture(script: string): Fixture {
     ...commonRuns(script, []),
     success,
     empty: runScript(script, ["compare", emptyBefore, emptyAfter]),
-    runtimeFailure: { run: runScript(script, ["http://127.0.0.1:9"]), isStructuredError: true },
+    runtimeFailure: { run: runScript(script, ["http://127.0.0.1:9"]), expectedCode: /^code: NO_RESPONSE$/ },
     budget: 304, // measured today: 304 bytes
     aggregate: /^count: 0 of 1 changed$/m,
     emptyState: /^count: 0 of 0 changed$/m,
@@ -226,7 +213,7 @@ function buildSecondOpinionFixture(script: string): Fixture {
     ...commonRuns(script, []),
     success,
     empty,
-    runtimeFailure: { run: failed, isStructuredError: true },
+    runtimeFailure: { run: failed, expectedCode: /^code: REVIEWER_FAILED$/ },
     failureDetails: [{
       run: failed,
       present: [/packet\.review\.md/, /code: REVIEWER_FAILED/, /review line 3/, /review line 12/],
@@ -239,7 +226,7 @@ function buildSecondOpinionFixture(script: string): Fixture {
 }
 
 function buildSetupHarnessFixture(script: string): Fixture {
-  const home = fixedLengthDir("ai-eng-axi-home-");
+  const home = tempDir("ai-eng-axi-home-");
   const repo = join(home, "repo with space");
   mkdirSync(repo, { recursive: true });
   writeFileSync(
@@ -286,7 +273,7 @@ function buildSetupHarnessFixture(script: string): Fixture {
     empty: runScript(script, [emptyRepo, "--port", "9"], { functions: stubs, env: { HOME: emptyHome, AXI_CHS: chrome } }),
     runtimeFailure: {
       run: runScript(script, [failingRepo, "--port", "9"], { functions: stubs, env: { HOME: failingRepo, AXI_CHS: chrome } }),
-      isStructuredError: true,
+      expectedCode: /^code: NOT_A_PROJECT$/,
     },
     failureDetails: [
       {
@@ -474,12 +461,7 @@ const PRINCIPLES: readonly Principle[] = [
       expectStructuredError(fixture.unknownFlag, 2, /^code: UNKNOWN_FLAG$/);
       expectStructuredError(fixture.missingArg, 2, /^code: (MISSING_ARGUMENT|MISSING_VALUE)$/);
       if (fixture.runtimeFailure !== undefined) {
-        if (fixture.runtimeFailure.isStructuredError) {
-          expectStructuredError(fixture.runtimeFailure.run, 1);
-        } else {
-          expect(fixture.runtimeFailure.run.status).toBe(1);
-          expect(fixture.runtimeFailure.run.stderr).toBe("");
-        }
+        expectStructuredError(fixture.runtimeFailure.run, 1, fixture.runtimeFailure.expectedCode);
       }
       for (const detail of fixture.failureDetails ?? []) {
         expectStructuredError(detail.run, 1);
@@ -515,7 +497,7 @@ const PRINCIPLES: readonly Principle[] = [
       expectResultHelp(fixture.success);
       for (const pattern of fixture.helpSamples ?? []) expect(fixture.success.stdout).toMatch(pattern);
       expect(fixture.unknownFlag.stdout).toMatch(/help\[[1-9]\d*\]:/);
-      if (fixture.runtimeFailure?.isStructuredError === true) expectResultHelp(fixture.runtimeFailure.run, false);
+      if (fixture.runtimeFailure !== undefined) expectResultHelp(fixture.runtimeFailure.run, false);
     },
   },
   {
