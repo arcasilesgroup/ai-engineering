@@ -26,6 +26,22 @@ type PluginContext = {
   location?: { directory?: string };
 };
 
+function withRedactedText(value: unknown, redacted: string): unknown {
+  if (typeof value === "string") return redacted;
+  if (Array.isArray(value)) return [{ type: "text", text: redacted }];
+  if (value !== null && typeof value === "object") {
+    const record = { ...(value as Record<string, unknown>) };
+    if (typeof record.text === "string") {
+      record.text = redacted;
+      return record;
+    }
+    if (record.content !== undefined) record.content = typeof record.content === "string" ? redacted : [{ type: "text", text: redacted }];
+    if (record.output !== undefined) record.output = typeof record.output === "string" ? redacted : [{ type: "text", text: redacted }];
+    return record;
+  }
+  return value;
+}
+
 /** The tool's own output as text: the injection guard's containment arm reads it. A
  *  result nests its text (`content` parts, `output`), and JSON.stringify would turn real
  *  whitespace into escaped `\n`, so the injection patterns would miss it. */
@@ -72,7 +88,11 @@ export default {
               // The same verdicts the success path reads: an error message can carry the
               // fetched body, so containment replaces it instead of letting it through.
               if (errorVerdict.action === "deny") throw new Error(`[ai-eng] ${errorVerdict.by}: ${errorVerdict.reason}`);
-              if (errorVerdict.action === "review") process.stderr.write(`[ai-eng] ${errorVerdict.by}: ${errorVerdict.reason}\n`);
+              if (errorVerdict.action === "review") {
+                process.stderr.write(`[ai-eng] ${errorVerdict.by}: ${errorVerdict.reason}\n`);
+                const replacement = (errorVerdict as { replacement?: { text?: string } }).replacement;
+                if (typeof replacement?.text === "string") throw new Error(replacement.text);
+              }
               throw error;
             }
             const failed = result !== null && typeof result === "object" && ((result as { isError?: boolean; is_error?: boolean }).isError === true || (result as { isError?: boolean; is_error?: boolean }).is_error === true);
@@ -83,7 +103,11 @@ export default {
               // verdict itself names the guard and quotes a short excerpt, by design.
               throw new Error(`[ai-eng] ${after.by}: ${after.reason}`);
             }
-            if (after.action === "review") process.stderr.write(`[ai-eng] ${after.by}: ${after.reason}\n`);
+            if (after.action === "review") {
+              process.stderr.write(`[ai-eng] ${after.by}: ${after.reason}\n`);
+              const replacement = (after as { replacement?: { text?: string } }).replacement;
+              if (typeof replacement?.text === "string") return withRedactedText(result, replacement.text);
+            }
             return result;
           };
         });

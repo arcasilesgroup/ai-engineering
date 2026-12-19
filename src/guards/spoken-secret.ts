@@ -16,7 +16,9 @@
 
 import type { Payload } from "../payload.ts";
 import type { GuardResult } from "./result.ts";
-import { ENV_SECRET_NAMES, RAW_TOKEN_PATTERNS, URL_CREDS, URL_TRAILING_PUNCTUATION, URL_WITH_CREDS } from "../redact.ts";
+import { collectStrings } from "./local-rules.ts";
+import { MAX_BYTES } from "./injection.ts";
+import { ENV_SECRET_NAMES, JWT_THREE_PART, PEM_PRIVATE_KEY, RAW_TOKEN_PATTERNS, URL_CREDS, URL_TRAILING_PUNCTUATION, URL_WITH_CREDS } from "../redact.ts";
 
 export const MIN_BYTES = 8;
 
@@ -230,5 +232,131 @@ export function runSpokenSecret(payload: Payload): GuardResult {
       `(label${auto.length > 1 ? "s" : ""}: ${labels}). ` +
       "Do not write the value into code, .env or a commit: put it in a gitignored file (or the user's secret store) and refer to it by label. " +
       "The prompt text itself is the leak surface: treat every value it carried as something to keep out of the repo.",
+  };
+}
+
+const ROTATE = "Do not repeat it, write it or send it; tell the person to rotate it if it is real.";
+const REDACTED = "<redacted>";
+const RESULT_RULE = {
+  id: "spoken-secret-result",
+  name: "credential in a tool result",
+  enabled: true,
+  scope: "all_text" as const,
+  match: "contains" as const,
+  pattern: "credential",
+  action: "review" as const,
+  risk: 0.9,
+};
+
+type Hit = { start: number; end: number; kind: string };
+
+function patternMatches(pattern: RegExp, text: string): RegExpMatchArray[] {
+  return [...text.matchAll(new RegExp(pattern.source, pattern.flags))];
+}
+
+function responseText(response: unknown): string {
+  if (typeof response === "string") return response;
+  const parts: string[] = [];
+  collectStrings(response, parts);
+  return parts.reverse().join("\n");
+}
+
+function keepNonOverlapping(hits: readonly Hit[]): Hit[] {
+  const ordered = [...hits].sort((left, right) => left.start - right.start || right.end - left.end);
+  const kept: Hit[] = [];
+  let end = -1;
+  for (const hit of ordered) {
+    if (hit.start < end) continue;
+    kept.push(hit);
+    end = hit.end;
+  }
+  return kept;
+}
+
+function credentialHits(text: string): Hit[] {
+  const hits: Hit[] = [];
+  for (const match of patternMatches(PEM_PRIVATE_KEY, text)) {
+    const body = match[0]
+      .replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----/gi, "")
+      .replace(/-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----/gi, "")
+      .replace(/\s+/g, "");
+    if (!isUsableValue(body)) continue;
+    const start = match.index ?? 0;
+    hits.push({ start, end: start + match[0].length, kind: "private key" });
+  }
+  for (const match of patternMatches(JWT_THREE_PART, text)) {
+    if (!isUsableValue(match[0])) continue;
+    const start = match.index ?? 0;
+    hits.push({ start, end: start + match[0].length, kind: "jwt" });
+  }
+  for (const pattern of RAW_TOKEN_PATTERNS) {
+    for (const match of patternMatches(pattern, text)) {
+      if (!isUsableValue(match[0])) continue;
+      const start = match.index ?? 0;
+      hits.push({ start, end: start + match[0].length, kind: "provider token" });
+    }
+  }
+  for (const match of patternMatches(URL_WITH_CREDS, text)) {
+    const url = stripTrailingUrlPunctuation(match[0]);
+    const password = new RegExp(URL_CREDS.source, URL_CREDS.flags).exec(url)?.groups?.["pw"] ?? "";
+    if (!isUsableValue(password)) continue;
+    const at = url.indexOf(`:${password}@`);
+    if (at < 0) continue;
+    const start = (match.index ?? 0) + at + 1;
+    hits.push({ start, end: start + password.length, kind: "url password" });
+  }
+  return keepNonOverlapping(hits);
+}
+
+function redactText(text: string, kinds: string[]): string {
+  const hits = credentialHits(text);
+  if (hits.length === 0) return text;
+  let out = "";
+  let cursor = 0;
+  for (const hit of hits) {
+    out += text.slice(cursor, hit.start) + REDACTED;
+    cursor = hit.end;
+    if (!kinds.includes(hit.kind)) kinds.push(hit.kind);
+  }
+  return out + text.slice(cursor);
+}
+
+function redactNode(node: unknown, kinds: string[]): unknown {
+  if (typeof node === "string") return redactText(node, kinds);
+  if (Array.isArray(node)) return node.map((item) => redactNode(item, kinds));
+  if (node !== null && typeof node === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(node)) out[key] = redactNode(value, kinds);
+    return out;
+  }
+  return node;
+}
+
+/** PostToolUse arm. A shell result, a file read, a web fetch or an MCP result that
+ *  carries a private key, a provider token, a URL password or a three-part JWT gets
+ *  one line naming the kind. The line never contains the value, and the tool has
+ *  already run, so this never denies. A result past the injection size cap is named
+ *  as unscanned and left untouched: a prefix is not a verdict. */
+export function runSpokenSecretResult(payload: Payload): GuardResult {
+  if (payload._event !== "PostToolUse") return undefined;
+  const response = payload.tool_response;
+  if (response === undefined || response === null) return undefined;
+  if (responseText(response).length > MAX_BYTES) {
+    return {
+      deny: false,
+      review: true,
+      reason: `the result is larger than the credential scan can cover (${MAX_BYTES} bytes). ${ROTATE}`,
+      rule: RESULT_RULE,
+    };
+  }
+  const kinds: string[] = [];
+  const value = redactNode(response, kinds);
+  if (kinds.length === 0) return undefined;
+  return {
+    deny: false,
+    review: true,
+    reason: `the result has a credential (${kinds.join(", ")}). ${ROTATE}`,
+    rule: RESULT_RULE,
+    replacement: { value, text: responseText(value), mcp: payload.tool_name.startsWith("mcp__") },
   };
 }

@@ -11,15 +11,15 @@ import { repoRoot, isGoverned, governedRoots, adoptSession, sessionId, receiptsD
 import { normalise, deduplicable, fingerprint, loopExact } from "../payload.ts";
 import { readNoFollowFile, writeNoFollowFile } from "../shared-project-fs.ts";
 import type { Payload } from "../payload.ts";
-import { deny, allow, allowRewrite, review, readRootOverrides, overrideActive, overrideProblem, type Dialect, type Override, type RootOverrides } from "./dialect.ts";
+import { deny, allow, allowRewrite, review, reviewReplacing, readRootOverrides, overrideActive, overrideProblem, type Dialect, type Override, type RootOverrides } from "./dialect.ts";
 import { runNoVerify } from "../guards/no-verify.ts";
-import type { GuardResult } from "../guards/result.ts";
+import type { GuardResult, ToolResultReplacement } from "../guards/result.ts";
 import { runNoStash } from "../guards/no-stash.ts";
 import { leaseMinutes, readLease, releaseLease, runLease } from "../guards/lease.ts";
 import { runSelfProtect } from "../guards/self-protect.ts";
 import { policyModeFor, runPolicy } from "../guards/policy.ts";
 import { runInjection } from "../guards/injection.ts";
-import { runSpokenSecret } from "../guards/spoken-secret.ts";
+import { runSpokenSecret, runSpokenSecretResult } from "../guards/spoken-secret.ts";
 import { runLoopGuardForRoots } from "../guards/loop.ts";
 import { checkpointMarkerOwners, runCheckpointGuard } from "../guards/checkpoint.ts";
 import { isTestCommand, rewrite } from "../guards/wrap.ts";
@@ -33,7 +33,7 @@ export type GuardName = "self-protect" | "no-verify" | "no-stash" | "policy" | "
 type GuardRow = { name: GuardName; matcher: RegExp };
 /** One root's refusal of a call; each root's denial is excused only by its own override. */
 type GuardDenial = { reason: string; crashed?: boolean; root: string | null };
-type GuardOutcome = { deny: true; denials: GuardDenial[]; rewriteTo?: string } | { deny: false; review: true; reason: string; rule: { id: string; name: string; risk: number } } | undefined;
+type GuardOutcome = { deny: true; denials: GuardDenial[]; rewriteTo?: string } | { deny: false; review: true; reason: string; rule: { id: string; name: string; risk: number }; replacement?: ToolResultReplacement } | undefined;
 
 export type ChainContext = {
   repoRoot: string | null;
@@ -63,6 +63,7 @@ export const TABLE: Record<string, GuardRow[]> = {
   Stop: [{ name: "checkpoint", matcher: /^$/ }],
   PostToolUse: [
     { name: "injection", matcher: /^(WebFetch|Fetch|WebSearch|mcp__.*|tool_result)$/ },
+    { name: "spoken-secret", matcher: /^(Bash|PowerShell|shell|command|Read|NotebookRead|ReadFile|WebFetch|Fetch|mcp__.*)$/ },
     { name: "loop", matcher: /^.*$/ },
   ],
   // The prompt arm: fires before the user's text enters the transcript. A prompt
@@ -101,7 +102,7 @@ export type ChainOutcome =
   | { action: "allow"; guards: string[]; receiptId: string | null }
   | { action: "deny"; by: string; reason: string; guards: string[]; receiptId: string | null }
   | { action: "rewrite"; command: string; guards: string[]; receiptId: string | null }
-  | { action: "review"; by: string; reason: string; rule: { id: string; name: string; risk: number }; guards: string[]; receiptId: string | null };
+  | { action: "review"; by: string; reason: string; rule: { id: string; name: string; risk: number }; guards: string[]; receiptId: string | null; replacement?: ToolResultReplacement };
 
 type EventName = keyof typeof TABLE;
 
@@ -275,7 +276,7 @@ export function runChain(rawPayload: Record<string, unknown>, event: string, opt
   }
 
   const ran: string[] = [];
-  let reviewResult: { by: string; reason: string; rule: { id: string; name: string; risk: number } } | undefined;
+  let reviewResult: { by: string; reason: string; rule: { id: string; name: string; risk: number }; replacement?: ToolResultReplacement } | undefined;
   // The denials a person's written exception let through, each on the receipt.
   const excused: OverrideUse[] = [];
   for (const row of selected(event, tool)) {
@@ -307,7 +308,12 @@ export function runChain(rawPayload: Record<string, unknown>, event: string, opt
     // match (highest risk, block-priority sorted) is recorded; subsequent
     // reviews within the same chain run are still collected but not surfaced.
     if (outcome !== undefined && outcome.deny === false && "review" in outcome && reviewResult === undefined) {
-      reviewResult = { by: row.name, reason: outcome.reason, rule: outcome.rule };
+      reviewResult = {
+        by: row.name,
+        reason: outcome.reason,
+        rule: outcome.rule,
+        ...(outcome.replacement !== undefined ? { replacement: outcome.replacement } : {}),
+      };
     }
   }
 
@@ -330,7 +336,15 @@ export function runChain(rawPayload: Record<string, unknown>, event: string, opt
   // host's own channel carries the note (the plugin templates and the cursor envelope), so
   // the verdict names the guard and the rule it came from; the call itself proceeds.
   if (reviewResult !== undefined) {
-    return { action: "review", by: reviewResult.by, reason: reviewResult.reason, rule: reviewResult.rule, guards: ran, receiptId: receipt?.operation_id ?? null };
+    return {
+      action: "review",
+      by: reviewResult.by,
+      reason: reviewResult.reason,
+      rule: reviewResult.rule,
+      guards: ran,
+      receiptId: receipt?.operation_id ?? null,
+      ...(reviewResult.replacement !== undefined ? { replacement: reviewResult.replacement } : {}),
+    };
   }
   return { action: "allow", guards: ran, receiptId: receipt?.operation_id ?? null };
 }
@@ -432,7 +446,13 @@ function dispatchGuard(name: GuardName, payload: Payload, ctx: ChainContext): Gu
       const result = judgeGuard(name, payload, ctx.repoRoot);
       if (result?.deny === true) return { deny: true, denials: ctx.roots.map((root) => ({ reason: result.reason, root })) };
       if (result !== undefined && result.deny === false && "review" in result && result.review) {
-        return { deny: false, review: true, reason: result.reason, rule: result.rule };
+        return {
+          deny: false,
+          review: true,
+          reason: result.reason,
+          rule: result.rule,
+          ...(result.replacement !== undefined ? { replacement: result.replacement } : {}),
+        };
       }
       return undefined;
     }
@@ -457,7 +477,13 @@ function dispatchGuard(name: GuardName, payload: Payload, ctx: ChainContext): Gu
     }
     if (denials.length > 0) return { deny: true, denials };
     if (reviewOutcome !== undefined && !reviewOutcome.deny && "review" in reviewOutcome) {
-      return { deny: false, review: true, reason: reviewOutcome.reason, rule: reviewOutcome.rule };
+      return {
+        deny: false,
+        review: true,
+        reason: reviewOutcome.reason,
+        rule: reviewOutcome.rule,
+        ...(reviewOutcome.replacement !== undefined ? { replacement: reviewOutcome.replacement } : {}),
+      };
     }
     return undefined;
   } catch {
@@ -489,7 +515,7 @@ function judgeGuard(name: GuardName, payload: Payload, root: string | null): Gua
     case "injection":
       return runInjection({ ...payload, localRules: loadLocalRules(root) }, root);
     case "spoken-secret":
-      return runSpokenSecret(payload);
+      return payload._event === "PostToolUse" ? runSpokenSecretResult(payload) : runSpokenSecret(payload);
     case "checkpoint":
       return runCheckpointGuard(payload, root);
     default:
@@ -664,6 +690,8 @@ export function chainMain(event: string, raw: string, options: ChainOptions = {}
   // rides the annotation channel, which names the guard that spoke instead of assuming
   // injection: a note no host renders is not a verdict.
   if (outcome.action === "allow") allow(options.dialect ?? "claude");
-  else if (outcome.action === "review") review(outcome.by, outcome.reason, options.dialect ?? "claude", event);
+  else if (outcome.action === "review" && outcome.replacement !== undefined) {
+    reviewReplacing(outcome.by, outcome.reason, options.dialect ?? "claude", event, outcome.replacement);
+  } else if (outcome.action === "review") review(outcome.by, outcome.reason, options.dialect ?? "claude", event);
   process.exit(0);
 }

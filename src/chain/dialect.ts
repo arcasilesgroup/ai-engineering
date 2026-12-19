@@ -107,6 +107,41 @@ export function review(guard: string, message: string, dialect: Dialect = "claud
   process.stdout.write(`${JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: text } })}\n`);
 }
 
+/** A review that also replaces the tool output, only on hosts whose PostToolUse
+ *  contract says the hook may change it. Codex parses `updatedMCPToolOutput` and
+ *  then fails the hook open, so it gets the annotation and nothing else. Cursor
+ *  may replace an MCP result only. */
+export function reviewReplacing(
+  guard: string,
+  message: string,
+  dialect: Dialect = "claude",
+  event = "PostToolUse",
+  replacement: { value: unknown; text: string; mcp: boolean },
+): void {
+  const text = `[ai-eng] ${guard}: ${message}`.replace(/[\r\n]/g, " ");
+  process.stderr.write(`${text}\n`);
+  if (dialect === "codex") {
+    process.stdout.write(`${JSON.stringify({ hookSpecificOutput: { hookEventName: event, permissionDecision: "allow", additionalContext: text } })}\n`);
+    return;
+  }
+  if (dialect === "cursor") {
+    const body: Record<string, unknown> = { permission: "allow", agent_message: text, additional_context: text };
+    if (replacement.mcp) body["updated_mcp_tool_output"] = replacement.value;
+    process.stdout.write(`${JSON.stringify(body)}\n`);
+    return;
+  }
+  if (dialect === "copilot") {
+    process.stdout.write(`${JSON.stringify({
+      additionalContext: text,
+      modifiedResult: { resultType: "success", textResultForLlm: replacement.text },
+    })}\n`);
+    return;
+  }
+  process.stdout.write(`${JSON.stringify({
+    hookSpecificOutput: { hookEventName: event, additionalContext: text, updatedToolOutput: replacement.value },
+  })}\n`);
+}
+
 export type Override = { name: string; reason: string; until?: string };
 
 export type RootOverrides = { root: string; entries: Override[] };

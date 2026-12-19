@@ -70,7 +70,7 @@ The agent can't edit its own rules, and every refusal it gets is saved as a file
 - a `review` verdict lets the call go ahead with a note
 - `ai-eng doctor` warns about drift and false alarms
 
-Ten guards answer before the agent acts. Seven refuse a tool call; `checkpoint` gates the workflow instead, `wrap` rewrites a test command instead of refusing it, and `spoken-secret` checks the prompts you submit. The two lists split what stops the agent from what only tells it. The hosts where a refusal stands are in [Where the agent still can](#where-it-stops).
+Ten guards answer before the agent acts. Seven refuse a tool call; `checkpoint` gates the workflow instead, `wrap` rewrites a test command instead of refusing it, and `spoken-secret` checks the prompts you submit and a tool result that carries a credential of a known shape. The two lists split what stops the agent from what only tells it. The hosts where a refusal stands are in [Where the agent still can](#where-it-stops).
 
 <details>
 <summary>The ten guards, in order</summary>
@@ -86,7 +86,7 @@ Each guard runs where its surface applies, in this order, and the first refusal 
 7. `checkpoint` refuses phase and gate writes that break the active workflow checkpoint. It is the workflow gate, not a protection guard.
 8. `lease` refuses a write in a folder another session wrote in during the last 15 minutes. The second session goes to a worktree; `ai-eng work release` frees the folder.
 9. `wrap` refuses nothing. It rewrites a recognized test command to `ai-eng wrap test --base64 <encoded command>`, which prints only the failures and a summary.
-10. `spoken-secret` refuses nothing before a tool call. It checks each prompt you submit and refuses one that carries a high-confidence credential, never printing the value it found: a provider token with a known prefix, a URL/DSN with an inline non-placeholder password, or a standalone unquoted `.env` assignment with an uppercase secret key (public-by-design keys such as `NEXT_PUBLIC_*` stay allowed). Those three shapes are refused in any context; spoken phrases, ordinary prose, quoted or embedded assignment examples with benign values, fixtures, partial keys and short or placeholder values stay allowed by design — guessing at ambiguous shapes caused false refusals as costly as the misses it tried to close.
+10. `spoken-secret` refuses nothing before a tool call. It checks each prompt you submit and refuses one that carries a high-confidence credential, never printing the value it found: a provider token with a known prefix, a URL/DSN with an inline non-placeholder password, or a standalone unquoted `.env` assignment with an uppercase secret key (public-by-design keys such as `NEXT_PUBLIC_*` stay allowed). Those three shapes are refused in any context; spoken phrases, ordinary prose, quoted or embedded assignment examples with benign values, fixtures, partial keys and short or placeholder values stay allowed by design — guessing at ambiguous shapes caused false refusals as costly as the misses it tried to close. The same guard reads a shell result, a file read, a web fetch and an MCP result after the tool has run. A private key, a provider token, a URL password or a three-part JWT produces one line naming the kind and telling the agent not to repeat, write or send the value. The line never contains the value, and it does not block. On a host whose PostToolUse hook can replace the tool output, the value is replaced before the agent reads it.
 
 </details>
 

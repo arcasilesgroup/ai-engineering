@@ -260,7 +260,7 @@ describe("the verdict cache", () => {
 
     const post = bash(root, "git status", { tool_use_id: "u-post" });
     for (let delivery = 0; delivery < 2; delivery++) {
-      expect(run(post, "PostToolUse")).toEqual({ action: "allow", guards: ["loop"], receiptId: expect.any(String) });
+      expect(run(post, "PostToolUse")).toEqual({ action: "allow", guards: ["spoken-secret", "loop"], receiptId: expect.any(String) });
     }
     expect(existsSync(cacheFile(String(post["session_id"])))).toBe(false);
   });

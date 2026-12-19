@@ -52,7 +52,11 @@ export async function AiEng(host: { directory?: string } = {}) {
         { surface: "opencode" },
       );
       if (outcome.action === "deny") throw new Error(`[ai-eng] ${outcome.by}: ${outcome.reason}`);
-      if (outcome.action === "review") process.stderr.write(`[ai-eng] injection: ${outcome.reason}\n`);
+      if (outcome.action === "review") {
+        process.stderr.write(`[ai-eng] ${outcome.by}: ${outcome.reason}\n`);
+        const replacement = (outcome as { replacement?: { value?: unknown } }).replacement;
+        if (replacement !== undefined) result.output = replacement.value;
+      }
     },
   };
 }
