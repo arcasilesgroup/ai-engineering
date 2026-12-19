@@ -13,7 +13,7 @@ ai-eng init
 `ai-eng init` asks which agents to govern, installs the skills on your machine, and writes the
 contract into the repository you are in. You can run it again at any time; it converges.
 
-The npm package ships the launcher, the compiled binary for the host that packed it, the source, the skills, the agents and the templates (see [Try it on one repo](../README.md#get-it)).
+The npm package ships the launcher, the compiled binaries for Linux x64 and Apple silicon, the source, the skills, the agents and the templates (see [Try it on one repo](../README.md#get-it)). Every other machine runs the source.
 Each GitHub release also ships compiled binaries for eight platforms.
 
 ### From source

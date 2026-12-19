@@ -246,6 +246,20 @@ describe.skipIf(IS_WINDOWS)("published install", () => {
     });
   });
 
+  test("both shipped binaries are present: this host's binary runs, the other stays on disk", () => {
+    const staged = stageLauncher("ai-eng-launcher-prebuilt-both-");
+    addRealSource(staged);
+    const otherTarget = TARGET === "linux-x64" ? "darwin-arm64" : "linux-x64";
+    plantBinary(staged, `ai-eng-${TARGET}`, "from-this-host", { directory: "prebuilt" });
+    plantBinary(staged, `ai-eng-${otherTarget}`, "from-other-shipped-target", { directory: "prebuilt" });
+
+    expect(run(NODE, [staged.launcher, "--version"], "")).toEqual({
+      status: 0,
+      stdout: "from-this-host --version\n",
+      stderr: "",
+    });
+  });
+
   test("a packaged binary for another host is never executed: only this target's name is trusted", () => {
     const staged = stageLauncher("ai-eng-launcher-prebuilt-other-host-");
     addRealSource(staged);

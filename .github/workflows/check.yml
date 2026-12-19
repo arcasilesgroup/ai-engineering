@@ -193,7 +193,7 @@ jobs:
       # non-required job below so runner startup variance never blocks PRs or releases.
       - name: Speed gate — the chain's CPU budget
         run: bun run bench
-      - name: Stage the binary the npm package ships
+      - name: Stage this runner's binary for the bench
         run: bun scripts/pack-binary.ts
       - name: Speed gate — chain over bare start (12 ms CPU budget)
         run: bun run bench --binary prebuilt/ai-eng-linux-x64 --overhead-only
@@ -291,7 +291,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: npm install -g bun@1.4.4
       - run: bun install --frozen-lockfile
-      - name: Stage the binary the npm package ships
+      - name: Stage this runner's binary for the bench
         run: bun scripts/pack-binary.ts
       - name: Speed gate — installed hook path (35 ms CPU p95 ceiling)
         run: bun run bench --binary prebuilt/ai-eng-linux-x64

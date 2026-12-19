@@ -9,9 +9,9 @@
 //     2. the TypeScript source, via bun.
 //
 //   Published install (npm / bun add, no scripts/build.ts):
-//     1. prebuilt/ai-eng-<target>, the one directory the tarball ships a binary in;
-//     2. the TypeScript source under bun — what a machine whose own target is not the
-//        packed one runs, which is why engines.bun still names the runtime it needs
+//     1. prebuilt/ai-eng-<target>, where the tarball ships linux-x64 and darwin-arm64;
+//     2. the TypeScript source under bun — what a machine whose own target is neither
+//        of those runs, which is why engines.bun still names the runtime it needs
 //        (the v0.13.0 requires-python contract, in npm terms).
 //
 // Both binary steps demand the build stamp written beside that very binary, naming
@@ -153,9 +153,9 @@ function devBinary(root, target) {
   return stampedBinary(root, "dist", [...targetBinaryNames(target), "ai-eng", "ai-eng.exe"]);
 }
 
-/** The binary the npm tarball carries: `scripts/pack-binary.ts` compiles this host's
- *  target into prebuilt/ right before `npm pack`. Only this host's target name counts, so
- *  a machine with another target finds nothing here. */
+/** This host's binary in the npm tarball. A second target's binary beside it is not
+ *  consulted: only this host's name counts, so a machine with another target finds
+ *  nothing here and runs the source. */
 function packagedBinary(root, target) {
   return stampedBinary(root, "prebuilt", targetBinaryNames(target));
 }
