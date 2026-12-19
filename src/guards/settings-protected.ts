@@ -14,6 +14,10 @@ type Row = {
   readonly matches: (path: string) => boolean;
   readonly protected: (line: string, section: string) => boolean;
   readonly weakening: (line: string, section: string) => boolean;
+  /** Judge the file only when the version at HEAD says it is ours (an ArchUnitNET test). */
+  readonly onlyWhen?: (before: string) => boolean;
+  /** A generated first file (depcruise --init) may carry weakening values; judge only edits. */
+  readonly weakeningNeedsPriorVersion?: boolean;
   readonly hint?: string;
 };
 
@@ -66,11 +70,13 @@ const ROWS: readonly Row[] = [
     matches: (path) => path.endsWith(".cs"),
     protected: (line) => ARCHUNIT_ASSERTION.test(line),
     weakening: () => false,
+    onlyWhen: (before) => /^\s*using\s+ArchUnitNET\b/m.test(before),
   },
   {
     matches: (path) => /(?:^|\/)\.dependency-cruiser(?:\.(?:c|m)?js|\.json)$/.test(path),
     protected: (line) => isContent(line),
     weakening: (line) => CRUISER_WEAKENING.test(line),
+    weakeningNeedsPriorVersion: true,
   },
   {
     matches: (path) => basename(path) === ".editorconfig",
@@ -185,6 +191,7 @@ type OverrideKey = "no-verify" | "checkpoint";
 function weakenReason(path: string, before: string, after: string, overrideKey: OverrideKey): string | null {
   const row = kindFor(path);
   if (row === undefined) return null;
+  if (row.onlyWhen !== undefined && !row.onlyWhen(before)) return null;
   const previous = scan(row, before);
   const next = scan(row, after);
   const hint = row.hint === undefined ? "" : ` (${row.hint})`;
@@ -192,6 +199,7 @@ function weakenReason(path: string, before: string, after: string, overrideKey: 
   if (gone !== null) {
     return `${path}: the protected line "${gone}" was removed or changed${hint}; restore the line, or ask a person, who commits the change or records a ${overrideKey} exception in .ai-engineering/overrides.toml`;
   }
+  if (row.weakeningNeedsPriorVersion === true && before === "") return null;
   const added = newLine(previous.weakeningLines, next.weakeningLines);
   if (added !== null) {
     return `${path}: the new line "${added}" weakens a protected warning setting${hint}; remove it, or ask a person, who commits the change or records a ${overrideKey} exception in .ai-engineering/overrides.toml`;
@@ -465,13 +473,17 @@ function rustViolations(output: string, denyToml: string): RustViolation[] {
  *  only when the turn changed a file of that stack, inside the Stop budget. .NET needs a
  *  build, so it is recorded as not run here until V2-03. */
 function architectureAtStop(root: string, dirty: readonly string[], deadline: number): { problems: string[]; skipped: string[] } {
+  const js = dirty.filter((path) => JS_SOURCE.test(path) && !basename(path).startsWith("."));
+  const rust = dirty.filter((path) => path.endsWith(".rs") || basename(path) === "Cargo.toml" || basename(path) === "deny.toml");
+  const dotnet = dirty.filter((path) => DOTNET_SOURCE.test(path));
+  if (js.length === 0 && rust.length === 0 && dotnet.length === 0) return { problems: [], skipped: [] };
   const rules = archRules(root);
   if (rules === null) return { problems: [], skipped: [] };
   const problems: string[] = [];
   const skipped: string[] = [];
 
   if (rules.stack === "js") {
-    const paths = dirty.filter((path) => JS_SOURCE.test(path) && path !== rules.file && !basename(path).startsWith("."));
+    const paths = js.filter((path) => path !== rules.file);
     if (paths.length === 0) return { problems, skipped };
     const args = ["--config", rules.file, "--output-type", "err-long", ...paths];
     const display = `depcruise ${args.join(" ")}`;
@@ -499,8 +511,7 @@ function architectureAtStop(root: string, dirty: readonly string[], deadline: nu
   }
 
   if (rules.stack === "rust") {
-    const paths = dirty.filter((path) => path.endsWith(".rs") || basename(path) === "Cargo.toml" || path === rules.file);
-    if (paths.length === 0) return { problems, skipped };
+    if (rust.length === 0) return { problems, skipped };
     const display = "cargo-deny check bans";
     const binary = localTool(root, "cargo-deny");
     if (binary === null) return { problems, skipped: [`${display} was not run: cargo-deny is not installed`] };
@@ -525,7 +536,7 @@ function architectureAtStop(root: string, dirty: readonly string[], deadline: nu
     return { problems, skipped };
   }
 
-  if (rules.stack === "dotnet" && dirty.some((path) => DOTNET_SOURCE.test(path))) {
+  if (rules.stack === "dotnet" && dotnet.length > 0) {
     skipped.push(`dotnet test ${rules.file} was not run: the .NET architecture test needs a build, so it belongs to V2-03; CI runs it`);
   }
   return { problems, skipped };

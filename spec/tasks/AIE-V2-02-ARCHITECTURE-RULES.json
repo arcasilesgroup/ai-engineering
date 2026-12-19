@@ -18,6 +18,7 @@
       ".changeset/v2-02-architecture-rules.md",
       "FILEMAP.md",
       "docs/v6/design.md",
+      "docs/what-this-misses.md",
       "scripts/filemap.ts",
       "scripts/proof-installed-ci.sh",
       "skills/ai-refresh-project/references/layer-rules.md",
@@ -29,16 +30,17 @@
       "src/guards/settings-protected.ts",
       "templates/azure-pipelines.yml.tpl",
       "templates/ci.yml.tpl",
-      "tests/architecture-rules.spec.ts"
+      "tests/architecture-rules.spec.ts",
+      "tests/fixtures/arch/depcruise-init.js"
     ],
     "records": []
   },
   "acceptance": [
     "one function finds the layer rules for dependency-cruiser, cargo-deny bans with wrappers and an ArchUnitNET test project, and doctor, init and the Stop hook all ask it",
     "a planted layer violation per stack fails Stop (dependency-cruiser and cargo-deny, real tool where installed and not run where not) and CI (Rust cargo-deny, .NET dotnet test, both pinned and emitted only when the rules exist in GitHub Actions and Azure Pipelines), while a clean copy passes and a project with no rules is not blocked",
-    "the dependency-cruiser config, deny.toml bans and ArchUnitNET reference and assertions are protected settings rows, and the skill that proposes rules names cargo-deny wrappers and ArchUnitNET",
+    "the dependency-cruiser config, deny.toml bans and ArchUnitNET reference and assertions are protected settings rows, judged against the version at HEAD so a generated first dependency-cruiser file and ordinary FluentAssertions tests pass, and the skill that proposes rules names cargo-deny wrappers and ArchUnitNET",
     "design 9.4 and 9.5.1 state D-014 with no generator and no second declaration, dependency-cruiser maintenance and licence are checked and recorded, and the design lock is updated"
   ],
   "depends_on": [],
-  "done_when": "a planted layer violation per stack fails Stop and CI, the .NET Stop run is recorded as not run and belongs to V2-03, and the branch fm/aie-v2-02-architecture-rules maps to task AIE-V2-02-ARCHITECTURE-RULES"
+  "done_when": "a planted layer violation per stack fails Stop and CI, the .NET Stop run is recorded as not run and belongs to V2-03, a turn with no source of any architecture stack never searches for rules, and the branch fm/aie-v2-02-architecture-rules maps to task AIE-V2-02-ARCHITECTURE-RULES"
 }

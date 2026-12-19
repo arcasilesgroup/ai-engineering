@@ -107,17 +107,8 @@ jobs:
 # ai-eng:rust-arch-end
 # ai-eng:dotnet-arch-start
 
-      # Architecture rules (.NET): the ArchUnitNET test project that declares them.
-      - bash: |
-          set -euo pipefail
-          ver=10.0.405
-          curl -sSfL -o dotnet-sdk.tar.gz "https://builds.dotnet.microsoft.com/dotnet/Sdk/${ver}/dotnet-sdk-${ver}-linux-x64.tar.gz"
-          echo "04194d97c08e371b9a91fa0617ad23dc6b228d3f7c776201c01af1433d569f95f3f30c88c6617c3bbc70f54eb8b4c4333a8b02bdb3ec80fb684dce54e2a37da5  dotnet-sdk.tar.gz" | sha512sum -c -
-          mkdir -p "$HOME/.dotnet"
-          tar -xzf dotnet-sdk.tar.gz -C "$HOME/.dotnet"
-          echo "##vso[task.prependpath]$HOME/.dotnet"
-        displayName: .NET SDK (pinned by version + sha512)
-
+      # Architecture rules (.NET): the ArchUnitNET test project that declares them. The
+      # project's own build chooses its SDK, so this uses the SDK the agent carries.
       - bash: |
           set -euo pipefail
           dotnet test "tests/ArchitectureTests/ArchitectureTests.csproj" --nologo

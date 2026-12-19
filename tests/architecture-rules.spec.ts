@@ -8,6 +8,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, w
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
+import * as archRulesModule from "../src/guards/arch-rules.ts";
 import { archRulesFile } from "../src/guards/arch-rules.ts";
 import { runCheckpointGuard } from "../src/guards/checkpoint.ts";
 import { runNoVerify } from "../src/guards/no-verify.ts";
@@ -191,8 +192,9 @@ describe("init puts the native architecture run in CI only when the rules exist"
         writeTree(root, CI_STEPS.dotnet.config);
         const dotnet = ciEntries(provider, root)[0]?.ours ?? "";
         expect(dotnet).toContain(CI_STEPS.dotnet.name);
-        expect(dotnet).toContain("ver=10.0.405");
-        expect(dotnet).toContain("04194d97c08e371b9a91fa0617ad23dc6b228d3f7c776201c01af1433d569f95f3f30c88c6617c3bbc70f54eb8b4c4333a8b02bdb3ec80fb684dce54e2a37da5");
+        expect(dotnet).not.toContain("dotnet-sdk");
+        expect(dotnet).not.toContain("10.0.405");
+        expect(dotnet).toMatch(/project's own build chooses its SDK/);
         expect(dotnet).not.toContain("cargo-deny");
       } finally {
         rmSync(root, { recursive: true, force: true });
@@ -405,6 +407,29 @@ describe("a planted layer violation stops the turn, and its clean copy passes", 
     }
   });
 
+  test("a turn that changed no source of any architecture stack never looks for rules", () => {
+    const root = gitRepo();
+    try {
+      writeTree(root, {
+        "tests/Shop.ArchitectureTests/Shop.ArchitectureTests.csproj": ARCHUNIT_PROJECT,
+        "README.md": "notes\n",
+      });
+      expect(spawnSync("git", ["add", "-A"], { cwd: root }).status).toBe(0);
+      expect(spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "base"], { cwd: root }).status).toBe(0);
+      writeFileSync(join(root, "README.md"), "changed notes\n");
+      const spy = spyOn(archRulesModule, "archRules").mockImplementation(() => null);
+      try {
+        const report = plantedWarnings(root);
+        expect(report.problems).toEqual([]);
+        expect(spy).not.toHaveBeenCalled();
+      } finally {
+        spy.mockRestore();
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   test("a turn that changed no file of the stack runs no tool of that stack", () => {
     const root = gitRepo();
     const bin = scratch("arch-bin-untouched-");
@@ -553,6 +578,37 @@ describe("the rule files are protected settings", () => {
           '  forbidden: [\n    { name: "no-cycles", severity: "error", from: {}, to: { circular: true } },\n',
         ),
       ).toBeUndefined();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("the first dependency-cruiser file, as depcruise --init writes it, is allowed", () => {
+    const root = scratch("arch-guard-js-init-");
+    try {
+      const generated = readFileSync(join(ROOT, "tests", "fixtures", "arch", "depcruise-init.js"), "utf8");
+      expect(generated).toContain("pathNot");
+      expect(generated).toContain("severity: 'warn'");
+      expect(generated).toContain("severity: 'info'");
+      expect(
+        runNoVerify(
+          { tool_name: "Write", tool_input: { file_path: ".dependency-cruiser.js", content: generated } },
+          root,
+        ),
+      ).toBeUndefined();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("a FluentAssertions test edit passes, because only ArchUnitNET files hold layer rules", () => {
+    const root = scratch("arch-guard-fluent-");
+    try {
+      const before = `using FluentAssertions;\n[Fact]\npublic void Works()\n{\n    result.Should().Be(1);\n}\n`;
+      expect(
+        edit(root, "tests/OrdinaryTests.cs", before, "result.Should().Be(1);", "result.Should().Be(2);"),
+      ).toBeUndefined();
+      expect(edit(root, "tests/OrdinaryTests.cs", before, "result.Should().Be(1);\n", "")).toBeUndefined();
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
