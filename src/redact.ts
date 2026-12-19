@@ -48,10 +48,12 @@ const SECRET_SUFFIX = [...ENV_SECRET_NAMES]
   .map((name) => name.toLowerCase().replaceAll("_", "[-_]"))
   .join("|");
 const SECRET_NAME = `(?:${SECRET_SUFFIX}|[A-Za-z0-9_-]*[-_](?:${SECRET_SUFFIX}))`;
+const CREDENTIAL_HEADER_PATTERN = /^(?:authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-auth-token|x-access-token)$/i;
 const HEADER_NAME = "authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-auth-token|x-access-token";
 const AUTH_HEADER = /^(?:proxy-)?authorization$/i;
 const AUTH_SCHEME_ONLY = /^(?:basic|bearer|digest|negotiate|ntlm|oauth|token|apikey|api-key)$/i;
 const HEADER_VALUE_BARE = String.raw`(?:${QUOTED_AT_BOUNDARY}|${QUOTED_AFTER_VALUE}|${UNCLOSED_AT_BOUNDARY}|[^"'\\\n\r]|\\.|${INTERNAL_QUOTE})+`;
+const JSON_HEADER_VALUE_BARE = String.raw`(?:[^"'\\\s,}\]]|\\.)+`;
 const CURL_PLAIN = String.raw`(?:[^"'\s;|&\\]|\\.)`;
 const CURL_SPACE = String.raw`(?:[ \t]|\\\r?\n)`;
 const CURL_SHORT_FLAG = String.raw`-[A-Za-z]*u`;
@@ -72,6 +74,11 @@ const HEADER_ROW = new RegExp(
     String.raw`|((?:${HEADER_NAME}))([ \t]*:[ \t]*)(?=\S)(${HEADER_VALUE_BARE}))`,
   "gi",
 );
+const JSON_HEADER_ROW = new RegExp(
+  String.raw`(["'])(${HEADER_NAME})\1([ \t]*:[ \t]*)` +
+    String.raw`(?:"((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)'|(?=\S)(${JSON_HEADER_VALUE_BARE}))`,
+  "gi",
+);
 const CURL_ROW = new RegExp(CURL_SEGMENT, "gi");
 const ASSIGNMENT_ROW = new RegExp(
   `(?<![A-Za-z0-9_-])([A-Za-z0-9]*(?:password|passwd)|${SECRET_NAME})([ \\t]*=[ \\t]*)(${VALUE})`,
@@ -90,6 +97,15 @@ function redactValue(value: string): string {
 
 function isSchemeOnlyAuthHeader(name: string, value: string): boolean {
   return AUTH_HEADER.test(name) && AUTH_SCHEME_ONLY.test(value.trim());
+}
+
+export function isCredentialHeaderName(name: string): boolean {
+  return CREDENTIAL_HEADER_PATTERN.test(name);
+}
+
+export function redactHeaderValue(name: string, value: string): string {
+  if (isValueLessHeader(value) || isSchemeOnlyAuthHeader(name, value)) return value;
+  return REDACTED;
 }
 
 function isValueLessHeader(value: string): boolean {
@@ -152,6 +168,21 @@ const ROWS: ReadonlyArray<Row> = [
         return _match;
       }
       return `${lead}${bareName}${bareSeparator}${REDACTED}`;
+    },
+  },
+  {
+    pattern: JSON_HEADER_ROW,
+    replace: (_match, quote, name, separator, doubleValue, singleValue, bareValue) => {
+      if (doubleValue !== undefined) {
+        if (redactHeaderValue(name, doubleValue) === doubleValue) return _match;
+        return `${quote}${name}${quote}${separator}"${REDACTED}"`;
+      }
+      if (singleValue !== undefined) {
+        if (redactHeaderValue(name, singleValue) === singleValue) return _match;
+        return `${quote}${name}${quote}${separator}'${REDACTED}'`;
+      }
+      if (bareValue === undefined || redactHeaderValue(name, bareValue) === bareValue) return _match;
+      return `${quote}${name}${quote}${separator}${REDACTED}`;
     },
   },
   {

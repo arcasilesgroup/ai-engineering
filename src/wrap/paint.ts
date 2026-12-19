@@ -3,7 +3,7 @@
 // the painters parse. vitest gets a real JSON reporter; the rest are regex over
 // the runner's own output, which is stable enough and costs the agent nothing.
 
-import { ANSI_SGR, redact } from "../redact.ts";
+import { ANSI_SGR, isCredentialHeaderName, redact, redactHeaderValue } from "../redact.ts";
 
 export type Block = { file: string; lines: string[] };
 
@@ -183,19 +183,21 @@ export function redactJsonStrings(text: string): string {
     return `${safePrefix}${redact(text.slice(start))}`;
   }
   let stringsChanged = false;
-  const walk = (value: unknown): unknown => {
+  const walk = (value: unknown, headerName: string | null): unknown => {
     if (typeof value === "string") {
-      const safe = redact(value);
+      const safe = headerName === null ? redact(value) : redactHeaderValue(headerName, value);
       if (safe !== value) stringsChanged = true;
       return safe;
     }
-    if (Array.isArray(value)) return value.map(walk);
+    if (Array.isArray(value)) return value.map((item) => walk(item, headerName));
     if (value === null || typeof value !== "object") return value;
     const next: Record<string, unknown> = {};
-    for (const [key, item] of Object.entries(value)) next[key] = walk(item);
+    for (const [key, item] of Object.entries(value)) {
+      next[key] = walk(item, isCredentialHeaderName(key) ? key : headerName);
+    }
     return next;
   };
-  const safeReport = walk(report);
+  const safeReport = walk(report, null);
   if (!stringsChanged) return safePrefix === prefix ? text : `${safePrefix}${text.slice(start)}`;
   return `${safePrefix}${JSON.stringify(safeReport)}${trailing}`;
 }
