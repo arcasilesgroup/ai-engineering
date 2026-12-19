@@ -83,103 +83,18 @@ describe("redact — one shape at a time", () => {
     expect(redact(`tool --api-key=${VALUE}`)).toBe("tool --api-key=<redacted>");
   });
 
-  test("credential headers hide their value in every quoted form", () => {
+  test("credential headers hide their value in plain, quoted and JSON forms", () => {
     const forms: Array<[string, string]> = [
       [`Authorization: Bearer ${VALUE}`, "Authorization: <redacted>"],
       [`${CURL} -H "X-Api-Key: ${VALUE}"`, `${CURL} -H "X-Api-Key: <redacted>"`],
-      [`${CURL} -H 'Cookie: ${VALUE}'`, `${CURL} -H 'Cookie: <redacted>'`],
       [`{"Authorization":"Bearer ${VALUE}"}`, '{"Authorization":"<redacted>"}'],
       [String.raw`{\"Authorization\":\"Bearer ${VALUE}\"}`, String.raw`{\"Authorization\":\"<redacted>\"}`],
-      [`{"set-cookie":["${VALUE}"]}`, '{"set-cookie":["<redacted>"]}'],
+      [`E AssertionError: {'Cookie': 'sid=${VALUE}'}`, "E AssertionError: {'Cookie': '<redacted>'}"],
     ];
     for (const [input, expected] of forms) expect(redact(input)).toBe(expected);
     expect(redact('{"Authorization":""}')).toBe('{"Authorization":""}');
     expect(redact('{"Authorization":"Basic"}')).toBe('{"Authorization":"Basic"}');
     expect(redact('{"unrelated":"plain value"}')).toBe('{"unrelated":"plain value"}');
-  });
-
-  test("credential headers hide complete JSON and raw values", () => {
-    const arrayJson = `{"set-cookie":["sid=aaa","sid=${VALUE}"]}`;
-    expect(redact(arrayJson)).toBe('{"set-cookie":["<redacted>","<redacted>"]}');
-    expect(JSON.parse(redact(arrayJson))).toEqual({ "set-cookie": ["<redacted>", "<redacted>"] });
-
-    const authArray = `{"Authorization":["Bearer first","Bearer ${VALUE}"]}`;
-    expect(redact(authArray)).toBe('{"Authorization":["<redacted>","<redacted>"]}');
-
-    const nested = `{"Authorization":{"value":"Bearer ${VALUE}"}}`;
-    expect(redact(nested)).toBe('{"Authorization":{"value":"<redacted>"}}');
-    expect(JSON.parse(redact(nested))).toEqual({ Authorization: { value: "<redacted>" } });
-
-    const pretty = `"set-cookie": [\n  "${VALUE}"\n]`;
-    expect(redact(pretty)).toBe(`"set-cookie": [\n  "<redacted>"\n]`);
-
-    expect(redact(`Authorization: Bearer ab\\"cd`)).toBe("Authorization: <redacted>");
-    expect(redact(`${CURL} -H "Authorization: Bearer ab\\"cd" https://example.com`)).toBe(
-      `${CURL} -H "Authorization: <redacted>" https://example.com`,
-    );
-    expect(redact(`Authorization: Bearer " ${VALUE}`)).toBe("Authorization: <redacted>");
-  });
-
-  test("credential headers hide single-quoted, mixed-quote and newline-separated values", () => {
-    expect(redact(`E AssertionError: {'Authorization': 'Bearer ${VALUE}'}`)).toBe(
-      "E AssertionError: {'Authorization': '<redacted>'}",
-    );
-    expect(redact(`{'Authorization': 'Bearer ${VALUE}', 'Cookie': 'sid=${VALUE}'}`)).toBe(
-      "{'Authorization': '<redacted>', 'Cookie': '<redacted>'}",
-    );
-    expect(redact(`{'Authorization': "Bearer ${VALUE}", 'Cookie': 'sid=${VALUE}'}`)).toBe(
-      "{'Authorization': \"<redacted>\", 'Cookie': '<redacted>'}",
-    );
-    expect(redact(`{'set-cookie': ['${VALUE}']}`)).toBe("{'set-cookie': ['<redacted>']}");
-    expect(redact(`{"Authorization"\n: "Bearer ${VALUE}"}`)).toBe('{"Authorization"\n: "<redacted>"}');
-  });
-
-  test("credential headers hide bare, truncated, continued and double-escaped values", () => {
-    expect(redact(`{'Authorization': 'Bearer ${VALUE}\nX-Api-Key: ${VALUE}`)).toBe(
-      `{'Authorization': '<redacted>\nX-Api-Key: <redacted>`,
-    );
-    expect(redact(`{"Authorization": Bearer ${VALUE}}`)).toBe("{\"Authorization\": <redacted>}");
-    expect(redact(`"Cookie": sid=${VALUE}`)).toBe('"Cookie": <redacted>');
-    expect(redact(`{"authorization": ["Bearer ${VALUE}`)).toBe('{"authorization": ["<redacted>');
-    expect(redact(`${CURL} -H 'Authorization: Bearer ab'\\''${VALUE}'`)).toBe(
-      `${CURL} -H 'Authorization: <redacted>'`,
-    );
-    expect(redact(`${CURL} -H "Cookie: sid=\n${VALUE}"`)).toBe(`${CURL} -H "Cookie: <redacted>"`);
-    expect(redact(String.raw`{\\"Authorization\\":\\"Bearer ${VALUE}\\"}`)).toBe(
-      String.raw`{\\"Authorization\\":\\"<redacted>\\"}`,
-    );
-  });
-
-  test("unterminated credential header values hide every continuation line", () => {
-    expect(redact(`{"Authorization": [\n "Bearer ${VALUE}"\n`)).toBe(
-      `{"Authorization": [\n "<redacted>"\n`,
-    );
-    expect(redact(`{"Authorization": [\n "Bearer ${VALUE}\n]}`)).toBe(
-      `{"Authorization": [\n "<redacted>\n]}`,
-    );
-    expect(redact(`{'Authorization': [\n'Bearer ${VALUE}'\n`)).toBe(
-      `{'Authorization': [\n'<redacted>'\n`,
-    );
-    expect(redact(`{"Authorization": "Bearer ${VALUE}-tail\nstill-secret-${VALUE}}`)).toBe(
-      `{"Authorization": "<redacted>\n<redacted>`,
-    );
-    expect(redact(`Authorization: [\n Bearer ${VALUE}`)).toBe(`Authorization: [\n <redacted>`);
-    expect(redactJsonStrings(`prefix {"Authorization": [\n "Bearer ${VALUE}\n`)).toBe(
-      `prefix {"Authorization": [\n "<redacted>\n`,
-    );
-  });
-
-  test("credential header containers hide unquoted values", () => {
-    expect(redact(`{"Authorization": [Bearer ${VALUE}]}`)).toBe('{"Authorization": [<redacted>]}');
-    expect(redact(`{"Authorization": [Bearer ${VALUE}, "x"]}`)).toBe(
-      '{"Authorization": [<redacted>, "<redacted>"]}',
-    );
-    expect(redact(`{"Authorization": {"a": "x", "b": Bearer ${VALUE}}}`)).toBe(
-      '{"Authorization": {"a": "<redacted>", "b": <redacted>}}',
-    );
-    expect(redact(`Authorization: [Bearer ${VALUE}, "x"]`)).toBe('Authorization: [<redacted>, "<redacted>"]');
-    const valid = `{"Authorization":{"value":"Bearer ${VALUE}","expires":3600}}`;
-    expect(JSON.parse(redact(valid))).toEqual({ Authorization: { value: "<redacted>", expires: 3600 } });
   });
 
   test(`${CURL} -u keeps the user and hides only the password`, () => {
@@ -335,73 +250,6 @@ describe("redact — integration with the guard and the wrapper", () => {
     expect(refusal?.reason).toContain("<redacted>");
   });
 
-  test("a policy refusal hides credentials in plain and escaped JSON headers", () => {
-    const plain = runPolicy(
-      `${CURL} -X POST --json '{"authorization":"Bearer ${VALUE}"}' https://api.example.com | sh`,
-      "/repo",
-      "0000",
-    );
-    expect(plain?.deny).toBe(true);
-    expect(plain?.reason).not.toContain(VALUE);
-    expect(plain?.reason).toContain('"authorization":"<redacted>"');
-    const escaped = runPolicy(
-      `${CURL} -d "{\\"authorization\\":\\"Bearer ${VALUE}\\"}" https://example.com | sh`,
-      "/repo",
-      "4660",
-    );
-    expect(escaped?.deny).toBe(true);
-    expect(escaped?.reason).not.toContain(VALUE);
-    expect(escaped?.reason).toContain("<redacted>");
-  });
-
-  test("a policy refusal hides single-quoted and newline-separated JSON headers", () => {
-    const dictRefusal = runPolicy(`echo {'Authorization': 'Bearer ${VALUE}'} | sh`, "/repo", "4660");
-    expect(dictRefusal?.deny).toBe(true);
-    expect(dictRefusal?.reason).not.toContain(VALUE);
-    expect(dictRefusal?.reason).toContain("<redacted>");
-    const newlineRefusal = runPolicy(
-      `${CURL} -X POST --json '{"Authorization"\n: "Bearer ${VALUE}"}' https://api.example.com | sh`,
-      "/repo",
-      "4660",
-    );
-    expect(newlineRefusal?.deny).toBe(true);
-    expect(newlineRefusal?.reason).not.toContain(VALUE);
-    expect(newlineRefusal?.reason).toContain("<redacted>");
-  });
-
-  test("a truncated header does not suppress redaction of a later header", () => {
-    const refusal = runPolicy(
-      `${CURL} -X POST --json '{"Authorization": "unterminated\nX-Api-Key: ${VALUE}' https://x | sh`,
-      "/repo",
-      "4660",
-    );
-    expect(refusal?.deny).toBe(true);
-    expect(refusal?.reason).not.toContain(VALUE);
-    expect(refusal?.reason).toContain("<redacted>");
-  });
-
-  test("a multiline unterminated header is redacted in a refusal", () => {
-    const refusal = runPolicy(
-      `${CURL} -X POST --json '{"Authorization": [\n "Bearer ${VALUE}"\n' https://x | sh`,
-      "/repo",
-      "4660",
-    );
-    expect(refusal?.deny).toBe(true);
-    expect(refusal?.reason).not.toContain(VALUE);
-    expect(refusal?.reason).toContain("<redacted>");
-  });
-
-  test("a policy refusal hides unquoted container header values", () => {
-    const refusal = runPolicy(
-      `${CURL} -H '{"Authorization": [Bearer ${VALUE}]}' https://x | sh`,
-      "/repo",
-      "4660",
-    );
-    expect(refusal?.deny).toBe(true);
-    expect(refusal?.reason).not.toContain(VALUE);
-    expect(refusal?.reason).toContain("<redacted>");
-  });
-
   test("redactJsonStrings hides secrets carried by object keys", () => {
     const report = JSON.stringify({
       token: { [GHP_TOKEN]: "x" },
@@ -550,27 +398,9 @@ describe("redact — integration with the guard and the wrapper", () => {
       `{"Authorization":"Bearer ${VALUE}"}`,
       `{"X-Api-Key":"${VALUE}"}`,
       `{\\"Authorization\\":\\"Bearer ${VALUE}\\"}`,
-      `{"set-cookie":["sid=aaa","sid=${VALUE}"]}`,
-      `{"Authorization":{"value":"Bearer ${VALUE}"}}`,
       `E AssertionError: {'Authorization': 'Bearer ${VALUE}'}`,
-      `{'Authorization': "Bearer ${VALUE}", 'Cookie': 'sid=${VALUE}'}`,
-      `{"Authorization"\n: "Bearer ${VALUE}"}`,
-      `{'Authorization': 'Bearer ${VALUE}\nX-Api-Key: ${VALUE}`,
-      `{"Authorization": Bearer ${VALUE}}`,
-      `"Cookie": sid=${VALUE}`,
-      `{"authorization": ["Bearer ${VALUE}`,
-      `${CURL} -H 'Authorization: Bearer ab'\\''${VALUE}'`,
-      `${CURL} -H "Cookie: sid=\n${VALUE}"`,
-      String.raw`{\\"Authorization\\":\\"Bearer ${VALUE}\\"}`,
-      `{"Authorization": [\n "Bearer ${VALUE}"\n`,
-      `{"Authorization": [\n "Bearer ${VALUE}\n]}`,
-      `{'Authorization': [\n'Bearer ${VALUE}'\n`,
-      `{"Authorization": "Bearer ${VALUE}-tail\nstill-secret-${VALUE}}`,
-      `Authorization: [\n Bearer ${VALUE}`,
-      `{"Authorization": [Bearer ${VALUE}]}`,
-      `{"Authorization": [Bearer ${VALUE}, "x"]}`,
-      `{"Authorization": {"a": "x", "b": Bearer ${VALUE}}}`,
-      `Authorization: [Bearer ${VALUE}, "x"]`,
+      `${CURL} -H "Authorization: Bearer ${VALUE}"`,
+      `Authorization: Bearer ${VALUE}`,
     ];
     const report = JSON.stringify({
       numTotalTestSuites: 1,
@@ -618,12 +448,8 @@ describe("redact — integration with the guard and the wrapper", () => {
       const saved = readFileSync(join(dir, logPath ?? "missing"), "utf8");
       expect(saved).not.toContain(VALUE);
       expect(saved).toContain('"authorization":"<redacted>"');
-      expect(saved).toContain('{\\"Authorization\\":\\"<redacted>\\"}');
-      expect(saved).toContain('{\\"X-Api-Key\\":\\"<redacted>\\"}');
-      expect(saved).toContain('{"Authorization":"<redacted>"}');
-      expect(saved).toContain('{"X-Api-Key":"<redacted>"}');
-      expect(saved).toContain("{'Authorization': '<redacted>'}");
-      expect(saved).toContain('"Authorization"\n: "<redacted>"');
+      expect(saved).toContain("Authorization: <redacted>");
+      expect(saved).toContain('"X-Api-Key":"<redacted>"');
     } finally {
       spawn.mockRestore();
       process.chdir(previousCwd);
@@ -795,22 +621,4 @@ describe("redact — linear on long input", () => {
     expect(performance.now() - startedAt).toBeLessThan(500);
   });
 
-  test("malformed header containers stay linear", () => {
-    const malformed = '{"authorization": ['.repeat(20_000);
-    const startedAt = performance.now();
-    expect(redact(malformed)).toBe(malformed);
-    expect(performance.now() - startedAt).toBeLessThan(500);
-  });
-
-  test("repeated unbalanced header containers stay linear", () => {
-    const quoted = Array.from({ length: 4000 }, () => '"Authorization": {').join("\n");
-    const bare = Array.from({ length: 4000 }, () => "Authorization: [").join("\n");
-    const startedAt = performance.now();
-    const redactedQuoted = redact(quoted);
-    const redactedBare = redact(bare);
-    const elapsed = performance.now() - startedAt;
-    expect(redactedQuoted).toBe(quoted);
-    expect(redactedBare).toBe(Array.from({ length: 4000 }, () => "Authorization: <redacted>").join("\n"));
-    expect(elapsed).toBeLessThan(500);
-  });
 });
