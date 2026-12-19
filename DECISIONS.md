@@ -300,7 +300,7 @@ Three generated files were committed so the payload could ride inside the binary
 
 ## D-014: Layer rules are proposed by a skill, for the language's own tool
 
-Status: Accepted · Date: 2026-11-20
+Status: Accepted · Date: 2026-11-20 · Amended by D-023
 
 ### Context
 
@@ -523,3 +523,25 @@ V1-03 published `@arcasiles/engineering-rules` 1.0.0. Copying those rules into t
 
 - **Copy the JSON into src/:** the copy drifts from the package the moment either side edits. Rejected.
 - **Fetch the catalogue when the command runs:** an offline checkout could not explain a rule. Rejected.
+
+## D-023: Layer rules are found and run for Rust and .NET too
+
+Status: Accepted · Date: 2026-12-19
+
+### Context
+
+D-014 named three tools (dependency-cruiser, import-linter, depguard) and left every other language to run its own tool in a CI step of its own. Rust projects declare their layers as cargo-deny `[bans]` `wrappers` in `deny.toml`, and .NET projects as an ArchUnitNET test project, and neither was found, protected, or run.
+
+### Decision
+
+`archRules` finds the layer rules of Rust (`[bans]` `wrappers` in `deny.toml`) and .NET (an ArchUnitNET test project) the same way it finds dependency-cruiser's config, and `doctor`, `init` and the Stop hook all ask that one function. The generated CI workflow runs the project's own tool for those stacks — the pinned cargo-deny binary for Rust, `dotnet test` on the discovered test project for .NET — and the Stop hook runs the tools that need no build (dependency-cruiser, cargo-deny) inside its existing budget. ai-engineering still keeps no layer engine and generates no rules: the rules stay in the project's own tool configuration, proposed by `/ai-refresh-project`.
+
+### Consequences
+
+- The dependency-cruiser config, `deny.toml` `[bans]` rules and the ArchUnitNET test project's references and assertions are protected settings, judged against HEAD.
+- A planted layer violation fails Stop for JavaScript and Rust and CI for Rust and .NET; the .NET architecture test needs a build, so its Stop run is recorded as not run until V2-03.
+- A repository with rules for more than one stack sees only the first matching stack at Stop and in CI, a known limit recorded in `docs/what-this-misses.md`.
+
+### Alternatives considered
+
+- **A generated architecture test and a second rule declaration inside ai-eng:** repeats the layer engine D-014 rejected. Rejected.

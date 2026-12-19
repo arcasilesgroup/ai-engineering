@@ -16,6 +16,7 @@
   "outputs": {
     "files": [
       ".changeset/v2-02-architecture-rules.md",
+      "DECISIONS.md",
       "FILEMAP.md",
       "README.md",
       "docs/configuration.md",
