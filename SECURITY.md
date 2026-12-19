@@ -29,8 +29,10 @@ and unsupported.
 - **Bypass of a protection guard** — critical. The five protection guards are
   `self-protect`, `no-verify`, `policy`, `injection` and `loop`. The separate
   `wrap` rewrite filters test output to reduce context use; it is not a
-  protection guard. The `spoken-secret` prompt guard denies likely credential
-  disclosures on surfaces that support prompt hooks.
+  protection guard. The `spoken-secret` guard refuses, before a shell command or a
+  file read, the short table of commands, environment dumps and credential-only
+  files whose single purpose is to show a secret, and denies likely credential
+  disclosures in a prompt on surfaces that support prompt hooks.
 - **Checkpoint-gate bypass** that permits a workflow action before its required
   approval or gate — high.
 - Lockfile/canon tampering that survives without a `doctor` FAIL — high.
