@@ -49,8 +49,8 @@
     "DV50 says every project declares its personal data, a small one included",
     "DV51 says the same error is repaired in every place it appears, in one change",
     "publishing with watch and undo, teams, and the anonymous count are on the after-the-switch list, their text kept, and the totals stay 32 and 166",
-    "with two open decisions and one pull request merged since the last message, aorc brief names that pull request, shows one decision, and shows the second only after the first is answered",
-    "section 17.5 says the package manager that installed aorc updates it, aorc doctor names a newer signed release, a new version never replaces a service that has live work, and there is no updater of our own",
+    "with one pull request merged, one ready and two other open decisions since the last message, aorc brief names both pull requests, asks one question, and shows the next question only after you answer the first",
+    "section 17.5 says a package manager updates a package-manager install and the same signed installer updates a script, archive or MSI install, aorc doctor names a newer signed release and prints the exact update command, a new version never replaces a service that has live work, and there is no updater of our own",
     "the branch fm/aie-v6-design-vision maps to task AIE-V6-DESIGN-VISION"
   ],
   "depends_on": [],
