@@ -55,6 +55,10 @@ const HEADER_NAMES = [
   "x-api-key", "x-auth-token", "x-access-token",
 ];
 const HEADER_NAME = HEADER_NAMES.join("|");
+const HEADER_KEY_LINE = new RegExp(
+  String.raw`^[ \t]*(?:\\*["'])?(?:${HEADER_NAME})(?:\\*["'])?[ \t]*:`,
+  "i",
+);
 const AUTH_HEADER = /^(?:proxy-)?authorization$/i;
 const AUTH_SCHEME_ONLY = /^(?:basic|bearer|digest|negotiate|ntlm|oauth|token|apikey|api-key)$/i;
 const CURL_PLAIN = String.raw`(?:[^"'\s;|&\\]|\\.)`;
@@ -220,14 +224,7 @@ function redactJsonHeaderSpan(span: string, escaped: boolean, quote: string, sla
     const token = escaped
       ? readEscapedStringToken(span, index, quote, slashCount)
       : readPlainStringToken(span, index);
-    if (token === null) {
-      const contentStart = index + (escaped ? slashCount + 1 : 1);
-      if (span.slice(contentStart).trim().length > 0) {
-        parts.push(span.slice(copiedUntil, contentStart), REDACTED);
-        copiedUntil = span.length;
-      }
-      break;
-    }
+    if (token === null) break;
     let afterToken = token.end;
     while (afterToken < span.length && /\s/.test(span.charAt(afterToken))) afterToken++;
     const isKey = span.charAt(afterToken) === ":";
@@ -237,6 +234,61 @@ function redactJsonHeaderSpan(span: string, escaped: boolean, quote: string, sla
       copiedUntil = token.end;
     }
     index = token.end;
+  }
+  parts.push(span.slice(copiedUntil));
+  return parts.join("");
+}
+
+function isStructuralChar(char: string): boolean {
+  return char === "[" || char === "]" || char === "{" || char === "}" || char === "," || char === ":";
+}
+
+function redactBrokenHeaderSpan(span: string, escaped: boolean, quote: string, slashCount: number): string {
+  const parts: string[] = [];
+  let copiedUntil = 0;
+  let index = 0;
+  while (index < span.length) {
+    if (isStringTokenStart(span, index, escaped, quote, slashCount)) {
+      const token = escaped
+        ? readEscapedStringToken(span, index, quote, slashCount)
+        : readPlainStringToken(span, index);
+      if (token === null) {
+        const contentStart = index + (escaped ? slashCount + 1 : 1);
+        const lineEnd = lineBreakIndex(span, contentStart);
+        if (span.slice(contentStart, lineEnd).trim().length > 0) {
+          parts.push(span.slice(copiedUntil, contentStart), REDACTED);
+          copiedUntil = lineEnd;
+        }
+        index = lineEnd;
+        continue;
+      }
+      let afterToken = token.end;
+      while (afterToken < span.length && /\s/.test(span.charAt(afterToken))) afterToken++;
+      const isKey = span.charAt(afterToken) === ":";
+      const content = span.slice(token.contentStart, token.contentEnd);
+      if (!isKey && content.trim().length > 0) {
+        parts.push(span.slice(copiedUntil, token.start), token.opener, REDACTED, token.closer);
+        copiedUntil = token.end;
+      }
+      index = token.end;
+      continue;
+    }
+    const char = span.charAt(index);
+    if (char === "\n" || char === "\r" || char === " " || char === "\t" || isStructuralChar(char)) {
+      index++;
+      continue;
+    }
+    let runEnd = index;
+    while (runEnd < span.length) {
+      const runChar = span.charAt(runEnd);
+      if (runChar === "\n" || runChar === "\r" || isStructuralChar(runChar)) break;
+      runEnd++;
+    }
+    if (span.slice(index, runEnd).trim().length > 0) {
+      parts.push(span.slice(copiedUntil, index), REDACTED);
+      copiedUntil = runEnd;
+    }
+    index = runEnd;
   }
   parts.push(span.slice(copiedUntil));
   return parts.join("");
@@ -259,6 +311,22 @@ function lineBreakIndex(text: string, start: number): number {
   if (nextLf < 0) return nextCr;
   if (nextCr < 0) return nextLf;
   return Math.min(nextLf, nextCr);
+}
+
+function headerValueContinuationEnd(text: string, start: number): number {
+  let lineEnd = lineBreakIndex(text, start);
+  while (lineEnd < text.length) {
+    let nextStart = lineEnd + 1;
+    if (text.charAt(lineEnd) === "\r" && text.charAt(nextStart) === "\n") nextStart++;
+    const nextEnd = lineBreakIndex(text, nextStart);
+    if (HEADER_KEY_LINE.test(text.slice(nextStart, nextEnd))) return lineEnd;
+    lineEnd = nextEnd;
+  }
+  return text.length;
+}
+
+function redactLineContents(text: string): string {
+  return text.replace(/[^\r\n]+/g, (line) => (line.trim().length > 0 ? REDACTED : line));
 }
 
 function readShellValueEnd(text: string, start: number, openingQuote: string): number {
@@ -328,14 +396,14 @@ function redactHeaders(text: string): string {
           ? readEscapedStringToken(text, valueStart, keyQuote, slashCount)
           : readPlainStringToken(text, valueStart);
         if (token === null) {
-          const lineEnd = lineBreakIndex(text, valueStart);
+          const spanEnd = headerValueContinuationEnd(text, valueStart);
           const contentStart = valueStart + (escapedKey ? slashCount + 1 : 1);
-          const content = text.slice(contentStart, lineEnd);
+          const content = text.slice(contentStart, spanEnd);
           if (content.trim().length > 0 && !isSchemeOnlyAuthHeader(name, content)) {
-            parts.push(text.slice(copiedUntil, contentStart), REDACTED);
-            copiedUntil = lineEnd;
+            parts.push(text.slice(copiedUntil, contentStart), redactLineContents(content));
+            copiedUntil = spanEnd;
           }
-          finder.lastIndex = lineEnd;
+          finder.lastIndex = spanEnd;
           continue;
         }
         const content = text.slice(token.contentStart, token.contentEnd);
@@ -350,10 +418,13 @@ function redactHeaders(text: string): string {
       }
       const valueChar = text.charAt(valueStart);
       if (valueChar === "[" || valueChar === "{") {
-        const valueEnd = findJsonContainerEnd(text, valueStart, escapedKey, keyQuote, slashCount);
-        const spanEnd = valueEnd >= 0 ? valueEnd : lineBreakIndex(text, valueStart);
+        const containerEnd = findJsonContainerEnd(text, valueStart, escapedKey, keyQuote, slashCount);
+        const isBalanced = containerEnd >= 0;
+        const spanEnd = isBalanced ? containerEnd : headerValueContinuationEnd(text, valueStart);
         const span = text.slice(valueStart, spanEnd);
-        const redactedSpan = redactJsonHeaderSpan(span, escapedKey, keyQuote, slashCount);
+        const redactedSpan = isBalanced
+          ? redactJsonHeaderSpan(span, escapedKey, keyQuote, slashCount)
+          : redactBrokenHeaderSpan(span, escapedKey, keyQuote, slashCount);
         if (redactedSpan !== span) {
           parts.push(text.slice(copiedUntil, valueStart), redactedSpan);
           copiedUntil = spanEnd;
@@ -385,8 +456,23 @@ function redactHeaders(text: string): string {
     const firstChar = text.charAt(valueStart);
     if (valueStart >= text.length || firstChar === "\n" || firstChar === "\r") continue;
     let valueEnd: number;
+    let replacement = REDACTED;
     if (shellQuote !== null) {
       valueEnd = readShellValueEnd(text, valueStart, shellQuote);
+      const value = text.slice(valueStart, valueEnd);
+      if (value.trim().length === 0 || isSchemeOnlyAuthHeader(name, value)) {
+        finder.lastIndex = valueEnd;
+        continue;
+      }
+    } else if (firstChar === "[" || firstChar === "{") {
+      const containerEnd = findJsonContainerEnd(text, valueStart, false, '"', 0);
+      const isBalanced = containerEnd >= 0;
+      valueEnd = isBalanced ? containerEnd : headerValueContinuationEnd(text, valueStart);
+      const span = text.slice(valueStart, valueEnd);
+      const redactedSpan = isBalanced
+        ? redactJsonHeaderSpan(span, false, '"', 0)
+        : redactBrokenHeaderSpan(span, false, '"', 0);
+      replacement = redactedSpan === span ? REDACTED : redactedSpan;
     } else {
       valueEnd = valueStart;
       while (valueEnd < text.length) {
@@ -394,13 +480,13 @@ function redactHeaders(text: string): string {
         if (char === "\n" || char === "\r") break;
         valueEnd++;
       }
+      const value = text.slice(valueStart, valueEnd);
+      if (value.trim().length === 0 || isSchemeOnlyAuthHeader(name, value)) {
+        finder.lastIndex = valueEnd;
+        continue;
+      }
     }
-    const value = text.slice(valueStart, valueEnd);
-    if (value.trim().length === 0 || isSchemeOnlyAuthHeader(name, value)) {
-      finder.lastIndex = valueEnd;
-      continue;
-    }
-    parts.push(text.slice(copiedUntil, valueStart), REDACTED);
+    parts.push(text.slice(copiedUntil, valueStart), replacement);
     copiedUntil = valueEnd;
     finder.lastIndex = valueEnd;
   }
