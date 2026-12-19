@@ -1,0 +1,41 @@
+{
+  "id": "V1-09-OUTPUT-CONTRACT",
+  "title": "skills.lint writes a check-result record",
+  "milestone": "V1",
+  "role": "implementer",
+  "why": "skills.lint --json prints its own shape, so a reader of check results cannot use it, and a Rust repository fails because the licence is read from package.json only.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "17.3",
+      "24.1"
+    ],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      ".changeset/skills-lint-check-result.md",
+      "THIRD-PARTY-NOTICES.md",
+      "docs/cli.md",
+      "skills/ai-design-md-planner/references/designmd-spec.md",
+      "src/commands/check.ts",
+      "src/commands/check-result.ts",
+      "src/commands/skills-lint.ts",
+      "tests/skills-lint-check.spec.ts",
+      "tests/traceability.spec.ts"
+    ],
+    "records": [
+      "check-result"
+    ]
+  },
+  "acceptance": [
+    "ai-eng check run skills.lint --json prints a record that validates against arcasiles.check-result/v1",
+    "a repository whose licence is declared only in Cargo.toml passes the licence rule",
+    "the copied DESIGN.md specification names its source and licence"
+  ],
+  "depends_on": [
+    "V1-09"
+  ],
+  "done_when": "ai-eng check run skills.lint --json prints a record that validates against arcasiles.check-result/v1, a repository whose licence is declared only in Cargo.toml passes the licence rule, and the copied DESIGN.md specification names its source and licence"
+}
