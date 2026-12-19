@@ -23,6 +23,7 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { REDACTED_FILE_NOTE } from "../guards/spoken-secret.ts";
 
 export type Dialect = "claude" | "codex" | "cursor" | "copilot";
 
@@ -105,6 +106,43 @@ export function review(guard: string, message: string, dialect: Dialect = "claud
     return;
   }
   process.stdout.write(`${JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: text } })}\n`);
+}
+
+/** A review that also replaces the tool output, only on hosts whose PostToolUse
+ *  contract says the hook may change it. Codex parses `updatedMCPToolOutput` and
+ *  then fails the hook open, so it gets the annotation and nothing else. Cursor
+ *  may replace an MCP result only. */
+export function reviewReplacing(
+  guard: string,
+  message: string,
+  dialect: Dialect = "claude",
+  event = "PostToolUse",
+  replacement: { value: unknown; text: string; mcp: boolean },
+): void {
+  const replaced = dialect === "claude" || dialect === "copilot" || (dialect === "cursor" && replacement.mcp);
+  const body = replaced ? message : message.replace(` ${REDACTED_FILE_NOTE}`, "");
+  const text = `[ai-eng] ${guard}: ${body}`.replace(/[\r\n]/g, " ");
+  process.stderr.write(`${text}\n`);
+  if (dialect === "codex") {
+    process.stdout.write(`${JSON.stringify({ hookSpecificOutput: { hookEventName: event, permissionDecision: "allow", additionalContext: text } })}\n`);
+    return;
+  }
+  if (dialect === "cursor") {
+    const envelope: Record<string, unknown> = { permission: "allow", agent_message: text, additional_context: text };
+    if (replacement.mcp) envelope["updated_mcp_tool_output"] = replacement.value;
+    process.stdout.write(`${JSON.stringify(envelope)}\n`);
+    return;
+  }
+  if (dialect === "copilot") {
+    process.stdout.write(`${JSON.stringify({
+      additionalContext: text,
+      modifiedResult: { resultType: "success", textResultForLlm: replacement.text },
+    })}\n`);
+    return;
+  }
+  process.stdout.write(`${JSON.stringify({
+    hookSpecificOutput: { hookEventName: event, additionalContext: text, updatedToolOutput: replacement.value },
+  })}\n`);
 }
 
 export type Override = { name: string; reason: string; until?: string };

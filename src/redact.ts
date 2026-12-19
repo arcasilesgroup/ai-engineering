@@ -1,6 +1,6 @@
 // Deterministic secret redaction: one table of known credential shapes, applied in
 // order, replacing only the secret value with `<redacted>` so the rest stays readable.
-// The token, URL-credential and secret-name shapes are exported for spoken-secret.
+// The token, URL-credential, PEM, JWT and secret-name shapes are exported for spoken-secret.
 
 const REDACTED = "<redacted>";
 
@@ -75,8 +75,12 @@ const ASSIGNMENT_ROW = new RegExp(
 );
 const URL_ROW = new RegExp(`\\b[a-z][a-z0-9+.-]{0,30}${URL_ROW_TAIL}`, "gi");
 const TOKEN_ROW = new RegExp(RAW_TOKEN_PATTERNS.map((pattern) => pattern.source).join("|"), "gi");
-const JWT_ROW = /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?![A-Za-z0-9_-])/gi;
-const PEM_ROW = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|$)/gi;
+/** A three-part JWT, shared with the spoken-secret guard. */
+export const JWT_THREE_PART = /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?![A-Za-z0-9_-])/gi;
+/** PEM private key delimiters, shared with the spoken-secret guard. */
+export const PEM_BEGIN = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----/gi;
+export const PEM_END = /-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----/gi;
+const PEM_PRIVATE_KEY = new RegExp(`${PEM_BEGIN.source}[\\s\\S]*?(?:${PEM_END.source}|$)`, "gi");
 const JSON_HEADER_ROW = new RegExp(
   String.raw`(${HEADER_NAME})(\\?["'])[ \t]*:[ \t]*(?:\[[ \t]*)?(\\?["'])([^"'\\\n\r]*)`,
   "gi",
@@ -134,8 +138,8 @@ function redactCurlSegment(segment: string): string {
 }
 
 const ROWS: ReadonlyArray<Row> = [
-  { pattern: PEM_ROW, replace: REDACTED },
-  { pattern: JWT_ROW, replace: REDACTED },
+  { pattern: PEM_PRIVATE_KEY, replace: REDACTED },
+  { pattern: JWT_THREE_PART, replace: REDACTED },
   { pattern: TOKEN_ROW, replace: REDACTED },
   {
     pattern: URL_ROW,

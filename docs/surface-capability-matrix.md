@@ -146,12 +146,34 @@ when the carrier is written** — next to the launcher rewrite, never chosen at 
 
 ## What the matrix does not claim
 
-- **Prompt inspection** (`spoken-secret`) is enforced only on hosts with a blocking prompt
-  hook: `claude-code` (`UserPromptSubmit`, exit 2) and `codex` (`UserPromptSubmit`, JSON
-  deny in `hookSpecificOutput`). On Copilot the hook output is ignored; `Cursor` HAS a
-  `beforeSubmitPrompt` event but it stays unwired (research/009 did not fire it); OpenCode,
-  Oh My Pi, Pi and agy have no prompt-submit event at all.
+- **Prompt inspection** (`spoken-secret` on `UserPromptSubmit`) is enforced only on hosts
+  with a blocking prompt hook: `claude-code` (`UserPromptSubmit`, exit 2) and `codex`
+  (`UserPromptSubmit`, JSON deny in `hookSpecificOutput`). On Copilot the hook output is
+  ignored; `Cursor` HAS a `beforeSubmitPrompt` event but it stays unwired (research/009
+  did not fire it); OpenCode, Oh My Pi, Pi and agy have no prompt-submit event at all.
+  The tool-result arm is a different event; see below.
 - **Fetched-content containment** (`injection` on `PostToolUse`) needs the tool result in
   the payload; agy's `PostToolUse` does not carry it, so that arm cannot run there even
   once a carrier ships.
 - **`codex` is `not verified here`** — the CLI is not installed on the measuring machine.
+
+## PostToolUse tool-output replacement
+
+Read 2026-12-19. `spoken-secret` annotates a shell result, a file read, a web fetch or an
+MCP result that carries a private key, a provider token, a URL password or a three-part
+JWT. The value is replaced only where that host's own PostToolUse contract says a hook
+may change the tool output. Where it does not, the annotation is the whole behaviour.
+
+| Host | What the contract says | What this arm does |
+|---|---|---|
+| claude-code | `hookSpecificOutput.updatedToolOutput` replaces the tool result before Claude reads it, and the value must match the tool's output shape. `additionalContext` is added beside the result. `decision: "block"` still shows the original output. `updatedMCPToolOutput` is the MCP-only legacy field. In a Cowork cloud session both replacement fields are ignored for some tools (`AskUserQuestion`, `ExitPlanMode`). [Hooks reference](https://code.claude.com/docs/en/hooks) | Emits `updatedToolOutput` in the same shape as `tool_response`, with the credential spans replaced, plus `additionalContext`. |
+| copilot-cli | `postToolUse` output may modify the result. `modifiedResult` is `{ resultType: "success", textResultForLlm }` and replaces the text the model reads. `additionalContext` is appended. `{}` or empty output keeps the original. Command hooks honor `modifiedResult`. [Hooks reference](https://docs.github.com/en/copilot/reference/hooks-reference) | Emits `modifiedResult` and `additionalContext`. No `permissionDecision` on this path. |
+| cursor | `postToolUse` output `updated_mcp_tool_output` replaces the result for MCP tools only. `additional_context` is documented as context inserted after the result. Shell, read and fetch have no replacement field. [Hooks](https://cursor.com/docs/hooks) | MCP: `updated_mcp_tool_output` plus the annotation. Shell, read and fetch: the annotation only (`permission: "allow"`, `agent_message`, `additional_context`). |
+| codex | `additionalContext` is added as developer context. `updatedMCPToolOutput` is parsed and not supported: the hook is marked failed and the original result continues. `decision: "block"` replaces the result with the hook feedback and does not undo the tool. [Hooks](https://learn.chatgpt.com/docs/hooks), and `unsupported_updated_mcp_tool_output_fails_open` in `codex-rs/hooks`. | The annotation only. `updatedMCPToolOutput` is not sent. |
+| pi | A `tool_result` handler may return `content`, which replaces the result the model sees. [Extensions](https://docs.pi.dev/latest/extensions) | The plugin returns the note and the redacted text, and leaves a review that has no replacement prepended to the original content. |
+| oh-my-pi | The current runtime binds `pi.on` handlers, the same extension events as Pi, so a `tool_result` handler can return `content` and replace what the model sees. `docs/hooks.md` describes the legacy subsystem and points new integrations at extensions. [Hooks](https://github.com/can1357/oh-my-pi/blob/main/docs/hooks.md) | Same as pi. |
+| opencode | `tool.execute.after` receives the result and can replace it before the model reads it. [Plugins](https://opencode.ai/docs/build/plugins/server) | The plugin returns the result with the scanned text replaced. A review with no replacement leaves the result as it was. |
+| agy | `PostToolUse` carries no result content, so this arm cannot run. | Nothing. |
+| zed | No hook API. | Nothing. |
+
+A Cursor staff reply on 2026-03-29 (forum thread 156157) says `additional_context` on `postToolUse` is logged and not delivered to the model, and that a non-MCP response is discarded. The table above follows the written contract. That delivery gap is a limit of the host, not a second replacement path.

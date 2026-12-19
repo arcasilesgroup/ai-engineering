@@ -42,6 +42,10 @@ export default function (pi: ExtensionAPI): void {
     if (outcome.action === "review") {
       const note = `[ai-eng] ${outcome.by}: ${outcome.reason}`;
       process.stderr.write(`${note}\n`);
+      const replacement = (outcome as { replacement?: { text?: string } }).replacement;
+      if (typeof replacement?.text === "string") {
+        return { content: [{ type: "text", text: note }, { type: "text", text: replacement.text }] };
+      }
       return { content: [{ type: "text", text: note }, ...event.content] };
     }
     return;

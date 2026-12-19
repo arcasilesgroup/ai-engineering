@@ -9,7 +9,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runChain, TABLE } from "../src/chain/mod.ts";
-import { deny, allowRewrite, allow, review, readOverrides, overrideDaysLeft, overrideActive, overrideProblem, OVERRIDE_KEYS } from "../src/chain/dialect.ts";
+import { deny, allowRewrite, allow, review, reviewReplacing, readOverrides, overrideDaysLeft, overrideActive, overrideProblem, OVERRIDE_KEYS } from "../src/chain/dialect.ts";
 
 class ExitSignal extends Error {
   constructor(readonly code: number) {
@@ -252,6 +252,70 @@ describe("review — every host renders the annotation while allowing the call",
     });
     expect(captureReview("cursor", "PreToolUse").json).toEqual({ permission: "allow", agent_message: expected });
     expect(captureReview("copilot", "PreToolUse").json).toEqual({ permissionDecision: "allow", permissionDecisionReason: expected });
+  });
+});
+
+describe("reviewReplacing — hosts that may replace a tool result get it, the rest only the note", () => {
+  const NOTE = "The value is shown as <redacted>; this part of the file must stay as it is on disk.";
+  const message = `the result has a credential (provider token). Rotate it. ${NOTE}`;
+  const replacement = { value: { text: "key <redacted>" }, text: "key <redacted>", mcp: true };
+  const text = `[ai-eng] spoken-secret: ${message}`;
+
+  function capture(dialect: "claude" | "codex" | "cursor" | "copilot", mcp = true): { json: Record<string, unknown>; stderr: string } {
+    const out: string[] = [];
+    const err: string[] = [];
+    const outSpy = spyOn(process.stdout, "write").mockImplementation(((chunk: string) => {
+      out.push(String(chunk));
+      return true;
+    }) as never);
+    const errSpy = spyOn(process.stderr, "write").mockImplementation(((chunk: string) => {
+      err.push(String(chunk));
+      return true;
+    }) as never);
+    try {
+      reviewReplacing("spoken-secret", message, dialect, "PostToolUse", { ...replacement, mcp });
+      return { json: JSON.parse(out.join("")) as Record<string, unknown>, stderr: err.join("") };
+    } finally {
+      outSpy.mockRestore();
+      errSpy.mockRestore();
+    }
+  }
+
+  test("claude and copilot carry the replacement and keep the file note on one line", () => {
+    const claude = capture("claude");
+    expect(claude.stderr).toBe(`${text}\n`);
+    expect(claude.json).toEqual({
+      hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: text, updatedToolOutput: replacement.value },
+    });
+    const copilot = capture("copilot");
+    expect(copilot.stderr).toBe(`${text}\n`);
+    expect(copilot.json).toEqual({
+      additionalContext: text,
+      modifiedResult: { resultType: "success", textResultForLlm: replacement.text },
+    });
+  });
+
+  test("codex and non-MCP cursor annotate without claiming a replacement and withhold the file note", () => {
+    const withheld = `[ai-eng] spoken-secret: ${message.replace(` ${NOTE}`, "")}`;
+    const codex = capture("codex");
+    expect(codex.stderr).toBe(`${withheld}\n`);
+    expect(codex.json).toEqual({
+      hookSpecificOutput: { hookEventName: "PostToolUse", permissionDecision: "allow", additionalContext: withheld },
+    });
+    const cursor = capture("cursor", false);
+    expect(cursor.stderr).toBe(`${withheld}\n`);
+    expect(cursor.json).toEqual({ permission: "allow", agent_message: withheld, additional_context: withheld });
+  });
+
+  test("cursor replaces an MCP result only", () => {
+    const cursor = capture("cursor", true);
+    expect(cursor.stderr).toBe(`${text}\n`);
+    expect(cursor.json).toEqual({
+      permission: "allow",
+      agent_message: text,
+      additional_context: text,
+      updated_mcp_tool_output: replacement.value,
+    });
   });
 });
 
