@@ -1,0 +1,13 @@
+[
+  "integrity.no-hook-bypass",
+  "integrity.no-suppression",
+  "secrets.none-in-files",
+  "web.accessibility-rendered",
+  "web.accessible-name",
+  "web.contrast-minimum",
+  "web.page-language",
+  "web.reflow",
+  "web.target-size-minimum",
+  "web.text-alternatives",
+  "web.text-spacing"
+]

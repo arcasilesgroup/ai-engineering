@@ -1,11 +1,13 @@
 // The release test of design 24.2 S10 (SemVer 2.0.0):
 //   · package.json and CHANGELOG.md name one version;
 //   · the committed envelope copy matches the platform-contracts pin;
-//   · a schema field removed since the base commit needs a major bump.
+//   · a schema field removed since the base commit needs a major bump;
+//   · a blocking rule added to the committed rules copy since the base commit
+//     needs a major bump.
 //
-// This check covers the envelope schema only. The rule catalogue is
-// @arcasiles/engineering-rules, not a dependency on main yet; the rule-bump
-// check comes in a follow-up when that package lands.
+// The rule catalogue is @arcasiles/engineering-rules. Its blocking ids are copied
+// into tests/fixtures/release/blocking-rules.json, so the diff is read offline
+// from the same committed file at the base commit.
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -18,6 +20,8 @@ export const PACKAGE_NAME = "ai-engineering";
 export const SCHEMA_COPY = "tests/fixtures/release/envelope.schema.json";
 /** Version, commit and SHA-256 of that copy. A person updates this on purpose. */
 export const SCHEMA_PIN = "tests/fixtures/release/platform-contracts.pin.json";
+/** Sorted blocking rule ids of the pinned @arcasiles/engineering-rules catalogue. */
+export const BLOCKING_RULES_COPY = "tests/fixtures/release/blocking-rules.json";
 
 export type Bump = "major" | "minor" | "patch";
 
@@ -171,6 +175,36 @@ export function readSchemaFields(path: string): readonly string[] | null {
   }
 }
 
+function blockingRuleList(parsed: unknown): readonly string[] | null {
+  if (!Array.isArray(parsed) || parsed.some((id) => typeof id !== "string" || id.trim() === "")) return null;
+  return [...(parsed as readonly string[])];
+}
+
+function parseBlockingRuleIds(text: string): readonly string[] | null {
+  try {
+    return blockingRuleList(JSON.parse(text));
+  } catch {
+    return null;
+  }
+}
+
+/** The committed blocking rule ids in file order, or null when the file is missing or not a list of ids. */
+export function readBlockingRuleIds(path: string): readonly string[] | null {
+  const text = readText(path);
+  return text === null ? null : parseBlockingRuleIds(text);
+}
+
+/** Blocking rule ids the next list adds. A first copy and a removal add nothing;
+ *  a new blocking rule can turn a green project red. */
+export function newBlockingRuleIds(
+  previous: readonly string[] | null,
+  next: readonly string[] | null,
+): readonly string[] {
+  if (previous === null || next === null) return [];
+  const before = new Set(previous);
+  return next.filter((id) => !before.has(id)).sort((left, right) => left.localeCompare(right, "en"));
+}
+
 /** Fields the previous schema carried and the next one dropped. */
 export function removedSchemaFields(previousFields: readonly string[], nextFields: readonly string[]): readonly string[] {
   const kept = new Set(nextFields);
@@ -210,17 +244,39 @@ function resolveBase(root: string, base: string | undefined): string | null {
   return merged.ok && merged.stdout.trim() !== "" ? merged.stdout.trim() : tracking.commit;
 }
 
+type TextAtCommit = { readonly text: string | null; readonly unreadable: boolean };
+
+/** A committed file's text at `rev`, or null when that commit did not have the file.
+ *  Unreadable means the commit or the file itself cannot be read. */
+function textAtCommit(root: string, rev: string, path: string): TextAtCommit {
+  const listed = gitText(root, ["ls-tree", "--name-only", rev, "--", path]);
+  if (!listed.ok) return { text: null, unreadable: true };
+  if (listed.stdout.trim() === "") return { text: null, unreadable: false };
+  const shown = gitText(root, ["show", `${rev}:${path}`]);
+  if (!shown.ok) return { text: null, unreadable: true };
+  return { text: shown.stdout, unreadable: false };
+}
+
 /** Property names at `rev`, or null when the commit has no envelope copy.
  *  Unreadable means the commit itself, the copy, or a copy that is not a schema cannot be read. */
 function schemaFieldsAt(root: string, rev: string): { readonly fields: readonly string[] | null; readonly unreadable: boolean } {
-  const listed = gitText(root, ["ls-tree", "--name-only", rev, "--", SCHEMA_COPY]);
-  if (!listed.ok) return { fields: null, unreadable: true };
-  if (listed.stdout.trim() === "") return { fields: null, unreadable: false };
-  const shown = gitText(root, ["show", `${rev}:${SCHEMA_COPY}`]);
-  if (!shown.ok) return { fields: null, unreadable: true };
-  const fields = propertyNames(shown.stdout);
+  const copy = textAtCommit(root, rev, SCHEMA_COPY);
+  if (copy.unreadable) return { fields: null, unreadable: true };
+  if (copy.text === null) return { fields: null, unreadable: false };
+  const fields = propertyNames(copy.text);
   if (fields === null) return { fields: null, unreadable: true };
   return { fields, unreadable: false };
+}
+
+/** Blocking rule ids at `rev`, or null when the commit has no blocking rule list.
+ *  Unreadable means the commit itself, the list, or a list that is not ids cannot be read. */
+function blockingRulesAt(root: string, rev: string): { readonly rules: readonly string[] | null; readonly unreadable: boolean } {
+  const copy = textAtCommit(root, rev, BLOCKING_RULES_COPY);
+  if (copy.unreadable) return { rules: null, unreadable: true };
+  if (copy.text === null) return { rules: null, unreadable: false };
+  const rules = parseBlockingRuleIds(copy.text);
+  if (rules === null) return { rules: null, unreadable: true };
+  return { rules, unreadable: false };
 }
 
 function readText(path: string): string | null {
@@ -281,22 +337,31 @@ export function verifyRelease(root: string, options: { readonly base?: string } 
     issues.push({ code: "schema-base-unreadable", message: "cannot resolve the base commit to compare the envelope schema" });
     return issues;
   }
-  const previous = schemaFieldsAt(root, base);
-  if (previous.unreadable) {
+  const previousSchema = schemaFieldsAt(root, base);
+  if (previousSchema.unreadable) {
     issues.push({ code: "schema-base-unreadable", message: `cannot read ${SCHEMA_COPY} at ${base}` });
     return issues;
   }
-  const needed = schemaChangeBump(previous.fields, readSchemaFields(join(root, SCHEMA_COPY)));
+  const previousRules = blockingRulesAt(root, base);
+  if (previousRules.unreadable) {
+    issues.push({ code: "rules-base-unreadable", message: `cannot read ${BLOCKING_RULES_COPY} at ${base}` });
+    return issues;
+  }
+  const schemaNeed = schemaChangeBump(previousSchema.fields, readSchemaFields(join(root, SCHEMA_COPY)));
+  const addedRules = newBlockingRuleIds(previousRules.rules, readBlockingRuleIds(join(root, BLOCKING_RULES_COPY)));
+  const rulesNeed: Bump = addedRules.length === 0 ? "patch" : "major";
+  const needed = BUMP_RANK[rulesNeed] > BUMP_RANK[schemaNeed] ? rulesNeed : schemaNeed;
+  const addedNote = addedRules.length === 0 ? "" : ` (new blocking rules: ${addedRules.join(", ")})`;
   const declared = highestBump(readChangesets(root));
   if (needed !== "patch" && declared === null) {
     issues.push({
       code: "bump-missing",
-      message: `this release needs a ${needed} bump, and .changeset/ declares none`,
+      message: `this release needs a ${needed} bump, and .changeset/ declares none${addedNote}`,
     });
   } else if (declared !== null && BUMP_RANK[declared] < BUMP_RANK[needed]) {
     issues.push({
       code: "bump-too-low",
-      message: `the changesets declare ${declared}, but this change requires a ${needed} bump`,
+      message: `the changesets declare ${declared}, but this change requires a ${needed} bump${addedNote}`,
     });
   }
   return issues;

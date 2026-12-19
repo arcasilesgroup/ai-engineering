@@ -14,15 +14,6 @@ with one changeset file. Docs-only or test-only PRs do not need one.
 bun run changeset
 ```
 
-Pick the bump type:
-
-- **patch** — bug fixes, guard tweaks, doc corrections.
-- **minor** — new verbs, new flags, new skills in the canon.
-- **major** — breaking changes to the CLI surface, hook contract, or file layout.
-
+Pick the bump type and follow the release flow in
+[Changesets and releases](../CONTRIBUTING.md#changesets-and-releases).
 Write the summary in one sentence; the version PR merges it into CHANGELOG.md.
-
-## Release flow
-
-See [CONTRIBUTING.md](../CONTRIBUTING.md#changesets-and-releases) for the
-versioning and release flow.
