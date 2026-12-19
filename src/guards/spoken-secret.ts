@@ -253,6 +253,8 @@ type CredentialCommandRule = SecretDumpDenial & {
   readonly words: readonly (readonly string[])[];
   /** Flags that make the command print the credential; `=false`, `=0` and `=f` turn one off. */
   readonly dumpFlags?: readonly string[];
+  /** Flags after the table words that mean usage rather than a dump. */
+  readonly helpFlags?: readonly string[];
   /** Argument words that mean the command writes or deletes instead of listing. */
   readonly unless?: readonly string[];
 };
@@ -280,6 +282,7 @@ const SECRET_DUMP_RULES: {
     {
       command: "gh",
       words: [["auth", "token"]],
+      helpFlags: ["--help"],
       what: "`gh auth token` would print your GitHub token into this conversation.",
       safe: "Use `gh auth status` to see the signed-in account, or let gh read its store for commands such as `gh api user`.",
     },
@@ -287,12 +290,14 @@ const SECRET_DUMP_RULES: {
       command: "gh",
       words: [["auth", "status"]],
       dumpFlags: ["--show-token", "-t"],
+      helpFlags: ["--help"],
       what: "`gh auth status --show-token` would print your GitHub token into this conversation.",
       safe: "Use `gh auth status` without `--show-token` to see the account and token state only.",
     },
     {
       command: "gh",
       words: [["auth", "git-credential"]],
+      helpFlags: ["--help"],
       what: "`gh auth git-credential` would print your GitHub credential into this conversation.",
       safe: "Use `gh auth status` to check the login, and let git call gh itself through its credential helper.",
     },
@@ -404,7 +409,8 @@ const DISPLAY_VERBS = new Set([
   "cat", "tee", "base64", "xxd", "od", "strings", "less", "more", "head", "tail",
 ]);
 const INPUT_READERS = new Set([
-  "cat", "bat", "head", "tail", "less", "more", "strings", "base64", "xxd", "od", "hexdump",
+  "cat", "bat", "tac", "nl", "head", "tail", "less", "more", "strings", "base64", "xxd", "od", "hexdump",
+  "sort", "uniq", "cut", "tr", "column", "diff", "zcat",
   "type", "get-content", "gc",
 ]);
 const PATTERN_READERS = new Set([
@@ -459,8 +465,11 @@ function ruleWordsEndAt(rule: CredentialCommandRule, args: readonly string[]): n
   return undefined;
 }
 
-function hasHelpAfter(args: readonly string[], from: number): boolean {
-  return args.slice(from + 1).some((arg) => arg === "--help" || arg === "-h");
+const DEFAULT_HELP_FLAGS: readonly string[] = ["--help", "-h"];
+
+function hasHelpAfter(rule: CredentialCommandRule, args: readonly string[], from: number): boolean {
+  const flags = rule.helpFlags ?? DEFAULT_HELP_FLAGS;
+  return args.slice(from + 1).some((arg) => flags.includes(arg));
 }
 
 function hasDumpFlagAfter(rule: CredentialCommandRule, args: readonly string[], from: number): boolean {
@@ -478,7 +487,7 @@ function credentialCommandRule(verb: string, args: readonly string[]): Credentia
   for (const rule of SECRET_DUMP_RULES.commands) {
     if (rule.command !== verb || skippedWriteForm(rule, args)) continue;
     const wordsEnd = ruleWordsEndAt(rule, args);
-    if (wordsEnd === undefined || hasHelpAfter(args, wordsEnd)) continue;
+    if (wordsEnd === undefined || hasHelpAfter(rule, args, wordsEnd)) continue;
     if (!hasDumpFlagAfter(rule, args, wordsEnd)) continue;
     return rule;
   }
