@@ -1,0 +1,30 @@
+{
+  "id": "AIE-NM-TEST-INSTALLS-FIRST",
+  "title": "The validation pipeline installs dependencies before running the tests",
+  "milestone": "AIE",
+  "role": "implementer",
+  "why": "The validation pipeline runs its test command in a fresh copy of the repository that has no node_modules, so the test step failed with \"Cannot find module '@clack/prompts'\" and every run lost a repair round.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "7.2",
+      "25.1"
+    ],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      ".no-mistakes.yaml",
+      "spec/tasks/AIE-NM-TEST-INSTALLS-FIRST.json"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "the test command in .no-mistakes.yaml is bun install --frozen-lockfile && bun test",
+    "in a fresh clone of the branch with no node_modules the exact command installs dependencies and then runs the suite, so the missing-module failure is gone",
+    "the branch fm/aie-nm-test-installs-first maps to task AIE-NM-TEST-INSTALLS-FIRST"
+  ],
+  "depends_on": [],
+  "done_when": "the test command installs dependencies before it runs the suite, and in a fresh clone of the branch the exact command no longer fails with Cannot find module"
+}
