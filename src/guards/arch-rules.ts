@@ -14,8 +14,14 @@ export type ArchRuleSource = {
 const DEPENDENCY_CRUISER_CONFIGS = [".dependency-cruiser.js", ".dependency-cruiser.cjs", ".dependency-cruiser.mjs", ".dependency-cruiser.json"];
 const GO_CONFIGS = [".golangci.yml", ".golangci.yaml", ".golangci.toml", ".golangci.json"];
 const SKIP_DIRECTORIES = new Set(["node_modules", ".git", "bin", "obj", "dist", "target", "coverage", ".vs", "packages"]);
-const ARCHUNIT_REFERENCE = /<PackageReference\b[^>]*\bInclude\s*=\s*["']ArchUnitNET(?:\.|["'])/i;
-const TEST_PROJECT = /<PackageReference\b[^>]*\bInclude\s*=\s*["'](?:Microsoft\.NET\.Test\.Sdk|xunit|NUnit|MSTest\.TestFramework|ArchUnitNET\.(?:xUnit|NUnit|MSTest))["']|<IsTestProject>\s*true\s*</i;
+// The NuGet package id carries a vendor prefix (`TngTech.ArchUnitNET.xUnit`), so match
+// ArchUnitNET after any dot-separated vendor segments.
+const ARCHUNIT_PACKAGE = "(?:[A-Za-z0-9-]+\\.)*ArchUnitNET";
+const ARCHUNIT_REFERENCE = new RegExp(`<PackageReference\\b[^>]*\\bInclude\\s*=\\s*["']${ARCHUNIT_PACKAGE}(?:\\.|["'])`, "i");
+const TEST_PROJECT = new RegExp(
+  `<PackageReference\\b[^>]*\\bInclude\\s*=\\s*["'](?:Microsoft\\.NET\\.Test\\.Sdk|xunit|NUnit|MSTest\\.TestFramework|${ARCHUNIT_PACKAGE}\\.(?:xUnit|NUnit|MSTest))["']|<IsTestProject>\\s*true\\s*<`,
+  "i",
+);
 
 export function readIfPresent(path: string): string {
   try {

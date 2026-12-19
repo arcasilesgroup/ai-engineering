@@ -47,7 +47,7 @@ const XCCONFIG_NO = /SWIFT_TREAT_WARNINGS_AS_ERRORS\s*=\s*NO\b/i;
 const SHELLCHECK_DISABLE = /^disable\s*=/i;
 const SHELLCHECK_ADDED_DISABLE = /^disable\s*=\s*\S/i;
 const CRUISER_WEAKENING = /\b(?:allowed\s*:\s*true|severity\s*:\s*["'](?:warn|info|ignore)["']|pathNot\s*:)/i;
-const ARCHUNIT_REFERENCE = /<PackageReference\b[^>]*\bInclude\s*=\s*["']ArchUnitNET(?:\.[^"']+)?["']/i;
+const ARCHUNIT_REFERENCE = /<PackageReference\b[^>]*\bInclude\s*=\s*["'](?:[A-Za-z0-9-]+\.)*ArchUnitNET(?:\.[^"']+)?["']/i;
 const ARCHUNIT_ASSERTION = /\.Should\s*\(\)|\b(?:NotDependOnAny|NotReferToAny|Because)\s*\(/;
 const ARCHUNIT_USING = /^\s*using\s+ArchUnitNET\b/m;
 

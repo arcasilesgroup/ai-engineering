@@ -86,7 +86,7 @@ const ARCHUNIT_PROJECT = `<Project Sdk="Microsoft.NET.Sdk">
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
-    <PackageReference Include="ArchUnitNET.xUnit" Version="0.13.5" />
+    <PackageReference Include="TngTech.ArchUnitNET.xUnit" Version="0.13.5" />
   </ItemGroup>
 </Project>
 `;
@@ -139,7 +139,7 @@ describe("archRulesFile finds the rules once for every stack", () => {
     try {
       writeTree(root, {
         "src/Shop.ArchitectureTests/Shop.ArchitectureTests.csproj":
-          '<Project Sdk="Microsoft.NET.Sdk">\n  <ItemGroup><PackageReference Include="ArchUnitNET" Version="0.13.5" /></ItemGroup>\n</Project>\n',
+          '<Project Sdk="Microsoft.NET.Sdk">\n  <ItemGroup><PackageReference Include="TngTech.ArchUnitNET" Version="0.13.5" /></ItemGroup>\n</Project>\n',
       });
       expect(archRulesFile(root)).toBeNull();
     } finally {
@@ -647,7 +647,7 @@ describe("the rule files are protected settings", () => {
   test("dropping the ArchUnitNET package reference is refused, another package passes", () => {
     const root = scratch("arch-guard-dotnet-ref-");
     try {
-      const reference = '    <PackageReference Include="ArchUnitNET.xUnit" Version="0.13.5" />\n';
+      const reference = '    <PackageReference Include="TngTech.ArchUnitNET.xUnit" Version="0.13.5" />\n';
       expectDenied(edit(root, "tests/Shop.ArchitectureTests/Shop.ArchitectureTests.csproj", ARCHUNIT_PROJECT, reference, ""));
       expect(
         edit(
