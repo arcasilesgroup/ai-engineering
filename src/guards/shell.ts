@@ -70,6 +70,29 @@ export type ShellSegment = {
   isConditional: boolean;
 };
 
+/** One syntactic container of segments: a substitution, a subshell or a compound command. */
+export type ShellFrame = {
+  kind: "substitution" | "subshell" | "compound";
+  parent: number | null;
+  /** The segment in the enclosing container that carries this frame's output: the command
+   *  holding the substitution placeholder, or the closing segment of a subshell or compound. */
+  outerSegment: number | null;
+  /** Position of this substitution's placeholder among the owner segment's substitutions. */
+  placeholderOrdinal: number | null;
+};
+
+/** Where each segment sits in the parse tree, without changing the segment object itself. */
+export type ShellStructure = {
+  frames: ShellFrame[];
+  /** For each segment, the frame that directly contains it, or null at the top level. */
+  containers: Array<number | null>;
+};
+
+export type ShellSegmentsWithStructure = {
+  segments: ShellSegment[];
+  structure: ShellStructure;
+};
+
 /** The heredoc operator starting at `at` and its delimiter, read as the one shell word bash
  *  reads: quoted parts and unquoted text run together until an unescaped blank or operator,
  *  so in `<<'EOF'#` the delimiter is `EOF#` and that `#` opens no comment. `delimiter` is
@@ -167,15 +190,34 @@ export function shellSegments(command: string): ShellSegment[] | null {
   return readShell(command).segments;
 }
 
-/** One pass of the grammar: the segments, and the whole command with only the operators
- *  the shell reads respelled (null when the quoting cannot be read). */
-function readShell(command: string): { segments: ShellSegment[] | null; normalized: string | null } {
+/** The segments together with the frame containment the parser already knows. A guard that
+ *  asks whether a command is shown reads this instead of guessing containment from flat order. */
+export function shellSegmentsWithStructure(command: string): ShellSegmentsWithStructure | null {
+  const read = readShell(command);
+  if (read.segments === null || read.structure === null) return null;
+  return { segments: read.segments, structure: read.structure };
+}
+
+/** One pass of the grammar: the segments, the whole command with only the operators the shell
+ *  reads respelled, and the frame containment (null when the quoting cannot be read). */
+function readShell(command: string): {
+  segments: ShellSegment[] | null;
+  normalized: string | null;
+  structure: ShellStructure | null;
+} {
   const segments: ShellSegment[] = [];
+  const structureFrames: ShellFrame[] = [];
+  const containers: Array<number | null> = [];
+  const pendingOuterFrames = new Map<number | null, number[]>();
+  let substitutionFrames: number[] = [];
   let normalized = "";
   let copiedUpTo = 0;
   type Heredoc = { body: string; isLiteral: boolean };
   type Frame = {
     kind: "substitution" | "subshell" | "compound";
+    id: number;
+    parentFrame: number | null;
+    parentSubstitutionFrames: number[];
     quote: string | null;
     closer: string;
     parent: string;
@@ -209,6 +251,17 @@ function readShell(command: string): { segments: ShellSegment[] | null; normaliz
   let substitutions: string[] = [];
   // The heredocs of the command being read: filled in after the line that declares them.
   let heredocs: Heredoc[] = [];
+  const openStructureFrame = (kind: ShellFrame["kind"]): { id: number; parentFrame: number | null } => {
+    const parentFrame = nesting.at(-1)?.id ?? null;
+    const id = structureFrames.length;
+    structureFrames.push({ kind, parent: parentFrame, outerSegment: null, placeholderOrdinal: null });
+    return { id, parentFrame };
+  };
+  const markPendingOuter = (frame: Frame): void => {
+    const waiting = pendingOuterFrames.get(frame.parentFrame) ?? [];
+    waiting.push(frame.id);
+    pendingOuterFrames.set(frame.parentFrame, waiting);
+  };
   const currentConditional = (): boolean => {
     const frame = nesting.at(-1);
     return isAfterCondition || (frame !== undefined && (frame.isConditionalBase || frame.isConditionalBody));
@@ -217,6 +270,8 @@ function readShell(command: string): { segments: ShellSegment[] | null; normaliz
     const isolate = isIsolated || isAfterPipe;
     const segScope = isolate ? ++nextScope : scope;
     const segParent = isolate ? scope : (scopeParents.get(scope) ?? 0);
+    const container = nesting.at(-1)?.id ?? null;
+    const segmentIndex = segments.length;
     segments.push({
       text: current,
       isAfterPipe,
@@ -229,28 +284,48 @@ function readShell(command: string): { segments: ShellSegment[] | null; normaliz
       parentScope: segParent,
       isConditional: currentConditional(),
     });
+    containers.push(container);
+    for (const [ordinal, frameId] of substitutionFrames.entries()) {
+      const frame = structureFrames[frameId]!;
+      if (frame.outerSegment === null) {
+        frame.outerSegment = segmentIndex;
+        frame.placeholderOrdinal = ordinal;
+      }
+    }
+    const waiting = pendingOuterFrames.get(container);
+    if (waiting !== undefined) {
+      for (const frameId of waiting) {
+        const frame = structureFrames[frameId]!;
+        if (frame.outerSegment === null) frame.outerSegment = segmentIndex;
+      }
+      pendingOuterFrames.delete(container);
+    }
     current = "";
     isAfterPipe = nextIsAfterPipe;
     isProcessSubstitution = false;
     substitutions = [];
+    substitutionFrames = [];
     heredocs = [];
   };
   const open = (closer: string): void => {
+    const step = openStructureFrame("substitution");
     const childScope = ++nextScope;
     scopeParents.set(childScope, scope);
-    nesting.push({ kind: "substitution", quote, closer, parent: current, parentIsAfterPipe: isAfterPipe, parentSubstitutions: substitutions, parentHeredocs: heredocs, parentScope: scope, innerStart: segments.length, frameScope: childScope, isIsolated: false, isConditionalBase: currentConditional(), isConditionalBody: false });
+    nesting.push({ kind: "substitution", ...step, parentSubstitutionFrames: substitutionFrames, quote, closer, parent: current, parentIsAfterPipe: isAfterPipe, parentSubstitutions: substitutions, parentHeredocs: heredocs, parentScope: scope, innerStart: segments.length, frameScope: childScope, isIsolated: false, isConditionalBase: currentConditional(), isConditionalBody: false });
     scope = childScope;
     quote = null;
     current = "";
     isAfterPipe = false;
     substitutions = [];
+    substitutionFrames = [];
     heredocs = [];
   };
   const openSubshell = (): void => {
     cut();
+    const step = openStructureFrame("subshell");
     const childScope = ++nextScope;
     scopeParents.set(childScope, scope);
-    nesting.push({ kind: "subshell", quote: null, closer: ")", parent: "", parentIsAfterPipe: false, parentSubstitutions: [], parentHeredocs: [], parentScope: scope, innerStart: segments.length, frameScope: childScope, isIsolated: false, isConditionalBase: currentConditional(), isConditionalBody: false });
+    nesting.push({ kind: "subshell", ...step, parentSubstitutionFrames: [], quote: null, closer: ")", parent: "", parentIsAfterPipe: false, parentSubstitutions: [], parentHeredocs: [], parentScope: scope, innerStart: segments.length, frameScope: childScope, isIsolated: false, isConditionalBase: currentConditional(), isConditionalBody: false });
     scope = childScope;
     isAfterCondition = false;
   };
@@ -259,9 +334,10 @@ function readShell(command: string): { segments: ShellSegment[] | null; normaliz
     const isIsolated = isAfterPipe || isCoprocPrefix(current);
     const isConditionalBase = currentConditional();
     cut();
+    const step = openStructureFrame("compound");
     const frameScope = ++nextScope;
     scopeParents.set(frameScope, scope);
-    nesting.push({ kind: "compound", quote: null, closer, parent: "", parentIsAfterPipe: false, parentSubstitutions: [], parentHeredocs: [], parentScope: scope, innerStart: segments.length, frameScope, isIsolated, isConditionalBase, isConditionalBody: closer === "esac" });
+    nesting.push({ kind: "compound", ...step, parentSubstitutionFrames: [], quote: null, closer, parent: "", parentIsAfterPipe: false, parentSubstitutions: [], parentHeredocs: [], parentScope: scope, innerStart: segments.length, frameScope, isIsolated, isConditionalBase, isConditionalBody: closer === "esac" });
     scope = frameScope;
     isAfterCondition = false;
   };
@@ -270,6 +346,7 @@ function readShell(command: string): { segments: ShellSegment[] | null; normaliz
     const frame = nesting.pop()!;
     scope = frame.parentScope;
     closedCompounds.push(frame);
+    markPendingOuter(frame);
   };
   /** What the words already read say about the compounds that just closed: a `|` or a
    *  background `&` puts them in a subshell, and anything else leaves them in this shell. */
@@ -283,7 +360,10 @@ function readShell(command: string): { segments: ShellSegment[] | null; normaliz
     cut();
     const frame = nesting.pop()!;
     scope = frame.parentScope;
-    if (frame.kind === "subshell") return;
+    if (frame.kind === "subshell") {
+      markPendingOuter(frame);
+      return;
+    }
     quote = frame.quote;
     current = frame.parent + SUBSTITUTION;
     isAfterPipe = frame.parentIsAfterPipe;
@@ -291,6 +371,7 @@ function readShell(command: string): { segments: ShellSegment[] | null; normaliz
     // Only a one-command substitution is recorded: a pipeline's output is not its first command's.
     const isSingleCommand = segments.length - frame.innerStart === 1;
     substitutions = [...frame.parentSubstitutions, isSingleCommand ? segments[frame.innerStart]!.text.trim() : ""];
+    substitutionFrames = [...frame.parentSubstitutionFrames, frame.id];
   };
   const source = command.replace(/\\\r?\n/g, "");
   // Whether the next character begins a word: only there does `#` open a comment, so the
@@ -388,12 +469,25 @@ function readShell(command: string): { segments: ShellSegment[] | null; normaliz
         const body = source.slice(bodyStart, bodyEnd);
         heredoc.owner.push({ body, isLiteral: heredoc.isLiteral });
         if (!heredoc.isLiteral && /\$\(|`/.test(body)) {
-          const expanded = shellSegments(body.replace(/['"]/g, " "));
-          if (expanded === null) return UNREADABLE;
+          const parsed = shellSegmentsWithStructure(body.replace(/['"]/g, " "));
+          if (parsed === null) return UNREADABLE;
           const base = ++nextScope;
+          const frameBase = structureFrames.length;
+          const segmentBase = segments.length;
+          const enclosingContainer = nesting.at(-1)?.id ?? null;
           let maxInner = 0;
-          for (const inner of expanded) {
+          for (const frame of parsed.structure.frames) {
+            structureFrames.push({
+              kind: frame.kind,
+              parent: frame.parent === null ? enclosingContainer : frameBase + frame.parent,
+              outerSegment: frame.outerSegment === null ? null : segmentBase + frame.outerSegment,
+              placeholderOrdinal: frame.placeholderOrdinal,
+            });
+          }
+          for (const [innerIndex, inner] of parsed.segments.entries()) {
             if (inner.scope > maxInner) maxInner = inner.scope;
+            const container = parsed.structure.containers[innerIndex] ?? null;
+            containers.push(container === null ? enclosingContainer : frameBase + container);
             segments.push({
               ...inner,
               scope: base + inner.scope,
@@ -465,9 +559,9 @@ function readShell(command: string): { segments: ShellSegment[] | null; normaliz
     segment.scope = homeScope(segment.scope);
     segment.parentScope = homeScope(segment.parentScope);
   }
-  return { segments, normalized: normalized + source.slice(copiedUpTo) };
+  return { segments, normalized: normalized + source.slice(copiedUpTo), structure: { frames: structureFrames, containers } };
 }
-const UNREADABLE = { segments: null, normalized: null };
+const UNREADABLE = { segments: null, normalized: null, structure: null };
 
 /** Words the shell reads as grammar where a command name would stand: `{ git …; }`,
  *  `! git …`, `if git …`, `do git …`. `for`, `select` and `case` are not here: the words
