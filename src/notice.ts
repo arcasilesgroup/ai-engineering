@@ -10,7 +10,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { repoRoot, loadConfig, versionFile } from "./env.ts";
-import { isReleaseBinary } from "./embed.ts";
+import { isReleasedProgram } from "./embed.ts";
 import { VERSION, compareVersions } from "./version.ts";
 
 const TTL_MS = 24 * 60 * 60 * 1000;
@@ -50,11 +50,11 @@ export function isFresh(cache: VersionCache, now: number = Date.now()): boolean 
   return now - cache.ts < TTL_MS;
 }
 
-/** One request, 3 s, no retry. AI_ENG_REGISTRY_URL points source runs and tests at a
- *  local server; the compiled release always asks the real registry. */
+/** One request, 3 s, no retry. AI_ENG_REGISTRY_URL points source runs in a checkout and
+ *  tests at a local server; the released program always asks the real registry. */
 export async function fetchLatest(): Promise<string | null> {
   try {
-    const override = isReleaseBinary() ? undefined : process.env["AI_ENG_REGISTRY_URL"];
+    const override = isReleasedProgram() ? undefined : process.env["AI_ENG_REGISTRY_URL"];
     const response = await fetch(override ?? REGISTRY_URL, { signal: AbortSignal.timeout(REGISTRY_TIMEOUT_MS) });
     if (!response.ok) return null;
     const body = (await response.json()) as { version?: unknown };

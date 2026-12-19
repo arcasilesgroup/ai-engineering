@@ -140,7 +140,7 @@ export function governedRoots(root: string): string[] {
  *  template: AI_ENG_HOME when a test set it, otherwise the real physical home. A test
  *  install must never rewrite the REAL ~/.claude, ~/.omp, ~/.pi or ~/.config. */
 export function machineBase(knownRoot?: string | null): string {
-  return process.env.AI_ENG_HOME !== undefined ? home(knownRoot) : homedir();
+  return process.env.AI_ENG_HOME ? home(knownRoot) : homedir();
 }
 
 /** Receipts live with the repo that governs the call. A repo that never declared

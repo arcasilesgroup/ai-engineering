@@ -17,7 +17,7 @@ SANDBOX="$(mktemp -d)"
 export AI_ENG_HOME="$SANDBOX/home"
 export CI=1 NO_COLOR=1
 # Offline by construction: notices are off, so neither source nor the release binary
-# asks the registry; the test-only AI_ENG_REGISTRY_URL seam is ignored by release builds.
+# asks the registry; the test-only AI_ENG_REGISTRY_URL seam is ignored by the released program.
 export AI_ENG_NO_UPDATE_NOTICES=1
 FAILED=0
 say() { printf '%s\n' "$*"; }

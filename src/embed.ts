@@ -22,6 +22,13 @@ export function isReleaseBinary(): boolean {
   return Bun.embeddedFiles.length > 0;
 }
 
+/** True when this process runs the released program: the compiled binary, or the source
+ *  of an installed package (the npm tarball ships no tests folder); false in this
+ *  repository's checkout, where the test seams belong. */
+export function isReleasedProgram(): boolean {
+  return isReleaseBinary() || !existsSync(join(import.meta.dir, "..", "tests"));
+}
+
 /** Where the payload folders sit. Compiled, they sit beside the binary's entry inside Bun's
  *  embedded filesystem (`/$bunfs/root`, `B:\~BUN\root`); `import.meta.dir` cannot say so,
  *  because --bytecode freezes it to the path of the machine that built the binary. From

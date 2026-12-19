@@ -4,7 +4,7 @@
 
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -54,7 +54,7 @@ function harness(): { source: string; compiled: string } {
     [
       `import { fetchLatest } from ${JSON.stringify(notice)};`,
       `import { carrierFiles } from ${JSON.stringify(adapters)};`,
-      `import { home } from ${JSON.stringify(env)};`,
+      `import { home, machineBase } from ${JSON.stringify(env)};`,
       "const mode = process.argv[2];",
       "if (mode === \"registry\") {",
       "  const calls: string[] = [];",
@@ -69,6 +69,8 @@ function harness(): { source: string; compiled: string } {
       "  console.log(JSON.stringify({ major: main.includes(\"tool.execute.before\") ? 1 : 2 }));",
       "} else if (mode === \"home\") {",
       "  console.log(JSON.stringify({ home: home() }));",
+      "} else if (mode === \"machineBase\") {",
+      "  console.log(JSON.stringify({ machineBase: machineBase() }));",
       "}",
       "",
     ].join("\n"),
@@ -104,9 +106,9 @@ function jsonLine<T>(run: Run): T {
   return JSON.parse(run.stdout.trim()) as T;
 }
 
-describe("the release program ignores the test-only seams while source runs still honor them", () => {
-  const binaries = harness();
+const binaries = harness();
 
+describe("the release program ignores the test-only seams while source runs still honor them", () => {
   test("AI_ENG_REGISTRY_URL moves the registry read from source and not in the release binary", () => {
     const env = { ...process.env, AI_ENG_REGISTRY_URL: OVERRIDE_URL };
     const fromSource = jsonLine<{ version: string; url: string }>(run(process.execPath, [binaries.source, "registry"], env));
@@ -134,6 +136,62 @@ describe("the release program ignores the test-only seams while source runs stil
     const env = { ...process.env, AI_ENG_HOME: override };
     const fromRelease = jsonLine<{ home: string }>(run(binaries.compiled, ["home"], env, cwd));
     expect(fromRelease).toEqual({ home: override });
+  });
+});
+
+/** A copy of what npm publishes: package.json plus every existing entry in its files
+ *  list, so the tests folder the tarball does not ship is absent. */
+function packedPackage(): string {
+  const root = tempDir("ai-eng-packed-package-");
+  const manifest = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { files: string[] };
+  for (const entry of ["package.json", ...manifest.files]) {
+    const source = join(ROOT, entry);
+    if (existsSync(source)) cpSync(source, join(root, entry), { recursive: true });
+  }
+  return root;
+}
+
+describe("the installed package running from source ignores the test-only seams", () => {
+  const packed = packedPackage();
+  const probe = join(packed, "probe.ts");
+  writeFileSync(
+    probe,
+    [
+      'import { fetchLatest } from "./src/notice.ts";',
+      'import { carrierFiles } from "./src/surfaces/adapters.ts";',
+      "const calls: string[] = [];",
+      "globalThis.fetch = async (input: string | URL | Request) => {",
+      "  calls.push(String(input));",
+      '  return new Response(JSON.stringify({ version: "9.9.9" }), { status: 200 });',
+      "};",
+      "const version = await fetchLatest();",
+      'const main = carrierFiles("opencode")?.main ?? "";',
+      "console.log(JSON.stringify({ version, url: calls[0] ?? null, major: main.includes(\"tool.execute.before\") ? 1 : 2 }));",
+      "",
+    ].join("\n"),
+  );
+
+  test("neither AI_ENG_REGISTRY_URL nor AI_ENG_OPENCODE_MAJOR has an effect", () => {
+    const host = tempDir("ai-eng-packed-opencode-");
+    fakeOpencode(host, "2.0.0");
+    const env = {
+      ...process.env,
+      AI_ENG_REGISTRY_URL: OVERRIDE_URL,
+      AI_ENG_OPENCODE_MAJOR: "1",
+      PATH: `${host}${process.platform === "win32" ? ";" : ":"}${process.env.PATH ?? ""}`,
+    };
+    const result = jsonLine<{ version: string; url: string; major: number }>(run(process.execPath, [probe], env, packed));
+    expect(result).toEqual({ version: "9.9.9", url: REGISTRY_URL, major: 2 });
+  });
+});
+
+describe("an empty AI_ENG_HOME means unset everywhere", () => {
+  test("machineBase stays the physical home when AI_ENG_HOME is empty", () => {
+    const homeDir = tempDir("ai-eng-empty-home-");
+    const cwd = tempDir("ai-eng-empty-cwd-");
+    const env = { ...process.env, HOME: homeDir, USERPROFILE: homeDir, AI_ENG_HOME: "" };
+    const result = jsonLine<{ machineBase: string }>(run(process.execPath, [binaries.source, "machineBase"], env, cwd));
+    expect(result).toEqual({ machineBase: homeDir });
   });
 });
 

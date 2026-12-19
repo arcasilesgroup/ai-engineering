@@ -14,7 +14,7 @@ import { machineBase } from "../env.ts";
 import { VERSION } from "../version.ts";
 import { AGY_FAIL_SOFT_POSIX, EXIT_STATUS_DEFAULT, KEEP_EXIT_STATUS, agyFailSoftWindows, portableHookText, sha256 } from "../install.ts";
 import {
-  embeddedTemplate, embeddedChainBundle, isReleaseBinary,
+  embeddedTemplate, embeddedChainBundle, isReleasedProgram,
 } from "../embed.ts";
 import type { Dialect } from "../chain/dialect.ts";
 
@@ -271,11 +271,11 @@ const OPENCODE_V1_TEMPLATE = "plugin.opencode.v1.ts.tpl";
  *  definition; 1.x calls each exported function and keeps the hooks it returns. The two
  *  are mutually exclusive — the wrong file stops the host at startup, which is exactly what
  *  3.0.x shipped — so the carrier follows the binary. `AI_ENG_OPENCODE_MAJOR` pins the
- *  answer for source runs and tests; the compiled release always probes the host. */
+ *  answer for source runs in a checkout and tests; the released program always probes the host. */
 let probedOpencodeMajor: number | null | undefined;
 
 function opencodeMajor(): number | null {
-  const pinned = isReleaseBinary() ? undefined : process.env["AI_ENG_OPENCODE_MAJOR"];
+  const pinned = isReleasedProgram() ? undefined : process.env["AI_ENG_OPENCODE_MAJOR"];
   if (pinned !== undefined) return /^\d+$/.test(pinned) ? Number(pinned) : null;
   if (probedOpencodeMajor === undefined) {
     // On Windows an npm install is an `opencode.cmd` shim, which spawnSync cannot execute
