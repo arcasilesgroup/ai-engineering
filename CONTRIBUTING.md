@@ -11,6 +11,7 @@ that are NOT deducible from the code; everything else, the code and
 - **Never silence a linter**: no `noqa`, `@ts-ignore`, `eslint-disable`, `nosec`.
 - **No secrets, no personal data, no machine-specific absolute paths** in any file.
 - **Green gate before "done"**: show the output of the check that proves it.
+- **A change is read against [VISION.md](VISION.md)**: it says why v6 exists, what it refuses and when a change fits.
 - Every PR that changes user-visible behavior (CLI, guards, skills, templates)
   ships with a [changeset](.changeset/README.md). Docs-only and test-only PRs
   do not need one.
