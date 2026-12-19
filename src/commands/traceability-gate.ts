@@ -568,16 +568,23 @@ function packageDeps(text: string | null): readonly string[] | null {
   }
 }
 
-function readChanges(root: string, baseRef: string | undefined): { readonly changes: ChangeSet; readonly findings: readonly GateFinding[] } {
+type ChangeRead = {
+  readonly changes: ChangeSet;
+  readonly mergeBase: string | undefined;
+  readonly findings: readonly GateFinding[];
+};
+
+function readChanges(root: string, baseRef: string | undefined): ChangeRead {
   const empty: ChangeSet = { hasChanges: false, changed: [], added: [], renameSources: [], baseSrcFiles: [], currentDeps: [], baseDeps: [] };
-  if (baseRef === undefined) return { changes: empty, findings: [] };
+  if (baseRef === undefined) return { changes: empty, mergeBase: undefined, findings: [] };
   if (!SAFE_REF.test(baseRef) || baseRef.startsWith("-")) {
-    return { changes: empty, findings: [finding("git-diff-unavailable", `base ref ${JSON.stringify(baseRef)} is not a plain git ref`)] };
+    return { changes: empty, mergeBase: undefined, findings: [finding("git-diff-unavailable", `base ref ${JSON.stringify(baseRef)} is not a plain git ref`)] };
   }
   const verify = isolatedGit(root, ["rev-parse", "--verify", `${baseRef}^{commit}`]);
   if (verify.status !== 0) {
     return {
       changes: empty,
+      mergeBase: undefined,
       findings: [finding("git-diff-unavailable", `cannot resolve base ref ${baseRef}: ${verify.stderr.trim() || `git exited ${verify.status}`}`)],
     };
   }
@@ -589,6 +596,7 @@ function readChanges(root: string, baseRef: string | undefined): { readonly chan
     const why = ancestor.stderr.trim() || (ancestor.status !== 0 ? `git merge-base exited ${ancestor.status}` : "git merge-base returned no commit");
     return {
       changes: empty,
+      mergeBase: undefined,
       findings: [finding("git-diff-unavailable", `cannot find a common ancestor of ${baseRef} and HEAD: ${why}`)],
     };
   }
@@ -596,6 +604,7 @@ function readChanges(root: string, baseRef: string | undefined): { readonly chan
   if (!changed.ok) {
     return {
       changes: empty,
+      mergeBase: undefined,
       findings: [finding("git-diff-unavailable", `cannot read the changed files against the common ancestor of ${baseRef} and HEAD: ${changed.error}`)],
     };
   }
@@ -632,6 +641,7 @@ function readChanges(root: string, baseRef: string | undefined): { readonly chan
       currentDeps,
       baseDeps,
     },
+    mergeBase,
     findings: [],
   };
 }
@@ -828,7 +838,7 @@ function changedRequirementIds(
   requirements: readonly RequirementRecord[],
   tests: readonly TestCitation[],
   changes: ChangeSet,
-  baseRef: string | undefined,
+  mergeBase: string | undefined,
 ): Set<string> {
   const changedSet = new Set(changes.changed);
   const renameSourceSet = new Set(changes.renameSources);
@@ -838,8 +848,8 @@ function changedRequirementIds(
   }
   const basePaths = new Set([...changes.changed, ...changes.renameSources]);
   for (const file of basePaths) {
-    if (!file.endsWith(".spec.ts") || baseRef === undefined) continue;
-    const old = isolatedGit(root, ["show", `${baseRef}:${file}`]);
+    if (!file.endsWith(".spec.ts") || mergeBase === undefined) continue;
+    const old = isolatedGit(root, ["show", `${mergeBase}:${file}`]);
     if (old.status !== 0) continue;
     for (const test of scanTestSource(file, old.stdout)) {
       for (const id of test.citations) touched.add(id);
@@ -852,8 +862,8 @@ function changedRequirementIds(
       if (changedSet.has(testPath) || renameSourceSet.has(testPath)) touched.add(requirement.id);
     }
   }
-  if (changedSet.has("spec/requirements.json") && baseRef !== undefined) {
-    const baseFile = isolatedGit(root, ["show", `${baseRef}:spec/requirements.json`]);
+  if (changedSet.has("spec/requirements.json") && mergeBase !== undefined) {
+    const baseFile = isolatedGit(root, ["show", `${mergeBase}:spec/requirements.json`]);
     const baseRecords = baseFile.status === 0 ? requirementRecordsById(baseFile.stdout) : null;
     for (const requirement of requirements) {
       if (baseRecords === null || baseRecords.get(requirement.id) !== canonicalValue(requirement)) touched.add(requirement.id);
@@ -872,10 +882,10 @@ function coverageScope(
   tests: readonly TestCitation[],
   task: TaskRecord | null,
   changes: ChangeSet,
-  baseRef: string | undefined,
+  mergeBase: string | undefined,
   findings: GateFinding[],
 ): { readonly scope: ReadonlySet<string> | undefined; readonly label: "all" | "task" | "changed" } {
-  const touched = changes.hasChanges ? changedRequirementIds(root, requirements, tests, changes, baseRef) : new Set<string>();
+  const touched = changes.hasChanges ? changedRequirementIds(root, requirements, tests, changes, mergeBase) : new Set<string>();
   if (task !== null) {
     const known = new Set(requirements.map((requirement) => requirement.id));
     for (const id of task.spec_ids) {
@@ -932,7 +942,7 @@ export function runTraceabilityGate(root: string, options: GateOptions = {}): Ga
   const task = taskRead?.task ?? null;
   if (taskRead !== null) findings.push(...taskRead.findings);
 
-  const scope = coverageScope(root, requirements, tests, task, changes, options.base, findings);
+  const scope = coverageScope(root, requirements, tests, task, changes, changeRead.mergeBase, findings);
   const covered = coverage(requirements, tests, scope.scope);
   for (const id of covered.untested) {
     findings.push(finding("untested-requirement", `blocking requirement ${id} has no citing test`, "spec/requirements.json"));

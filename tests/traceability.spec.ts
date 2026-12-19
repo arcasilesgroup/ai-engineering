@@ -1283,6 +1283,28 @@ describe("conformance.traceability: task and change scoping", () => {
     });
   });
 
+  test("[REQ-CONF-003] a requirement the base edits after the branch started is not this branch's change", () => {
+    const added = { ...ADVISORY, id: "REQ-FIX-002", statement: "An advisory sentence the branch adds." };
+    withDivergedFixture(
+      {
+        ancestor: seededFiles(),
+        onBase: {
+          "spec/requirements.json": requirementFile([
+            { ...REQUIREMENT, statement: "The blocking sentence the base rewrote." },
+          ]),
+        },
+        onHead: { "spec/requirements.json": requirementFile([REQUIREMENT, added]) },
+      },
+      (root, baseRef) => {
+        const { status, report } = runGate(root, { base: baseRef });
+        expect(status).toBe(0);
+        expect(report.blocking_count).toBe(0);
+        expect(report.tested_count).toBe(0);
+        expect(report.untested).toEqual([]);
+      },
+    );
+  });
+
   test("[REQ-CONF-003] a file the base gained after the branch started is not this branch's change", () => {
     const task = taskRecord({ outputsFiles: ["src/allowed.ts"] });
     withDivergedFixture(
