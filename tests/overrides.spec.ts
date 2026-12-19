@@ -89,8 +89,10 @@ const DENIED: Record<string, (session: string) => ChainOutcome> = {
     call();
     return call();
   },
-  "spoken-secret": (session) =>
-    runChain({ prompt: "my staging password is velvet-anchor-thistle-21", session_id: session, cwd: repo }, "UserPromptSubmit", { inProcess: true }),
+  "spoken-secret": (session) => {
+    const value = ["velvet-anchor", "thistle-21"].join("-");
+    return runChain({ prompt: `ADMIN_PASSWORD=${value}`, session_id: session, cwd: repo }, "UserPromptSubmit", { inProcess: true });
+  },
   checkpoint: (session) =>
     runChain(
       tool("NotebookEdit", { notebook_path: join(repo, ".ai-engineering", "workflow", "checkpoints", "x.json"), new_source: "x" }, session),

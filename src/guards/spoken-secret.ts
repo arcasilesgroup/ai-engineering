@@ -1,191 +1,230 @@
-// Spoken-secret guard — the classifier core of agit-secret-guard (MIT-unknown pack,
-// ~/Downloads/agit-secret-guard), ported and verified against the original: every
-// expectation in tests/spoken-secret.spec.ts was first confirmed by the original's
-// tests/test_classify.py. A prompt is scanned for the two shapes a low-entropy
-// spoken secret takes:
+// Spoken-secret guard — a high-confidence prompt classifier. It refuses only
+// three unmistakable shapes:
 //
-//   1. ASSIGNED — "ADMIN_PASSWORD=hunter-and-friends" / "api key: abc…"
-//   2. SPOKEN   — "my new staging password is velvet-anchor-thistle-21"
+//   1. A provider token with a known prefix (GitHub, Stripe, AWS, Slack).
+//   2. A URL/DSN with an inline non-placeholder password.
+//   3. A standalone unquoted `.env` assignment with an uppercase secret key
+//      (public-by-design keys such as `NEXT_PUBLIC_*` stay allowed). The key
+//      names are a closed list on purpose: a key outside it is allowed by design.
 //
-// The verdict is advice, never an action: candidates() returns labels and a
-// needs-attention list, and it is the caller's contract to never print or log the
-// candidate value (the original's rule: a secret never travels via argv or stdout).
-//
-// Not ported on purpose: the agit vault plumbing (register/check/bootstrap/verify —
-// speaks to `agit secrets`, and agit is not a dependency of this repo) and the
-// file-scanning bootstrap (the floor's gitleaks gate already owns what lands in a
-// commit; this guard's surface is the PROMPT, the one place gitleaks cannot see).
+// Those three shapes are refused in any context. Everything else — spoken
+// phrases, ordinary prose, quoted or embedded assignment examples with benign
+// values, fixtures, partial keys and short or placeholder values — is allowed by
+// design: a false refusal costs as much as a missed guess. The verdict is advice,
+// never an action: candidates() returns labels and values for the caller to
+// handle, never printing or logging a value.
 
 import type { Payload } from "../payload.ts";
 import type { GuardResult } from "./result.ts";
 
-export const MIN_BYTES = 8; // a rule shorter than this matches inside unrelated words
-export const SHORT_FLOOR = 4; // below this no rule should exist at all
+export const MIN_BYTES = 8;
 
 const NOT_A_SECRET: Record<string, true> = {
   true: true, false: true, yes: true, no: true, on: true, off: true, development: true, production: true,
   staging: true, test: true, local: true, localhost: true, debug: true, info: true, warn: true, error: true,
   "utf-8": true, utf8: true, postgres: true, mysql: true, sqlite: true, redis: true, memory: true,
 };
-const SECRET_KEY =
-  /(pass(word|wd|phrase)?|pwd|secret|token|credential|auth|private[_-]?key|api[_-]?key|access[_-]?key|client[_-]?secret|salt|signing|signature|session[_-]?key|cookie[_-]?secret|dsn|webhook|licen[cs]e[_-]?key|service[_-]?account|refresh[_-]?token|bearer|encryption)/i;
-
-// public-by-design values: registering them only makes history unreadable
 const PUBLIC_KEY = /(public|publishable|anon[_-]?key|_pub$|client[_-]?id)/i;
+const URL_CREDS = /^[a-z][a-z0-9+.-]*:\/\/(?:[^:/?#\s]*):(?<pw>[^@/?#\s]+)@/i;
+const PLACEHOLDER_WORDS: ReadonlySet<string> = new Set([
+  "changeme", "change_me", "change-me", "replace", "placeholder", "example", "dummy", "sample", "todo", "tbd",
+  "none", "null", "nil", "n/a", "na", "...", "password", "passwd", "passphrase", "secret", "token", "pwd", "pass",
+]);
+const PLACEHOLDER_PREFIXES: ReadonlyArray<string> = ["your", "my", "some", "the"];
+const PLACEHOLDER_SEPARATORS = "_-";
+const PLACEHOLDER_SUFFIXES: ReadonlySet<string> = new Set([
+  "password", "secret", "token", "key", "api_key", "apikey", "api-key", "value", "here",
+]);
 
-// a URL/DSN carrying inline credentials — the inner password is the real secret
-const URL_CREDS = /^[a-z][a-z0-9+.-]*:\/\/(?<user>[^:/?#\s]+):(?<pw>[^@/?#\s]+)@/i;
+const TOKEN_PREFIX_BODIES: ReadonlyArray<readonly [RegExp, number]> = [
+  [/^gh[pousr]_/, 16],
+  [/^github_pat_/, 16],
+  [/^sk_(?:live|test)_/, 16],
+  [/^sk-proj-/, 16],
+  [/^sk-/, 16],
+  [/^AKIA/, 16],
+  [/^xox[baprs]-/, 10],
+];
+const ENV_KEY = /^(?:export[ \t]+)?([A-Z][A-Z0-9_]*)$/;
+const ENV_VALUE_FORBIDDEN = /[\s"'`]/;
+const ENV_SECRET_NAMES: ReadonlyArray<string> = [
+  "PASSWORD", "PASSWD", "PASSPHRASE", "PWD", "SECRET", "SECRET_KEY", "TOKEN",
+  "API_KEY", "ACCESS_KEY", "PRIVATE_KEY", "SIGNING_KEY", "ENCRYPTION_KEY", "CREDENTIAL", "CREDENTIALS", "DSN",
+];
 
-const PLACEHOLDER =
-  /^(?:your|my|some|the)[_-](?:password|secret|token|key|api[_-]?key|value|here)$|^(changeme|change[_-]me|replace|placeholder|example|dummy|sample|todo|tbd|none|null|nil|n\/?a|xxx+|\.\.\.|\*+)$|^[<${].*[>}]$|(here|goes[_-]here|_here)$/i;
+const URL_WITH_CREDS = /\b[a-z][a-z0-9+.-]{0,30}:\/\/[^\s"'`<>]+/gi;
+const URL_TRAILING_PUNCTUATION = ".,;:!?)]}";
+
+const RAW_TOKEN_PATTERNS: ReadonlyArray<RegExp> = [
+  /\bgh[pousr]_[A-Za-z0-9]{16,}\b/g,
+  /\bgithub_pat_\w{16,}\b/g,
+  /\bsk_(?:live|test)_[A-Za-z0-9]{16,}\b/g,
+  /\bsk-(?:proj-)?[A-Za-z0-9_-]{16,}\b/g,
+  /\bAKIA[0-9A-Z]{16}\b/g,
+  /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g,
+];
 
 const BARE_PATH = /^(\/|~\/|\.\/|[a-z]:\\)/i;
 
-const LABEL_NOISE: Record<string, true> = {
-  my: true, the: true, our: true, a: true, an: true, new: true, current: true, old: true, and: true, is: true,
-  this: true, that: true, his: true, her: true, their: true, your: true, its: true,
-};
+function providerTokenBody(value: string): { body: string; minimumBody: number } | undefined {
+  for (const [prefix, minimumBody] of TOKEN_PREFIX_BODIES) {
+    const match = prefix.exec(value);
+    if (match) return { body: value.slice(match[0].length), minimumBody };
+  }
+  return undefined;
+}
 
-// "ADMIN_PASSWORD=hunter-and-friends" / "api key: abc…"
-const ASSIGNED =
-  /\b(?<key>[A-Za-z][A-Za-z0-9_-]*(?:pass(?:word|wd|phrase)?|pwd|secret|token|key|credential|dsn))\s*[:=]\s*(?<val>"[^"\n]+"|'[^'\n]+'|`[^`\n]+`|[^\s,;]+)/gi;
+function isProviderTokenPlaceholder(value: string): boolean {
+  const token = providerTokenBody(value);
+  if (token === undefined) return false;
+  if (token.body.length < token.minimumBody) return true;
+  if (/^x+$/i.test(token.body)) return true;
+  if (/example|placeholder|redacted|your/i.test(token.body)) return true;
+  return new Set(token.body.replace(/[^A-Za-z0-9]/g, "")).size < 4;
+}
 
-// "my new staging password is velvet-anchor-thistle-21"
-// `val` is the first bare token; `clause` runs to the end of the sentence, because an
-// unquoted passphrase ("purple monkey dishwasher") has no token boundary to stop at.
-const SPOKEN =
-  /(?<![=:\w-])(?<key>(?:[A-Za-z]+[ _-]){0,3}?(?:pass(?:word|phrase)|secret|api[ _-]?key|access[ _-]?key|token|credential)s?)\b(?:\s+(?:is|are|was|will be)|\s*[:=])\s+(?<val>"[^"\n]+"|'[^'\n]+'|`[^`\n]+`|[^\s,;]+)(?<rest>[^,;.\n]*)/gi;
+function isRepeatedCharacter(value: string, character: string): boolean {
+  return value.length > 0 && value === character.repeat(value.length);
+}
 
-const QUOTES = "\"'`";
+function isPrefixedPlaceholder(lower: string): boolean {
+  for (const prefix of PLACEHOLDER_PREFIXES) {
+    if (!lower.startsWith(prefix)) continue;
+    const rest = lower.slice(prefix.length);
+    if (rest.length < 2 || !PLACEHOLDER_SEPARATORS.includes(rest.charAt(0))) continue;
+    if (PLACEHOLDER_SUFFIXES.has(rest.slice(1))) return true;
+  }
+  return false;
+}
 
-// Anything said as a value, whether or not its key reads as a secret (`token=…`,
-// `my pin is …`): a label must never repeat it.
-const VALUE_SHAPED = /(?:[:=]|\b(?:is|are|was|will be)\b)\s*("[^"\n]+"|'[^'\n]+'|`[^`\n]+`|[^\s,;]+)/gi;
+function isWrappedPlaceholder(value: string): boolean {
+  if (value.length < 2) return false;
+  return "<${".includes(value.charAt(0)) && ">}".includes(value.charAt(value.length - 1));
+}
+
+function isPlaceholderWord(value: string): boolean {
+  const lower = value.toLowerCase();
+  return (
+    PLACEHOLDER_WORDS.has(lower) ||
+    (lower.length >= 3 && isRepeatedCharacter(lower, "x")) ||
+    isRepeatedCharacter(value, "*") ||
+    isPrefixedPlaceholder(lower) ||
+    isWrappedPlaceholder(value) ||
+    lower.endsWith("here")
+  );
+}
+
+function isPlaceholder(value: string): boolean {
+  return (
+    isPlaceholderWord(value) ||
+    isProviderTokenPlaceholder(value) ||
+    value.endsWith("...") ||
+    value.endsWith("…") ||
+    value.endsWith("•")
+  );
+}
+
+function isUsableValue(value: string): boolean {
+  return (
+    value.length > 0 &&
+    !/^\d+$/.test(value) &&
+    new TextEncoder().encode(value).length >= MIN_BYTES &&
+    !isPlaceholder(value) &&
+    !BARE_PATH.test(value) &&
+    !NOT_A_SECRET[value.toLowerCase()]
+  );
+}
+
+function isEnvSecretKey(key: string): boolean {
+  return ENV_SECRET_NAMES.some((name) => key === name || key.endsWith(`_${name}`));
+}
+
+function trimDashEdges(text: string): string {
+  return text.replace(/^-/, "").replace(/-$/, "");
+}
 
 export function slug(text: string): string {
   return (
-    text
-      .replace(/[^a-zA-Z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "")
+    trimDashEdges(text.replace(/[^a-zA-Z0-9]+/g, "-"))
       .toLowerCase()
       .slice(0, 48) || "value"
   );
 }
 
-/** Should this key/value pair be treated as a spoken secret? (decide, reason). */
-export function judge(key: string, value: string): { decide: boolean; reason: string } {
-  const leaf = key.split(".").pop() ?? key;
-  const creds = URL_CREDS.test(value);
-  const keyed = SECRET_KEY.test(leaf);
-
-  if (PUBLIC_KEY.test(leaf) && !creds) return { decide: false, reason: "public-by-design key name" };
-  if (!keyed && !creds) return { decide: false, reason: "key name does not look like a secret" };
-  if (PLACEHOLDER.test(value) || NOT_A_SECRET[value.toLowerCase()])
-    return { decide: false, reason: "placeholder or non-secret value" };
-  if (/^\d+$/.test(value)) return { decide: false, reason: "numeric value" };
-  if (!creds && BARE_PATH.test(value)) return { decide: false, reason: "filesystem path" };
-  const n = new TextEncoder().encode(value).length;
-  if (n < SHORT_FLOOR) return { decide: false, reason: `${n} bytes: too short for any rule` };
-  if (n < MIN_BYTES) return { decide: false, reason: `${n} bytes: below the 8-byte floor; handle by hand` };
-  return { decide: true, reason: "" };
-}
-
-function unquote(value: string): { token: string; quoted: boolean } {
-  if (value.length >= 2 && QUOTES.includes(value[0]!) && value[0] === value[value.length - 1])
-    return { token: value.slice(1, -1), quoted: true };
-  return { token: value, quoted: false };
-}
-
-function usable(value: string): boolean {
-  return (
-    value.length > 0 &&
-    !/^\d+$/.test(value) &&
-    new TextEncoder().encode(value).length >= MIN_BYTES &&
-    !PLACEHOLDER.test(value) &&
-    !NOT_A_SECRET[value.toLowerCase()]
-  );
-}
-
 function labelFor(key: string): string {
-  const words = key
-    .toLowerCase()
-    .split(/[\s_-]+/)
-    .filter((w) => w.length > 0 && !LABEL_NOISE[w]);
-  return slug("prompt-" + (words.length > 0 ? words.join("-") : "secret"));
+  return slug("prompt-" + trimDashEdges(key.toLowerCase().replace(/[\s_-]+/g, "-")));
 }
 
-/** The key with every word that is, or holds, part of a value the prompt carries
- *  removed. SPOKEN's key reaches back up to three words, and those words can be an
- *  earlier value (`token=abcdefghij and api key: …`): a label or message built from
- *  them would print the secret it warns about. */
-function keyWithoutValues(key: string, valueParts: string[]): string {
-  const leaks = (word: string): boolean => {
-    const lower = word.toLowerCase();
-    return valueParts.some((part) => part.includes(lower) || (part.length >= SHORT_FLOOR && lower.includes(part)));
-  };
-  const kept = key
-    .replace(/[A-Za-z0-9]+/g, (word) => (leaks(word) ? "" : word))
-    .replace(/[\s_-]{2,}/g, (separators) => separators[0]!)
-    .replace(/^[\s_-]+|[\s_-]+$/g, "");
-  return kept.length > 0 ? kept : "secret";
+function stripTrailingUrlPunctuation(url: string): string {
+  let end = url.length;
+  while (end > 0 && URL_TRAILING_PUNCTUATION.includes(url.charAt(end - 1))) end -= 1;
+  return url.slice(0, end);
+}
+
+function envAssignment(rawLine: string): { key: string; value: string } | undefined {
+  const line = rawLine.trim();
+  const commentAt = line.search(/[ \t]#/);
+  const code = (commentAt === -1 ? line : line.slice(0, commentAt)).trimEnd();
+  const equalsAt = code.indexOf("=");
+  if (equalsAt === -1) return undefined;
+  const keyMatch = ENV_KEY.exec(code.slice(0, equalsAt).trimEnd());
+  if (keyMatch === null) return undefined;
+  const value = code.slice(equalsAt + 1).trimStart();
+  if (value === "" || ENV_VALUE_FORBIDDEN.test(value)) return undefined;
+  return { key: keyMatch[1] ?? "", value };
+}
+
+function rawTokens(prompt: string): Array<{ index: number; token: string }> {
+  const found: Array<{ index: number; token: string }> = [];
+  for (const pattern of RAW_TOKEN_PATTERNS) {
+    for (const match of prompt.matchAll(pattern)) {
+      found.push({ index: match.index ?? 0, token: match[0] });
+    }
+  }
+  return found.sort((left, right) => left.index - right.index);
 }
 
 export type Candidates = {
   /** Exact values with a clean boundary: a label for the thing, never the value. */
   auto: Array<{ value: string; label: string }>;
-  /** Keys of unquoted multi-word clauses whose end the regex cannot know — the
-   *  caller (or the model) must pin the exact value by hand. */
-  manual: string[];
 };
 
-/** Scan a prompt for spoken secrets. Values are returned to the caller for
- *  handling, never printed or logged by this module. */
-
-const RAW_TOKEN = /\b(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{16,}|sk-(?:proj-)?[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,})\b/g;
-
-/** A pasted credential with no "password is" around it. Placeholder bodies (xxxx, example) stay. */
-function hasRawToken(prompt: string, seen: ReadonlySet<string>): boolean {
-  for (const match of prompt.matchAll(RAW_TOKEN)) {
-    const token = match[0];
-    if (seen.has(token)) continue;
-    const body = token.replace(/^(?:gh[pousr]_|github_pat_|sk-proj-|sk-|AKIA|xox[baprs]-)/, "");
-    if (/^x+$/i.test(body) || /example|placeholder|redacted|your/i.test(body)) continue;
-    if (new Set(body.replace(/[^A-Za-z0-9]/g, "")).size < 4) continue;
-    return true;
-  }
-  return false;
-}
-
+/** Scan a prompt for the three high-confidence secret shapes. Values are
+ *  returned to the caller for handling, never printed or logged by this module. */
 export function candidates(prompt: string): Candidates {
   const auto: Candidates["auto"] = [];
-  const manual: string[] = [];
   const seen = new Set<string>();
-  const matches = [...prompt.matchAll(ASSIGNED), ...prompt.matchAll(SPOKEN)];
-  const valueTexts = [
-    ...matches.map((match) => `${match.groups?.val ?? ""} ${match.groups?.rest ?? ""}`),
-    ...[...prompt.matchAll(VALUE_SHAPED)].map((match) => match[1]!),
-  ];
-  const valueParts = valueTexts.flatMap((text) => text.toLowerCase().match(/[a-z0-9]+/g) ?? []);
-  for (const match of matches) {
-    const groups = match.groups ?? {};
-    const { token, quoted } = unquote(groups.val ?? "");
-    const trimmed = token.trim().replace(/[.,;:!?]+$/, "");
-    const rawKey = (groups.key ?? "secret").replace(/^[-_ ]+|[-_ ]+$/g, "");
-    if (PUBLIC_KEY.test(rawKey) || trimmed.length === 0 || seen.has(trimmed)) continue;
-    seen.add(trimmed);
-    const key = keyWithoutValues(rawKey, valueParts);
-    // an exact span: quoted, or a single bare token that stands on its own
-    if (quoted || usable(trimmed) || PLACEHOLDER.test(trimmed)) {
-      if (usable(trimmed)) auto.push({ value: trimmed, label: labelFor(key) });
-      continue;
-    }
-    // otherwise the value may be an unquoted multi-word passphrase, whose end the
-    // regex cannot know — hand the whole clause's existence to the agent, not a guess
-    const clause = (trimmed + (groups.rest ?? "")).trim();
-    if (clause.includes(" ") && new TextEncoder().encode(clause).length >= MIN_BYTES) manual.push(key);
+  const add = (value: string, label: string): void => {
+    if (seen.has(value)) return;
+    seen.add(value);
+    auto.push({ value, label });
+  };
+
+  for (const rawLine of prompt.split("\n")) {
+    const assignment = envAssignment(rawLine);
+    if (assignment === undefined) continue;
+    const { key, value } = assignment;
+    if (!isEnvSecretKey(key) || PUBLIC_KEY.test(key) || !isUsableValue(value)) continue;
+    if (URL_CREDS.test(value)) continue;
+    add(value, labelFor(key));
   }
-  if (hasRawToken(prompt, seen)) auto.push({ value: "raw-token", label: "raw token" });
-  return { auto, manual };
+
+  for (const match of prompt.matchAll(URL_WITH_CREDS)) {
+    const url = stripTrailingUrlPunctuation(match[0]);
+    const creds = URL_CREDS.exec(url);
+    const password = creds?.groups?.pw ?? "";
+    if (!creds || !isUsableValue(password)) continue;
+    add(url, labelFor("credential url"));
+    seen.add(password);
+  }
+
+  for (const { token } of rawTokens(prompt)) {
+    if (seen.has(token)) continue;
+    if (isProviderTokenPlaceholder(token)) continue;
+    add(token, "raw token");
+  }
+
+  return { auto };
 }
 
 /** Chain entry: the UserPromptSubmit arm. Reads the host's `prompt` field (Claude
@@ -196,23 +235,15 @@ export function candidates(prompt: string): Candidates {
 export function runSpokenSecret(payload: Payload): GuardResult {
   const prompt = payload["prompt"];
   if (typeof prompt !== "string" || prompt.length === 0) return undefined;
-  const { auto, manual } = candidates(prompt);
-  if (auto.length === 0 && manual.length === 0) return undefined;
+  const { auto } = candidates(prompt);
+  if (auto.length === 0) return undefined;
   const labels = auto.map((c) => c.label).join(", ");
-  const manualKeys = manual.join(", ");
-  const parts: string[] = [];
-  if (auto.length > 0)
-    parts.push(
-      `the prompt carries ${auto.length} probable credential${auto.length > 1 ? "s" : ""} (label${auto.length > 1 ? "s" : ""}: ${labels}). ` +
-        "Do not write the value into code, .env or a commit: put it in a gitignored file (or the user's secret store) and refer to it by label.",
-    );
-  if (manual.length > 0)
-    parts.push(
-      `the prompt names a credential (${manualKeys}) as free text whose exact value cannot be pinned automatically. ` +
-        "Ask the user to move it to a gitignored file or a secret store before acting on anything else in this prompt.",
-    );
   return {
     deny: true,
-    reason: `spoken-secret: ${parts.join(" ")} The prompt text itself is the leak surface: treat every value it carried as something to keep out of the repo.`,
+    reason:
+      `spoken-secret: the prompt carries ${auto.length} probable credential${auto.length > 1 ? "s" : ""} ` +
+      `(label${auto.length > 1 ? "s" : ""}: ${labels}). ` +
+      "Do not write the value into code, .env or a commit: put it in a gitignored file (or the user's secret store) and refer to it by label. " +
+      "The prompt text itself is the leak surface: treat every value it carried as something to keep out of the repo.",
   };
 }

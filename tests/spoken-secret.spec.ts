@@ -1,191 +1,346 @@
-// The spoken-secret classifier's contract, lifted from the original pack's
-// tests/test_classify.py: a false positive registers an ordinary string and turns
-// every later mention of it into noise, so the negatives are the contract — the
-// positives only prove the detector fires at all. The negatives pin the 10 cases
-// the original refuses, byte for byte.
+// The spoken-secret guard's contract: it refuses only high-confidence credentials
+// and stays silent on spoken phrases, prose and quoted examples. Secret-shaped
+// values are written in pieces, so this source file is not itself a gitleaks finding.
 
 import { describe, expect, test } from "bun:test";
-import { candidates, judge, runSpokenSecret, slug } from "../src/guards/spoken-secret.ts";
+import { candidates, runSpokenSecret, slug } from "../src/guards/spoken-secret.ts";
 
-// Secret-shaped values are written in pieces, so this source file is not itself a
-// gitleaks finding; the classifier still sees the joined bytes.
-const ANON_KEY_JWT_HEADER = ["eyJhbGciOiJIUzI1NiIs", "InR5cCI6IkpXVCJ9"].join("");
+const VALUE = ["velvet-anchor", "thistle-21"].join("-");
+const OTHER_VALUE = ["velvet-anchor", "thistle-22"].join("-");
+const GHP_TOKEN = ["ghp", "abcdefghijklmnopqrstuvwxyz0123456789"].join("_");
+const SK_LIVE_TOKEN = ["sk_live", "51NxAbCdEfGhIjKlMnOpQr"].join("_");
+const SK_PROJ_TOKEN = ["sk-proj", "aBcDeFgHiJkLmNoPqRsTuVwXyZ012345"].join("-");
+const AWS_KEY = ["AKIA", "IOSFODNN7QZ3MPLU"].join("");
+const SLACK_TOKEN = ["xoxb", "1234567890-abcdefghij"].join("-");
+const CREDENTIAL_URL = ["postgres://admin", "correct-horse@db:5432/app"].join(":");
+const runPrompt = (prompt: string) => runSpokenSecret({ tool_name: "Bash", tool_input: {}, prompt });
 
-describe("judge — registers real secrets", () => {
-  const registers = (key: string, value: string) => {
-    const verdict = judge(key, value);
-    expect(verdict.decide).toBe(true);
-    expect(verdict.reason).toBe("");
-  };
-  test("low-entropy passphrase under a secret-shaped key", () => registers("ADMIN_PASSWORD", "purple monkey dishwasher"));
-  test("shaped key", () => registers("STRIPE_SECRET_KEY", ["sk_test", "51NxAbCdEfGhIjKlMnOpQr"].join("_")));
-  test("DSN with inline password (the inner password is the secret)", () => registers("DATABASE_URL", "postgres://admin:correct-horse@db:5432/app"));
-  test("camelCase signing key", () => registers("jwt.signingKey", ["a9f3c1d0e", "7b4a2f8c6"].join("")));
-});
+describe("candidates — high-confidence shapes", () => {
+  const none = { auto: [] };
 
-describe("judge — the 10 negatives (the contract)", () => {
-  const refuses = (key: string, value: string, why: RegExp) => {
-    const verdict = judge(key, value);
-    expect(verdict.decide).toBe(false);
-    expect(verdict.reason).toMatch(why);
-  };
-  test("PORT=3000 — unkeyed: refused on the key name before the value is read", () => refuses("PORT", "3000", /key name does not look/));
-  test("NODE_ENV=development — unkeyed", () => refuses("NODE_ENV", "development", /key name does not look/));
-  test("INTERNAL_HOST — host without credentials, unkeyed", () => refuses("INTERNAL_HOST", "events-db.corp.lan", /key name does not look/));
-  test("LOG_PATH — filesystem path", () => refuses("LOG_PATH", "/var/log/app.log", /path|key name does not look/));
-  test("DB_PASSWORD=your-password-here — placeholder prefix", () => refuses("DB_PASSWORD", "your-password-here", /placeholder/));
-  test("DB_PASSWORD=changeme — placeholder value", () => refuses("DB_PASSWORD", "changeme", /placeholder/));
-  test("ADMIN_PASSWORD=${ADMIN_PW} — template placeholder", () => refuses("ADMIN_PASSWORD", "${ADMIN_PW}", /placeholder/));
-  test("NEXT_PUBLIC_ANON_KEY=JWT — public-by-design key", () => refuses("NEXT_PUBLIC_ANON_KEY", ANON_KEY_JWT_HEADER, /public-by-design/));
-  test("API_KEY=abc123 — 6 bytes: a short rule matches everywhere", () => refuses("API_KEY", "abc123", /bytes/));
-  test("SESSION_TIMEOUT=3600 — unkeyed", () => refuses("SESSION_TIMEOUT", "3600", /key name does not look/));
-});
-
-describe("judge — boundary cases the original defines", () => {
-  test("a public DSN still hides a real password: URL creds beat a public key name", () => {
-    expect(judge("NEXT_PUBLIC_DATABASE_URL", "postgres://admin:correct-horse@db:5432/app").decide).toBe(true);
-  });
-  test("below 4 bytes is refused outright", () => {
-    expect(judge("TOKEN", "ab").decide).toBe(false);
-  });
-  test("4-7 bytes needs the hand path, never an automatic rule", () => {
-    const verdict = judge("TOKEN", "abcde");
-    expect(verdict.decide).toBe(false);
-    expect(verdict.reason).toMatch(/hand/);
-  });
-});
-
-describe("candidates — prompt extraction", () => {
-  test("exact values are auto-registerable", () => {
-    for (const prompt of [
-      "my new staging password is velvet-anchor-thistle-21, note it",
-      'the admin password is "copper lantern thicket" ok?',
-      `set ADMIN_PASSWORD=${["gravel-harbor", "plume-19"].join("-")} in the env file`,
-    ]) {
-      const { auto, manual } = candidates(prompt);
-      expect(auto.length).toBe(1);
-      expect(manual).toEqual([]);
+  test("provider tokens with known prefixes are detected anywhere", () => {
+    for (const [prompt, token] of [
+      [`use ${GHP_TOKEN} for the deploy`, GHP_TOKEN],
+      [`paste ${SK_LIVE_TOKEN} into env`, SK_LIVE_TOKEN],
+      [`use ${SK_PROJ_TOKEN} please`, SK_PROJ_TOKEN],
+      [`use ${AWS_KEY} for the bucket`, AWS_KEY],
+      [`token ${SLACK_TOKEN} here`, SLACK_TOKEN],
+    ] as const) {
+      const { auto } = candidates(prompt);
+      expect(auto.map((entry) => entry.value)).toEqual([token]);
+      expect(runPrompt(prompt)?.deny).toBe(true);
     }
   });
 
-  test("an unquoted multi-word passphrase goes to the agent, never a guess", () => {
-    const { auto, manual } = candidates("the admin password is purple monkey dishwasher");
-    expect(auto).toEqual([]);
-    expect(manual.length).toBe(1);
-  });
-
-  test("quiet when there is nothing to protect", () => {
+  test("shared provider-token placeholders are allowed in env lines and URLs", () => {
+    const awsExample = ["AKIA", "IOSFODNN7EXAMPLE"].join("");
+    const allX = ["ghp", "xxxxxxxxxxxxxxxxxxxxxxxxxxxx"].join("_");
+    const lowEntropy = ["ghp", "aaaaaaaaaaaaaaaaaaaa"].join("_");
+    const shortStripe = ["sk_live", "x"].join("_");
     for (const prompt of [
-      "add a dark mode toggle to the settings page",
-      "set DB_PASSWORD=your-password-here for now",
-      `NEXT_PUBLIC_ANON_KEY=${ANON_KEY_JWT_HEADER} is fine to commit`,
-      "the port is 5432 and the timeout is 30 seconds",
+      `API_KEY=${awsExample}`,
+      `ACCESS_KEY=${awsExample}`,
+      `GITHUB_TOKEN=${allX}`,
+      `API_KEY=${lowEntropy}`,
+      `SECRET=${shortStripe}`,
+      `ADMIN_PASSWORD=${shortStripe}`,
+      `postgres://user:${shortStripe}@host/db`,
     ]) {
-      expect(candidates(prompt)).toEqual({ auto: [], manual: [] });
+      expect(candidates(prompt)).toEqual(none);
+      expect(runPrompt(prompt)).toBeUndefined();
     }
   });
 
-  test("labels name the thing, never the value", () => {
-    const { auto } = candidates("my new staging password is velvet-anchor-thistle-21");
-    expect(auto[0]!.label).toBe("prompt-staging-password");
-    expect(auto[0]!.label).not.toContain("velvet");
+  test("real provider tokens in env lines and URL passwords still deny", () => {
+    expect(candidates(`API_KEY=${SK_LIVE_TOKEN}`)).toEqual({
+      auto: [{ value: SK_LIVE_TOKEN, label: "prompt-api-key" }],
+    });
+    expect(candidates(`GITHUB_TOKEN=${GHP_TOKEN}`)).toEqual({
+      auto: [{ value: GHP_TOKEN, label: "prompt-github-token" }],
+    });
+    const url = `postgres://user:${SK_LIVE_TOKEN}@db/app`;
+    expect(candidates(`connect ${url} now`)).toEqual({
+      auto: [{ value: url, label: "prompt-credential-url" }],
+    });
   });
 
-  test("assignment form works too", () => {
-    const { auto } = candidates("ADMIN_PASSWORD=hunter-and-friends");
-    expect(auto.length).toBe(1);
-    expect(auto[0]!.value).toBe("hunter-and-friends");
+  test("provider token filters keep documentation examples and placeholders quiet", () => {
+    for (const prompt of [
+      `explain why the AWS docs use ${["AKIA", "IOSFODNN7EXAMPLE"].join("")} as the sample key`,
+      `example ${["ghp", "xxxxxxxxxxxxxxxxxxxxxxxxxxxx"].join("_")}`,
+    ]) {
+      expect(candidates(prompt)).toEqual(none);
+      expect(runPrompt(prompt)).toBeUndefined();
+    }
   });
 
-  test("slug keeps its length cap and fallback", () => {
-    expect(slug("!!!")).toBe("value");
-    expect(slug("a very long label name that goes on and on and on")).toBe("a-very-long-label-name-that-goes-on-and-on-and-o");
-  });
-});
-
-describe("judge — every refusal names its reason, byte for byte", () => {
-  test("unkeyed key name", () => expect(judge("PORT", "3000").reason).toBe("key name does not look like a secret"));
-  test("public-by-design key name", () =>
-    expect(judge("NEXT_PUBLIC_ANON_KEY", ANON_KEY_JWT_HEADER).reason).toBe("public-by-design key name"));
-  test("placeholder or non-secret value", () => expect(judge("DB_PASSWORD", "changeme").reason).toBe("placeholder or non-secret value"));
-  test("numeric value under a secret-shaped key: the value itself is read", () =>
-    expect(judge("PASSWORD", "12345678").reason).toBe("numeric value"));
-  test("filesystem path under a secret-shaped key", () => expect(judge("PASSWORD", "/var/log/app.log").reason).toBe("filesystem path"));
-  test("below the 4-byte floor", () => expect(judge("TOKEN", "ab").reason).toBe("2 bytes: too short for any rule"));
-  test("between the floors: handled by hand, never by rule", () =>
-    expect(judge("TOKEN", "abcde").reason).toBe("5 bytes: below the 8-byte floor; handle by hand"));
-});
-
-describe("candidates — the extracted value and label are exact", () => {
-  test("a quoted passphrase yields the inner text, quotes stripped", () => {
-    const { auto } = candidates('the admin password is "copper lantern thicket" ok?');
-    expect(auto.length).toBe(1);
-    expect(auto[0]!.value).toBe("copper lantern thicket");
+  test("inline credential URLs are detected and placeholder passwords stay quiet", () => {
+    expect(candidates(`connect to ${CREDENTIAL_URL} now`)).toEqual({
+      auto: [{ value: CREDENTIAL_URL, label: "prompt-credential-url" }],
+    });
+    expect(candidates("connect postgres://admin:your-password-here@db:5432/app")).toEqual(none);
   });
 
-  test("trailing sentence punctuation is not part of the value", () => {
-    const { auto } = candidates("note the password is hunter2-delta-9.");
-    expect(auto.length).toBe(1);
-    expect(auto[0]!.value).toBe("hunter2-delta-9");
+  test("URL passwords obey the shared usability predicate", () => {
+    for (const prompt of [
+      "connect postgres://user:12345678@db/app",
+      "connect postgres://user:a@host/db",
+      "connect postgres://user:development@db/app",
+      "connect https://user:pass@example.com",
+      "connect postgres://user:password@db/app",
+      "connect postgres://user:sk_live_x@host/db",
+    ]) {
+      expect(candidates(prompt)).toEqual(none);
+      expect(runPrompt(prompt)).toBeUndefined();
+    }
+    const refused = `postgres://user:${VALUE}@db/app`;
+    expect(candidates(`connect ${refused}`)).toEqual({
+      auto: [{ value: refused, label: "prompt-credential-url" }],
+    });
   });
 
-  test("an assignment key names its own label", () => {
-    expect(candidates("ADMIN_PASSWORD=hunter-and-friends").auto[0]!.label).toBe("prompt-admin-password");
+  test("URL passwords with an empty username are refused like any other inline credential", () => {
+    const bare = `redis://:${VALUE}@localhost:6379/0`;
+    expect(candidates(`REDIS_URL=${bare}`)).toEqual({
+      auto: [{ value: bare, label: "prompt-credential-url" }],
+    });
+    expect(candidates(`connect ${bare} now`)).toEqual({
+      auto: [{ value: bare, label: "prompt-credential-url" }],
+    });
+    expect(runPrompt(`connect ${bare}`)?.deny).toBe(true);
   });
 
-  test("digits alone are never auto-registered, and never handed to the agent", () => {
-    expect(candidates("set TOKEN=12345678")).toEqual({ auto: [], manual: [] });
+  test("SECRET_KEY and prefixed secret keys are detected; partial keys stay allowed", () => {
+    expect(candidates(`SECRET_KEY=${VALUE}`)).toEqual({
+      auto: [{ value: VALUE, label: "prompt-secret-key" }],
+    });
+    expect(candidates(`STRIPE_SECRET_KEY=${VALUE}`)).toEqual({
+      auto: [{ value: VALUE, label: "prompt-stripe-secret-key" }],
+    });
+    expect(candidates(`SIGNING_KEY=${VALUE}`)).toEqual({
+      auto: [{ value: VALUE, label: "prompt-signing-key" }],
+    });
+    expect(candidates(`ENCRYPTION_KEY=${VALUE}`)).toEqual({
+      auto: [{ value: VALUE, label: "prompt-encryption-key" }],
+    });
+    for (const prompt of [`MY_PASS=${VALUE}`, `SECRET_KEYISH=${VALUE}`]) {
+      expect(candidates(prompt)).toEqual(none);
+      expect(runPrompt(prompt)).toBeUndefined();
+    }
   });
 
-  test("slug strips leading and trailing punctuation runs", () => {
-    expect(slug("!!hello!!")).toBe("hello");
-    expect(slug("Hello, World!")).toBe("hello-world");
+  test("public-by-design env keys stay allowed; inline credential URLs still deny", () => {
+    for (const prompt of [
+      `NEXT_PUBLIC_API_KEY=${VALUE}`,
+      `NEXT_PUBLIC_ACCESS_KEY=${VALUE}`,
+      `NEXT_PUBLIC_SECRET_KEY=${VALUE}`,
+      `PUBLIC_PASSWORD=${VALUE}`,
+    ]) {
+      expect(candidates(prompt)).toEqual(none);
+      expect(runPrompt(prompt)).toBeUndefined();
+    }
+    const url = `postgres://user:${VALUE}@host/db`;
+    const prompt = `NEXT_PUBLIC_API_KEY=${url}`;
+    expect(candidates(prompt)).toEqual({
+      auto: [{ value: url, label: "prompt-credential-url" }],
+    });
+    expect(runPrompt(prompt)?.deny).toBe(true);
+  });
+
+  test("provider-prefix body floors apply by value in URLs and secret env keys", () => {
+    const shortGhp = ["ghp", "abcdefghij"].join("_");
+    for (const prompt of [
+      `SECRET=${shortGhp}`,
+      `ADMIN_PASSWORD=${shortGhp}`,
+      `GITHUB_TOKEN=${shortGhp}`,
+      `postgres://user:${shortGhp}@host/db`,
+    ]) {
+      expect(candidates(prompt)).toEqual(none);
+      expect(runPrompt(prompt)).toBeUndefined();
+    }
+    expect(candidates(`SECRET=${GHP_TOKEN}`)).toEqual({
+      auto: [{ value: GHP_TOKEN, label: "prompt-secret" }],
+    });
+    expect(runPrompt(`postgres://user:${GHP_TOKEN}@host/db`)?.deny).toBe(true);
+  });
+
+  test("standalone unquoted .env assignments with an uppercase secret key are detected", () => {
+    expect(candidates(`ADMIN_PASSWORD=${VALUE}`)).toEqual({
+      auto: [{ value: VALUE, label: "prompt-admin-password" }],
+    });
+    expect(candidates(`export DB_TOKEN=${VALUE}`)).toEqual({
+      auto: [{ value: VALUE, label: "prompt-db-token" }],
+    });
+    expect(candidates(`DB_TOKEN=${VALUE}\nADMIN_PASSWORD=${OTHER_VALUE}`)).toEqual({
+      auto: [
+        { value: VALUE, label: "prompt-db-token" },
+        { value: OTHER_VALUE, label: "prompt-admin-password" },
+      ],
+    });
+  });
+
+  test("dotenv whitespace around the separator and leading indentation are detected", () => {
+    const spaced = `ADMIN_PASSWORD = ${VALUE}`;
+    expect(candidates(spaced)).toEqual({
+      auto: [{ value: VALUE, label: "prompt-admin-password" }],
+    });
+    const indented = `  ADMIN_PASSWORD = ${VALUE} # production`;
+    expect(candidates(indented)).toEqual({
+      auto: [{ value: VALUE, label: "prompt-admin-password" }],
+    });
+    expect(runPrompt(indented)?.deny).toBe(true);
+    expect(candidates(`ADMIN_PASSWORD = "${VALUE}"`)).toEqual(none);
+  });
+
+  test("a standalone .env assignment with a trailing comment is refused", () => {
+    const prompt = `ADMIN_PASSWORD=${VALUE} # production`;
+    expect(candidates(prompt)).toEqual({
+      auto: [{ value: VALUE, label: "prompt-admin-password" }],
+    });
+    expect(runPrompt(prompt)?.deny).toBe(true);
+  });
+
+  test("a placeholder .env assignment with a trailing comment stays allowed", () => {
+    const prompt = "ADMIN_PASSWORD=password # production";
+    expect(candidates(prompt)).toEqual(none);
+    expect(runPrompt(prompt)).toBeUndefined();
+  });
+
+  test("quoted, embedded, lowercased and partial-key assignments stay allowed", () => {
+    for (const prompt of [
+      `ADMIN_PASSWORD="${VALUE}"`,
+      `ADMIN_PASSWORD=\`${VALUE}\``,
+      `let fixture = "ADMIN_PASSWORD=${VALUE}"`,
+      `the note reads ADMIN_PASSWORD=${VALUE} here`,
+      `# ADMIN_PASSWORD=${VALUE}`,
+      `admin_password=${VALUE}`,
+      `MY_PASS=${VALUE}`,
+      `DB_TOKENISH=${VALUE}`,
+    ]) {
+      expect(candidates(prompt)).toEqual(none);
+      expect(runPrompt(prompt)).toBeUndefined();
+    }
+  });
+
+  test("short, numeric, path, placeholder and truncated env values stay allowed", () => {
+    for (const prompt of [
+      "ADMIN_PASSWORD=abc",
+      "ADMIN_PASSWORD=12345678",
+      "ADMIN_PASSWORD=/etc/secret-file",
+      "ADMIN_PASSWORD=your-password-here",
+      "ADMIN_PASSWORD=password",
+      "ADMIN_PASSWORD=passwd",
+      "ADMIN_PASSWORD=passphrase",
+      "ADMIN_PASSWORD=secret",
+      "ADMIN_PASSWORD=token",
+      "ADMIN_PASSWORD=pwd",
+      "postgres://user:password@localhost:5432/app",
+      "mysql://root:password@127.0.0.1/app",
+      "DATABASE_DSN=postgres://user:secret@db/app",
+      `ADMIN_PASSWORD=${VALUE}...`,
+      "API_KEY=••••••",
+      "API_KEY=sk_live_x",
+    ]) {
+      expect(candidates(prompt)).toEqual(none);
+      expect(runPrompt(prompt)).toBeUndefined();
+    }
+  });
+
+  test("spoken phrases and ambiguous prose are allowed by design", () => {
+    for (const prompt of [
+      `my new staging password is ${VALUE}, note it`,
+      `the admin password is "copper lantern thicket" ok?`,
+      "the admin password is purple monkey dishwasher",
+      "my password is purple monkey dishwasher; my token is red velvet cake dessert",
+      "Tokens are semantic",
+      "- Tokens are semantic, never colours, and the theme answers with system colours.",
+      "Tokens are semantic in the theme",
+      "Tokens are stored locally",
+    ]) {
+      expect(candidates(prompt)).toEqual(none);
+      expect(runPrompt(prompt)).toBeUndefined();
+    }
+  });
+
+  test("Swift fixtures and quoted example lines stay quiet", () => {
+    const shortStripe = ["sk_live", "x"].join("_");
+    const pemHeader = ["-----BEGIN", "PRIVATE KEY-----"].join(" ");
+    const pemFooter = ["-----END", "PRIVATE KEY-----"].join(" ");
+    for (const prompt of [
+      `XCTAssertEqual(SecretMasker.mask("API_KEY=${shortStripe}"), "API_KEY=••••••")`,
+      `let env = "API_KEY=${shortStripe}\\n"`,
+      `let fixture = "API_KEY=secret"`,
+      `let fixtureLong = "API_KEY=fixture-api-key-value"`,
+      `I checked this: \`"# comment\\r\\nAPI_KEY=secret\\r\\n".split(separator: "\\n").count == 1\`.`,
+      `Multi-line quoted values leak too: \`KEY="${pemHeader}\\nMIIE...\\n${pemFooter}"\`.`,
+      `(1) Commented-out assignments such as \`# OLD_STRIPE_KEY=sk_live_...\` are shown verbatim.`,
+      `# API_KEY=${VALUE}`,
+      `API_KEY="${VALUE}"`,
+    ]) {
+      expect(candidates(prompt)).toEqual(none);
+      expect(runPrompt(prompt)).toBeUndefined();
+    }
+  });
+
+  test("real credentials still deny in prose, quotes and env lines", () => {
+    for (const prompt of [
+      `let apiKey = "${SK_LIVE_TOKEN}"`,
+      `let env = "API_KEY=${SK_LIVE_TOKEN}\\n"`,
+      `GITHUB_TOKEN=${GHP_TOKEN}`,
+      `ADMIN_PASSWORD=${VALUE}`,
+      `connect ${CREDENTIAL_URL}`,
+    ]) {
+      expect(runPrompt(prompt)?.deny).toBe(true);
+    }
   });
 });
 
 describe("runSpokenSecret — the denial text is the contract", () => {
   const run = (prompt?: string) =>
     runSpokenSecret({ tool_name: "Bash", tool_input: {}, ...(prompt === undefined ? {} : { prompt }) });
-
   const reasonOf = (prompt: string): string => {
     const out = run(prompt);
     if (!out || out.deny !== true) throw new Error("expected the prompt to be denied");
     return out.reason;
   };
 
-  test("one auto secret: singular, its label, and the exact guidance", () => {
-    const reason = reasonOf("my new staging password is velvet-anchor-thistle-21");
-    expect(reason).toContain("the prompt carries 1 probable credential (label: prompt-staging-password).");
+  test("one credential: singular, its label, and the exact guidance", () => {
+    const reason = reasonOf(`ADMIN_PASSWORD=${VALUE}`);
+    expect(reason).toContain("the prompt carries 1 probable credential (label: prompt-admin-password).");
     expect(reason).toContain(
       "Do not write the value into code, .env or a commit: put it in a gitignored file (or the user's secret store) and refer to it by label.",
     );
+    expect(reason).not.toContain(VALUE);
   });
 
-  test("two auto secrets: plural, labels comma-joined in prompt order", () => {
-    const reason = reasonOf(`set ADMIN_PASSWORD=${["hunter", "and-friends"].join("-")} and MY_TOKEN=${["velvet-anchor", "thistle-21"].join("-")}`);
+  test("two credentials: plural, labels comma-joined in prompt order", () => {
+    const reason = reasonOf(`ADMIN_PASSWORD=${VALUE}\nTOKEN=${OTHER_VALUE}`);
     expect(reason).toContain("the prompt carries 2 probable credentials (labels: prompt-admin-password, prompt-token).");
   });
 
-  test("a free-text clause names its key and carries the hand-off sentence", () => {
-    const reason = reasonOf("the admin password is purple monkey dishwasher");
-    expect(reason).toContain("the prompt names a credential (the admin password) as free text whose exact value cannot be pinned automatically.");
-    expect(reason).toContain(
-      "Ask the user to move it to a gitignored file or a secret store before acting on anything else in this prompt.",
-    );
-  });
-
-  test("two free-text clauses are comma-joined, never concatenated", () => {
-    const reason = reasonOf("my password is purple monkey dishwasher; my token is red velvet cake dessert");
-    expect(reason).toContain("(my password, my token)");
-  });
-
-  test("auto and manual halves meet at a single space", () => {
-    const reason = reasonOf("set ADMIN_PASSWORD=hunter-and-friends; my password is purple monkey dishwasher");
-    expect(reason).toContain("refer to it by label. the prompt names a credential");
-  });
-
-  test("no prompt field, or nothing to protect, stays silent", () => {
+  test("no prompt field, or nothing high-confidence, stays silent", () => {
     expect(run()).toBeUndefined();
     expect(run("add a dark mode toggle to the settings page")).toBeUndefined();
+    expect(run(`my staging password is ${VALUE}`)).toBeUndefined();
+  });
+});
+
+describe("candidates — long prompt stays fast", () => {
+  test("repeated separator-like prefixes finish under 50 ms at 100,000 characters", () => {
+    for (const unit of ["a-", "a.", "sk-", "xoxb-"]) {
+      const prompt = unit.repeat(Math.ceil(100_000 / unit.length));
+      const startedAt = performance.now();
+      candidates(prompt);
+      expect(performance.now() - startedAt).toBeLessThan(50);
+    }
+  });
+});
+
+describe("slug keeps its length cap and fallback", () => {
+  test("slug strips punctuation runs and caps length", () => {
+    expect(slug("!!!")).toBe("value");
+    expect(slug("!!hello!!")).toBe("hello");
+    expect(slug("Hello, World!")).toBe("hello-world");
+    expect(slug("a very long label name that goes on and on and on")).toBe("a-very-long-label-name-that-goes-on-and-on-and-o");
   });
 });
