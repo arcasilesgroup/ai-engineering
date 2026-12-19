@@ -16,12 +16,18 @@ import {
  *  npm package's folders. `generated/` holds the chain bundle, a build artifact. */
 export const PAYLOAD_FOLDERS = ["skills", "agents", "templates", "generated"] as const;
 
+/** True when this process is the compiled release binary, which carries the payload in
+ *  Bun's embedded filesystem; false when bun runs the TypeScript source. */
+export function isReleaseBinary(): boolean {
+  return Bun.embeddedFiles.length > 0;
+}
+
 /** Where the payload folders sit. Compiled, they sit beside the binary's entry inside Bun's
  *  embedded filesystem (`/$bunfs/root`, `B:\~BUN\root`); `import.meta.dir` cannot say so,
  *  because --bytecode freezes it to the path of the machine that built the binary. From
  *  source (a checkout, the npm package, the test suite) they sit one level above src/. */
 function payloadRoot(): string {
-  return Bun.embeddedFiles.length > 0 ? dirname(Bun.main) : join(import.meta.dir, "..");
+  return isReleaseBinary() ? dirname(Bun.main) : join(import.meta.dir, "..");
 }
 
 let payloadCache: Map<string, string> | null = null;
