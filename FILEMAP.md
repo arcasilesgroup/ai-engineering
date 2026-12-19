@@ -68,6 +68,7 @@ src/                             The governor: the CLI, the chain of guards, the
   notice.ts                      Two signals decided in one place: a newer release on the registry, and a repo installed by an older binary
   payload.ts                     Payload normalization and shared call fingerprints: both host spellings, one shape
   receipts.ts                    The receipt: one JSON per execution, append-only; the signature is the Receipt-Id trailer git keeps
+  redact.ts                      Deterministic secret redaction: one table of credential shapes, shared with the spoken-secret guard
   shared-hash.ts                 The SHA-256 file hashing helper its callers share
   shared-project-fs.ts           Root-bound reads, rewrites and removals: no links and no path that leaves the repository
   shared-regex.ts                ReDoS screening for patterns that arrive from configuration and run inside the hook

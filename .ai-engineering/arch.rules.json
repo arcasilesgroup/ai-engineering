@@ -8,7 +8,7 @@
     "floor": "src/floor/**",
     "wrap": "src/wrap/**",
     "surfaces": "src/surfaces/**",
-    "shared": "src/shared-*.ts,src/{install,receipts,embed,branding,notice,theme,ui,version}.ts",
+    "shared": "src/shared-*.ts,src/{install,receipts,embed,branding,notice,theme,ui,version,redact}.ts",
     "env": "src/env.ts",
     "git": "src/git/**",
     "workflow": "src/workflow/**"

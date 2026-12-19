@@ -99,6 +99,13 @@ describe("candidates — high-confidence shapes", () => {
     });
   });
 
+  test("a long URL scheme still keeps an env assignment out of the env-secret arm", () => {
+    const scheme = "abcdefghijklmnopqrstuvwxyzabcdef";
+    const prompt = `DB_SECRET=${scheme}://user:${VALUE}@host/db`;
+    expect(candidates(prompt)).toEqual(none);
+    expect(runPrompt(prompt)).toBeUndefined();
+  });
+
   test("URL passwords with an empty username are refused like any other inline credential", () => {
     const bare = `redis://:${VALUE}@localhost:6379/0`;
     expect(candidates(`REDIS_URL=${bare}`)).toEqual({

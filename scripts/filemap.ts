@@ -77,6 +77,7 @@ const TREE_DESCRIPTIONS: Record<string, string> = {
   "src/notice.ts": "Two signals decided in one place: a newer release on the registry, and a repo installed by an older binary",
   "src/payload.ts": "Payload normalization and shared call fingerprints: both host spellings, one shape",
   "src/receipts.ts": "The receipt: one JSON per execution, append-only; the signature is the Receipt-Id trailer git keeps",
+  "src/redact.ts": "Deterministic secret redaction: one table of credential shapes, shared with the spoken-secret guard",
   "src/shared-hash.ts": "The SHA-256 file hashing helper its callers share",
   "src/shared-project-fs.ts": "Root-bound reads, rewrites and removals: no links and no path that leaves the repository",
   "src/shared-regex.ts": "ReDoS screening for patterns that arrive from configuration and run inside the hook",

@@ -3,12 +3,12 @@
 // the painters parse. vitest gets a real JSON reporter; the rest are regex over
 // the runner's own output, which is stable enough and costs the agent nothing.
 
+import { ANSI_SGR, isCredentialHeaderName, redact, redactHeaderValue } from "../redact.ts";
+
 export type Block = { file: string; lines: string[] };
 
-// Runners colorize even when piped; strip before matching. Built from the code
-// point so the pattern itself carries no control character.
-const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g");
-const plain = (line: string): string => line.replace(ANSI, "");
+// Runners colorize even when piped; strip before matching.
+const plain = (line: string): string => line.replace(ANSI_SGR, "");
 
 export function detectRunner(command: string): string {
   if (/\bvitest\b/.test(command)) return "vitest";
@@ -160,11 +160,48 @@ export function paintVitestJson(stdout: string): { blocks: Block[]; passed: stri
       if (t.status !== "failed") continue;
       lines.push(`× ${(t.fullName || t.title || "test").trim()}`);
       const msg = (t.failureMessages ?? []).join("\n").split("\n").find((l) => l.trim());
-      if (msg) lines.push(`  ${msg.trim().slice(0, 160)}`);
+      if (msg) lines.push(`  ${redact(msg.trim()).slice(0, 160)}`);
     }
     if (lines.length) blocks.push({ file: file.name ?? "unknown", lines });
   }
   return { blocks, passed, failed };
+}
+
+/** A JSON report with every string value redacted, or the input redacted as plain text
+ *  when it is not JSON. Bytes outside string values stay as they were. */
+export function redactJsonStrings(text: string): string {
+  const start = text.indexOf("{");
+  if (start === -1) return redact(text);
+  const prefix = text.slice(0, start);
+  const safePrefix = redact(prefix);
+  const trailing = /\s*$/.exec(text)?.[0] ?? "";
+  const body = text.slice(start, text.length - trailing.length);
+  let report: unknown;
+  try {
+    report = JSON.parse(body);
+  } catch {
+    return `${safePrefix}${redact(text.slice(start))}`;
+  }
+  let stringsChanged = false;
+  const walk = (value: unknown, headerName: string | null): unknown => {
+    if (typeof value === "string") {
+      const safe = headerName === null ? redact(value) : redactHeaderValue(headerName, value);
+      if (safe !== value) stringsChanged = true;
+      return safe;
+    }
+    if (Array.isArray(value)) return value.map((item) => walk(item, headerName));
+    if (value === null || typeof value !== "object") return value;
+    const next: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value)) {
+      const safeKey = redact(key);
+      if (safeKey !== key) stringsChanged = true;
+      next[safeKey] = walk(item, isCredentialHeaderName(key) ? key : headerName);
+    }
+    return next;
+  };
+  const safeReport = walk(report, null);
+  if (!stringsChanged) return safePrefix === prefix ? text : `${safePrefix}${text.slice(start)}`;
+  return `${safePrefix}${JSON.stringify(safeReport)}${trailing}`;
 }
 
 /** Count lines from the runners' own summaries. bun says `2 pass`; node says `2 pass`. */
