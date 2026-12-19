@@ -49,6 +49,7 @@ const SHELLCHECK_ADDED_DISABLE = /^disable\s*=\s*\S/i;
 const CRUISER_WEAKENING = /\b(?:allowed\s*:\s*true|severity\s*:\s*["'](?:warn|info|ignore)["']|pathNot\s*:)/i;
 const ARCHUNIT_REFERENCE = /<PackageReference\b[^>]*\bInclude\s*=\s*["']ArchUnitNET(?:\.[^"']+)?["']/i;
 const ARCHUNIT_ASSERTION = /\.Should\s*\(\)|\b(?:NotDependOnAny|NotReferToAny|Because)\s*\(/;
+const ARCHUNIT_USING = /^\s*using\s+ArchUnitNET\b/m;
 
 const isLintsHeader = (line: string): boolean => /^\[{1,2}\s*(?:workspace\.)?lints(?:\]|\.)/.test(line);
 const isLintsSection = (section: string): boolean => /^(?:workspace\.)?lints(?:\.|$)/.test(section);
@@ -68,9 +69,9 @@ const ROWS: readonly Row[] = [
   },
   {
     matches: (path) => path.endsWith(".cs"),
-    protected: (line) => ARCHUNIT_ASSERTION.test(line),
+    protected: (line) => ARCHUNIT_ASSERTION.test(line) || ARCHUNIT_USING.test(line),
     weakening: () => false,
-    onlyWhen: (before) => /^\s*using\s+ArchUnitNET\b/m.test(before),
+    onlyWhen: (before) => ARCHUNIT_USING.test(before),
   },
   {
     matches: (path) => /(?:^|\/)\.dependency-cruiser(?:\.(?:c|m)?js|\.json)$/.test(path),

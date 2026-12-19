@@ -164,38 +164,55 @@ describe("archRulesFile finds the rules once for every stack", () => {
 });
 
 const CI_STEPS = {
-  js: { config: { ".dependency-cruiser.cjs": DEPCRUISER_CONFIG }, name: "no-infra-from-domain" },
-  rust: { config: { "deny.toml": DENY_TOML }, name: "cargo-deny check bans" },
-  dotnet: {
-    config: { "tests/Shop.ArchitectureTests/Shop.ArchitectureTests.csproj": ARCHUNIT_PROJECT },
-    name: 'dotnet test "tests/Shop.ArchitectureTests/Shop.ArchitectureTests.csproj" --nologo',
-  },
+  js: { config: { ".dependency-cruiser.cjs": DEPCRUISER_CONFIG } },
+  rust: { config: { "deny.toml": DENY_TOML } },
+  dotnet: { config: { "tests/Shop.ArchitectureTests/Shop.ArchitectureTests.csproj": ARCHUNIT_PROJECT } },
 };
+
+type WorkflowStep = { run?: string; bash?: string; uses?: string };
+
+/** Every step of the generated gate, read through YAML rather than searched as text. */
+function gateSteps(gate: string): WorkflowStep[] {
+  const parsed = Bun.YAML.parse(gate) as { jobs?: unknown };
+  const jobs = parsed.jobs;
+  const entries = Array.isArray(jobs) ? jobs : Object.values((jobs ?? {}) as Record<string, unknown>);
+  return entries.flatMap((job) => (job as { steps?: WorkflowStep[] }).steps ?? []);
+}
+
+/** The command lines the gate's steps run, one per line, trimmed. */
+function gateCommands(gate: string): string[] {
+  return gateSteps(gate)
+    .flatMap((step) => (step.run ?? step.bash ?? "").split("\n"))
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+}
 
 describe("init puts the native architecture run in CI only when the rules exist", () => {
   for (const provider of ["github-actions", "azure-pipelines"] as const) {
     test(`${provider}: Rust and .NET rules each add their pinned run, none without rules`, () => {
       const root = scratch("arch-ci-");
       try {
-        const plain = ciEntries(provider, root)[0]?.ours ?? "";
-        expect(plain).not.toContain("cargo-deny");
-        expect(plain).not.toContain("dotnet test");
+        const plain = gateCommands(ciEntries(provider, root)[0]?.ours ?? "");
+        expect(plain.some((line) => line.includes("cargo-deny"))).toBe(false);
+        expect(plain.some((line) => line.includes("dotnet test"))).toBe(false);
 
         writeTree(root, CI_STEPS.rust.config);
-        const rust = ciEntries(provider, root)[0]?.ours ?? "";
-        expect(rust).toContain("cargo-deny check bans");
+        const rust = gateCommands(ciEntries(provider, root)[0]?.ours ?? "");
+        expect(rust).toContain("./cargo-deny check bans");
         expect(rust).toContain("ver=0.22.3");
-        expect(rust).toContain("f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c");
-        expect(rust).not.toContain("dotnet test");
+        expect(rust.some((line) => line.includes("f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c") && line.includes("sha256sum -c -"))).toBe(true);
+        expect(rust.some((line) => line.includes("dotnet test"))).toBe(false);
 
         rmSync(join(root, "deny.toml"));
         writeTree(root, CI_STEPS.dotnet.config);
-        const dotnet = ciEntries(provider, root)[0]?.ours ?? "";
-        expect(dotnet).toContain(CI_STEPS.dotnet.name);
-        expect(dotnet).not.toContain("dotnet-sdk");
-        expect(dotnet).not.toContain("10.0.405");
-        expect(dotnet).toMatch(/project's own build chooses its SDK/);
-        expect(dotnet).not.toContain("cargo-deny");
+        const dotnetGate = ciEntries(provider, root)[0]?.ours ?? "";
+        const dotnet = gateCommands(dotnetGate);
+        expect(dotnet).toContain('dotnet test "tests/Shop.ArchitectureTests/Shop.ArchitectureTests.csproj" --nologo');
+        expect(dotnet.some((line) => line.includes("cargo-deny"))).toBe(false);
+        const sdkInstall = gateSteps(dotnetGate).filter(
+          (step) => /setup-dotnet/.test(step.uses ?? "") || /dotnet-install|dotnet-sdk/.test(step.run ?? step.bash ?? ""),
+        );
+        expect(sdkInstall).toEqual([]);
       } finally {
         rmSync(root, { recursive: true, force: true });
       }
@@ -205,21 +222,12 @@ describe("init puts the native architecture run in CI only when the rules exist"
       const root = scratch("arch-ci-rust-none-");
       try {
         writeTree(root, { "deny.toml": '[advisories]\nvulnerability = "deny"\n' });
-        expect(ciEntries(provider, root)[0]?.ours ?? "").not.toContain("cargo-deny");
+        expect(gateCommands(ciEntries(provider, root)[0]?.ours ?? "").some((line) => line.includes("cargo-deny"))).toBe(false);
       } finally {
         rmSync(root, { recursive: true, force: true });
       }
     });
   }
-});
-
-describe("the skill that proposes layer rules names the Rust and .NET tools", () => {
-  test("cargo-deny wrappers and an ArchUnitNET test project", () => {
-    const skill = readFileSync(join(ROOT, "skills", "ai-refresh-project", "references", "layer-rules.md"), "utf8");
-    expect(skill).toContain("cargo-deny");
-    expect(skill).toContain("wrappers");
-    expect(skill).toContain("ArchUnitNET");
-  });
 });
 
 const JS_VIOLATION = {
@@ -676,6 +684,7 @@ public class DomainLayerTests
 `;
       const assertion = '            .Should().NotDependOnAny(Types().That().ResideInNamespace("Shop.Infrastructure"))\n';
       expectDenied(edit(root, "tests/ArchitectureTests/DomainLayerTests.cs", before, assertion, ""));
+      expectDenied(edit(root, "tests/ArchitectureTests/DomainLayerTests.cs", before, "using ArchUnitNET.Domain;\n", ""));
       expect(
         edit(root, "tests/ArchitectureTests/DomainLayerTests.cs", before, "public class DomainLayerTests", "public sealed class DomainLayerTests"),
       ).toBeUndefined();

@@ -22,7 +22,7 @@ For Rust, each `[bans]` entry names a banned crate, the `wrappers` that may depe
 
 ## How the rules reach CI
 
-In a JavaScript project the ai-eng check workflow runs a declared `arch` script, so the `package.json` line is enough. When `deny.toml` declares `[bans]` wrappers, the generated workflow installs cargo-deny and runs `cargo deny check bans`; when an ArchUnitNET test project exists, it installs the pinned .NET SDK and runs `dotnet test` on that project. For any other language the workflow does not run the tool: put the command in a CI step the project already has, and say on the page which step that is.
+In a JavaScript project the ai-eng check workflow runs a declared `arch` script, so the `package.json` line is enough. When `deny.toml` declares `[bans]` wrappers, the generated workflow downloads the pinned cargo-deny binary and runs `./cargo-deny check bans`; when an ArchUnitNET test project exists, it runs `dotnet test` on that project with the .NET SDK the runner carries. For any other language the workflow does not run the tool: put the command in a CI step the project already has, and say on the page which step that is.
 
 ## Writing the rules
 
