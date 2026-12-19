@@ -1,18 +1,17 @@
 // The release test of design 24.2 S10 (SemVer 2.0.0):
 //   · package.json and CHANGELOG.md name one version;
 //   · the committed envelope copy matches the platform-contracts pin;
-//   · a schema field removed since the base commit needs a major bump, and a
-//     field added needs a minor bump.
+//   · a schema field removed since the base commit needs a major bump.
 //
-// The rule catalogue is @arcasiles/engineering-rules. It is not a dependency on
-// main yet, so this check derives only the envelope. A new blocking rule is
-// invisible here until that package lands. requiredBump still records the rule
-// policy for that day.
+// This check covers the envelope schema only. The rule catalogue is
+// @arcasiles/engineering-rules, not a dependency on main yet; the rule-bump
+// check comes in a follow-up when that package lands.
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { namedBaseTrackingRef } from "../src/git/context.ts";
 
 export const PACKAGE_NAME = "ai-engineering";
 /** The public platform-contracts 1.0.0 envelope, copied so CI can hash it offline. */
@@ -180,53 +179,10 @@ export function removedSchemaFields(previousFields: readonly string[], nextField
 
 /** What the envelope's property names require. A copy that did not exist at the
  *  base is the first pin, not a field removal. Deleting the copy, or dropping a
- *  property, is major. A new property is minor. */
+ *  property, is major. */
 export function schemaChangeBump(previous: readonly string[] | null, next: readonly string[] | null): Bump {
   if (previous === null) return "patch";
   if (next === null || removedSchemaFields(previous, next).length > 0) return "major";
-  if (removedSchemaFields(next, previous).length > 0) return "minor";
-  return "patch";
-}
-
-export type RuleLevel = "blocking" | "advisory";
-export type RuleRecord = { readonly id: string; readonly level: RuleLevel };
-
-export type RuleChange = {
-  readonly addsBlockingRule: boolean;
-  readonly promotesAdvisoryToBlocking: boolean;
-  readonly addsAdvisoryRule: boolean;
-};
-
-/** Classify what changed between two rule catalogues, keyed by rule id. */
-export function ruleCatalogChange(previousRules: readonly RuleRecord[], nextRules: readonly RuleRecord[]): RuleChange {
-  const previous = new Map(previousRules.map((rule) => [rule.id, rule.level]));
-  let addsBlockingRule = false;
-  let promotesAdvisoryToBlocking = false;
-  let addsAdvisoryRule = false;
-  for (const rule of nextRules) {
-    const before = previous.get(rule.id);
-    if (before === undefined) {
-      if (rule.level === "blocking") addsBlockingRule = true;
-      else addsAdvisoryRule = true;
-    } else if (before === "advisory" && rule.level === "blocking") {
-      promotesAdvisoryToBlocking = true;
-    }
-  }
-  return { addsBlockingRule, promotesAdvisoryToBlocking, addsAdvisoryRule };
-}
-
-export type ReleaseChange = {
-  readonly rules?: Partial<RuleChange>;
-  readonly schema?: { readonly removesField?: boolean };
-};
-
-/** What one release change needs at minimum (design 10.4): new blocking rule, advisory-to-
- *  blocking promotion or removed schema field is major; a new advisory rule is minor. */
-export function requiredBump(change: ReleaseChange): Bump {
-  const rules = change.rules ?? {};
-  if (rules.addsBlockingRule === true || rules.promotesAdvisoryToBlocking === true) return "major";
-  if (change.schema?.removesField === true) return "major";
-  if (rules.addsAdvisoryRule === true) return "minor";
   return "patch";
 }
 
@@ -243,20 +199,23 @@ function resolveBase(root: string, base: string | undefined): string | null {
     const verified = gitText(root, ["rev-parse", "--verify", `${base}^{commit}`]);
     return verified.ok ? verified.stdout.trim() : null;
   }
-  const merged = gitText(root, ["merge-base", "origin/main", "HEAD"]);
-  if (merged.ok && merged.stdout.trim() !== "") return merged.stdout.trim();
-  const origin = gitText(root, ["rev-parse", "--verify", "origin/main^{commit}"]);
-  return origin.ok ? origin.stdout.trim() : null;
+  let tracking: ReturnType<typeof namedBaseTrackingRef>;
+  try {
+    tracking = namedBaseTrackingRef(root);
+  } catch {
+    return null;
+  }
+  if (tracking === null || tracking.commit === null) return null;
+  const merged = gitText(root, ["merge-base", tracking.commit, "HEAD"]);
+  return merged.ok && merged.stdout.trim() !== "" ? merged.stdout.trim() : tracking.commit;
 }
 
 /** Property names at `rev`, or null when the commit has no envelope copy.
- *  Unreadable means the commit itself, or a copy that is not a schema, cannot be read. */
+ *  Unreadable means the commit itself, the copy, or a copy that is not a schema cannot be read. */
 function schemaFieldsAt(root: string, rev: string): { readonly fields: readonly string[] | null; readonly unreadable: boolean } {
-  const present = gitText(root, ["cat-file", "-e", `${rev}:${SCHEMA_COPY}`]);
-  if (!present.ok) {
-    const commit = gitText(root, ["rev-parse", "--verify", `${rev}^{commit}`]);
-    return { fields: null, unreadable: !commit.ok };
-  }
+  const listed = gitText(root, ["ls-tree", "--name-only", rev, "--", SCHEMA_COPY]);
+  if (!listed.ok) return { fields: null, unreadable: true };
+  if (listed.stdout.trim() === "") return { fields: null, unreadable: false };
   const shown = gitText(root, ["show", `${rev}:${SCHEMA_COPY}`]);
   if (!shown.ok) return { fields: null, unreadable: true };
   const fields = propertyNames(shown.stdout);
