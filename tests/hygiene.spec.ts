@@ -65,6 +65,8 @@ const LINUX_PATH = joinText(LINUX_HOME, "/notes.txt");
 const OTHER_LINUX_HOME = joinText("/", "home", "/other");
 const WINDOWS_PATH = joinText("C:", "\\", "Users", "\\planted", "\\notes.txt");
 const WINDOWS_PATH_LOWER = joinText("c:", "/", "users", "/planted", "/notes.txt");
+const WINDOWS_SHARED_PATH = joinText("C:", "\\", "Users", "\\SHARED", "\\notes.txt");
+const WINDOWS_SHARED_PATH_LOWER = joinText("c:", "/", "users", "/shared", "/notes.txt");
 const AWS_KEY = joinText("AKIA", "IOSFODNN7EXAMPLE");
 
 const ORDINARY_LINES = {
@@ -201,6 +203,8 @@ describe("integrity.no-suppression: the marker table", () => {
     expect(MACHINE_PATH_PATTERN.test(`see ${WINDOWS_PATH} here`)).toBe(true);
     expect(MACHINE_PATH_PATTERN.test(`see ${WINDOWS_PATH_LOWER} here`)).toBe(true);
     expect(MACHINE_PATH_PATTERN.test(`see ${joinText("/", "users", "/planted", "/notes.txt")} here`)).toBe(false);
+    expect(MACHINE_PATH_PATTERN.test(`see ${WINDOWS_SHARED_PATH} here`)).toBe(false);
+    expect(MACHINE_PATH_PATTERN.test(`see ${WINDOWS_SHARED_PATH_LOWER} here`)).toBe(false);
     expect(MACHINE_PATH_PATTERN.test(`see ${MAC_PATH_WITHOUT_SEPARATOR} here`)).toBe(false);
     expect(MACHINE_PATH_PATTERN.test(`see ${SHARED_PATH} here`)).toBe(false);
     expect(MACHINE_PATH_PATTERN.test(`see ${LINUX_PATH} here`)).toBe(false);

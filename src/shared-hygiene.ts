@@ -55,7 +55,7 @@ export const SUPPRESSION_MARKERS: readonly SuppressionMarker[] = [
  *  and the shared system account left alone. The leading boundary keeps a URL
  *  segment out. */
 export const MACHINE_PATH_PATTERN =
-  /(?<![A-Za-z0-9._~-])(?:\/Users\/(?!Shared(?:\/|$))[A-Za-z0-9._~-]+\/|[A-Za-z]:[\\/]+[Uu][Ss][Ee][Rr][Ss][\\/]+(?![Ss]hared(?:[\\/]|$))[A-Za-z0-9._~-]+[\\/])/;
+  /(?<![A-Za-z0-9._~-])(?:\/Users\/(?!Shared(?:\/|$))[A-Za-z0-9._~-]+\/|[A-Za-z]:[\\/]+[Uu][Ss][Ee][Rr][Ss][\\/]+(?![Ss][Hh][Aa][Rr][Ee][Dd](?:[\\/]|$))[A-Za-z0-9._~-]+[\\/])/;
 
 const LINUX_HOME_ROOT = /^\/(?:home)\//;
 const DOCUMENT_FILE = /\.(?:md|mdx)$/i;
