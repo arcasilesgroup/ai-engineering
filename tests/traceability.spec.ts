@@ -561,7 +561,7 @@ describe("conformance.traceability: the seven refusals", () => {
     });
   });
 
-  test("[REQ-CONF-003] refusal 5: a changed file that belongs to no requirement of the open task fails", () => {
+  test("[REQ-CONF-003] refusal 5: a changed file that no task record lists fails", () => {
     const task = taskRecord({ outputsFiles: ["src/allowed.ts"] });
     const base = seededFiles({
       "spec/tasks/V9-01.json": task,

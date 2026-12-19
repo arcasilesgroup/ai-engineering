@@ -5,7 +5,7 @@
 //   2. a test that cites an unknown requirement id
 //   3. a cited test that is skipped, unverified or not_applicable without a recorded reason
 //   4. a requirement citing a design section or decision that does not exist
-//   5. a changed file that belongs to no requirement of the open task
+//   5. a changed file that no task record lists
 //   6. a public command, flag or schema in the code that the contract does not declare
 //   7. a new core module or a new dependency that no requirement allows
 //
@@ -626,7 +626,7 @@ function uncoveredFiles(taskId: string, task: TaskRecord, requirements: readonly
   return changed
     .filter((file) => !allowed.some((pattern) => patternMatches(pattern, file)))
     .map((file) =>
-      finding("uncovered-file", `changed file "${file}" is covered by no requirement of task ${task.id}`, file),
+      finding("uncovered-file", `changed file "${file}" is listed by no task record for task ${task.id}`, file),
     );
 }
 

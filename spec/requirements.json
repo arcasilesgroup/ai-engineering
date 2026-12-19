@@ -462,14 +462,15 @@
     },
     {
       "id": "REQ-CONF-003",
-      "statement": "conformance.traceability prints the requirement count and exits 1 when it refuses a blocking requirement with no citing test, a test citing an unknown requirement id, a cited test skipped, unverified or not_applicable without a recorded reason, a requirement citing a missing design section or decision, a changed file no open-task requirement covers, an undeclared public command, flag or schema, an unallowed new core module or dependency, or a missing, unreadable or mismatched spec/design.lock or design document; each refusal names what failed.",
+      "statement": "conformance.traceability prints the requirement count and exits 1 when it refuses a blocking requirement with no citing test, a test citing an unknown requirement id, a cited test skipped, unverified or not_applicable without a recorded reason, a requirement citing a missing design section or decision, a changed file no task record lists, an undeclared public command, flag or schema, an unallowed new core module or dependency, or a missing, unreadable or mismatched spec/design.lock or design document; each refusal names what failed.",
       "level": "blocking",
       "source": {
         "sections": [
           "26.3"
         ],
         "decisions": [
-          "DV37"
+          "DV37",
+          "DV41"
         ],
         "tests": []
       },

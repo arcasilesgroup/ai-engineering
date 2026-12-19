@@ -28,11 +28,15 @@
   },
   "outputs": {
     "files": [
+      "docs/cli.md",
       "docs/v6/design.md",
       "spec/design.lock",
+      "spec/requirements.json",
       "spec/tasks/V1-11.json",
       "spec/tasks/V2-09.json",
-      "spec/tasks/V6-DESIGN-INFINITARY.json"
+      "spec/tasks/V6-DESIGN-INFINITARY.json",
+      "src/commands/traceability-gate.ts",
+      "tests/traceability.spec.ts"
     ],
     "records": [
       "task"

@@ -137,7 +137,7 @@ document it names, `spec/contracts.json` against the code, `spec/tasks/<id>.json
    `reason:` comment on the test's line or the line above); a `test.failing` is `unverified` and
    never proves a requirement;
 4. a requirement citing a design section or decision that does not exist;
-5. with both `--task <id>` and `--base <ref>`, a changed file that belongs to no requirement of the open task;
+5. with both `--task <id>` and `--base <ref>`, a changed file that no task record lists;
 6. a public command, flag or schema in the code that `spec/contracts.json` does not declare;
 7. with `--base`, a new core module under `src/` or a new dependency in `package.json` that no
    requirement allows (allowed by naming `module:src/<name>` or `dep:<package>` in a requirement's
