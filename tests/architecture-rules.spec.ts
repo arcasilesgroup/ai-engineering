@@ -49,6 +49,15 @@ function writeTool(directory: string, name: string, script: string): void {
   chmodSync(shim, 0o755);
 }
 
+/** Put git in a scratch PATH directory so a replaced PATH can still read the turn's files. */
+function addGitShim(directory: string): boolean {
+  const git = Bun.which("git");
+  if (git === null) return false;
+  if (process.platform === "win32") writeFileSync(join(directory, "git.cmd"), `@echo off\r\n"${git}" %*\r\n`);
+  else symlinkSync(git, join(directory, "git"));
+  return true;
+}
+
 function withPath<T>(path: string, run: () => T): T {
   const previous = process.env.PATH ?? "";
   process.env.PATH = path;
@@ -365,12 +374,7 @@ describe("a planted layer violation stops the turn, and its clean copy passes", 
     const bin = scratch("arch-bin-missing-");
     try {
       writeTree(root, JS_VIOLATION);
-      const git = Bun.which("git");
-      expect(git).not.toBeNull();
-      if (git !== null) {
-        if (process.platform === "win32") writeFileSync(join(bin, "git.cmd"), `@echo off\r\n"${git}" %*\r\n`);
-        else symlinkSync(git, join(bin, "git"));
-      }
+      expect(addGitShim(bin)).toBe(true);
       const warnings: string[] = [];
       const spy = spyOn(process.stderr, "write").mockImplementation(((chunk: string) => {
         warnings.push(String(chunk));
@@ -493,8 +497,7 @@ describe("the real tool proves the fixture where the machine has it", () => {
       const bin = scratch("arch-bin-real-js-");
       try {
         writeTree(root, JS_VIOLATION);
-        const git = Bun.which("git");
-        if (git !== null && process.platform !== "win32") symlinkSync(git, join(bin, "git"));
+        expect(addGitShim(bin)).toBe(true);
         withPath(bin, () => {
           const report = plantedWarnings(root);
           expect(report.problems).toEqual([]);
@@ -526,8 +529,7 @@ describe("the real tool proves the fixture where the machine has it", () => {
       const bin = scratch("arch-bin-real-rust-");
       try {
         writeTree(root, RUST_VIOLATION);
-        const git = Bun.which("git");
-        if (git !== null && process.platform !== "win32") symlinkSync(git, join(bin, "git"));
+        expect(addGitShim(bin)).toBe(true);
         writeTool(bin, "cargo", "process.exit(0);\n");
         withPath(bin, () => {
           const report = plantedWarnings(root);

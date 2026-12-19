@@ -47,9 +47,9 @@ const XCCONFIG_NO = /SWIFT_TREAT_WARNINGS_AS_ERRORS\s*=\s*NO\b/i;
 const SHELLCHECK_DISABLE = /^disable\s*=/i;
 const SHELLCHECK_ADDED_DISABLE = /^disable\s*=\s*\S/i;
 const CRUISER_WEAKENING = /\b(?:allowed\s*:\s*true|severity\s*:\s*["'](?:warn|info|ignore)["']|pathNot\s*:)/i;
-const ARCHUNIT_REFERENCE = /<PackageReference\b[^>]*\bInclude\s*=\s*["'](?:[A-Za-z0-9-]+\.)*ArchUnitNET(?:\.[^"']+)?["']/i;
+const ARCHUNIT_REFERENCE = /<PackageReference\b[^>]*\bInclude\s*=\s*["'](?:[A-Z0-9-]+\.)*ArchUnitNET(?:\.[^"']+)?["']/i;
 const ARCHUNIT_ASSERTION = /\.Should\s*\(\)|\b(?:NotDependOnAny|NotReferToAny|Because)\s*\(/;
-const ARCHUNIT_USING = /^\s*using\s+ArchUnitNET\b/m;
+const ARCHUNIT_USING = /^[ \t]*using[ \t]+ArchUnitNET\b/m;
 
 const isLintsHeader = (line: string): boolean => /^\[{1,2}\s*(?:workspace\.)?lints(?:\]|\.)/.test(line);
 const isLintsSection = (section: string): boolean => /^(?:workspace\.)?lints(?:\.|$)/.test(section);
@@ -74,7 +74,7 @@ const ROWS: readonly Row[] = [
     onlyWhen: (before) => ARCHUNIT_USING.test(before),
   },
   {
-    matches: (path) => /(?:^|\/)\.dependency-cruiser(?:\.(?:c|m)?js|\.json)$/.test(path),
+    matches: (path) => /(?:^|\/)\.dependency-cruiser(?:\.[cm]?js|\.json)$/.test(path),
     protected: (line) => isContent(line),
     weakening: (line) => CRUISER_WEAKENING.test(line),
     weakeningNeedsPriorVersion: true,
@@ -381,8 +381,15 @@ function settingsAtStop(root: string, paths: readonly string[], deadline: number
   return { problems, skipped };
 }
 
+function stripTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value[end - 1] === "/") end -= 1;
+  return value.slice(0, end);
+}
+
 function collapseOutput(raw: string, root: string): string {
-  return raw.replaceAll("\\", "/").replaceAll(`${root.replaceAll("\\", "/").replace(/\/+$/, "")}/`, "").replace(/\s+/g, " ").trim();
+  const rootPrefix = `${stripTrailingSlashes(root.replaceAll("\\", "/"))}/`;
+  return raw.replaceAll("\\", "/").replaceAll(rootPrefix, "").replace(/\s+/g, " ").trim();
 }
 
 function runLocal(binary: string, args: readonly string[], root: string, remaining: number) {
@@ -419,12 +426,24 @@ function cruiserViolations(output: string): CruiserViolation[] {
   const lines = output.split(/\r?\n/);
   const violations: CruiserViolation[] = [];
   for (let index = 0; index < lines.length; index++) {
-    const match = /^\s*(?:error|warn)\s+([^:]+):\s+(.+?)\s+→\s+(.+?)\s*$/.exec(lines[index] ?? "");
-    if (match === null) continue;
+    const text = (lines[index] ?? "").trim();
+    const severity = /^(?:error|warn)[ \t]+/.exec(text);
+    if (severity === null) continue;
+    const body = text.slice(severity[0].length);
+    const colon = body.indexOf(":");
+    if (colon === -1) continue;
+    const rule = body.slice(0, colon).trim();
+    const rest = body.slice(colon + 1).trim();
+    const arrow = rest.indexOf("→");
+    if (arrow === -1) continue;
     const next = lines[index + 1] ?? "";
     const comment = /^\s{4,}\S/.test(next) && !/^\s*(?:error|warn)\s/.test(next) ? next.trim() : "";
-    const rule = (match[1] ?? "").trim();
-    violations.push({ rule, from: (match[2] ?? "").trim(), to: (match[3] ?? "").trim(), reason: comment === "" ? `rule ${rule}` : comment });
+    violations.push({
+      rule,
+      from: rest.slice(0, arrow).trim(),
+      to: rest.slice(arrow + 1).trim(),
+      reason: comment === "" ? `rule ${rule}` : comment,
+    });
   }
   return violations;
 }
@@ -470,79 +489,94 @@ function rustViolations(output: string, denyToml: string): RustViolation[] {
   return violations;
 }
 
+type ArchStop = { problems: string[]; skipped: string[] };
+
+type ArchToolRun =
+  | { skipped: string }
+  | { skipped: null; ok: boolean; output: string };
+
+function emptyArchStop(): ArchStop {
+  return { problems: [], skipped: [] };
+}
+
+function runArchTool(
+  root: string,
+  tool: string,
+  display: string,
+  args: readonly string[],
+  deadline: number,
+): ArchToolRun {
+  const binary = localTool(root, tool);
+  if (binary === null) return { skipped: `${display} was not run: ${tool} is not installed` };
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) return { skipped: `${display} was not run: ${STOP_BUDGET_MESSAGE}` };
+  const run = runLocal(binary, args, root, remaining);
+  if (run.error !== undefined || run.status === null) {
+    const timedOut = (run.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT";
+    return { skipped: `${display} was not run: ${timedOut ? STOP_BUDGET_MESSAGE : (run.error?.message ?? "the command timed out")}` };
+  }
+  if (run.status === 0) return { skipped: null, ok: true, output: "" };
+  return { skipped: null, ok: false, output: `${run.stdout ?? ""}\n${run.stderr ?? ""}` };
+}
+
+function jsArchitectureStop(root: string, rulesFile: string, js: readonly string[], deadline: number): ArchStop {
+  const paths = js.filter((path) => path !== rulesFile);
+  if (paths.length === 0) return emptyArchStop();
+  const args = ["--config", rulesFile, "--output-type", "err-long", ...paths];
+  const display = `depcruise ${args.join(" ")}`;
+  const run = runArchTool(root, "depcruise", display, args, deadline);
+  if (run.skipped !== null) return { problems: [], skipped: [run.skipped] };
+  if (run.ok) return emptyArchStop();
+  const violations = cruiserViolations(run.output);
+  if (violations.length === 0) {
+    return { problems: [], skipped: [`${display} was not run: ${collapseOutput(run.output, root).slice(0, 200)}`] };
+  }
+  return {
+    problems: violations.map((violation) =>
+      `layer rule ${violation.rule}: ${violation.from} must not use ${violation.to} — ${violation.reason}; fix: remove the import or move the code into a layer that may use it`,
+    ),
+    skipped: [],
+  };
+}
+
+function rustArchitectureStop(root: string, rulesFile: string, rust: readonly string[], deadline: number): ArchStop {
+  if (rust.length === 0) return emptyArchStop();
+  const display = "cargo-deny check bans";
+  const run = runArchTool(root, "cargo-deny", display, ["check", "bans"], deadline);
+  if (run.skipped !== null) return { problems: [], skipped: [run.skipped] };
+  if (run.ok) return emptyArchStop();
+  const violations = rustViolations(run.output, readText(join(root, rulesFile)));
+  if (violations.length === 0) {
+    return { problems: [], skipped: [`${display} was not run: ${collapseOutput(run.output, root).slice(0, 200)}`] };
+  }
+  return {
+    problems: violations.map((violation) =>
+      `layer rule: crate ${violation.parent} must not use ${violation.banned} — ${violation.reason}; fix: remove the ${violation.banned} dependency from ${violation.parent}/Cargo.toml or move the code behind an allowed layer`,
+    ),
+    skipped: [],
+  };
+}
+
 /** The project's own architecture tool at Stop: only the stacks whose tool needs no build,
  *  only when the turn changed a file of that stack, inside the Stop budget. .NET needs a
  *  build, so it is recorded as not run here until V2-03. */
-function architectureAtStop(root: string, dirty: readonly string[], deadline: number): { problems: string[]; skipped: string[] } {
+function architectureAtStop(root: string, dirty: readonly string[], deadline: number): ArchStop {
   const js = dirty.filter((path) => JS_SOURCE.test(path) && !basename(path).startsWith("."));
   const rust = dirty.filter((path) => path.endsWith(".rs") || basename(path) === "Cargo.toml" || basename(path) === "deny.toml");
   const dotnet = dirty.filter((path) => DOTNET_SOURCE.test(path));
-  if (js.length === 0 && rust.length === 0 && dotnet.length === 0) return { problems: [], skipped: [] };
+  if (js.length === 0 && rust.length === 0 && dotnet.length === 0) return emptyArchStop();
   const rules = archRules(root);
-  if (rules === null) return { problems: [], skipped: [] };
-  const problems: string[] = [];
-  const skipped: string[] = [];
-
-  if (rules.stack === "js") {
-    const paths = js.filter((path) => path !== rules.file);
-    if (paths.length === 0) return { problems, skipped };
-    const args = ["--config", rules.file, "--output-type", "err-long", ...paths];
-    const display = `depcruise ${args.join(" ")}`;
-    const binary = localTool(root, "depcruise");
-    if (binary === null) return { problems, skipped: [`${display} was not run: depcruise is not installed`] };
-    const remaining = deadline - Date.now();
-    if (remaining <= 0) return { problems, skipped: [`${display} was not run: ${STOP_BUDGET_MESSAGE}`] };
-    const run = runLocal(binary, args, root, remaining);
-    if (run.error !== undefined || run.status === null) {
-      const timedOut = (run.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT";
-      skipped.push(`${display} was not run: ${timedOut ? STOP_BUDGET_MESSAGE : (run.error?.message ?? "the command timed out")}`);
-      return { problems, skipped };
-    }
-    if (run.status === 0) return { problems, skipped };
-    const output = `${run.stdout ?? ""}\n${run.stderr ?? ""}`;
-    const violations = cruiserViolations(output);
-    if (violations.length === 0) {
-      skipped.push(`${display} was not run: ${collapseOutput(output, root).slice(0, 200)}`);
-      return { problems, skipped };
-    }
-    for (const violation of violations) {
-      problems.push(`layer rule ${violation.rule}: ${violation.from} must not use ${violation.to} — ${violation.reason}; fix: remove the import or move the code into a layer that may use it`);
-    }
-    return { problems, skipped };
-  }
-
-  if (rules.stack === "rust") {
-    if (rust.length === 0) return { problems, skipped };
-    const display = "cargo-deny check bans";
-    const binary = localTool(root, "cargo-deny");
-    if (binary === null) return { problems, skipped: [`${display} was not run: cargo-deny is not installed`] };
-    const remaining = deadline - Date.now();
-    if (remaining <= 0) return { problems, skipped: [`${display} was not run: ${STOP_BUDGET_MESSAGE}`] };
-    const run = runLocal(binary, ["check", "bans"], root, remaining);
-    if (run.error !== undefined || run.status === null) {
-      const timedOut = (run.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT";
-      skipped.push(`${display} was not run: ${timedOut ? STOP_BUDGET_MESSAGE : (run.error?.message ?? "the command timed out")}`);
-      return { problems, skipped };
-    }
-    if (run.status === 0) return { problems, skipped };
-    const output = `${run.stdout ?? ""}\n${run.stderr ?? ""}`;
-    const violations = rustViolations(output, readText(join(root, rules.file)));
-    if (violations.length === 0) {
-      skipped.push(`${display} was not run: ${collapseOutput(output, root).slice(0, 200)}`);
-      return { problems, skipped };
-    }
-    for (const violation of violations) {
-      problems.push(`layer rule: crate ${violation.parent} must not use ${violation.banned} — ${violation.reason}; fix: remove the ${violation.banned} dependency from ${violation.parent}/Cargo.toml or move the code behind an allowed layer`);
-    }
-    return { problems, skipped };
-  }
-
+  if (rules === null) return emptyArchStop();
+  if (rules.stack === "js") return jsArchitectureStop(root, rules.file, js, deadline);
+  if (rules.stack === "rust") return rustArchitectureStop(root, rules.file, rust, deadline);
   if (rules.stack === "dotnet" && dotnet.length > 0) {
-    skipped.push(`dotnet test ${rules.file} was not run: the .NET architecture test needs a build, so it belongs to V2-03; CI runs it`);
+    return {
+      problems: [],
+      skipped: [`dotnet test ${rules.file} was not run: the .NET architecture test needs a build, so it belongs to V2-03; CI runs it`],
+    };
   }
-  return { problems, skipped };
+  return emptyArchStop();
 }
-
 /** The uncommitted files of the turn, checked by the stack each one belongs to. A failed
  *  tool stops the turn only when its output names a changed file of the stack; everything
  *  else is "not run", with its message. A tool given no file argument leaves other files to CI. */

@@ -16,10 +16,10 @@ const GO_CONFIGS = [".golangci.yml", ".golangci.yaml", ".golangci.toml", ".golan
 const SKIP_DIRECTORIES = new Set(["node_modules", ".git", "bin", "obj", "dist", "target", "coverage", ".vs", "packages"]);
 // The NuGet package id carries a vendor prefix (`TngTech.ArchUnitNET.xUnit`), so match
 // ArchUnitNET after any dot-separated vendor segments.
-const ARCHUNIT_PACKAGE = "(?:[A-Za-z0-9-]+\\.)*ArchUnitNET";
-const ARCHUNIT_REFERENCE = new RegExp(`<PackageReference\\b[^>]*\\bInclude\\s*=\\s*["']${ARCHUNIT_PACKAGE}(?:\\.|["'])`, "i");
+const ARCHUNIT_PACKAGE = String.raw`(?:[A-Za-z0-9-]+\.)*ArchUnitNET`;
+const ARCHUNIT_REFERENCE = new RegExp(String.raw`<PackageReference\b[^>]*\bInclude\s*=\s*["']${ARCHUNIT_PACKAGE}(?:\.|["'])`, "i");
 const TEST_PROJECT = new RegExp(
-  `<PackageReference\\b[^>]*\\bInclude\\s*=\\s*["'](?:Microsoft\\.NET\\.Test\\.Sdk|xunit|NUnit|MSTest\\.TestFramework|${ARCHUNIT_PACKAGE}\\.(?:xUnit|NUnit|MSTest))["']|<IsTestProject>\\s*true\\s*<`,
+  String.raw`<PackageReference\b[^>]*\bInclude\s*=\s*["'](?:Microsoft\.NET\.Test\.Sdk|xunit|NUnit|MSTest\.TestFramework|${ARCHUNIT_PACKAGE}\.(?:xUnit|NUnit|MSTest))["']|<IsTestProject>\s*true\s*<`,
   "i",
 );
 
@@ -37,9 +37,9 @@ function hasBansWrappers(denyToml: string): boolean {
   let inBans = false;
   for (const raw of denyToml.split(/\r?\n/)) {
     const line = raw.trim();
-    const header = /^\[{1,2}\s*([^\]#]+?)\s*]{1,2}/.exec(line);
+    const header = /^\[{1,2}([^[\]#]+)\]{1,2}/.exec(line);
     if (header !== null) {
-      inBans = /^bans(?:\.|$)/.test(header[1] ?? "");
+      inBans = /^bans(?:\.|$)/.test((header[1] ?? "").trim());
       continue;
     }
     if (inBans && /\bwrappers\s*=\s*\[[^\]]*\S/.test(line)) return true;
@@ -65,7 +65,7 @@ function walkProjectFiles(root: string): string[] {
     }
   };
   visit(root, "", 0);
-  return found.sort();
+  return found.sort((left, right) => left.localeCompare(right));
 }
 
 /** The .csproj of the test project that references ArchUnitNET, or null. */
