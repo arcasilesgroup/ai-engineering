@@ -44,7 +44,6 @@ import {
   commandOf,
   expandedSegments,
   inlineShellPrograms,
-  printsFileContent,
   readCommandsLenient,
   shellSegments,
   type ShellCommand,
@@ -252,6 +251,8 @@ type SecretDumpDenial = {
 type CredentialCommandRule = SecretDumpDenial & {
   readonly command: string;
   readonly words: readonly (readonly string[])[];
+  /** Flags that make the command print the credential; `=false`, `=0` and `=f` turn one off. */
+  readonly dumpFlags?: readonly string[];
   /** Argument words that mean the command writes or deletes instead of listing. */
   readonly unless?: readonly string[];
 };
@@ -284,10 +285,8 @@ const SECRET_DUMP_RULES: {
     },
     {
       command: "gh",
-      words: [
-        ["auth", "status", "--show-token"],
-        ["auth", "status", "-t"],
-      ],
+      words: [["auth", "status"]],
+      dumpFlags: ["--show-token", "-t"],
       what: "`gh auth status --show-token` would print your GitHub token into this conversation.",
       safe: "Use `gh auth status` without `--show-token` to see the account and token state only.",
     },
@@ -299,13 +298,15 @@ const SECRET_DUMP_RULES: {
     },
     {
       command: "security",
-      words: [["find-generic-password", "-w"], ["find-generic-password", "-g"]],
+      words: [["find-generic-password"]],
+      dumpFlags: ["-w", "-g"],
       what: "`security find-generic-password -w` or `-g` would print a stored password into this conversation.",
       safe: "Use `security find-generic-password` without `-w` or `-g` to see the item's metadata only.",
     },
     {
       command: "security",
-      words: [["find-internet-password", "-w"], ["find-internet-password", "-g"]],
+      words: [["find-internet-password"]],
+      dumpFlags: ["-w", "-g"],
       what: "`security find-internet-password -w` or `-g` would print a stored password into this conversation.",
       safe: "Use `security find-internet-password` without `-w` or `-g` to see the item's metadata only.",
     },
@@ -349,7 +350,7 @@ const SECRET_DUMP_RULES: {
       safe: "Use the command that needs the variable without printing it; non-secret names such as `printenv PATH` stay allowed.",
     },
     exportPrint: {
-      what: "`export -p` would print every exported variable into this conversation.",
+      what: "`export` alone or `export -p` would print every exported variable into this conversation.",
       safe: "Use `printenv NAME` to read one non-secret variable, or let the command that needs the value read it.",
     },
     set: {
@@ -402,9 +403,13 @@ const DISPLAY_VERBS = new Set([
   "echo", "printf", "print", "write-output", "write-host", "out-host",
   "cat", "tee", "base64", "xxd", "od", "strings", "less", "more", "head", "tail",
 ]);
-const GREP_LIKE = new Set(["grep", "egrep", "fgrep", "rg", "ag", "zgrep", "select-string", "sls"]);
-const SCRIPT_FIRST = new Set(["sed", "awk", "jq", "yq"]);
-const POWERSHELL_READERS = new Set(["get-content", "gc", "type", "select-string", "sls"]);
+const INPUT_READERS = new Set([
+  "cat", "bat", "head", "tail", "less", "more", "strings", "base64", "xxd", "od", "hexdump",
+  "type", "get-content", "gc",
+]);
+const PATTERN_READERS = new Set([
+  "grep", "egrep", "fgrep", "rg", "ag", "zgrep", "sed", "awk", "jq", "yq", "select-string", "sls",
+]);
 
 function programName(word: string): string {
   return basename(word.replaceAll("\\", "/")).replace(/\.exe$/i, "").toLowerCase();
@@ -426,27 +431,42 @@ function commandsOf(command: string): ShellCommand[] {
   return segments.map((segment, index) => commandOf(segment, expanded[index] ?? segment.text));
 }
 
-function matchesWord(arg: string, expected: string): boolean {
-  if (arg === expected) return true;
-  if (!expected.startsWith("-") || !arg.startsWith(`${expected}=`)) return false;
-  const value = arg.slice(expected.length + 1).toLowerCase();
+function matchesFlagValue(arg: string, flag: string): boolean {
+  if (arg === flag) return true;
+  if (!arg.startsWith(`${flag}=`)) return false;
+  const value = arg.slice(flag.length + 1).toLowerCase();
   return value !== "false" && value !== "0" && value !== "f";
 }
 
-function containsWords(args: readonly string[], words: readonly string[]): boolean {
-  let at = 0;
-  for (const arg of args) {
-    const expected = words[at];
-    if (expected === undefined) return true;
-    if (!matchesWord(arg, expected)) continue;
-    at += 1;
-    if (at === words.length) return true;
+function wordsEndAt(words: readonly string[], args: readonly string[]): number | undefined {
+  const nonOptions: Array<{ value: string; at: number }> = [];
+  for (const [at, value] of args.entries()) {
+    if (value.startsWith("-") && value.length > 1) continue;
+    nonOptions.push({ value, at });
   }
-  return false;
+  if (nonOptions.length < words.length) return undefined;
+  for (const [index, expected] of words.entries()) {
+    if (nonOptions[index]?.value !== expected) return undefined;
+  }
+  return nonOptions[words.length - 1]?.at;
 }
 
-function isHelpForm(args: readonly string[]): boolean {
-  return args[0] === "help" || args.includes("--help") || args.includes("--version");
+function ruleWordsEndAt(rule: CredentialCommandRule, args: readonly string[]): number | undefined {
+  for (const words of rule.words) {
+    const end = wordsEndAt(words, args);
+    if (end !== undefined) return end;
+  }
+  return undefined;
+}
+
+function hasHelpAfter(args: readonly string[], from: number): boolean {
+  return args.slice(from + 1).some((arg) => arg === "--help" || arg === "-h");
+}
+
+function hasDumpFlagAfter(rule: CredentialCommandRule, args: readonly string[], from: number): boolean {
+  const flags = rule.dumpFlags;
+  if (flags === undefined) return true;
+  return args.slice(from + 1).some((arg) => flags.some((flag) => matchesFlagValue(arg, flag)));
 }
 
 function skippedWriteForm(rule: CredentialCommandRule, args: readonly string[]): boolean {
@@ -455,10 +475,14 @@ function skippedWriteForm(rule: CredentialCommandRule, args: readonly string[]):
 }
 
 function credentialCommandRule(verb: string, args: readonly string[]): CredentialCommandRule | undefined {
-  if (isHelpForm(args)) return undefined;
-  return SECRET_DUMP_RULES.commands.find(
-    (rule) => rule.command === verb && !skippedWriteForm(rule, args) && rule.words.some((words) => containsWords(args, words)),
-  );
+  for (const rule of SECRET_DUMP_RULES.commands) {
+    if (rule.command !== verb || skippedWriteForm(rule, args)) continue;
+    const wordsEnd = ruleWordsEndAt(rule, args);
+    if (wordsEnd === undefined || hasHelpAfter(args, wordsEnd)) continue;
+    if (!hasDumpFlagAfter(rule, args, wordsEnd)) continue;
+    return rule;
+  }
+  return undefined;
 }
 
 function nonOptionOperands(args: readonly string[]): string[] {
@@ -516,12 +540,14 @@ function isBareEnvDump(words: readonly string[]): boolean {
       sawEnv = true;
       index += 1;
       let hasSplitString = false;
+      let hasHelp = false;
       while (index < words.length && /^(?:-|[A-Za-z_]\w*=|\d+(?:\.\d+)?[smhd]?$)/.test(words[index]!)) {
         const option = words[index]!;
+        if (option === "--help" || option === "--version") hasHelp = true;
         if (option === "-S" || option.startsWith("--split-string")) hasSplitString = true;
         index += PREFIX_VALUE_OPTIONS["env"]?.test(option) ? 2 : 1;
       }
-      if (hasSplitString) return false;
+      if (hasSplitString || hasHelp) return false;
       if (index < words.length) {
         if (programName(words[index]!) === "env") continue;
         return false;
@@ -546,14 +572,18 @@ function environmentRule(command: ShellCommand): SecretDumpDenial | undefined {
   if (isBareEnvDump(values)) return SECRET_DUMP_RULES.environment.env;
   const verb = programName(values[command.verbIndex] ?? "");
   const args = command.args.map((word) => word.value);
-  if (isHelpForm(args)) return undefined;
+  const isHelp = args.some((arg) => arg === "--help" || arg === "-h" || arg === "--version");
   if (verb === "printenv") {
+    if (isHelp) return undefined;
     const operands = nonOptionOperands(args);
     if (operands.length === 0) return SECRET_DUMP_RULES.environment.printenv;
     if (operands.some(isSecretEnvName)) return SECRET_DUMP_RULES.environment.printenvName;
     return undefined;
   }
-  if (verb === "export" && args.some((arg) => arg === "-p" || /^-[A-Za-z]*p[A-Za-z]*$/.test(arg))) {
+  if (verb === "export") {
+    if (args.length === 0) return SECRET_DUMP_RULES.environment.exportPrint;
+    const prints = args.some((arg) => arg === "-p" || /^-[A-Za-z]*p[A-Za-z]*$/.test(arg));
+    if (!prints) return undefined;
     const operands = nonOptionOperands(args);
     if (operands.length === 0 || operands.some(isSecretEnvName)) return SECRET_DUMP_RULES.environment.exportPrint;
     return undefined;
@@ -594,163 +624,37 @@ function credentialFileRule(rawPath: string, cwd: string): CredentialFileRule | 
   return SECRET_DUMP_RULES.files.find((rule) => homeFileKey(rule.path) === key);
 }
 
-function splitNamedParameter(arg: string): { name: string; inline: string | undefined } | undefined {
-  if (!arg.startsWith("-") || arg.startsWith("--") || arg.length < 2) return undefined;
-  const separatorAt = arg.search(/[=:]/);
-  if (separatorAt === -1) return { name: arg.toLowerCase(), inline: undefined };
-  return { name: arg.slice(0, separatorAt).toLowerCase(), inline: arg.slice(separatorAt + 1) };
+function pathOperand(args: readonly string[]): string | undefined {
+  for (let at = 0; at < args.length - 1; at += 1) {
+    const flag = args[at]?.toLowerCase();
+    if (flag === "-path" || flag === "-literalpath") return args[at + 1];
+  }
+  return undefined;
 }
 
-function powerShellOperands(args: readonly string[], dropsFirstOperand: boolean): string[] {
-  const files: string[] = [];
-  const operands: string[] = [];
-  let hasPattern = false;
-  let index = 0;
-  while (index < args.length) {
-    const arg = args[index]!;
-    if (arg === "--") {
-      operands.push(...args.slice(index + 1));
-      break;
-    }
-    const parameter = splitNamedParameter(arg);
-    if (parameter === undefined) {
-      operands.push(arg);
-      index += 1;
-      continue;
-    }
-    if (parameter.name === "-pattern") {
-      hasPattern = true;
-      index += parameter.inline === undefined ? 2 : 1;
-      continue;
-    }
-    if (parameter.name === "-path" || parameter.name === "-literalpath") {
-      if (parameter.inline !== undefined) {
-        files.push(parameter.inline);
-        index += 1;
-      } else {
-        if (index + 1 < args.length) files.push(args[index + 1]!);
-        index += 2;
-      }
-      continue;
-    }
-    index += 1;
+function credentialFileDenial(
+  verb: string,
+  args: readonly string[],
+  reads: readonly string[],
+  cwd: string,
+): SecretDumpDenial | undefined {
+  const targets: string[] = [];
+  if (INPUT_READERS.has(verb)) {
+    targets.push(...args);
+  } else if (PATTERN_READERS.has(verb)) {
+    const lastArgument = args.at(-1);
+    if (lastArgument !== undefined) targets.push(lastArgument);
+    const path = pathOperand(args);
+    if (path !== undefined) targets.push(path);
+  } else {
+    return undefined;
   }
-  if (dropsFirstOperand && !hasPattern && operands.length > 0) operands.shift();
-  return [...files, ...operands];
-}
-
-type ContentOptionSpec = {
-  readonly sourceShort: string;
-  readonly sourceLong: ReadonlySet<string>;
-  readonly valueShort: string;
-  readonly valueLong: ReadonlySet<string>;
-  readonly pairLong: ReadonlySet<string>;
-};
-
-const GREP_OPTIONS: ContentOptionSpec = {
-  sourceShort: "ef",
-  sourceLong: new Set(["regexp", "file"]),
-  valueShort: "ABCdDm",
-  valueLong: new Set([
-    "after-context", "before-context", "context", "max-count", "label", "include", "exclude",
-    "exclude-dir", "exclude-from", "directories", "devices", "binary-files",
-  ]),
-  pairLong: new Set(),
-};
-const RG_OPTIONS: ContentOptionSpec = {
-  ...GREP_OPTIONS,
-  valueShort: "ABCmMgjrtTEd",
-  valueLong: new Set([
-    ...GREP_OPTIONS.valueLong,
-    "max-depth", "threads", "glob", "iglob", "type", "type-not", "type-add", "type-clear",
-    "encoding", "max-columns", "replace", "sort", "sortr", "pre", "pre-glob", "path-separator",
-    "context-separator", "field-context-separator", "field-match-separator",
-  ]),
-};
-const SED_OPTIONS: ContentOptionSpec = {
-  sourceShort: "ef",
-  sourceLong: new Set(["expression", "file"]),
-  valueShort: "il",
-  valueLong: new Set(["expression", "file", "line-length"]),
-  pairLong: new Set(),
-};
-const AWK_OPTIONS: ContentOptionSpec = {
-  sourceShort: "ef",
-  sourceLong: new Set(["file", "source", "expression"]),
-  valueShort: "vFil",
-  valueLong: new Set(["file", "source", "expression", "field-separator", "assign", "include", "load"]),
-  pairLong: new Set(),
-};
-const JQ_OPTIONS: ContentOptionSpec = {
-  sourceShort: "f",
-  sourceLong: new Set(["from-file"]),
-  valueShort: "LI",
-  valueLong: new Set(["from-file", "indent"]),
-  pairLong: new Set(["arg", "argjson"]),
-};
-const YQ_OPTIONS: ContentOptionSpec = {
-  sourceShort: "f",
-  sourceLong: new Set(["from-file"]),
-  valueShort: "Iop",
-  valueLong: new Set(["from-file", "indent", "output-format", "input-format"]),
-  pairLong: new Set(),
-};
-const CONTENT_OPTION_SPECS: Readonly<Record<string, ContentOptionSpec>> = {
-  grep: GREP_OPTIONS,
-  egrep: GREP_OPTIONS,
-  fgrep: GREP_OPTIONS,
-  zgrep: GREP_OPTIONS,
-  rg: RG_OPTIONS,
-  ag: RG_OPTIONS,
-  sed: SED_OPTIONS,
-  awk: AWK_OPTIONS,
-  jq: JQ_OPTIONS,
-  yq: YQ_OPTIONS,
-};
-
-function contentOperands(verb: string, args: readonly string[]): string[] {
-  if (POWERSHELL_READERS.has(verb)) return powerShellOperands(args, GREP_LIKE.has(verb));
-  const spec = CONTENT_OPTION_SPECS[verb];
-  if (spec === undefined) return nonOptionOperands(args);
-  const operands: string[] = [];
-  let sourceFromOption = false;
-  let index = 0;
-  while (index < args.length) {
-    const arg = args[index]!;
-    if (arg === "--") {
-      operands.push(...args.slice(index + 1));
-      break;
-    }
-    if (arg.startsWith("--")) {
-      const equalsAt = arg.indexOf("=");
-      const name = equalsAt === -1 ? arg.slice(2) : arg.slice(2, equalsAt);
-      const hasInlineValue = equalsAt !== -1;
-      const isSource = spec.sourceLong.has(name);
-      if (isSource) sourceFromOption = true;
-      const valueCount = spec.pairLong.has(name) ? 2 : spec.valueLong.has(name) || isSource ? 1 : 0;
-      index += 1 + (hasInlineValue ? 0 : valueCount);
-      continue;
-    }
-    if (arg.startsWith("-") && arg.length > 1) {
-      const letters = arg.slice(1);
-      let takesNextValue = false;
-      for (let at = 0; at < letters.length; at += 1) {
-        const letter = letters[at]!;
-        const isSource = spec.sourceShort.includes(letter);
-        if (isSource) sourceFromOption = true;
-        if (isSource || spec.valueShort.includes(letter)) {
-          takesNextValue = at === letters.length - 1;
-          break;
-        }
-      }
-      index += 1 + (takesNextValue ? 1 : 0);
-      continue;
-    }
-    operands.push(arg);
-    index += 1;
+  targets.push(...reads);
+  for (const target of targets) {
+    const rule = credentialFileRule(target, cwd);
+    if (rule !== undefined) return rule;
   }
-  if (!sourceFromOption && operands.length > 0) operands.shift();
-  return operands;
+  return undefined;
 }
 
 function commandDenial(command: ShellCommand, cwd: string): SecretDumpDenial | undefined {
@@ -758,18 +662,11 @@ function commandDenial(command: ShellCommand, cwd: string): SecretDumpDenial | u
   if (isLookupCommand(plainValues)) return undefined;
   const verb = programName(plainValues[command.verbIndex] ?? "");
   const args = command.args.map((word) => word.value);
-  if (isHelpForm(plainValues) || isHelpForm(args)) return undefined;
   const credential = credentialCommandRule(verb, args);
   if (credential !== undefined) return credential;
   const environment = environmentRule(command);
   if (environment !== undefined) return environment;
-  if (!printsFileContent(verb, args)) return undefined;
-  const targets = [...contentOperands(verb, args), ...command.reads.map((word) => word.value)];
-  for (const target of targets) {
-    const rule = credentialFileRule(target, cwd);
-    if (rule !== undefined) return rule;
-  }
-  return undefined;
+  return credentialFileDenial(verb, args, command.reads.map((word) => word.value), cwd);
 }
 
 function isPipedOnward(commands: readonly ShellCommand[], index: number): boolean {
