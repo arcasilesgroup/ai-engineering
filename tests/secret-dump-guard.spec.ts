@@ -251,6 +251,25 @@ describe("group 3 — a read of a file that holds only credentials", () => {
     expectAllowed(shell("base64 README.md"), "base64 README.md");
   });
 
+  test("every search reader refuses the credential file", () => {
+    for (const command of ["egrep AWS ~/.aws/credentials", "fgrep AWS ~/.aws/credentials", "ag AWS ~/.aws/credentials"]) {
+      expectDenied(shell(command), command);
+    }
+  });
+
+  test("a redirect on the enclosing compound or the pipeline hides the output", () => {
+    const guard = (command: string) =>
+      runSpokenSecret({ _event: "PreToolUse", tool_name: "Bash", tool_input: { command }, cwd: repo });
+    for (const command of [
+      "(cat ~/.aws/credentials) > /tmp/x",
+      "{ cat ~/.aws/credentials; } > /tmp/x",
+      "(gh auth token) > /tmp/x",
+      "(cat ~/.aws/credentials) | cat",
+    ]) {
+      expect(guard(command), command).toBeUndefined();
+    }
+  });
+
   test("write flags and tee are classified by what they print", () => {
     const guard = (command: string) =>
       runSpokenSecret({ _event: "PreToolUse", tool_name: "Bash", tool_input: { command }, cwd: repo });
@@ -340,6 +359,18 @@ describe("quoted mentions and values passed on without being shown", () => {
     expectDenied(shell('echo "TOKEN=$(gh auth token)"'), 'echo "TOKEN=$(gh auth token)"');
     expectDenied(shell("echo TOKEN=$(gh auth token)"), "echo TOKEN=$(gh auth token)");
     expectDenied(shell('printf "TOKEN=$(cat ~/.aws/credentials)"'), 'printf "TOKEN=$(cat ~/.aws/credentials)"');
+  });
+
+  test("a pipe in an unrelated sibling or branch never hides a shown secret", () => {
+    for (const command of [
+      "{ gh auth token; true | cat; }",
+      "echo $(gh auth token) $(date | cat)",
+      "{ env; true | cat; }",
+      "if true; then env; else echo x | cat; fi",
+      "echo $(cat ~/.aws/credentials) $(true | cat)",
+    ]) {
+      expectDenied(shell(command), command);
+    }
   });
 
   test("pipeline and substitution containment decides what is shown", () => {
