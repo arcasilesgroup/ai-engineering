@@ -13,14 +13,16 @@ Choosing layers is judgement. Base it on evidence, in this order:
 | Language | Tool | Rules live in | Runs from |
 | --- | --- | --- | --- |
 | TypeScript / JavaScript | dependency-cruiser | `.dependency-cruiser.cjs` | an `arch` script in `package.json` |
+| Rust | cargo-deny `bans` with `wrappers` | `deny.toml` | `cargo deny check bans` |
+| .NET | ArchUnitNET | an ArchUnitNET test project that references the package | `dotnet test <the test project>` |
 | Python | import-linter | `[tool.importlinter]` in `pyproject.toml`, or `.importlinter` | `lint-imports` |
 | Go | depguard in golangci-lint | `.golangci.yml` | `golangci-lint run` |
 
-Another language: propose its standard tool and name it as a new choice on the page.
+For Rust, each `[bans]` entry names a banned crate, the `wrappers` that may depend on it, and its `reason`. For .NET, the ArchUnitNET test project states the layers in C# with `Should().NotDependOnAny(...)` and a `Because(...)` reason. Another language: propose its standard tool and name it as a new choice on the page.
 
 ## How the rules reach CI
 
-In a JavaScript project the ai-eng check workflow runs a declared `arch` script, so the `package.json` line is enough. For any other language the workflow does not run the tool: put the command in a CI step the project already has, and say on the page which step that is.
+In a JavaScript project the ai-eng check workflow runs a declared `arch` script, so the `package.json` line is enough. When `deny.toml` declares `[bans]` wrappers, the generated workflow installs cargo-deny and runs `cargo deny check bans`; when an ArchUnitNET test project exists, it installs the pinned .NET SDK and runs `dotnet test` on that project. For any other language the workflow does not run the tool: put the command in a CI step the project already has, and say on the page which step that is.
 
 ## Writing the rules
 

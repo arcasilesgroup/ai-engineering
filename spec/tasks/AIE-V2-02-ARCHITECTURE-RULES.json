@@ -1,0 +1,44 @@
+{
+  "id": "AIE-V2-02-ARCHITECTURE-RULES",
+  "title": "Architecture rules, native per stack, checked at Stop and in CI",
+  "milestone": "AIE",
+  "role": "implementer",
+  "why": "V2-02 covers architecture rules natively, and design 9.4 still promised a generated test from arch.rules.json while D-014 says the rules live in the language's own tool configuration. This follow-up corrects 9.4 and 9.5.1, teaches archRulesFile the cargo-deny and ArchUnitNET forms, protects the rule files, adds the Rust and .NET CI runs, and runs dependency-cruiser and cargo-deny at Stop inside the existing budget. The .NET architecture test needs a build, so its Stop run belongs to V2-03 and is recorded as not run until then.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "9.4",
+      "9.5.1"
+    ],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      ".changeset/v2-02-architecture-rules.md",
+      "FILEMAP.md",
+      "docs/v6/design.md",
+      "scripts/filemap.ts",
+      "scripts/proof-installed-ci.sh",
+      "skills/ai-refresh-project/references/layer-rules.md",
+      "spec/design.lock",
+      "spec/tasks/AIE-V2-02-ARCHITECTURE-RULES.json",
+      "src/commands/doctor.ts",
+      "src/commands/init-shared.ts",
+      "src/guards/arch-rules.ts",
+      "src/guards/settings-protected.ts",
+      "templates/azure-pipelines.yml.tpl",
+      "templates/ci.yml.tpl",
+      "tests/architecture-rules.spec.ts"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "one function finds the layer rules for dependency-cruiser, cargo-deny bans with wrappers and an ArchUnitNET test project, and doctor, init and the Stop hook all ask it",
+    "a planted layer violation per stack fails Stop (dependency-cruiser and cargo-deny, real tool where installed and not run where not) and CI (Rust cargo-deny, .NET dotnet test, both pinned and emitted only when the rules exist in GitHub Actions and Azure Pipelines), while a clean copy passes and a project with no rules is not blocked",
+    "the dependency-cruiser config, deny.toml bans and ArchUnitNET reference and assertions are protected settings rows, and the skill that proposes rules names cargo-deny wrappers and ArchUnitNET",
+    "design 9.4 and 9.5.1 state D-014 with no generator and no second declaration, dependency-cruiser maintenance and licence are checked and recorded, and the design lock is updated"
+  ],
+  "depends_on": [],
+  "done_when": "a planted layer violation per stack fails Stop and CI, the .NET Stop run is recorded as not run and belongs to V2-03, and the branch fm/aie-v2-02-architecture-rules maps to task AIE-V2-02-ARCHITECTURE-RULES"
+}

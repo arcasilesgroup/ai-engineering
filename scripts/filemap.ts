@@ -60,6 +60,7 @@ const TREE_DESCRIPTIONS: Record<string, string> = {
   "src/git/shared-worktree.ts": "Where a worktree lives, what a slug may be, and the git argv every `ai-eng worktree` verb runs",
   "src/git/worktree.ts": "The reads every worktree verb shares: location, registered list, cleanliness, in-progress operation",
   "src/guards/": "The guards, each a predicate over the payload or over the shared shell model",
+  "src/guards/arch-rules.ts": "The one place that finds a project's layer rules: dependency-cruiser, import-linter, depguard, cargo-deny wrappers and ArchUnitNET",
   "src/guards/checkpoint.ts": "The workflow gate: checkpoint schema, lifecycle, gate order and Stop enforcement in the chain",
   "src/guards/injection.ts": "Instruction-shaped text in whatever the agent is about to consume, judged by where it came from",
   "src/guards/lease.ts": "One folder, one writer: a second session's write in a folder written in the last fifteen minutes",

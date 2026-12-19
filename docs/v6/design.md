@@ -1699,7 +1699,7 @@ Tool versions are pinned in V2 in `toolchain.lock` (section 16). This report giv
 | 1 | Detection fact | `ai-eng detect` prints the stack fact, with the file that proves it (8.3) |
 | 2 | Build, warnings as errors | the build fails on one planted warning (9.3) |
 | 3 | Lint and format | the check-only form of the stack's linter and formatter, so the gate never rewrites files |
-| 4 | Architecture rules | layers declared once in `arch.rules.json`, checked by the stack's native tool (9.4) |
+| 4 | Architecture rules | layers declared in the language's own tool configuration, checked natively (9.4, D-014) |
 | 5 | Unit tests and coverage evidence | the test command runs, and it writes a coverage report that the pull request body cites |
 | 6 | Dependency audit and lock | a committed lock file, checked for drift, and OSV-Scanner on it |
 | 7 | SBOM | the release SBOM is produced for the stack (`release.sbom-provenance`) |
@@ -1769,15 +1769,15 @@ The Rust row is proved by a run (9.5). The rows below .NET are each stack's stan
 
 ### 9.4 Architecture rules, declared once, checked natively
 
-A project declares its layers and their allowed dependencies once, in `.ai-engineering/arch.rules.json`. ai-engineering already does this for itself, and `tests/arch.spec.ts` checks it. `ai-eng init` writes the native test from that declaration as a managed file, so the rule lives in one place.
+A project declares its layers and their allowed dependencies once, **in the configuration of the standard tool of its language** (D-014). ai-engineering keeps no layer engine and generates no test from a second declaration: `/ai-refresh-project` proposes the rules from the real dependency graph, the stack's guidelines and the project's own documents, and a person applies them. `doctor` finds those rules, `init` puts the matching run in CI, and the Stop hook runs the same tool at the end of a turn. ai-engineering's own repository keeps `tests/arch.spec.ts` and its non-empty `.ai-engineering/arch.rules.json`, which `doctor` still counts as rules.
 
-| Stack | Tool | Licence | Maintenance (checked 2026-12-12) | Verdict |
+| Stack | Tool | Licence | Maintenance (checked 2026-12-19) | Verdict |
 |---|---|---|---|---|
 | .NET | **ArchUnitNET** (TNG) | Apache-2.0 | 0.13.5 on 2026-10-26; regular releases | **recommended** |
 | .NET | NetArchTest.eNhancedEdition | MIT | 1.4.5 on 2025-06-04 | acceptable |
 | .NET | NetArchTest.Rules (the one you named) | MIT | last release 1.3.2 on 2021-05-23 | **not for new projects**: unmaintained for five years |
 | Java | ArchUnit | Apache-2.0 | not checked | recommended |
-| TypeScript, JavaScript | dependency-cruiser | MIT | not checked | recommended |
+| TypeScript, JavaScript | dependency-cruiser | MIT | 18.9.1 on 2026-12-08; active releases and commits in December 2026 | recommended |
 | Python | import-linter | BSD-2-Clause | not checked | recommended |
 | Go | go-arch-lint | MIT | not checked | recommended |
 | Kotlin | Konsist, or ArchUnit | not checked | not checked | recommended pair, confirmed in V2 |
@@ -1851,7 +1851,7 @@ deny = [
 | 1 | `domain` depends on `infra-db` (the planted violation) | `warning[unmatched-wrapper]: direct parent 'domain = 0.1.0' of banned crate 'infra-db = 0.1.0' was not marked as a wrapper`, then `error[banned] … bans FAILED`, with the dependency tree and our reason | 2 |
 | 2 | the dependency removed | `bans ok` | 0 |
 
-**So it works on workspace crates, and the message names the offending layer.** The `architecture.dependency-rules` check for Rust is real: `arch.rules.json` (9.4) generates these `deny` entries, one per layer, and the agent gets the failing parent crate and the reason in the same turn. The fixture is described in section 15.
+**So it works on workspace crates, and the message names the offending layer.** The `architecture.dependency-rules` check for Rust is real: `/ai-refresh-project` proposes these `deny` entries in the project's `deny.toml`, one per layer, for a person to apply (D-014), and the agent gets the failing parent crate and the reason in the same turn. The fixture is described in section 15.
 
 ### 9.6 Kotlin/Android and Swift/iOS stack packs (V6)
 
@@ -1860,7 +1860,7 @@ Both are first-class stacks. Each pack is one detector fact (section 8), the com
 | Rule | Kotlin / Android | Swift / iOS |
 |---|---|---|
 | `build.warnings-as-errors` | `./gradlew build` with `allWarningsAsErrors = true`; `./gradlew lint` with `warningsAsErrors = true; abortOnError = true`; `detekt` and `ktlintCheck` | `swift build -Xswiftc -warnings-as-errors`, or `xcodebuild build` with `SWIFT_TREAT_WARNINGS_AS_ERRORS=YES`; `swiftlint --strict`; `swift-format lint --strict` |
-| `architecture.dependency-rules` | Konsist or ArchUnit test generated from `arch.rules.json` | SwiftPM target dependencies and one test (tool pinned in V2) |
+| `architecture.dependency-rules` | Konsist or ArchUnit test proposed by `/ai-refresh-project` into the project's own test | SwiftPM target dependencies and one test (tool pinned in V2) |
 | `quality.tests` | `./gradlew test` (unit); `connectedAndroidTest` on an emulator, or Gradle Managed Devices, only where the project has instrumented tests | `xcodebuild test` on a simulator, or `swift test` for packages |
 | `supply-chain.dependencies` | Gradle dependency verification (`gradle/verification-metadata.xml`, written with `--write-verification-metadata sha256`) and dependency locking; OSV-Scanner on the lockfiles | `Package.resolved` committed and checked for drift; OSV-Scanner on it |
 | `release.sbom-provenance` | the CycloneDX Gradle plugin | Syft or cdxgen on the resolved packages |
