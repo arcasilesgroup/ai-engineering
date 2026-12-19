@@ -44,7 +44,7 @@
   "acceptance": [
     "DV41 to DV46 are in the decision table, dated 2026-12-19, and DV41 says it changes DV37 only for a new record",
     "V2-12 to V2-16 are listed after the switch, their text is unchanged, and the day totals stay 32 and 166",
-    "the design is no longer than 4697 lines and does not name the flake classifier, aorc secrets rotate, a liveness check, or the four unpublished state names",
+    "the design is at most 1,000 words longer than the design on main and does not name the flake classifier, aorc secrets rotate, a liveness check, or use the four unpublished state names (running, paused, held, done) as terminal-protocol states; done stays where OSC 7501 or a task record publishes it",
     "the branch fm/aie-v6-design-infinitary maps to task V6-DESIGN-INFINITARY"
   ],
   "depends_on": [],

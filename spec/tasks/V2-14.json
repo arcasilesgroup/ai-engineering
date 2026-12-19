@@ -1,7 +1,7 @@
 {
   "id": "V2-14",
   "title": "Scorecard in the background set",
-  "milestone": "after-switch",
+  "milestone": "V2",
   "role": "implementer",
   "why": "Scorecard has to write a score, and an unpinned action has to lose points.",
   "spec_ids": [],

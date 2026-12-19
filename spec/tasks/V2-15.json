@@ -1,7 +1,7 @@
 {
   "id": "V2-15",
   "title": "ASVS requirement IDs in the map",
-  "milestone": "after-switch",
+  "milestone": "V2",
   "role": "implementer",
   "why": "Every compliance-map row has to name the ASVS requirement ids it satisfies.",
   "spec_ids": [],

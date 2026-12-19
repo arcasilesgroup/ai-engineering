@@ -1,7 +1,7 @@
 {
   "id": "V2-12",
   "title": "The MCP conformance test",
-  "milestone": "after-switch",
+  "milestone": "V2",
   "role": "implementer",
   "why": "The brand MCP has to negotiate capabilities over JSON-RPC, and a fixture that omits that negotiation has to fail.",
   "spec_ids": [],
