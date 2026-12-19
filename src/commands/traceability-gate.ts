@@ -14,12 +14,13 @@
 //
 // What this module reads is the repository it is handed, never the process's cwd:
 // spec/requirements.json, spec/tasks/*.json, tests/**/*.spec.ts, spec/design.lock,
-// docs/v6/design.md, spec/contracts.json, src/** and (with --base) the git diff. With
-// --task and --base it also reads spec/tasks/<id>.json and spec/requirements.json from
-// the base commit. An existing base task record is the authority for refusal 5 and cannot
-// be widened; when the base has no record, a task record brought by the change is the
-// authority for its inputs.files and outputs.files, while the test: paths its spec_ids
-// name still come from the base commit's spec/requirements.json.
+// docs/v6/design.md, spec/contracts.json, src/** and (with --base) the git diff
+// against the common ancestor of that ref and HEAD. With --task and --base it also
+// reads spec/tasks/<id>.json and spec/requirements.json from the base commit. An existing
+// base task record is the authority for refusal 5 and cannot be widened; when the base has
+// no record, a task record brought by the change is the authority for its inputs.files
+// and outputs.files, while the test: paths its spec_ids name still come from the base
+// commit's spec/requirements.json.
 
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
@@ -580,9 +581,23 @@ function readChanges(root: string, baseRef: string | undefined): { readonly chan
       findings: [finding("git-diff-unavailable", `cannot resolve base ref ${baseRef}: ${verify.stderr.trim() || `git exited ${verify.status}`}`)],
     };
   }
-  const changed = gitLines(root, ["diff", "--name-status", "-M", baseRef]);
+  // The branch answers for what it changed since it diverged. A commit that landed on
+  // the base afterward is not one of those files, modules, or dependencies.
+  const ancestor = isolatedGit(root, ["merge-base", baseRef, "HEAD"]);
+  const mergeBase = ancestor.status === 0 ? ancestor.stdout.trim() : "";
+  if (mergeBase === "") {
+    const why = ancestor.stderr.trim() || (ancestor.status !== 0 ? `git merge-base exited ${ancestor.status}` : "git merge-base returned no commit");
+    return {
+      changes: empty,
+      findings: [finding("git-diff-unavailable", `cannot find a common ancestor of ${baseRef} and HEAD: ${why}`)],
+    };
+  }
+  const changed = gitLines(root, ["diff", "--name-status", "-M", mergeBase]);
   if (!changed.ok) {
-    return { changes: empty, findings: [finding("git-diff-unavailable", `cannot read the changed files against ${baseRef}: ${changed.error}`)] };
+    return {
+      changes: empty,
+      findings: [finding("git-diff-unavailable", `cannot read the changed files against the common ancestor of ${baseRef} and HEAD: ${changed.error}`)],
+    };
   }
   const changedPaths: string[] = [];
   const addedPaths: string[] = [];
@@ -602,8 +617,8 @@ function readChanges(root: string, baseRef: string | undefined): { readonly chan
       if (status.startsWith("A")) addedPaths.push(normalizePath(first));
     }
   }
-  const baseSrc = gitLines(root, ["ls-tree", "-r", "--name-only", baseRef, "--", "src"]);
-  const basePackage = isolatedGit(root, ["show", `${baseRef}:package.json`]);
+  const baseSrc = gitLines(root, ["ls-tree", "-r", "--name-only", mergeBase, "--", "src"]);
+  const basePackage = isolatedGit(root, ["show", `${mergeBase}:package.json`]);
   const currentPackage = existsSync(join(root, "package.json")) ? readFileSync(join(root, "package.json"), "utf8") : null;
   const baseDeps = packageDeps(basePackage.status === 0 ? basePackage.stdout : null) ?? [];
   const currentDeps = packageDeps(currentPackage) ?? [];
