@@ -145,9 +145,14 @@ function readPlainStringToken(text: string, start: number): StringToken | null {
   return null;
 }
 
-function readEscapedStringToken(text: string, start: number, quote: string): StringToken | null {
-  if (text.charAt(start) !== "\\" || text.charAt(start + 1) !== quote) return null;
-  let index = start + 2;
+function escapedOpener(quote: string, slashCount: number): string {
+  return `${"\\".repeat(slashCount)}${quote}`;
+}
+
+function readEscapedStringToken(text: string, start: number, quote: string, slashCount: number): StringToken | null {
+  const opener = escapedOpener(quote, slashCount);
+  if (!text.startsWith(opener, start)) return null;
+  let index = start + opener.length;
   while (index < text.length) {
     if (text.charAt(index) !== "\\") {
       index++;
@@ -156,14 +161,14 @@ function readEscapedStringToken(text: string, start: number, quote: string): Str
     let runEnd = index;
     while (text.charAt(runEnd) === "\\") runEnd++;
     if (text.charAt(runEnd) === quote) {
-      if (runEnd - index === 1) {
+      if (runEnd - index === slashCount) {
         return {
           start,
-          contentStart: start + 2,
+          contentStart: start + opener.length,
           contentEnd: index,
           end: runEnd + 1,
-          opener: `\\${quote}`,
-          closer: `\\${quote}`,
+          opener,
+          closer: opener,
         };
       }
       index = runEnd + 1;
@@ -174,18 +179,20 @@ function readEscapedStringToken(text: string, start: number, quote: string): Str
   return null;
 }
 
-function isStringTokenStart(text: string, index: number, escaped: boolean, quote: string): boolean {
-  if (escaped) return text.charAt(index) === "\\" && text.charAt(index + 1) === quote;
+function isStringTokenStart(text: string, index: number, escaped: boolean, quote: string, slashCount: number): boolean {
+  if (escaped) return text.startsWith(escapedOpener(quote, slashCount), index);
   const char = text.charAt(index);
   return char === '"' || char === "'";
 }
 
-function findJsonContainerEnd(text: string, start: number, escaped: boolean, quote: string): number {
+function findJsonContainerEnd(text: string, start: number, escaped: boolean, quote: string, slashCount: number): number {
   let depth = 0;
   let index = start;
   while (index < text.length) {
-    if (isStringTokenStart(text, index, escaped, quote)) {
-      const token = escaped ? readEscapedStringToken(text, index, quote) : readPlainStringToken(text, index);
+    if (isStringTokenStart(text, index, escaped, quote, slashCount)) {
+      const token = escaped
+        ? readEscapedStringToken(text, index, quote, slashCount)
+        : readPlainStringToken(text, index);
       if (token === null) return -1;
       index = token.end;
       continue;
@@ -201,17 +208,26 @@ function findJsonContainerEnd(text: string, start: number, escaped: boolean, quo
   return -1;
 }
 
-function redactJsonHeaderSpan(span: string, escaped: boolean, quote: string): string {
+function redactJsonHeaderSpan(span: string, escaped: boolean, quote: string, slashCount: number): string {
   const parts: string[] = [];
   let copiedUntil = 0;
   let index = 0;
   while (index < span.length) {
-    if (!isStringTokenStart(span, index, escaped, quote)) {
+    if (!isStringTokenStart(span, index, escaped, quote, slashCount)) {
       index++;
       continue;
     }
-    const token = escaped ? readEscapedStringToken(span, index, quote) : readPlainStringToken(span, index);
-    if (token === null) break;
+    const token = escaped
+      ? readEscapedStringToken(span, index, quote, slashCount)
+      : readPlainStringToken(span, index);
+    if (token === null) {
+      const contentStart = index + (escaped ? slashCount + 1 : 1);
+      if (span.slice(contentStart).trim().length > 0) {
+        parts.push(span.slice(copiedUntil, contentStart), REDACTED);
+        copiedUntil = span.length;
+      }
+      break;
+    }
     let afterToken = token.end;
     while (afterToken < span.length && /\s/.test(span.charAt(afterToken))) afterToken++;
     const isKey = span.charAt(afterToken) === ":";
@@ -226,14 +242,57 @@ function redactJsonHeaderSpan(span: string, escaped: boolean, quote: string): st
   return parts.join("");
 }
 
-type HeaderQuote = { readonly end: number; readonly quote: string; readonly escaped: boolean };
+type HeaderQuote = { readonly end: number; readonly quote: string; readonly slashes: number };
 
 function readHeaderQuote(text: string, index: number): HeaderQuote | null {
   let cursor = index;
   while (text.charAt(cursor) === "\\") cursor++;
   const quote = text.charAt(cursor);
   if (quote !== '"' && quote !== "'") return null;
-  return { end: cursor + 1, quote, escaped: cursor > index };
+  return { end: cursor + 1, quote, slashes: cursor - index };
+}
+
+function lineBreakIndex(text: string, start: number): number {
+  const nextLf = text.indexOf("\n", start);
+  const nextCr = text.indexOf("\r", start);
+  if (nextLf < 0 && nextCr < 0) return text.length;
+  if (nextLf < 0) return nextCr;
+  if (nextCr < 0) return nextLf;
+  return Math.min(nextLf, nextCr);
+}
+
+function readShellValueEnd(text: string, start: number, openingQuote: string): number {
+  let activeQuote: string | null = openingQuote;
+  let index = start;
+  while (index < text.length) {
+    const char = text.charAt(index);
+    if (activeQuote !== null) {
+      if (activeQuote === '"' && char === "\\") {
+        index = Math.min(index + 2, text.length);
+        continue;
+      }
+      if (char === activeQuote) {
+        activeQuote = null;
+        index++;
+        continue;
+      }
+      index++;
+      continue;
+    }
+    if (char === "\\") {
+      index = Math.min(index + 2, text.length);
+      continue;
+    }
+    if (char === '"' || char === "'") {
+      activeQuote = char;
+      index++;
+      continue;
+    }
+    if (char === " " || char === "\t" || char === "\n" || char === "\r" || char === ";" || char === "|" || char === "&") break;
+    index++;
+  }
+  if (index > start && text.charAt(index - 1) === openingQuote) return index - 1;
+  return index;
 }
 
 function redactHeaders(text: string): string {
@@ -254,23 +313,29 @@ function redactHeaders(text: string): string {
       while (text.charAt(colonAt) === " " || text.charAt(colonAt) === "\t") colonAt++;
     }
     if (text.charAt(colonAt) !== ":") continue;
-    const isQuotedKey = quoteAfter !== null;
-    const keyQuote = quoteAfter?.quote ?? '"';
-    const escapedKey = quoteAfter?.escaped === true;
-    if (isQuotedKey) {
+    if (quoteAfter !== null) {
       let valueStart = colonAt + 1;
       while (/\s/.test(text.charAt(valueStart))) valueStart++;
       if (valueStart >= text.length) continue;
+      const keyQuote = quoteAfter.quote;
+      const slashCount = quoteAfter.slashes;
+      const escapedKey = slashCount > 0;
       const valueQuote = text.charAt(valueStart);
       const isPlainString = !escapedKey && (valueQuote === '"' || valueQuote === "'");
-      const isEscapedString =
-        escapedKey && text.charAt(valueStart) === "\\" && text.charAt(valueStart + 1) === keyQuote;
+      const isEscapedString = escapedKey && text.startsWith(escapedOpener(keyQuote, slashCount), valueStart);
       if (isPlainString || isEscapedString) {
         const token = escapedKey
-          ? readEscapedStringToken(text, valueStart, keyQuote)
+          ? readEscapedStringToken(text, valueStart, keyQuote, slashCount)
           : readPlainStringToken(text, valueStart);
         if (token === null) {
-          finder.lastIndex = text.length;
+          const lineEnd = lineBreakIndex(text, valueStart);
+          const contentStart = valueStart + (escapedKey ? slashCount + 1 : 1);
+          const content = text.slice(contentStart, lineEnd);
+          if (content.trim().length > 0 && !isSchemeOnlyAuthHeader(name, content)) {
+            parts.push(text.slice(copiedUntil, contentStart), REDACTED);
+            copiedUntil = lineEnd;
+          }
+          finder.lastIndex = lineEnd;
           continue;
         }
         const content = text.slice(token.contentStart, token.contentEnd);
@@ -285,20 +350,32 @@ function redactHeaders(text: string): string {
       }
       const valueChar = text.charAt(valueStart);
       if (valueChar === "[" || valueChar === "{") {
-        const valueEnd = findJsonContainerEnd(text, valueStart, escapedKey, keyQuote);
-        if (valueEnd < 0) {
-          finder.lastIndex = text.length;
-          continue;
-        }
-        const span = text.slice(valueStart, valueEnd);
-        const redactedSpan = redactJsonHeaderSpan(span, escapedKey, keyQuote);
+        const valueEnd = findJsonContainerEnd(text, valueStart, escapedKey, keyQuote, slashCount);
+        const spanEnd = valueEnd >= 0 ? valueEnd : lineBreakIndex(text, valueStart);
+        const span = text.slice(valueStart, spanEnd);
+        const redactedSpan = redactJsonHeaderSpan(span, escapedKey, keyQuote, slashCount);
         if (redactedSpan !== span) {
           parts.push(text.slice(copiedUntil, valueStart), redactedSpan);
-          copiedUntil = valueEnd;
+          copiedUntil = spanEnd;
         }
+        finder.lastIndex = spanEnd;
+        continue;
+      }
+      if (valueChar === "," || valueChar === "}" || valueChar === "]") continue;
+      let valueEnd = valueStart;
+      while (valueEnd < text.length) {
+        const char = text.charAt(valueEnd);
+        if (char === "\n" || char === "\r" || char === "," || char === "}" || char === "]") break;
+        valueEnd++;
+      }
+      const value = text.slice(valueStart, valueEnd);
+      if (value.trim().length === 0 || isSchemeOnlyAuthHeader(name, value)) {
         finder.lastIndex = valueEnd;
         continue;
       }
+      parts.push(text.slice(copiedUntil, valueStart), REDACTED);
+      copiedUntil = valueEnd;
+      finder.lastIndex = valueEnd;
       continue;
     }
     const charBefore = nameStart > 0 ? text.charAt(nameStart - 1) : "";
@@ -307,18 +384,11 @@ function redactHeaders(text: string): string {
     while (text.charAt(valueStart) === " " || text.charAt(valueStart) === "\t") valueStart++;
     const firstChar = text.charAt(valueStart);
     if (valueStart >= text.length || firstChar === "\n" || firstChar === "\r") continue;
-    let valueEnd = valueStart;
+    let valueEnd: number;
     if (shellQuote !== null) {
-      while (valueEnd < text.length) {
-        const char = text.charAt(valueEnd);
-        if (char === "\\") {
-          valueEnd += 2;
-          continue;
-        }
-        if (char === shellQuote || char === "\n" || char === "\r") break;
-        valueEnd++;
-      }
+      valueEnd = readShellValueEnd(text, valueStart, shellQuote);
     } else {
+      valueEnd = valueStart;
       while (valueEnd < text.length) {
         const char = text.charAt(valueEnd);
         if (char === "\n" || char === "\r") break;
