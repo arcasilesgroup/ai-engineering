@@ -32,7 +32,7 @@ The agent can't edit its own rules, and every refusal it gets is saved as a file
 - `git commit --no-verify`: **deny** from `no-verify`. "--no-verify skips the git hooks, which every commit here goes through, from an agent or a person. … Run the command without it."
 - `git commit -n -m fix`: **deny** from `no-verify`. "git commit -n skips the git hooks, which every commit here goes through, from an agent or a person. … Run the command without it."
 - `HUSKY=0 git commit -m fix`: **deny** from `no-verify`. "an environment flag skips the git hooks, which every commit here goes through, from an agent or a person. … Run the command without it."
-- An edit that adds a comment silencing ESLint: **deny** from `no-verify`. "this silences a check (eslint-disable / @ts-ignore / noqa / nosec / NOLINT / allow-list). Silencing a check is skipping a hook: fix what it flags, or ask a person to change the rule in a reviewed diff."
+- An edit that adds a comment silencing ESLint: **deny** from `no-verify`. "integrity.no-suppression: this silences a check (typescript). Fix the finding, not silence it. A person changes a rule in a reviewed diff."
 - `bun test`: **rewrite** from `wrap`. `ai-eng wrap test --base64 …`
 
 <sub>Source: <a href="src/guards/no-verify.ts"><code>src/guards/no-verify.ts</code></a> and <a href="src/guards/wrap.ts"><code>src/guards/wrap.ts</code></a>. A denial reaches the agent on stderr with exit status 2.</sub>
