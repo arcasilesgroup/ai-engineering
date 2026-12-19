@@ -10,8 +10,9 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { tmpdir } from "node:os";
-import { repoRoot } from "../env.ts";
+import { homedir, tmpdir } from "node:os";
+import { governedRoots, repoRoot } from "../env.ts";
+import { overrideActive, readRootOverrides } from "../chain/dialect.ts";
 import { namedBase, namedBaseTrackingRef } from "../git/context.ts";
 import { isolatedGit, runGit } from "../git/run.ts";
 import type { OverrideUse } from "../receipts.ts";
@@ -31,7 +32,7 @@ export function gitleaksInstallHint(platform: NodeJS.Platform = process.platform
 }
 
 /** pre-commit: diff --check · gitleaks --staged · added-line hygiene · DECISIONS.md if >10 files or new dep. */
-export function preCommit(cwd = repoRoot() ?? process.cwd()): FloorResult {
+export function preCommit(cwd = repoRoot() ?? process.cwd(), homeDirectory = homedir()): FloorResult {
   const lines: string[] = [];
   const check = runGit(["diff", "--cached", "--check"], { cwd });
   if (check.status !== 0) {
@@ -42,8 +43,9 @@ export function preCommit(cwd = repoRoot() ?? process.cwd()): FloorResult {
   const leaks = stageSecrets(cwd);
   if (!leaks.ok) return { ok: false, lines: [...lines, ...leaks.lines] };
   lines.push(...leaks.lines);
-  const hygiene = stagedHygiene(cwd);
+  const hygiene = stagedHygiene(cwd, homeDirectory);
   if (!hygiene.ok) return { ok: false, lines: [...lines, ...hygiene.lines] };
+  lines.push(...hygiene.lines);
   const decisions = decisionsBlock(cwd);
   if (!decisions.ok) return { ok: false, lines: [...lines, ...decisions.lines] };
   if (decisions.lines.length > 0) lines.push(...decisions.lines);
@@ -51,7 +53,7 @@ export function preCommit(cwd = repoRoot() ?? process.cwd()): FloorResult {
 }
 
 /** The staged lines the commit adds, judged for linter suppressions and home paths. */
-function stagedHygiene(cwd: string): FloorResult {
+function stagedHygiene(cwd: string, homeDirectory: string): FloorResult {
   const diff = runGit(
     ["-c", "core.quotePath=false", "diff", "--cached", "--unified=0", "--no-color", "--no-ext-diff", "--no-renames"],
     { cwd, maxBuffer: 32 * 1024 * 1024 },
@@ -59,8 +61,13 @@ function stagedHygiene(cwd: string): FloorResult {
   if (diff.status !== 0) {
     return { ok: false, lines: [`cannot read the staged diff to check suppressions and machine paths: ${diff.stderr.trim() || `git exited ${diff.status}`}`] };
   }
-  const findings = scanAddedLines(diff.stdout);
-  return { ok: findings.length === 0, lines: findings.map(formatHygieneFinding) };
+  const findings = scanAddedLines(diff.stdout, { homeDirectory });
+  if (findings.length === 0) return { ok: true, lines: [] };
+  const entries = readRootOverrides(governedRoots(cwd)).flatMap((root) => root.entries);
+  if (overrideActive(entries, "no-verify") !== null) {
+    return { ok: true, lines: findings.map((finding) => `warning: ${formatHygieneFinding(finding)}`) };
+  }
+  return { ok: false, lines: findings.map(formatHygieneFinding) };
 }
 
 function whichGitleaks(): string | null {

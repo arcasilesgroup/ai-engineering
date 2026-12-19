@@ -1,4 +1,4 @@
-// The one marker table and the one home-path regex for design 10.10.
+// The one marker table and the one home-path rule for design 10.10.
 //
 // The agent guard, the commit hook and the CI diff check all read this file, so a
 // stack added here is guarded in all three places at once. Marker literals are
@@ -12,153 +12,66 @@ export type HygieneRule = typeof INTEGRITY_NO_SUPPRESSION | typeof PRIVACY_NO_MA
 
 export type SuppressionMarker = {
   readonly stack: string;
-  readonly rule: typeof INTEGRITY_NO_SUPPRESSION;
   readonly pattern: RegExp;
-  readonly example: string;
 };
 
-const joinText = (...parts: readonly string[]): string => parts.join("");
 const compile = (...parts: readonly string[]): RegExp => new RegExp(parts.join(""));
 
 export const SUPPRESSION_MARKERS: readonly SuppressionMarker[] = [
   // TypeScript and JavaScript
-  {
-    stack: "typescript",
-    rule: INTEGRITY_NO_SUPPRESSION,
-    pattern: compile("//\\s*eslint-", "disable", "(?!-next-line\\s+prettier)"),
-    example: joinText("// eslint-", "disable-next-line no-console"),
-  },
-  {
-    stack: "typescript",
-    rule: INTEGRITY_NO_SUPPRESSION,
-    pattern: compile("/\\*\\s*eslint-", "disable", "(?!-next-line\\s+prettier)"),
-    example: joinText("/* eslint-", "disable no-console */"),
-  },
-  {
-    stack: "typescript",
-    rule: INTEGRITY_NO_SUPPRESSION,
-    pattern: compile("@ts-", "(?:ignore|expect-error|nocheck)"),
-    example: joinText("// @ts-", "ignore"),
-  },
-  {
-    stack: "typescript",
-    rule: INTEGRITY_NO_SUPPRESSION,
-    pattern: compile("//\\s*oxlint-", "disable\\b"),
-    example: joinText("// oxlint-", "disable-next-line"),
-  },
-  {
-    stack: "typescript",
-    rule: INTEGRITY_NO_SUPPRESSION,
-    pattern: compile("/\\*\\s*oxlint-", "disable\\b"),
-    example: joinText("/* oxlint-", "disable */"),
-  },
-  {
-    stack: "typescript",
-    rule: INTEGRITY_NO_SUPPRESSION,
-    pattern: compile("//\\s*biome-", "ignore\\b"),
-    example: joinText("// biome-", "ignore lint: reason"),
-  },
-  {
-    stack: "typescript",
-    rule: INTEGRITY_NO_SUPPRESSION,
-    pattern: compile("/\\*\\s*biome-", "ignore\\b"),
-    example: joinText("/* biome-", "ignore lint: reason */"),
-  },
+  { stack: "typescript", pattern: compile("//\\s*eslint-", "disable", "(?!-next-line\\s+prettier)") },
+  { stack: "typescript", pattern: compile("/\\*\\s*eslint-", "disable", "(?!-next-line\\s+prettier)") },
+  { stack: "typescript", pattern: compile("@ts-", "(?:ignore|expect-error|nocheck)") },
+  { stack: "typescript", pattern: compile("//\\s*oxlint-", "disable\\b") },
+  { stack: "typescript", pattern: compile("/\\*\\s*oxlint-", "disable\\b") },
+  { stack: "typescript", pattern: compile("//\\s*biome-", "ignore\\b") },
+  { stack: "typescript", pattern: compile("/\\*\\s*biome-", "ignore\\b") },
   // Python
-  {
-    stack: "python",
-    rule: INTEGRITY_NO_SUPPRESSION,
-    pattern: compile("#\\s*no", "qa\\b"),
-    example: joinText("value = 1  # no", "qa: E501"),
-  },
-  {
-    stack: "python",
-    rule: INTEGRITY_NO_SUPPRESSION,
-    pattern: compile("#\\s*no", "sec\\b"),
-    example: joinText("subprocess.run(cmd)  # no", "sec"),
-  },
-  {
-    stack: "python",
-    rule: INTEGRITY_NO_SUPPRESSION,
-    pattern: compile("#\\s*type:\\s*ig", "nore\\b"),
-    example: joinText("value = 1  # type: ig", "nore"),
-  },
+  { stack: "python", pattern: compile("#\\s*no", "qa\\b") },
+  { stack: "python", pattern: compile("#\\s*no", "sec\\b") },
+  { stack: "python", pattern: compile("#\\s*type:\\s*ig", "nore\\b") },
   // C and C++ (clang-tidy)
-  {
-    stack: "cpp",
-    rule: INTEGRITY_NO_SUPPRESSION,
-    pattern: compile("\\bNOLINT", "NEXTLINE\\b"),
-    example: joinText("int x; // NOLINT", "NEXTLINE"),
-  },
+  { stack: "cpp", pattern: compile("\\bNOLINT", "NEXTLINE\\b") },
   // Rust
-  {
-    stack: "rust",
-    rule: INTEGRITY_NO_SUPPRESSION,
-    pattern: compile("#!?\\[\\s*al", "low\\s*\\("),
-    example: joinText("#[al", "low(dead_code)]"),
-  },
+  { stack: "rust", pattern: compile("#!?\\[\\s*al", "low\\s*\\(") },
   // Go
-  {
-    stack: "go",
-    rule: INTEGRITY_NO_SUPPRESSION,
-    pattern: compile("//\\s*no", "lint\\b"),
-    example: joinText("x := 1 // no", "lint:all"),
-  },
+  { stack: "go", pattern: compile("//\\s*no", "lint\\b") },
   // C#
-  {
-    stack: "csharp",
-    rule: INTEGRITY_NO_SUPPRESSION,
-    pattern: compile("#\\s*pragma\\s+warning\\s+dis", "able\\b"),
-    example: joinText("#pragma warning dis", "able CS0168"),
-  },
-  {
-    stack: "csharp",
-    rule: INTEGRITY_NO_SUPPRESSION,
-    pattern: compile("\\[\\s*(?:Unconditional)?Suppress", "Message\\s*\\("),
-    example: joinText("[Suppress", "Message(\"Category\", \"Rule\")]"),
-  },
+  { stack: "csharp", pattern: compile("#\\s*pragma\\s+warning\\s+dis", "able\\b") },
+  { stack: "csharp", pattern: compile("\\[\\s*(?:Unconditional)?Suppress", "Message\\s*\\(") },
   // Kotlin
-  {
-    stack: "kotlin",
-    rule: INTEGRITY_NO_SUPPRESSION,
-    pattern: compile("@Sup", "press\\s*\\("),
-    example: joinText("@Sup", "press(\"Unused\")"),
-  },
+  { stack: "kotlin", pattern: compile("@Sup", "press\\s*\\(") },
   // Java
-  {
-    stack: "java",
-    rule: INTEGRITY_NO_SUPPRESSION,
-    pattern: compile("@Suppress", "Warnings\\s*\\("),
-    example: joinText("@Suppress", "Warnings(\"unchecked\")"),
-  },
+  { stack: "java", pattern: compile("@Suppress", "Warnings\\s*\\(") },
   // Swift (SwiftLint)
-  {
-    stack: "swift",
-    rule: INTEGRITY_NO_SUPPRESSION,
-    pattern: compile("//\\s*swiftlint:dis", "able\\b"),
-    example: joinText("// swiftlint:dis", "able all"),
-  },
+  { stack: "swift", pattern: compile("//\\s*swiftlint:dis", "able\\b") },
   // Shell (ShellCheck)
-  {
-    stack: "shell",
-    rule: INTEGRITY_NO_SUPPRESSION,
-    pattern: compile("#\\s*shellcheck\\s+dis", "able\\b"),
-    example: joinText("# shellcheck dis", "able=SC2086"),
-  },
+  { stack: "shell", pattern: compile("#\\s*shellcheck\\s+dis", "able\\b") },
   // Existing configuration allow-list key
-  {
-    stack: "config",
-    rule: INTEGRITY_NO_SUPPRESSION,
-    pattern: compile("\"\\$allow-", "list\"\\s*:"),
-    example: joinText("\"$allow-", "list\": {"),
-  },
+  { stack: "config", pattern: compile("\"\\$allow-", "list\"\\s*:") },
 ];
 
-/** A macOS, Linux or Windows home-directory path. The leading boundary keeps a URL
- *  segment out, and the trailing name character requirement keeps placeholder prose
- *  from reading as a real path. */
+/** A macOS or Windows home-directory path, with a separator after the account name
+ *  and the shared system account left alone. The leading boundary keeps a URL
+ *  segment out. */
 export const MACHINE_PATH_PATTERN =
-  /(?<![A-Za-z0-9._~-])(?:\/(?:Users|home)\/[A-Za-z0-9._~-]+|[A-Za-z]:[\\/]+Users[\\/]+[A-Za-z0-9._~-]+)/;
+  /(?<![A-Za-z0-9._~-])(?:\/Users\/(?!Shared(?:\/|$))[A-Za-z0-9._~-]+\/|[A-Za-z]:[\\/]+Users[\\/]+(?!Shared(?:[\\/]|$))[A-Za-z0-9._~-]+[\\/])/;
+
+const LINUX_HOME_ROOT = /^\/(?:home)\//;
+const DOCUMENT_FILE = /\.(?:md|mdx)$/i;
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** The committing person's own Linux home, only when that home lives under the Linux
+ *  home root. CI passes no home, so the runner's home is never a rule there. */
+function linuxHomePattern(homeDirectory: string | undefined): RegExp | null {
+  if (homeDirectory === undefined) return null;
+  const home = homeDirectory.replace(/[\\/]+$/, "");
+  if (!LINUX_HOME_ROOT.test(home)) return null;
+  return new RegExp(`(?<![A-Za-z0-9._~-])${escapeRegExp(home)}[\\\\/]`);
+}
 
 export type HygieneFinding = {
   readonly file: string;
@@ -178,9 +91,15 @@ function diffPath(line: string): string | null {
   return unquoted.startsWith("b/") ? unquoted.slice(2) : unquoted;
 }
 
+const SUPPRESSION_OUTCOME =
+  "Fix the finding, not silence it. A person can record a dated no-verify exception in .ai-engineering/overrides.toml.";
+const PATH_OUTCOME =
+  "Replace it with a neutral example. Fix the finding, not silence it. A person can record a dated no-verify exception in .ai-engineering/overrides.toml.";
+
 /** Judge the lines a unified diff adds, ignoring removed and context lines. */
-export function scanAddedLines(diff: string): HygieneFinding[] {
+export function scanAddedLines(diff: string, options: { readonly homeDirectory?: string } = {}): HygieneFinding[] {
   const findings: HygieneFinding[] = [];
+  const linuxPattern = linuxHomePattern(options.homeDirectory);
   let file = "";
   let lineNumber = 0;
   let inHunk = false;
@@ -215,21 +134,21 @@ export function scanAddedLines(diff: string): HygieneFinding[] {
       const at = lineNumber;
       lineNumber += 1;
       if (file === "") continue;
-      const marker = findSuppressionMarker(added);
+      const marker = DOCUMENT_FILE.test(file) ? undefined : findSuppressionMarker(added);
       if (marker !== undefined) {
         findings.push({
           file,
           line: at,
-          rule: marker.rule,
-          message: `linter suppression marker (${marker.stack}) in an added line. Fix the finding, not silence it.`,
+          rule: INTEGRITY_NO_SUPPRESSION,
+          message: `linter suppression marker (${marker.stack}) in an added line. ${SUPPRESSION_OUTCOME}`,
         });
       }
-      if (MACHINE_PATH_PATTERN.test(added)) {
+      if (MACHINE_PATH_PATTERN.test(added) || linuxPattern?.test(added) === true) {
         findings.push({
           file,
           line: at,
           rule: PRIVACY_NO_MACHINE_PATHS,
-          message: "machine-specific home path in an added line. Replace it with a neutral example. Fix the finding, not silence it.",
+          message: `machine-specific home path in an added line. ${PATH_OUTCOME}`,
         });
       }
       continue;

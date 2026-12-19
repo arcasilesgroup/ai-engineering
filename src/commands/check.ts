@@ -112,7 +112,8 @@ function runHygieneDiffCheck(root: string, options: CheckOptions): number {
     process.stdout.write("0 hygiene findings in added lines\n");
     return 0;
   }
-  for (const finding of report.findings) process.stdout.write(`${formatHygieneFinding(finding)}\n`);
+  const prefix = report.excused ? "warning: " : "";
+  for (const finding of report.findings) process.stdout.write(`${prefix}${formatHygieneFinding(finding)}\n`);
   return report.record.exitCode;
 }
 

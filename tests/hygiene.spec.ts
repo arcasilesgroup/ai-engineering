@@ -1,9 +1,8 @@
 // The suppression guard and the machine paths (design 10.10, V2-07).
 //
-// One marker table and one home-path regex serve the agent guard, the commit hook
-// and the CI check. The test builds every planted path and prose sample at run time,
-// and reads marker examples from the table, so this file never carries a literal
-// marker or machine path of its own.
+// One marker table and one home-path rule serve the agent guard, the commit hook
+// and the CI check. The test builds every planted path, marker example and prose
+// sample at run time, so this file never carries a literal marker or machine path.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
@@ -28,15 +27,49 @@ import { compileGitleaksShim, useGitleaksShim } from "./fixtures/gitleaks-shim.t
 const ROOT = resolve(import.meta.dir, "..");
 const REQUIRED_STACKS = ["typescript", "python", "cpp", "rust", "go", "csharp", "kotlin", "java", "swift", "shell"];
 
-const MARKER_PER_STACK = SUPPRESSION_MARKERS.filter(
+const joinText = (...parts: readonly string[]): string => parts.join("");
+
+const PLANTED_MARKERS = [
+  { stack: "typescript", example: joinText("// eslint-", "disable-next-line no-console") },
+  { stack: "typescript", example: joinText("/* eslint-", "disable no-console */") },
+  { stack: "typescript", example: joinText("// @ts-", "ignore") },
+  { stack: "typescript", example: joinText("// oxlint-", "disable-next-line") },
+  { stack: "typescript", example: joinText("/* oxlint-", "disable */") },
+  { stack: "typescript", example: joinText("// biome-", "ignore lint: reason") },
+  { stack: "typescript", example: joinText("/* biome-", "ignore lint: reason */") },
+  { stack: "python", example: joinText("value = 1  # no", "qa: E501") },
+  { stack: "python", example: joinText("subprocess.run(cmd)  # no", "sec") },
+  { stack: "python", example: joinText("value = 1  # type: ig", "nore") },
+  { stack: "cpp", example: joinText("int x; // NOLINT", "NEXTLINE") },
+  { stack: "rust", example: joinText("#[al", "low(dead_code)]") },
+  { stack: "go", example: joinText("x := 1 // no", "lint:all") },
+  { stack: "csharp", example: joinText("#pragma warning dis", "able CS0168") },
+  { stack: "csharp", example: joinText("[Suppress", "Message(\"Category\", \"Rule\")]") },
+  { stack: "kotlin", example: joinText("@Sup", "press(\"Unused\")") },
+  { stack: "java", example: joinText("@Suppress", "Warnings(\"unchecked\")") },
+  { stack: "swift", example: joinText("// swiftlint:dis", "able all") },
+  { stack: "shell", example: joinText("# shellcheck dis", "able=SC2086") },
+  { stack: "config", example: joinText("\"$allow-", "list\": {") },
+] as const;
+
+const MARKER_PER_STACK = PLANTED_MARKERS.filter(
   (marker, index, all) => all.findIndex((candidate) => candidate.stack === marker.stack) === index,
 );
 
-const HOME_PATHS = [
-  ["macOS", ["", "Users", "planted", "notes.txt"].join("/")],
-  ["Linux", ["", "home", "planted", "notes.txt"].join("/")],
-  ["Windows", ["C:", "Users", "planted", "notes.txt"].join("\\")],
-] as const;
+const MAC_HOME = joinText("/", "Users", "/planted");
+const MAC_PATH = joinText(MAC_HOME, "/notes.txt");
+const MAC_PATH_WITHOUT_SEPARATOR = MAC_HOME;
+const SHARED_PATH = joinText("/", "Users", "/Shared/notes.txt");
+const LINUX_HOME = joinText("/", "home", "/planted");
+const LINUX_PATH = joinText(LINUX_HOME, "/notes.txt");
+const OTHER_LINUX_HOME = joinText("/", "home", "/other");
+const WINDOWS_PATH = joinText("C:", "\\", "Users", "\\planted", "\\notes.txt");
+
+const ORDINARY_LINES = {
+  dockerfile: `WORKDIR ${joinText("/", "home", "/node/app")}`,
+  workflow: `run: echo ${joinText("/", "home", "/runner/work")}`,
+  route: `href="${joinText("/", "home", "/dashboard")}"`,
+};
 
 const PROSE_PATH_LINE = [
   "The guard refuses paths shaped like /",
@@ -53,6 +86,9 @@ const PROSE_PATH_LINE = [
 ].join("");
 
 const PROSE_WITH_ELLIPSIS = ["Machine paths (", "/", "Users", "/…, ", "~/…", ") are prose."].join("");
+
+const DAY_MS = 86_400_000;
+const isoDay = (offsetDays: number): string => new Date(Date.now() + offsetDays * DAY_MS).toISOString().slice(0, 10);
 
 let scratch = "";
 let shimDir = "";
@@ -112,37 +148,70 @@ function commitAll(repo: string, message: string): string {
   return git(repo, ["rev-parse", "HEAD"]).trim();
 }
 
+function writeOverride(repo: string, until: string, reason = "reviewed exception"): void {
+  write(
+    repo,
+    ".ai-engineering/overrides.toml",
+    `[[guard.off]]\nname = "no-verify"\nreason = "${reason}"\nuntil = "${until}"\n`,
+  );
+}
+
 function ciReport(repo: string, base: string) {
   const result = runHygieneDiff(repo, base, "ai-eng check run hygiene.diff --base HEAD~1");
   if (!result.ok) throw new Error(result.error);
   return result.report;
 }
 
+function committedWithAdded(repo: string, files: Record<string, string>): string {
+  write(repo, "README.md", "base\n");
+  git(repo, ["add", "README.md"]);
+  const base = commitAll(repo, "test: base");
+  for (const [name, content] of Object.entries(files)) write(repo, name, content);
+  git(repo, ["add", ...Object.keys(files)]);
+  commitAll(repo, "test: add files");
+  return base;
+}
+
 describe("integrity.no-suppression: the marker table", () => {
-  test("[REQ-SEC-002] covers every stack 10.10 names and keeps the existing allow-list marker", () => {
+  test("[REQ-SEC-002] covers every stack 10.10 names and keeps only stack and pattern", () => {
     const stacks = new Set(SUPPRESSION_MARKERS.map((marker) => marker.stack));
     for (const stack of REQUIRED_STACKS) expect(stacks.has(stack), stack).toBe(true);
     expect(stacks.has("config")).toBe(true);
-    for (const marker of SUPPRESSION_MARKERS) expect(marker.rule).toBe(INTEGRITY_NO_SUPPRESSION);
+    expect(SUPPRESSION_MARKERS.length).toBe(PLANTED_MARKERS.length);
+    SUPPRESSION_MARKERS.forEach((marker, index) => {
+      expect(Object.keys(marker).sort()).toEqual(["pattern", "stack"]);
+      expect(marker.stack).toBe(PLANTED_MARKERS[index]!.stack);
+      expect(marker.pattern.test(PLANTED_MARKERS[index]!.example), marker.stack).toBe(true);
+    });
   });
 
-  test("[REQ-SEC-002] every marker pattern matches its planted example", () => {
-    for (const marker of SUPPRESSION_MARKERS) {
-      expect(marker.pattern.test(marker.example), marker.stack).toBe(true);
-    }
-  });
-
-  test("[REQ-SEC-003] the machine-path regex matches macOS, Linux and Windows and leaves prose alone", () => {
-    for (const [system, path] of HOME_PATHS) {
-      expect(MACHINE_PATH_PATTERN.test(`see ${path} here`), system).toBe(true);
-    }
+  test("[REQ-SEC-003] the shape regex requires a separator and leaves Shared, routes and prose alone", () => {
+    expect(MACHINE_PATH_PATTERN.test(`see ${MAC_PATH} here`)).toBe(true);
+    expect(MACHINE_PATH_PATTERN.test(`see ${WINDOWS_PATH} here`)).toBe(true);
+    expect(MACHINE_PATH_PATTERN.test(`see ${MAC_PATH_WITHOUT_SEPARATOR} here`)).toBe(false);
+    expect(MACHINE_PATH_PATTERN.test(`see ${SHARED_PATH} here`)).toBe(false);
+    expect(MACHINE_PATH_PATTERN.test(`see ${LINUX_PATH} here`)).toBe(false);
+    for (const line of Object.values(ORDINARY_LINES)) expect(MACHINE_PATH_PATTERN.test(line), line).toBe(false);
     expect(MACHINE_PATH_PATTERN.test(PROSE_PATH_LINE)).toBe(false);
     expect(MACHINE_PATH_PATTERN.test(PROSE_WITH_ELLIPSIS)).toBe(false);
+  });
+
+  test("[REQ-SEC-003] the Linux rule is the committer's home at commit only", () => {
+    const diff = [
+      "diff --git a/src/a.ts b/src/a.ts",
+      "--- a/src/a.ts",
+      "+++ b/src/a.ts",
+      "@@ -0,0 +1,1 @@",
+      `+const source = ${JSON.stringify(LINUX_PATH)};`,
+    ].join("\n");
+    expect(scanAddedLines(diff, { homeDirectory: LINUX_HOME }).some((finding) => finding.rule === PRIVACY_NO_MACHINE_PATHS)).toBe(true);
+    expect(scanAddedLines(diff)).toEqual([]);
+    expect(scanAddedLines(diff, { homeDirectory: OTHER_LINUX_HOME })).toEqual([]);
   });
 });
 
 describe("integrity.no-suppression: the agent guard", () => {
-  test.each(SUPPRESSION_MARKERS.map((marker) => [marker.stack, marker.example] as const))(
+  test.each(PLANTED_MARKERS.map((marker) => [marker.stack, marker.example] as const))(
     "[REQ-SEC-002] refuses a %s marker in an edit",
     (_stack, example) => {
       expect(checkContent(`const before = 1;\n${example}\nconst after = 2;\n`)).toMatchObject({
@@ -163,12 +232,10 @@ describe("integrity.no-suppression: the agent guard", () => {
   });
 
   test("[REQ-SEC-003] leaves home-directory paths alone, in edits and in commands", () => {
-    const [, macPath] = HOME_PATHS[0]!;
-    const [, linuxPath] = HOME_PATHS[1]!;
-    expect(checkContent(`const source = "${macPath}";`)).toBeUndefined();
+    expect(checkContent(`const source = "${MAC_PATH}";`)).toBeUndefined();
     const command = [
-      { tool_name: "Bash", tool_input: { command: `ls ${macPath} ${linuxPath}` } },
-      { tool_name: "Write", tool_input: { file_path: "docs/note.md", content: `Note ${macPath}\n` } },
+      { tool_name: "Bash", tool_input: { command: `ls ${MAC_PATH} ${LINUX_PATH}` } },
+      { tool_name: "Write", tool_input: { file_path: "docs/note.md", content: `Note ${MAC_PATH}\n` } },
     ] as Payload[];
     for (const payload of command) expect(runNoVerify(payload, null)).toBeUndefined();
   });
@@ -190,6 +257,7 @@ describe("integrity.no-suppression: the commit hook", () => {
       expect(line).toBeDefined();
       expect(line).toContain(INTEGRITY_NO_SUPPRESSION);
       expect(line).toContain("Fix the finding, not silence it.");
+      expect(line!.endsWith(".ai-engineering/overrides.toml.")).toBe(true);
     },
   );
 
@@ -204,23 +272,69 @@ describe("integrity.no-suppression: the commit hook", () => {
     expect(preCommit(repo)).toEqual({ ok: true, lines: [] });
   });
 
-  test("[REQ-SEC-003] refuses a home-directory path in an added line, one line per system", () => {
-    for (const [system, path] of HOME_PATHS) {
+  test("[REQ-SEC-002] a document may name a marker: .md and .mdx commits pass", () => {
+    const repo = tempRepo();
+    const example = MARKER_PER_STACK[0]!.example;
+    stage(repo, { "docs/note.md": `${example}\n`, "docs/page.mdx": `${example}\n` });
+    expect(preCommit(repo)).toEqual({ ok: true, lines: [] });
+  });
+
+  test("[REQ-SEC-002] refuses a marker without a no-verify entry, warns with one, refuses again expired", () => {
+    const repo = tempRepo();
+    const example = MARKER_PER_STACK[0]!.example;
+    stage(repo, { "src/planted.ts": `${example}\n` });
+
+    const refused = preCommit(repo);
+    expect(refused.ok).toBe(false);
+    expect(refused.lines[0]).toContain(".ai-engineering/overrides.toml");
+
+    writeOverride(repo, isoDay(1));
+    const warned = preCommit(repo);
+    expect(warned.ok).toBe(true);
+    expect(warned.lines.some((line) => line.startsWith("warning: "))).toBe(true);
+
+    writeOverride(repo, isoDay(-1));
+    expect(preCommit(repo).ok).toBe(false);
+  });
+
+  test("[REQ-SEC-003] refuses a home-directory path of each system in an added line", () => {
+    for (const [system, path, home] of [
+      ["macOS", MAC_PATH, null],
+      ["Linux", LINUX_PATH, LINUX_HOME],
+      ["Windows", WINDOWS_PATH, null],
+    ] as const) {
       const repo = tempRepo();
       stage(repo, { "src/planted.ts": `const source = ${JSON.stringify(path)};\n` });
-      const result = preCommit(repo);
+      const result = home === null ? preCommit(repo) : preCommit(repo, home);
       expect(result.ok, system).toBe(false);
       const line = result.lines.find((entry) => entry.startsWith("src/planted.ts:1: "));
       expect(line, system).toBeDefined();
       expect(line).toContain(PRIVACY_NO_MACHINE_PATHS);
       expect(line).toContain("Fix the finding, not silence it.");
+      expect(line!.endsWith(".ai-engineering/overrides.toml.")).toBe(true);
     }
+  });
+
+  test("[REQ-SEC-003] ordinary container, workflow and route home lines pass the commit", () => {
+    const repo = tempRepo();
+    stage(repo, {
+      Dockerfile: `${ORDINARY_LINES.dockerfile}\n`,
+      ".github/workflows/ci.yml": `${ORDINARY_LINES.workflow}\n`,
+      "src/page.html": `${ORDINARY_LINES.route}\n`,
+    });
+    expect(preCommit(repo, LINUX_HOME)).toEqual({ ok: true, lines: [] });
   });
 
   test("[REQ-SEC-003] a prose mention of a home path does not block a commit", () => {
     const repo = tempRepo();
     stage(repo, { "docs/note.md": `${PROSE_PATH_LINE}\n${PROSE_WITH_ELLIPSIS}\n` });
     expect(preCommit(repo)).toEqual({ ok: true, lines: [] });
+  });
+
+  test("[REQ-SEC-003] a home path in a document still blocks the commit", () => {
+    const repo = tempRepo();
+    stage(repo, { "docs/note.md": `See ${MAC_PATH}\n` });
+    expect(preCommit(repo).ok).toBe(false);
   });
 });
 
@@ -233,17 +347,14 @@ describe("integrity.no-suppression and privacy.no-machine-paths: the CI check", 
     "[REQ-SEC-002] refuses a %s marker in a line the change adds",
     (_stack, example) => {
       const repo = tempRepo();
-      write(repo, "README.md", "base\n");
-      git(repo, ["add", "README.md"]);
-      const base = commitAll(repo, "test: base");
-      write(repo, "src/planted.ts", `${example}\n`);
-      git(repo, ["add", "src/planted.ts"]);
-      commitAll(repo, "test: plant marker");
+      const base = committedWithAdded(repo, { "src/planted.ts": `${example}\n` });
       const report = ciReport(repo, base);
       expect(report.outcome).toBe("fail");
       const finding = report.findings.find((entry) => entry.rule === INTEGRITY_NO_SUPPRESSION);
       expect(finding).toMatchObject({ file: "src/planted.ts", line: 1, rule: INTEGRITY_NO_SUPPRESSION });
-      expect(formatHygieneFinding(finding!)).toContain("Fix the finding, not silence it.");
+      const line = formatHygieneFinding(finding!);
+      expect(line).toContain("Fix the finding, not silence it.");
+      expect(line.endsWith(".ai-engineering/overrides.toml.")).toBe(true);
     },
   );
 
@@ -259,15 +370,40 @@ describe("integrity.no-suppression and privacy.no-machine-paths: the CI check", 
     expect(ciReport(repo, base).outcome).toBe("pass");
   });
 
-  test("[REQ-SEC-003] refuses a home-directory path per system and allows a prose mention", () => {
-    for (const [system, path] of HOME_PATHS) {
+  test("[REQ-SEC-002] a document may name a marker, and a path in a document still fails CI", () => {
+    const example = MARKER_PER_STACK[0]!.example;
+    const docsRepo = tempRepo();
+    const docsBase = committedWithAdded(docsRepo, { "docs/note.md": `${example}\n`, "docs/page.mdx": `${example}\n` });
+    expect(ciReport(docsRepo, docsBase).outcome).toBe("pass");
+
+    const pathRepo = tempRepo();
+    const pathBase = committedWithAdded(pathRepo, { "docs/note.md": `See ${MAC_PATH}\n` });
+    expect(ciReport(pathRepo, pathBase).findings.some((finding) => finding.rule === PRIVACY_NO_MACHINE_PATHS)).toBe(true);
+  });
+
+  test("[REQ-SEC-002] warnings and exit 0 while a no-verify entry is in force, refusal once expired", () => {
+    const repo = tempRepo();
+    const example = MARKER_PER_STACK[0]!.example;
+    const base = committedWithAdded(repo, { "src/planted.ts": `${example}\n` });
+    expect(ciReport(repo, base).outcome).toBe("fail");
+
+    writeOverride(repo, isoDay(1));
+    const warned = ciReport(repo, base);
+    expect(warned.outcome).toBe("pass");
+    expect(warned.record.exitCode).toBe(0);
+    expect(warned.record.findings.every((finding) => finding.severity === "warning")).toBe(true);
+
+    writeOverride(repo, isoDay(-1));
+    expect(ciReport(repo, base).outcome).toBe("fail");
+  });
+
+  test("[REQ-SEC-003] refuses macOS and Windows paths, leaves Linux paths to the commit hook", () => {
+    for (const [system, path] of [
+      ["macOS", MAC_PATH],
+      ["Windows", WINDOWS_PATH],
+    ] as const) {
       const repo = tempRepo();
-      write(repo, "README.md", "base\n");
-      git(repo, ["add", "README.md"]);
-      const base = commitAll(repo, "test: base");
-      write(repo, "src/planted.ts", `const source = ${JSON.stringify(path)};\n`);
-      git(repo, ["add", "src/planted.ts"]);
-      commitAll(repo, "test: plant path");
+      const base = committedWithAdded(repo, { "src/planted.ts": `const source = ${JSON.stringify(path)};\n` });
       const report = ciReport(repo, base);
       expect(report.outcome, system).toBe("fail");
       expect(report.findings.find((entry) => entry.rule === PRIVACY_NO_MACHINE_PATHS)).toMatchObject({
@@ -277,14 +413,20 @@ describe("integrity.no-suppression and privacy.no-machine-paths: the CI check", 
       });
     }
 
-    const proseRepo = tempRepo();
-    write(proseRepo, "README.md", "base\n");
-    git(proseRepo, ["add", "README.md"]);
-    const proseBase = commitAll(proseRepo, "test: base");
-    write(proseRepo, "docs/note.md", `${PROSE_PATH_LINE}\n${PROSE_WITH_ELLIPSIS}\n`);
-    git(proseRepo, ["add", "docs/note.md"]);
-    commitAll(proseRepo, "test: add prose");
-    expect(ciReport(proseRepo, proseBase).outcome).toBe("pass");
+    const linuxRepo = tempRepo();
+    const linuxBase = committedWithAdded(linuxRepo, { "src/planted.ts": `const source = ${JSON.stringify(LINUX_PATH)};\n` });
+    expect(ciReport(linuxRepo, linuxBase).outcome).toBe("pass");
+  });
+
+  test("[REQ-SEC-003] ordinary container, workflow, route and prose lines pass CI", () => {
+    const repo = tempRepo();
+    const base = committedWithAdded(repo, {
+      Dockerfile: `${ORDINARY_LINES.dockerfile}\n`,
+      ".github/workflows/ci.yml": `${ORDINARY_LINES.workflow}\n`,
+      "src/page.html": `${ORDINARY_LINES.route}\n`,
+      "docs/note.md": `${PROSE_PATH_LINE}\n${PROSE_WITH_ELLIPSIS}\n`,
+    });
+    expect(ciReport(repo, base).outcome).toBe("pass");
   });
 
   test("[REQ-SEC-002] scanAddedLines ignores removed lines and reports one line per finding", () => {

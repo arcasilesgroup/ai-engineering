@@ -2,6 +2,8 @@
 // available to CI against the pull request base. It emits one finding line per
 // suppression marker or home-directory path that the change adds.
 
+import { governedRoots } from "../env.ts";
+import { overrideActive, readRootOverrides } from "../chain/dialect.ts";
 import { isolatedGit } from "../git/run.ts";
 import { formatHygieneFinding, scanAddedLines, type HygieneFinding } from "../shared-hygiene.ts";
 import { VERSION } from "../version.ts";
@@ -14,6 +16,7 @@ export type HygieneDiffReport = {
   readonly check: typeof HYGIENE_DIFF;
   readonly base: string;
   readonly findings: readonly HygieneFinding[];
+  readonly excused: boolean;
   readonly outcome: "pass" | "fail";
   readonly record: CheckResultRecord;
 };
@@ -50,7 +53,9 @@ export function runHygieneDiff(root: string, baseRef: string, command: string): 
     };
   }
   const findings = scanAddedLines(diff.stdout);
-  const outcome = findings.length === 0 ? "pass" : "fail";
+  const entries = findings.length === 0 ? [] : readRootOverrides(governedRoots(root)).flatMap((entry) => entry.entries);
+  const excused = findings.length > 0 && overrideActive(entries, "no-verify") !== null;
+  const outcome = findings.length === 0 || excused ? "pass" : "fail";
   const exitCode = outcome === "pass" ? 0 : 1;
   const record = checkResultRecord({
     check: HYGIENE_DIFF,
@@ -59,7 +64,7 @@ export function runHygieneDiff(root: string, baseRef: string, command: string): 
     exitCode,
     findings: findings.map((finding) => ({
       rule: finding.rule,
-      severity: "error",
+      severity: excused ? "warning" : "error",
       message: formatHygieneFinding(finding),
       file: finding.file,
       line: finding.line,
@@ -68,5 +73,5 @@ export function runHygieneDiff(root: string, baseRef: string, command: string): 
     startedAt,
     toolVersion: VERSION,
   });
-  return { ok: true, report: { check: HYGIENE_DIFF, base: baseRef, findings, outcome, record } };
+  return { ok: true, report: { check: HYGIENE_DIFF, base: baseRef, findings, excused, outcome, record } };
 }

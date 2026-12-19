@@ -52,8 +52,8 @@
   },
   "acceptance": [
     "one table of markers in src/shared-hygiene.ts is used by the agent guard, the commit hook and the CI check, covers every stack named in section 10.10 and keeps the existing markers",
-    "one regex for macOS, Linux and Windows home-directory paths is used at commit and in CI and not in the agent guard",
-    "a planted suppression marker of each stack and a planted home-directory path fail the commit and the CI check, a prose mention and an old marker in the base do not, and each refusal is one line naming file, line, rule and fix",
+    "one home-path rule serves commit and CI and not the agent guard: macOS and Windows by shape with a separator after the name and Shared excluded, Linux only the committing person's own home at commit",
+    "a planted suppression marker of each stack and a planted home-directory path of each system fail the commit, a prose mention, a document marker and an old marker in the base do not, an active no-verify override in overrides.toml warns instead of refusing, and each refusal is one line naming file, line, rule and fix with the way out",
     "the 24 home-directory paths that git grep found in the repository are replaced with neutral examples"
   ],
   "depends_on": [
