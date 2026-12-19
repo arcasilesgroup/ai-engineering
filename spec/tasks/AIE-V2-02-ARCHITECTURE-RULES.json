@@ -17,6 +17,9 @@
     "files": [
       ".changeset/v2-02-architecture-rules.md",
       "FILEMAP.md",
+      "README.md",
+      "docs/configuration.md",
+      "docs/stacks.md",
       "docs/v6/design.md",
       "docs/what-this-misses.md",
       "scripts/filemap.ts",
@@ -31,7 +34,8 @@
       "templates/azure-pipelines.yml.tpl",
       "templates/ci.yml.tpl",
       "tests/architecture-rules.spec.ts",
-      "tests/fixtures/arch/depcruise-init.js"
+      "tests/fixtures/arch/depcruise-init.js",
+      "tests/floor-gates.spec.ts"
     ],
     "records": []
   },

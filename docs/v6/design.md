@@ -1312,6 +1312,7 @@ The guard against weakening them is the rule `build.settings-protected`. It refu
 - loosens `tsconfig` strictness;
 - raises `--max-warnings`;
 - weakens a Rust `[lints]` table, `deny.toml` or `clippy.toml`;
+- weakens a layer rule in the project's own tool configuration: dependency-cruiser's `allowed`, `severity` or `pathNot`, a `[bans]` rule or `allow` in `deny.toml`, or an ArchUnitNET package reference or assertion;
 - drops `allWarningsAsErrors` or Android Lint `warningsAsErrors`, edits `gradle/verification-metadata.xml` by hand, or weakens `.swiftlint.yml` or `SWIFT_TREAT_WARNINGS_AS_ERRORS`;
 - adds a comment that silences a linter or type checker for a line or a file (ai-engineering's own guards already refuse these today).
 
@@ -1769,7 +1770,7 @@ The Rust row is proved by a run (9.5). The rows below .NET are each stack's stan
 
 ### 9.4 Architecture rules, declared once, checked natively
 
-A project declares its layers and their allowed dependencies once, **in the configuration of the standard tool of its language** (D-014). ai-engineering keeps no layer engine and generates no test from a second declaration: `/ai-refresh-project` proposes the rules from the real dependency graph, the stack's guidelines and the project's own documents, and a person applies them. `doctor` finds those rules, `init` puts the matching run in CI, and the Stop hook runs the same tool at the end of a turn. ai-engineering's own repository keeps `tests/arch.spec.ts` and its non-empty `.ai-engineering/arch.rules.json`, which `doctor` still counts as rules.
+A project declares its layers and their allowed dependencies once, **in the configuration of the standard tool of its language** (D-014). ai-engineering keeps no layer engine and generates no test from a second declaration: `/ai-refresh-project` proposes the rules from the real dependency graph, the stack's guidelines and the project's own documents, and a person applies them. `doctor` finds those rules, `init` puts the matching run in CI, and the Stop hook runs the same tool at the end of a turn. The configuration files that declare those rules join the protected settings of 7.5, so an agent edit cannot weaken the dependency-cruiser config, the `deny.toml` `[bans]` rules, or the ArchUnitNET project's references and assertions. ai-engineering's own repository keeps `tests/arch.spec.ts` and its non-empty `.ai-engineering/arch.rules.json`, which `doctor` still counts as rules.
 
 | Stack | Tool | Licence | Maintenance (checked 2026-12-19) | Verdict |
 |---|---|---|---|---|
@@ -4424,7 +4425,7 @@ V2 is the milestone that makes the promise true for every stack. Its tasks are t
 | ID | Task | Inputs | Outputs | Acceptance | Needs | Design |
 |---|---|---|---|---|---|---|
 | V2-01 | Warnings as errors, every wave-1 stack, and the settings guard | 9.3, `build.settings-protected` | the per-stack settings, `Directory.Build.props`, the lint tables, the PreToolUse guard | one planted warning per stack cannot end the turn, and an edit that adds `NoWarn` or raises `--max-warnings` is denied with `guardrail.denied` | V1-04 | 7.5, 9.3 |
-| V2-02 | Architecture rules, native per stack | 9.4, `arch.rules.json` | the layer declarations and the native checks | one planted layer violation per stack fails stage 2 and CI, in 0.1 s for the architecture test | V2-01 | 9.4 |
+| V2-02 | Architecture rules, native per stack | 9.4, D-014 | the layer declarations and the native checks | one planted layer violation per stack fails stage 2 and CI, in 0.1 s for the architecture test | V2-01 | 9.4 |
 | V2-03 | The Stop stage | 7.2 stage 2, 7.3 | `src/stages/stop.ts`, the affected-check selector | the three acceptance commands of the example record in 25.1 exit 0, and a commit that touches no Rust file runs no Rust check | V2-01, V2-02 | 7.3 |
 | V2-04 | The wave-1 stack packs | 9.2 | one pack per stack: TypeScript/JavaScript, React, Svelte, .NET, Rust, YAML, Bash | one planted defect per stack fails the push, and a clean copy passes | V2-01, V2-02, V2-03 | 9.2 |
 | V2-05 | The back-end, data and documentation packs | 9.7, 11.2 | Spectral, contract tests, authz tests, squawk, the docs generator, lychee | one planted OpenAPI error, one unsafe migration and one broken link each fail at the stage the catalogue names | V2-04 | 9.7, 11.2 |
