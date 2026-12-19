@@ -361,6 +361,24 @@ describe("quoted mentions and values passed on without being shown", () => {
     expectDenied(shell('printf "TOKEN=$(cat ~/.aws/credentials)"'), 'printf "TOKEN=$(cat ~/.aws/credentials)"');
   });
 
+  test("a heredoc body is data while the command that owns it is still judged", () => {
+    const guard = (command: string) =>
+      runSpokenSecret({ _event: "PreToolUse", tool_name: "Bash", tool_input: { command }, cwd: repo });
+    for (const command of [
+      "cat <<EOF\ngh auth token at $(date)\nEOF",
+      "cat <<EOF > notes.md\ngh auth token at $(date)\nEOF",
+      "cat <<EOF\n$(gh auth token)\nEOF",
+    ]) {
+      expect(guard(command), command).toBeUndefined();
+    }
+    for (const command of [
+      "gh auth token <<EOF\nhello\nEOF",
+      "cat ~/.aws/credentials <<'EOF'\nhello\nEOF",
+    ]) {
+      expect(guard(command)?.deny, command).toBe(true);
+    }
+  });
+
   test("a pipe in an unrelated sibling or branch never hides a shown secret", () => {
     for (const command of [
       "{ gh auth token; true | cat; }",
