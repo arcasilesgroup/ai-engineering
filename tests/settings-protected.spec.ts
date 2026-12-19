@@ -752,6 +752,38 @@ describe("planted warnings cannot end the turn", () => {
     }
   });
 
+  test("a staged planted warning in a repo with no commits yet still stops the turn", () => {
+    const root = gitRepo();
+    const bin = fakeTools({ shellcheck: failingTool("planted.sh:1:1 SC2086 planted") });
+    try {
+      writeTree(root, { "planted.sh": "#!/bin/sh\necho $X\n" });
+      expect(spawnSync("git", ["add", "planted.sh"], { cwd: root }).status).toBe(0);
+      withPath(`${bin}:${process.env.PATH ?? ""}`, () => {
+        expect(plantedWarnings(root).problems.join("\n")).toContain("planted.sh:1:1 SC2086 planted");
+        expect(runCheckpointGuard({ ...STOP, session_id: "settings-unborn" }, root)?.deny).toBe(true);
+      });
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("an unreadable git is reported as skipped instead of a clean turn", () => {
+    const root = gitRepo();
+    const bin = mkdtempSync(join(tmpdir(), "settings-nogit-"));
+    try {
+      writeTree(root, { "tsconfig.json": "{}\n", "planted.ts": "export const planted = 0;\n" });
+      withPath(bin, () => {
+        const report = plantedWarnings(root);
+        expect(report.problems).toEqual([]);
+        expect(report.skipped.join("\n")).toContain("git failed");
+      });
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   test("a tool that reports a configuration error is not run, with its message, not a warning", () => {
     const root = gitRepo();
     const bin = fakeTools({ eslint: "#!/bin/sh\necho \"ESLint couldn't find an eslint.config.(js|mjs|cjs) file.\" >&2\nexit 2\n" });

@@ -406,7 +406,10 @@ const STACKS: readonly Stack[] = [
 export function plantedWarnings(root: string): { problems: string[]; skipped: string[] } {
   const deadline = Date.now() + 20_000;
   const dirty = dirtyPaths(root, deadline);
-  if (dirty === null || dirty.length === 0) return { problems: [], skipped: [] };
+  if (dirty === null) {
+    return { problems: [], skipped: ["the uncommitted files could not be read because git failed, so no planted warning was checked"] };
+  }
+  if (dirty.length === 0) return { problems: [], skipped: [] };
   const problems: string[] = [];
   const skipped: string[] = [];
   for (const stack of STACKS) {
@@ -463,15 +466,21 @@ function localTool(root: string, tool: string): string | null {
 
 function dirtyPaths(root: string, deadline: number): readonly string[] | null {
   if (deadline - Date.now() <= 0) return null;
-  const git = (args: readonly string[]) => isolatedGit(root, args, {
+  const git = (args: string[]) => isolatedGit(root, args, {
     timeout: Math.min(5_000, Math.max(1, deadline - Date.now())),
     maxBuffer: 64 * 1024 * 1024,
   });
-  const tracked = git(["diff", "--name-only", "--relative", "--diff-filter=d", "-z", "HEAD"]);
   const untracked = git(["ls-files", "--others", "--exclude-standard", "-z"]);
   if (untracked.status !== 0) return null;
+  // A branch with no commit yet has no HEAD to diff against: its staged files are the
+  // turn's changes, and `diff --cached` reads them without needing a commit.
+  let tracked = git(["diff", "--name-only", "--relative", "--diff-filter=d", "-z", "HEAD"]);
+  if (tracked.status !== 0) {
+    tracked = git(["diff", "--cached", "--name-only", "--relative", "--diff-filter=d", "-z"]);
+    if (tracked.status !== 0) return null;
+  }
   const names = [
-    ...(tracked.status === 0 ? (tracked.stdout ?? "").split("\0") : []),
+    ...(tracked.stdout ?? "").split("\0"),
     ...(untracked.stdout ?? "").split("\0"),
   ];
   const paths = names.map((path) => path.replaceAll("\\", "/").replace(/^\.\//, "")).filter((path) => path !== "" && !/^(?:bin|obj|target|node_modules|dist)\//.test(path));
