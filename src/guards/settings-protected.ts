@@ -33,7 +33,8 @@ const DENY_PROTECTED = /=\s*["'](?:deny|warn)["']/i;
 const DENY_WEAKENING = /^(?:allow|ignore)\s*=\s*\[(?!\])|^[a-z0-9-]+\s*=\s*["']allow["']/i;
 const CLIPPY_THRESHOLD = /^[a-z0-9-]+-threshold\s*=\s*\d+/i;
 const CLIPPY_THRESHOLD_LINE = /^[a-z0-9-]+-threshold\s*=/i;
-const GRADLE_SETTING = /\b(?:allWarningsAsErrors|warningsAsErrors|abortOnError)\b(?:\s*\.set\s*)?(?:\s*(?:=|\()\s*|\s+)(true|false)\b/;
+const GRADLE_TRUE = /\b(?:allWarningsAsErrors|warningsAsErrors|abortOnError)\b(?:\s*\.set\s*)?(?:\s*(?:=|\()\s*|\s+)true\b/;
+const GRADLE_FALSE = /\b(?:allWarningsAsErrors|warningsAsErrors|abortOnError)\b(?:\s*\.set\s*)?(?:\s*(?:=|\()\s*|\s+)false\b/;
 const SWIFTLINT_STRICT = /^strict\s*:\s*true\b/i;
 const SWIFTLINT_WEAKENING = /^(?:disabled_rules\s*:\s*\[|warning_threshold\s*:\s*[1-9]\d*|strict\s*:\s*false\b)/;
 const XML_PROTECTED = /<verify-(?:metadata|signatures)\b[^>]*>\s*true\b/i;
@@ -90,8 +91,8 @@ const ROWS: readonly Row[] = [
   },
   {
     matches: (path) => path.endsWith(".gradle") || path.endsWith(".gradle.kts"),
-    protected: (line) => GRADLE_SETTING.exec(line)?.[1] === "true",
-    weakening: (line) => GRADLE_SETTING.exec(line)?.[1] === "false",
+    protected: (line) => GRADLE_TRUE.test(line),
+    weakening: (line) => GRADLE_FALSE.test(line),
   },
   {
     matches: (path) => path.endsWith("verification-metadata.xml"),
@@ -100,7 +101,7 @@ const ROWS: readonly Row[] = [
   },
   {
     matches: isSwiftlint,
-    protected: (line, section) => SWIFTLINT_STRICT.test(line) || (section === "opt_in_rules" && /^-\s+\S+/.test(line)),
+    protected: (line, section) => SWIFTLINT_STRICT.test(line) || (section === "opt_in_rules" && /^-\s+\S+/.test(line)) || /^opt_in_rules\s*:\s*\[[^\]]*\S[^\]]*]/.test(line),
     weakening: (line, section) =>
       (section === "disabled_rules" && /^-\s+\S+/.test(line)) || SWIFTLINT_WEAKENING.test(line),
   },
@@ -133,7 +134,7 @@ function scan(row: Row, text: string): { protectedLines: string[]; weakeningLine
     if (!isContent(line)) continue;
     if (row.protected(line, section)) protectedLines.push(line);
     if (row.weakening(line, section)) weakeningLines.push(line);
-    const bracket = /^\[([^\]]+)]$/.exec(line);
+    const bracket = /^\[{1,2}([^\]]+)]{1,2}$/.exec(line);
     if (bracket !== null) section = bracket[1] ?? "";
     else {
       const yamlKey = /^([A-Za-z_][\w-]*):\s*$/.exec(raw);
@@ -222,7 +223,7 @@ function patchParts(patch: string): PatchPart[] {
 }
 
 function applyPatch(contents: string, lines: readonly string[]): string | null {
-  let current = contents;
+  let current = contents.replace(/\r\n?/g, "\n");
   let hunk: string[] = [];
   const flush = (): string | null => {
     const oldText = hunk.filter((line) => /^[ -]/.test(line)).map((line) => line.slice(1)).join("\n");
@@ -247,7 +248,7 @@ function applyPatch(contents: string, lines: readonly string[]): string | null {
 
 function patchReason(repoRoot: string, cwd: string, part: PatchPart): string | null {
   const source = insideRoot(repoRoot, cwd, part.path);
-  const sourceBefore = source === null ? "" : readText(resolve(repoRoot, source));
+  const sourceBefore = source === null ? "" : readText(resolve(repoRoot, source)).replace(/\r\n?/g, "\n");
   if (part.verb === "add") {
     if (source === null) return null;
     const added = part.lines.filter((line) => line.startsWith("+")).map((line) => line.slice(1)).join("\n");
@@ -264,7 +265,7 @@ function patchReason(repoRoot: string, cwd: string, part: PatchPart): string | n
     if (removal !== null) return removal;
   }
   const destination = insideRoot(repoRoot, cwd, part.moveTo);
-  return destination === null ? null : weakenReason(destination, readText(resolve(repoRoot, destination)), updated);
+  return destination === null ? null : weakenReason(destination, readText(resolve(repoRoot, destination)).replace(/\r\n?/g, "\n"), updated);
 }
 
 export function applyEdit(contents: string, edit: Record<string, unknown>): string | null {
@@ -293,6 +294,8 @@ function nextContents(before: string, input: Record<string, unknown>): string | 
   return applyEdit(before, input);
 }
 
+const uncheckedWrite = (path: string): string => `${path} is a protected settings file. A shell write cannot be checked; use the edit tool, so the change can be checked`;
+
 export function guardSettingsEdit(payload: Payload, repoRoot: string | null): GuardResult {
   if (repoRoot === null) return undefined;
   const input = payload.tool_input;
@@ -301,9 +304,15 @@ export function guardSettingsEdit(payload: Payload, repoRoot: string | null): Gu
   const cwd = typeof payloadCwd === "string" && payloadCwd.length > 0 ? payloadCwd : repoRoot;
   const patch = input["patch"];
   if (typeof patch === "string") {
-    for (const part of patchParts(patch)) {
+    const parts = patchParts(patch);
+    const described = new Set(parts.flatMap((part) => part.moveTo === undefined ? [part.path] : [part.path, part.moveTo]).map((path) => insideRoot(repoRoot, cwd, path)));
+    for (const part of parts) {
       const reason = patchReason(repoRoot, cwd, part);
       if (reason !== null) return deny(reason);
+    }
+    for (const rawPath of [target, ...(Array.isArray(input["file_paths"]) ? input["file_paths"] : [])]) {
+      const path = typeof rawPath === "string" ? insideRoot(repoRoot, cwd, rawPath) : null;
+      if (path !== null && kindFor(path) !== undefined && !described.has(path)) return deny(uncheckedWrite(path));
     }
     return undefined;
   }
@@ -322,7 +331,7 @@ export function guardShellSettings(repoRoot: string | null, cwd: string | null, 
   for (const target of targets) {
     const path = insideRoot(repoRoot, cwd ?? repoRoot, target);
     if (path === null || kindFor(path) === undefined) continue;
-    return deny(`${path} is a protected settings file. A shell write cannot be checked; use the edit tool, so the change can be checked`);
+    return deny(uncheckedWrite(path));
   }
   return undefined;
 }
@@ -387,11 +396,9 @@ const STACKS: readonly Stack[] = [
   },
 ];
 
-const NOT_RUN_OUTPUT = /configuration (?:error|problem)|no configuration|could not find .*config|cannot find .*config|error TS5\d{3}|command not found|not recognized as an internal/i;
-
-/** The uncommitted files of the turn, checked by the stack each one belongs to. A planted
- *  warning is a problem `checkStop` denies; a tool that cannot start or reports a
- *  configuration error is "not run", with its message, never a warning. */
+/** The uncommitted files of the turn, checked by the stack each one belongs to. A failed
+ *  tool stops the turn only when its output names a changed file of the stack; everything
+ *  else is "not run", with its message. A tool given no file argument leaves other files to CI. */
 export function plantedWarnings(root: string): { problems: string[]; skipped: string[] } {
   const deadline = Date.now() + 20_000;
   const dirty = dirtyPaths(root, deadline);
@@ -431,7 +438,7 @@ export function plantedWarnings(root: string): { problems: string[]; skipped: st
     }
     if (run.status === 0) continue;
     const detail = `${run.stdout ?? ""}\n${run.stderr ?? ""}`.replace(/\s+/g, " ").trim();
-    if (NOT_RUN_OUTPUT.test(detail)) {
+    if (!paths.some((path) => detail.replaceAll("\\", "/").includes(path))) {
       skipped.push(`${display} was not run: ${detail.slice(0, 200)}`);
       continue;
     }
@@ -450,29 +457,22 @@ function localTool(root: string, tool: string): string | null {
 }
 
 function dirtyPaths(root: string, deadline: number): readonly string[] | null {
-  const remaining = deadline - Date.now();
-  if (remaining <= 0) return null;
-  const run = spawnSync("git", ["status", "--porcelain", "-z", "--untracked-files=all"], {
+  if (deadline - Date.now() <= 0) return null;
+  const git = (args: readonly string[]) => spawnSync("git", args, {
     cwd: root,
     encoding: "utf8",
-    timeout: Math.min(5_000, remaining),
+    timeout: Math.min(5_000, Math.max(1, deadline - Date.now())),
     env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" },
   });
-  if (run.status !== 0) return null;
-  const paths: string[] = [];
-  const fields = (run.stdout ?? "").split("\0");
-  for (let index = 0; index < fields.length; index++) {
-    const entry = fields[index] ?? "";
-    if (entry.length < 4) continue;
-    const status = entry.slice(0, 2);
-    const raw = entry.slice(3);
-    if (status.includes("R") || status.includes("C")) index++;
-    if (status.includes("D")) continue;
-    const normalized = raw.replaceAll("\\", "/").replace(/^\.\//, "");
-    if (normalized === "" || /^(?:bin|obj|target|node_modules|dist)\//.test(normalized)) continue;
-    paths.push(normalized);
-  }
-  return paths;
+  const tracked = git(["diff", "--name-only", "--relative", "--diff-filter=d", "-z", "HEAD"]);
+  const untracked = git(["ls-files", "--others", "--exclude-standard", "-z"]);
+  if (untracked.status !== 0) return null;
+  const names = [
+    ...(tracked.status === 0 ? (tracked.stdout ?? "").split("\0") : []),
+    ...(untracked.stdout ?? "").split("\0"),
+  ];
+  const paths = names.map((path) => path.replaceAll("\\", "/").replace(/^\.\//, "")).filter((path) => path !== "" && !/^(?:bin|obj|target|node_modules|dist)\//.test(path));
+  return [...new Set(paths)];
 }
 
 function packageDepends(root: string, name: string): boolean {

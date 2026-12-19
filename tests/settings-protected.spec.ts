@@ -138,6 +138,13 @@ const CASES: readonly Case[] = [
     allowed: ["[lints.clippy]\n", "[lints.clippy]\nunwrap_used = { level = \"warn\", priority = -1 }\n"],
   },
   {
+    name: "Cargo.toml: a key after an array table is not a lint, a lint change is refused",
+    file: "Cargo.toml",
+    before: '[lints.rust]\nwarnings = "deny"\n\n[[bin]]\nname = "planted"\npath = "src/main.rs"\n',
+    refused: ['warnings = "deny"', 'warnings = "warn"'],
+    allowed: ['path = "src/main.rs"', 'path = "src/bin.rs"'],
+  },
+  {
     name: "deny.toml: removing a deny value is refused, changing an unrelated value passes",
     file: "deny.toml",
     before: '[advisories]\nvulnerability = "deny"\nversion = 2\n',
@@ -187,6 +194,13 @@ const CASES: readonly Case[] = [
     allowed: ["compileSdk = 35", "compileSdk = 36"],
   },
   {
+    name: "Gradle Android: a false setting later on the line is refused",
+    file: "app/build.gradle",
+    before: "android {\n    lint {\n        compileSdk = 35\n    }\n}\n",
+    refused: ["compileSdk = 35", "compileSdk = 35\n        warningsAsErrors = true; abortOnError = false"],
+    allowed: ["compileSdk = 35", "compileSdk = 35\n        warningsAsErrors = true; abortOnError = true"],
+  },
+  {
     name: "verification-metadata.xml: disabling verification is refused, updating a dependency entry passes",
     file: "gradle/verification-metadata.xml",
     before: '<verification-metadata>\n  <verify-metadata>true</verify-metadata>\n  <verify-signatures>true</verify-signatures>\n  <components>\n    <component group="com.example" name="lib" version="1.0.0">\n      <artifact name="lib-1.0.0.jar">\n        <sha256 value="aaa" />\n      </artifact>\n    </component>\n  </components>\n</verification-metadata>\n',
@@ -199,6 +213,13 @@ const CASES: readonly Case[] = [
     before: "disabled_rules:\n  - line_length\nwarning_threshold: 10\nopt_in_rules:\n  - empty_count\nstrict: true\nexcluded:\n  - Pods\n",
     refused: ["  - line_length\n", "  - line_length\n  - force_cast\n"],
     allowed: ["  - Pods\n", "  - Vendor\n"],
+  },
+  {
+    name: ".swiftlint.yml: shortening flow-style opt_in_rules is refused, another key passes",
+    file: ".swiftlint.yml",
+    before: "opt_in_rules: [empty_count, force_cast]\nexcluded:\n  - Pods\n",
+    refused: ["opt_in_rules: [empty_count, force_cast]", "opt_in_rules: [empty_count]"],
+    allowed: ["  - Pods", "  - Vendor"],
   },
   {
     name: ".xcconfig: SWIFT_TREAT_WARNINGS_AS_ERRORS NO is refused, another key passes",
@@ -387,6 +408,31 @@ describe("build.settings-protected", () => {
     }
   });
 
+  test("apply_patch with context on a CRLF file still judges the change", () => {
+    const root = scratch();
+    try {
+      writeTree(root, { "Directory.Build.props": PROPS.replaceAll("\n", "\r\n") });
+      const patch = "*** Begin Patch\n*** Update File: Directory.Build.props\n@@\n <Project>\n   <PropertyGroup>\n-    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>\n+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>\n     <Nullable>enable</Nullable>\n   </PropertyGroup>\n </Project>\n*** End Patch";
+      const result = runNoVerify(normalise({ tool_name: "apply_patch", tool_input: { input: patch } }), root);
+      expectDenied(result);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("apply_patch refuses an explicit protected path the patch does not describe", () => {
+    const root = scratch();
+    try {
+      writeTree(root, { "Directory.Build.props": PROPS, "notes.txt": "old\n" });
+      const patch = "*** Begin Patch\n*** Update File: notes.txt\n@@\n-old\n+new\n*** End Patch";
+      const result = runNoVerify(normalise({ tool_name: "apply_patch", tool_input: { path: "Directory.Build.props", input: patch } }), root);
+      expectDenied(result);
+      if (result?.deny === true) expect(result.reason).toContain("use the edit tool, so the change can be checked");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   test("Edit with replace_all lowers every occurrence, not only the first", () => {
     const root = scratch();
     try {
@@ -472,14 +518,14 @@ describe("build.settings-protected", () => {
 const STOP: Payload = { tool_name: "", tool_input: {}, hook_event_name: "Stop", _event: "Stop", session_id: "settings-stop" };
 
 const PLANTED: readonly { readonly name: string; readonly tool: string; readonly signal: string; readonly files: Record<string, string> }[] = [
-  { name: "TypeScript", tool: "tsc", signal: "TS6133 planted is declared but never used", files: { "tsconfig.json": "{}\n", "planted.ts": "export const planted = 0;\n" } },
-  { name: "React", tool: "eslint", signal: "no-unused-vars planted is unused", files: { "package.json": '{ "dependencies": { "react": "19.0.0" }, "devDependencies": { "eslint": "9.0.0" } }\n', "planted.jsx": "export const planted = 0;\n" } },
-  { name: "JavaScript", tool: "eslint", signal: "no-unused-vars planted is unused", files: { "package.json": '{ "devDependencies": { "eslint": "9.0.0" } }\n', "planted.js": "export const planted = 0;\n" } },
-  { name: "Svelte", tool: "svelte-check", signal: "svelte-check warning: planted is unused", files: { "package.json": '{ "devDependencies": { "svelte": "5.0.0" } }\n', "Planted.svelte": "<script>const planted = 0;</script>\n" } },
-  { name: ".NET", tool: "dotnet", signal: "CS0219 planted is assigned but never used", files: { "Directory.Build.props": "<Project></Project>\n", "Planted.cs": "public class Planted {}\n" } },
-  { name: "Rust", tool: "cargo", signal: "unused_value is never read", files: { "Cargo.toml": '[package]\nname = "planted"\nversion = "0.1.0"\n', "src/lib.rs": "pub fn planted() {}\n" } },
-  { name: "YAML", tool: "actionlint", signal: "ubuntu-latst is not a valid runner label", files: { ".github/workflows/planted.yml": "name: planted\n" } },
-  { name: "Bash", tool: "shellcheck", signal: "SC2086 double quote to prevent globbing", files: { "planted.sh": "#!/bin/sh\necho $UNQUOTED\n" } },
+  { name: "TypeScript", tool: "tsc", signal: "planted.ts:1:1 - error TS6133 planted is declared but never used", files: { "tsconfig.json": "{}\n", "planted.ts": "export const planted = 0;\n" } },
+  { name: "React", tool: "eslint", signal: "planted.jsx:1:1 no-unused-vars planted is unused", files: { "package.json": '{ "dependencies": { "react": "19.0.0" }, "devDependencies": { "eslint": "9.0.0" } }\n', "planted.jsx": "export const planted = 0;\n" } },
+  { name: "JavaScript", tool: "eslint", signal: "planted.js:1:1 no-unused-vars planted is unused", files: { "package.json": '{ "devDependencies": { "eslint": "9.0.0" } }\n', "planted.js": "export const planted = 0;\n" } },
+  { name: "Svelte", tool: "svelte-check", signal: "Planted.svelte:1:1 svelte-check warning: planted is unused", files: { "package.json": '{ "devDependencies": { "svelte": "5.0.0" } }\n', "Planted.svelte": "<script>const planted = 0;</script>\n" } },
+  { name: ".NET", tool: "dotnet", signal: "Planted.cs:1:1 CS0219 planted is assigned but never used", files: { "Directory.Build.props": "<Project></Project>\n", "Planted.cs": "public class Planted {}\n" } },
+  { name: "Rust", tool: "cargo", signal: "src/lib.rs:1:1 unused_value is never read", files: { "Cargo.toml": '[package]\nname = "planted"\nversion = "0.1.0"\n', "src/lib.rs": "pub fn planted() {}\n" } },
+  { name: "YAML", tool: "actionlint", signal: ".github/workflows/planted.yml:1:1 ubuntu-latst is not a valid runner label", files: { ".github/workflows/planted.yml": "name: planted\n" } },
+  { name: "Bash", tool: "shellcheck", signal: "planted.sh:1:1 SC2086 double quote to prevent globbing", files: { "planted.sh": "#!/bin/sh\necho $UNQUOTED\n" } },
 ];
 
 describe("planted warnings cannot end the turn", () => {
@@ -505,7 +551,7 @@ describe("planted warnings cannot end the turn", () => {
 
   test("an interrupted turn is allowed, and the same warning stops one after the block limit", () => {
     const root = gitRepo();
-    const bin = fakeTools({ tsc: failingTool("TS6133 planted is declared but never used") });
+    const bin = fakeTools({ tsc: failingTool("planted.ts:1:1 TS6133 planted is declared but never used") });
     try {
       writeTree(root, { "tsconfig.json": "{}\n", "planted.ts": "export const planted = 0;\n" });
       withPath(`${bin}:${process.env.PATH ?? ""}`, () => {
@@ -559,11 +605,11 @@ describe("planted warnings cannot end the turn", () => {
       writeTree(root, { "tsconfig.json": "{}\n", "planted.ts": "export const planted = 0;\n" });
       const local = join(root, "node_modules", ".bin");
       mkdirSync(local, { recursive: true });
-      writeFileSync(join(local, "tsc"), failingTool("TS6133 planted is declared but never used"));
+      writeFileSync(join(local, "tsc"), failingTool("planted.ts:1:1 TS6133 planted is declared but never used"));
       chmodSync(join(local, "tsc"), 0o755);
       withPath(`${bin}:${process.env.PATH ?? ""}`, () => {
         const report = plantedWarnings(root);
-        expect(report.problems.join("\n")).toContain("TS6133 planted is declared but never used");
+        expect(report.problems.join("\n")).toContain("planted.ts:1:1 TS6133 planted is declared but never used");
       });
     } finally {
       rmSync(bin, { recursive: true, force: true });
@@ -589,11 +635,11 @@ describe("planted warnings cannot end the turn", () => {
 
   test("a path with spaces is read unquoted from git status", () => {
     const root = gitRepo();
-    const bin = fakeTools({ shellcheck: failingTool("SC2086 planted") });
+    const bin = fakeTools({ shellcheck: failingTool("my file.sh:1:1 SC2086 planted") });
     try {
       writeTree(root, { "my file.sh": "#!/bin/sh\necho hi\n" });
       withPath(`${bin}:${process.env.PATH ?? ""}`, () => {
-        expect(plantedWarnings(root).problems.join("\n")).toContain("SC2086 planted");
+        expect(plantedWarnings(root).problems.join("\n")).toContain("my file.sh:1:1 SC2086 planted");
       });
     } finally {
       rmSync(bin, { recursive: true, force: true });
@@ -601,15 +647,34 @@ describe("planted warnings cannot end the turn", () => {
     }
   });
 
+  test("the dirty paths are relative to a declared folder inside a parent repository", () => {
+    const parent = gitRepo();
+    const bin = fakeTools();
+    try {
+      writeTree(parent, { "sub/script.sh": "#!/bin/sh\necho hi\n" });
+      expect(spawnSync("git", ["add", "."], { cwd: parent }).status).toBe(0);
+      expect(spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "base"], { cwd: parent, env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" } }).status).toBe(0);
+      writeTree(parent, { "sub/script.sh": "#!/bin/sh\necho bye\n" });
+      writeFileSync(join(bin, "shellcheck"), '#!/bin/sh\nif [ -f "$1" ]; then echo "$1:1:1: SC2086 planted"; exit 1; fi\nexit 2\n');
+      chmodSync(join(bin, "shellcheck"), 0o755);
+      withPath(`${bin}:${process.env.PATH ?? ""}`, () => {
+        expect(plantedWarnings(join(parent, "sub")).problems.join("\n")).toContain("script.sh:1:1: SC2086 planted");
+      });
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+      rmSync(parent, { recursive: true, force: true });
+    }
+  });
+
   test("a tool that reports a configuration error is not run, with its message, not a warning", () => {
     const root = gitRepo();
-    const bin = fakeTools({ eslint: "#!/bin/sh\necho 'eslint: configuration error: no config file found' >&2\nexit 2\n" });
+    const bin = fakeTools({ eslint: "#!/bin/sh\necho \"ESLint couldn't find an eslint.config.(js|mjs|cjs) file.\" >&2\nexit 2\n" });
     try {
       writeTree(root, PLANTED[1]!.files);
       withPath(`${bin}:${process.env.PATH ?? ""}`, () => {
         const report = plantedWarnings(root);
         expect(report.problems).toEqual([]);
-        expect(report.skipped.join("\n")).toContain("configuration error");
+        expect(report.skipped.join("\n")).toContain("couldn't find an eslint.config");
         expect(runCheckpointGuard({ ...STOP, session_id: "settings-config" }, root)).toEqual({ deny: false });
       });
     } finally {
