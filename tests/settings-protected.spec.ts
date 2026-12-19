@@ -453,7 +453,10 @@ describe("build.settings-protected", () => {
       };
       const typed = runChain(payload, "PreToolUse", { inProcess: true });
       expect(typed.action).toBe("deny");
-      if (typed.action === "deny") expect(typed.reason).toContain("guardrail.denied");
+      if (typed.action === "deny") {
+        expect(typed.reason).toContain("guardrail.denied");
+        expect(typed.reason).toContain("no-verify exception");
+      }
       const until = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
       writeFileSync(
         join(root, ".ai-engineering", "overrides.toml"),
@@ -489,6 +492,8 @@ describe("build.settings-protected compares uncommitted settings with HEAD at St
       expect(reason).toContain(".editorconfig");
       expect(reason).toContain("restore the line");
       expect(reason).toContain("ask a person");
+      expect(reason).toContain("checkpoint exception");
+      expect(reason).not.toContain("no-verify exception");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

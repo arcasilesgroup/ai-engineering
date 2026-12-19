@@ -165,7 +165,9 @@ function newLine(before: readonly string[], after: readonly string[]): string | 
   return null;
 }
 
-function weakenReason(path: string, before: string, after: string): string | null {
+type OverrideKey = "no-verify" | "checkpoint";
+
+function weakenReason(path: string, before: string, after: string, overrideKey: OverrideKey): string | null {
   const row = kindFor(path);
   if (row === undefined) return null;
   const previous = scan(row, before);
@@ -173,11 +175,11 @@ function weakenReason(path: string, before: string, after: string): string | nul
   const hint = row.hint === undefined ? "" : ` (${row.hint})`;
   const gone = goneLine(previous.protectedLines, next.protectedLines);
   if (gone !== null) {
-    return `${path}: the protected line "${gone}" was removed or changed${hint}; restore the line, or ask a person, who commits the change or records a no-verify exception in .ai-engineering/overrides.toml`;
+    return `${path}: the protected line "${gone}" was removed or changed${hint}; restore the line, or ask a person, who commits the change or records a ${overrideKey} exception in .ai-engineering/overrides.toml`;
   }
   const added = newLine(previous.weakeningLines, next.weakeningLines);
   if (added !== null) {
-    return `${path}: the new line "${added}" weakens a protected warning setting${hint}; remove it, or ask a person, who commits the change or records a no-verify exception in .ai-engineering/overrides.toml`;
+    return `${path}: the new line "${added}" weakens a protected warning setting${hint}; remove it, or ask a person, who commits the change or records a ${overrideKey} exception in .ai-engineering/overrides.toml`;
   }
   return null;
 }
@@ -238,7 +240,7 @@ export function guardSettingsEdit(payload: Payload, repoRoot: string | null): Gu
   const before = readText(resolve(repoRoot, path));
   const after = nextContents(before, input);
   if (after === null) return undefined;
-  const reason = weakenReason(path, before, after);
+  const reason = weakenReason(path, before, after, "no-verify");
   return reason === null ? undefined : deny(reason);
 }
 
@@ -349,7 +351,7 @@ function settingsAtStop(root: string, paths: readonly string[], deadline: number
       }
     }
     const after = removed.has(path) ? "" : readText(resolve(root, path));
-    const reason = weakenReason(path, before, after);
+    const reason = weakenReason(path, before, after, "checkpoint");
     if (reason !== null) problems.push(reason);
   }
   return { problems, skipped };
