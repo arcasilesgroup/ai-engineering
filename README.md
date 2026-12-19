@@ -61,7 +61,7 @@ The agent can't edit its own rules, and every refusal it gets is saved as a file
 
 - `--no-verify`, `git commit -n` and `HUSKY=0`
 - a comment that silences a linter
-- an edit that weakens a protected warning setting; a patch or shell write is compared with HEAD at Stop
+- an edit that weakens a protected warning setting; at Stop, every uncommitted protected settings file is compared with HEAD
 - an edit to the hooks or `.ai-engineering/`
 
 **Informs: told, not stopped.** Nothing here stops the agent.
