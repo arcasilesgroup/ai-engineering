@@ -113,12 +113,20 @@ describe("group 1 — commands that print a credential", () => {
   test("help after the table words is not a dump and passes", () => {
     for (const command of [
       "gh auth token --help",
-      "gh auth token -h",
       "gh help auth token",
       "railway variables --help",
       "printenv --help",
     ]) {
       expectAllowed(shell(command), command);
+    }
+  });
+
+  test("gh -h is the hostname option, not help, and still dumps", () => {
+    for (const command of [
+      "gh auth token -h example.com",
+      "gh auth status -h example.com --show-token",
+    ]) {
+      expectDenied(shell(command), command);
     }
   });
 
@@ -218,6 +226,15 @@ describe("group 3 — a read of a file that holds only credentials", () => {
       "base64 -i ~/.aws/credentials",
       "base64 < ~/.aws/credentials",
       "hexdump -C ~/.aws/credentials",
+      "sort ~/.aws/credentials",
+      "nl ~/.aws/credentials",
+      "tac ~/.aws/credentials",
+      "zcat ~/.aws/credentials",
+      "uniq ~/.aws/credentials",
+      "cut -c1- ~/.aws/credentials",
+      "tr a b < ~/.aws/credentials",
+      "column ~/.aws/credentials",
+      "diff ~/.aws/credentials /dev/null",
       "cat ~/.aws/credentials --help",
       "cat --help ~/.aws/credentials",
       "head -n 5 ~/.aws/credentials --help",
