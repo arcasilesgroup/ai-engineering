@@ -29,6 +29,7 @@
       "FILEMAP.md",
       "README.md",
       "docs/cli.md",
+      "docs/configuration.md",
       "scripts/filemap.ts",
       "scripts/readme-assets.ts",
       "src/chain/dialect.ts",
