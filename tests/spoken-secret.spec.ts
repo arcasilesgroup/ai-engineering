@@ -325,6 +325,17 @@ describe("runSpokenSecret — the denial text is the contract", () => {
   });
 });
 
+describe("candidates — long prompt stays fast", () => {
+  test("repeated separator-like prefixes finish under 50 ms at 100,000 characters", () => {
+    for (const unit of ["a-", "a.", "sk-", "xoxb-"]) {
+      const prompt = unit.repeat(Math.ceil(100_000 / unit.length));
+      const startedAt = performance.now();
+      candidates(prompt);
+      expect(performance.now() - startedAt).toBeLessThan(50);
+    }
+  });
+});
+
 describe("slug keeps its length cap and fallback", () => {
   test("slug strips punctuation runs and caps length", () => {
     expect(slug("!!!")).toBe("value");

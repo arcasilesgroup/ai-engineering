@@ -52,7 +52,7 @@ const ENV_SECRET_NAMES: ReadonlyArray<string> = [
   "API_KEY", "ACCESS_KEY", "PRIVATE_KEY", "SIGNING_KEY", "ENCRYPTION_KEY", "CREDENTIAL", "CREDENTIALS", "DSN",
 ];
 
-const URL_WITH_CREDS = /\b[a-z][a-z0-9+.-]*:\/\/[^\s"'`<>]+/gi;
+const URL_WITH_CREDS = /\b[a-z][a-z0-9+.-]{0,30}:\/\/[^\s"'`<>]+/gi;
 const URL_TRAILING_PUNCTUATION = ".,;:!?)]}";
 
 const RAW_TOKEN_PATTERNS: ReadonlyArray<RegExp> = [
