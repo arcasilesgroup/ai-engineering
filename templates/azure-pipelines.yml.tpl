@@ -93,6 +93,27 @@ jobs:
             bun run --if-present "$check"
           done
         displayName: Project checks — typecheck · lint · test · arch, only when declared
+# ai-eng:rust-arch-start
+
+      # Architecture rules (Rust): cargo-deny bans with wrappers, from the project's deny.toml.
+      - bash: |
+          set -euo pipefail
+          ver=0.22.3
+          curl -sSfL -o cargo-deny.tgz "https://github.com/EmbarkStudios/cargo-deny/releases/download/${ver}/cargo-deny-${ver}-x86_64-unknown-linux-musl.tar.gz"
+          echo "f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c  cargo-deny.tgz" | sha256sum -c -
+          tar -xzf cargo-deny.tgz cargo-deny
+          ./cargo-deny check bans
+        displayName: Architecture rules (Rust) — cargo-deny (pinned by version + sha256)
+# ai-eng:rust-arch-end
+# ai-eng:dotnet-arch-start
+
+      # Architecture rules (.NET): the ArchUnitNET test project that declares them. The
+      # project's own build chooses its SDK, so this uses the SDK the runner carries.
+      - bash: |
+          set -euo pipefail
+          dotnet test "tests/ArchitectureTests/ArchitectureTests.csproj" --nologo
+        displayName: Architecture rules (.NET) — ArchUnitNET
+# ai-eng:dotnet-arch-end
 
   - job: security
     pool:

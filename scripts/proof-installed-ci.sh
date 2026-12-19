@@ -10,12 +10,12 @@
 set -u
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 # What P2 compares against is what init installs, and init installs the template embedded
-# in the binary — so this is the shipped file or nothing. A project with neither a Swift
-# tree nor a floor config receives the gate without those two optional jobs; nothing else
-# in it moves.
+# in the binary — so this is the shipped file or nothing. A project with no Swift tree, no
+# web floor and no layer rules receives the gate without those optional sections: the a11y
+# and swift jobs and the Rust and .NET architecture steps; nothing else in it moves.
 TEMPLATE="$REPO/templates/ci.yml.tpl"
 without_optional_jobs() {
-  sed '/^# ai-eng:a11y-start$/,/^# ai-eng:a11y-end$/d; /^# ai-eng:swift-start$/,/^# ai-eng:swift-end$/d' "$1"
+  sed '/^# ai-eng:a11y-start$/,/^# ai-eng:a11y-end$/d; /^# ai-eng:swift-start$/,/^# ai-eng:swift-end$/d; /^# ai-eng:rust-arch-start$/,/^# ai-eng:rust-arch-end$/d; /^# ai-eng:dotnet-arch-start$/,/^# ai-eng:dotnet-arch-end$/d' "$1"
 }
 AI_ENG_BIN="${AI_ENG_BIN:-bun run $REPO/src/cli.ts}"
 # This script changes directory, so a relative binary path silently points at nothing

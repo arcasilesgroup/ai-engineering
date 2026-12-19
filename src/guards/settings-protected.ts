@@ -7,12 +7,17 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { isolatedGit } from "../git/run.ts";
 import type { Payload } from "../payload.ts";
+import { archRules } from "./arch-rules.ts";
 import type { GuardResult } from "./result.ts";
 
 type Row = {
   readonly matches: (path: string) => boolean;
   readonly protected: (line: string, section: string) => boolean;
   readonly weakening: (line: string, section: string) => boolean;
+  /** Judge the file only when the version at HEAD says it is ours (an ArchUnitNET test). */
+  readonly onlyWhen?: (before: string) => boolean;
+  /** A generated first file (depcruise --init) may carry weakening values; judge only edits. */
+  readonly weakeningNeedsPriorVersion?: boolean;
   readonly hint?: string;
 };
 
@@ -41,9 +46,17 @@ const XCCONFIG_YES = /SWIFT_TREAT_WARNINGS_AS_ERRORS\s*=\s*YES\b/i;
 const XCCONFIG_NO = /SWIFT_TREAT_WARNINGS_AS_ERRORS\s*=\s*NO\b/i;
 const SHELLCHECK_DISABLE = /^disable\s*=/i;
 const SHELLCHECK_ADDED_DISABLE = /^disable\s*=\s*\S/i;
+const CRUISER_WEAKENING = /\b(?:allowed\s*:\s*true|severity\s*:\s*["'](?:warn|info|ignore)["']|pathNot\s*:|exclude\s*:|doNotFollow\s*:)/i;
+const ARCHUNIT_REFERENCE = /<PackageReference\b[^>]*\bInclude\s*=\s*["'](?:[A-Z0-9-]+\.)*ArchUnitNET(?:\.[^"']+)?["']/i;
+const ARCHUNIT_ASSERTION = /\.Should\s*\(\)|\b(?:NotDependOnAny|NotReferToAny|Because)\s*\(/;
+const ARCHUNIT_USING = /^[ \t]*using[ \t]+ArchUnitNET\b/m;
+const ARCHUNIT_DRIVER = /^\[(?:Fact|Theory|Test|TestMethod)\b/;
+const ARCHUNIT_WEAKENING = /\[Ignore\b|\bSkip\s*=/;
+const BANS_WEAKENING = /^(?:allow|skip|skip-tree)\s*=/i;
 
 const isLintsHeader = (line: string): boolean => /^\[{1,2}\s*(?:workspace\.)?lints(?:\]|\.)/.test(line);
 const isLintsSection = (section: string): boolean => /^(?:workspace\.)?lints(?:\.|$)/.test(section);
+const isBansSection = (section: string): boolean => /^bans(?:\.|$)/.test(section);
 const isSwiftlint = (path: string): boolean => basename(path) === ".swiftlint.yml" || basename(path) === "swiftlint.yml";
 const isShellcheckrc = (path: string): boolean => basename(path) === ".shellcheckrc" || basename(path) === "shellcheckrc";
 const isTsconfig = (path: string): boolean => {
@@ -54,8 +67,20 @@ const isTsconfig = (path: string): boolean => {
 const ROWS: readonly Row[] = [
   {
     matches: (path) => basename(path) === "Directory.Build.props" || basename(path) === "Directory.Build.targets" || path.endsWith(".csproj"),
-    protected: (line) => MSBUILD_PROTECTED.test(line),
+    protected: (line) => MSBUILD_PROTECTED.test(line) || ARCHUNIT_REFERENCE.test(line),
     weakening: (line) => MSBUILD_WEAKENING.test(line),
+  },
+  {
+    matches: (path) => path.endsWith(".cs"),
+    protected: (line) => ARCHUNIT_ASSERTION.test(line) || ARCHUNIT_USING.test(line) || ARCHUNIT_DRIVER.test(line),
+    weakening: (line) => ARCHUNIT_WEAKENING.test(line),
+    onlyWhen: (before) => ARCHUNIT_USING.test(before),
+  },
+  {
+    matches: (path) => /(?:^|\/)\.dependency-cruiser(?:\.[cm]?js|\.json)$/.test(path),
+    protected: (line) => isContent(line),
+    weakening: (line) => CRUISER_WEAKENING.test(line),
+    weakeningNeedsPriorVersion: true,
   },
   {
     matches: (path) => basename(path) === ".editorconfig",
@@ -79,8 +104,8 @@ const ROWS: readonly Row[] = [
   },
   {
     matches: (path) => basename(path) === "deny.toml",
-    protected: (line) => DENY_PROTECTED.test(line),
-    weakening: (line) => DENY_WEAKENING.test(line),
+    protected: (line, section) => DENY_PROTECTED.test(line) || (isBansSection(section) && isContent(line)),
+    weakening: (line, section) => DENY_WEAKENING.test(line) || (isBansSection(section) && BANS_WEAKENING.test(line)),
   },
   {
     matches: (path) => basename(path) === "clippy.toml",
@@ -170,6 +195,7 @@ type OverrideKey = "no-verify" | "checkpoint";
 function weakenReason(path: string, before: string, after: string, overrideKey: OverrideKey): string | null {
   const row = kindFor(path);
   if (row === undefined) return null;
+  if (row.onlyWhen !== undefined && !row.onlyWhen(before)) return null;
   const previous = scan(row, before);
   const next = scan(row, after);
   const hint = row.hint === undefined ? "" : ` (${row.hint})`;
@@ -177,6 +203,7 @@ function weakenReason(path: string, before: string, after: string, overrideKey: 
   if (gone !== null) {
     return `${path}: the protected line "${gone}" was removed or changed${hint}; restore the line, or ask a person, who commits the change or records a ${overrideKey} exception in .ai-engineering/overrides.toml`;
   }
+  if (row.weakeningNeedsPriorVersion === true && before === "") return null;
   const added = newLine(previous.weakeningLines, next.weakeningLines);
   if (added !== null) {
     return `${path}: the new line "${added}" weakens a protected warning setting${hint}; remove it, or ask a person, who commits the change or records a ${overrideKey} exception in .ai-engineering/overrides.toml`;
@@ -357,6 +384,202 @@ function settingsAtStop(root: string, paths: readonly string[], deadline: number
   return { problems, skipped };
 }
 
+function stripTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value[end - 1] === "/") end -= 1;
+  return value.slice(0, end);
+}
+
+function collapseOutput(raw: string, root: string): string {
+  const rootPrefix = `${stripTrailingSlashes(root.replaceAll("\\", "/"))}/`;
+  return raw.replaceAll("\\", "/").replaceAll(rootPrefix, "").replace(/\s+/g, " ").trim();
+}
+
+function runLocal(binary: string, args: readonly string[], root: string, remaining: number) {
+  // On Windows an npm-installed tool is a .cmd shim, which spawnSync cannot run without a shell.
+  const shim = process.platform === "win32" && /\.(?:cmd|bat)$/i.test(binary);
+  return spawnSync(
+    shim ? [binary, ...args].map((part) => `"${part}"`).join(" ") : binary,
+    shim ? [] : args,
+    {
+      cwd: root,
+      encoding: "utf8",
+      timeout: remaining,
+      shell: shim,
+      env: {
+        ...process.env,
+        CARGO_NET_OFFLINE: "true",
+        DOTNET_CLI_TELEMETRY_OPTOUT: "1",
+        DOTNET_NOLOGO: "1",
+        CARGO_TERM_COLOR: "never",
+      },
+    },
+  );
+}
+
+const JS_SOURCE = /\.(?:[cm]?[jt]sx?)$/;
+const DOTNET_SOURCE = /\.(?:cs|csproj)$/;
+const STOP_BUDGET_MESSAGE = "the Stop budget of 20 s ran out";
+
+type CruiserViolation = { readonly rule: string; readonly from: string; readonly to: string; readonly reason: string };
+
+/** Read dependency-cruiser's `err-long` output: each violation is an error line with the
+ *  rule name and the two modules, followed by the rule's own comment indented below it. */
+function cruiserViolations(output: string): CruiserViolation[] {
+  const lines = output.split(/\r?\n/);
+  const violations: CruiserViolation[] = [];
+  for (let index = 0; index < lines.length; index++) {
+    const text = (lines[index] ?? "").trim();
+    const severity = /^(?:error|warn)[ \t]+/.exec(text);
+    if (severity === null) continue;
+    const body = text.slice(severity[0].length);
+    const colon = body.indexOf(":");
+    if (colon === -1) continue;
+    const rule = body.slice(0, colon).trim();
+    const rest = body.slice(colon + 1).trim();
+    const arrow = rest.indexOf("→");
+    if (arrow === -1) continue;
+    const next = lines[index + 1] ?? "";
+    const comment = /^\s{4,}\S/.test(next) && !/^\s*(?:error|warn)\s/.test(next) ? next.trim() : "";
+    violations.push({
+      rule,
+      from: rest.slice(0, arrow).trim(),
+      to: rest.slice(arrow + 1).trim(),
+      reason: comment === "" ? `rule ${rule}` : comment,
+    });
+  }
+  return violations;
+}
+
+function stripCrateVersion(crate: string): string {
+  return (crate.split(" = ")[0] ?? crate).trim();
+}
+
+/** The `reason` a cargo-deny bans entry gives for a banned crate, read from deny.toml. */
+function banReason(denyToml: string, banned: string): string {
+  const lines = denyToml.split(/\r?\n/);
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index] ?? "";
+    if (!line.includes(banned)) continue;
+    const inline = /\breason\s*=\s*["']([^"']+)["']/.exec(line);
+    if (inline?.[1] !== undefined) return inline[1];
+    for (let next = index + 1; next < Math.min(lines.length, index + 6); next++) {
+      const candidate = lines[next] ?? "";
+      if (candidate.trim() === "" || candidate.trim().startsWith("]")) break;
+      const found = /\breason\s*=\s*["']([^"']+)["']/.exec(candidate);
+      if (found?.[1] !== undefined) return found[1];
+    }
+  }
+  return "no reason given in deny.toml";
+}
+
+type RustViolation = { readonly parent: string; readonly banned: string; readonly reason: string };
+
+function rustViolations(output: string, denyToml: string): RustViolation[] {
+  const violations: RustViolation[] = [];
+  const add = (parent: string, banned: string): void => {
+    if (violations.some((entry) => entry.parent === parent && entry.banned === banned)) return;
+    violations.push({ parent, banned, reason: banReason(denyToml, banned) });
+  };
+  for (const match of output.matchAll(/direct parent '([^']+)' of banned crate '([^']+)' was not marked as a wrapper/g)) {
+    add(stripCrateVersion(match[1] ?? ""), stripCrateVersion(match[2] ?? ""));
+  }
+  if (violations.length === 0) {
+    for (const match of output.matchAll(/error\[banned\]: crate '([^']+)' is explicitly banned/g)) {
+      add("a crate", stripCrateVersion(match[1] ?? ""));
+    }
+  }
+  return violations;
+}
+
+type ArchStop = { problems: string[]; skipped: string[] };
+
+type ArchToolRun =
+  | { skipped: string }
+  | { skipped: null; ok: boolean; output: string };
+
+function emptyArchStop(): ArchStop {
+  return { problems: [], skipped: [] };
+}
+
+function runArchTool(
+  root: string,
+  tool: string,
+  display: string,
+  args: readonly string[],
+  deadline: number,
+): ArchToolRun {
+  const binary = localTool(root, tool);
+  if (binary === null) return { skipped: `${display} was not run: ${tool} is not installed` };
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) return { skipped: `${display} was not run: ${STOP_BUDGET_MESSAGE}` };
+  const run = runLocal(binary, args, root, remaining);
+  if (run.error !== undefined || run.status === null) {
+    const timedOut = (run.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT";
+    return { skipped: `${display} was not run: ${timedOut ? STOP_BUDGET_MESSAGE : (run.error?.message ?? "the command timed out")}` };
+  }
+  if (run.status === 0) return { skipped: null, ok: true, output: "" };
+  return { skipped: null, ok: false, output: `${run.stdout ?? ""}\n${run.stderr ?? ""}` };
+}
+
+function jsArchitectureStop(root: string, rulesFile: string, js: readonly string[], deadline: number): ArchStop {
+  const paths = js.filter((path) => path !== rulesFile);
+  if (paths.length === 0) return emptyArchStop();
+  const args = ["--config", rulesFile, "--output-type", "err-long", ...paths];
+  const display = `depcruise ${args.join(" ")}`;
+  const run = runArchTool(root, "depcruise", display, args, deadline);
+  if (run.skipped !== null) return { problems: [], skipped: [run.skipped] };
+  if (run.ok) return emptyArchStop();
+  const violations = cruiserViolations(run.output);
+  if (violations.length === 0) {
+    return { problems: [], skipped: [`${display} was not run: ${collapseOutput(run.output, root).slice(0, 200)}`] };
+  }
+  return {
+    problems: violations.map((violation) =>
+      `layer rule ${violation.rule}: ${violation.from} must not use ${violation.to} — ${violation.reason}; fix: remove the import or move the code into a layer that may use it`,
+    ),
+    skipped: [],
+  };
+}
+
+function rustArchitectureStop(root: string, rulesFile: string, rust: readonly string[], deadline: number): ArchStop {
+  if (rust.length === 0) return emptyArchStop();
+  const display = "cargo-deny check bans";
+  const run = runArchTool(root, "cargo-deny", display, ["check", "bans"], deadline);
+  if (run.skipped !== null) return { problems: [], skipped: [run.skipped] };
+  if (run.ok) return emptyArchStop();
+  const violations = rustViolations(run.output, readText(join(root, rulesFile)));
+  if (violations.length === 0) {
+    return { problems: [], skipped: [`${display} was not run: ${collapseOutput(run.output, root).slice(0, 200)}`] };
+  }
+  return {
+    problems: violations.map((violation) =>
+      `layer rule: crate ${violation.parent} must not use ${violation.banned} — ${violation.reason}; fix: remove the ${violation.banned} dependency from ${violation.parent}/Cargo.toml or move the code behind an allowed layer`,
+    ),
+    skipped: [],
+  };
+}
+
+/** The project's own architecture tool at Stop: only the stacks whose tool needs no build,
+ *  only when the turn changed a file of that stack, inside the Stop budget. .NET needs a
+ *  build, so it is recorded as not run here until V2-03. */
+function architectureAtStop(root: string, dirty: readonly string[], deadline: number): ArchStop {
+  const js = dirty.filter((path) => JS_SOURCE.test(path) && !basename(path).startsWith("."));
+  const rust = dirty.filter((path) => path.endsWith(".rs") || basename(path) === "Cargo.toml" || basename(path) === "deny.toml");
+  const dotnet = dirty.filter((path) => DOTNET_SOURCE.test(path));
+  if (js.length === 0 && rust.length === 0 && dotnet.length === 0) return emptyArchStop();
+  const rules = archRules(root);
+  if (rules === null) return emptyArchStop();
+  if (rules.stack === "js") return jsArchitectureStop(root, rules.file, js, deadline);
+  if (rules.stack === "rust") return rustArchitectureStop(root, rules.file, rust, deadline);
+  if (rules.stack === "dotnet" && dotnet.length > 0) {
+    return {
+      problems: [],
+      skipped: [`dotnet test ${rules.file} was not run: the .NET architecture test needs a build, so it belongs to V2-03; CI runs it`],
+    };
+  }
+  return emptyArchStop();
+}
 /** The uncommitted files of the turn, checked by the stack each one belongs to. A failed
  *  tool stops the turn only when its output names a changed file of the stack; everything
  *  else is "not run", with its message. A tool given no file argument leaves other files to CI. */
@@ -381,43 +604,28 @@ export function plantedWarnings(root: string): { problems: string[]; skipped: st
     }
     const remaining = deadline - Date.now();
     if (remaining <= 0) {
-      skipped.push(`${display} was not run: the Stop budget of 20 s ran out`);
+      skipped.push(`${display} was not run: ${STOP_BUDGET_MESSAGE}`);
       continue;
     }
     const args = stack.args(paths);
-    // On Windows an npm-installed tool is a .cmd shim, which spawnSync cannot run without a shell.
-    const shim = process.platform === "win32" && /\.(?:cmd|bat)$/i.test(binary);
-    const run = spawnSync(
-      shim ? [binary, ...args].map((part) => `"${part}"`).join(" ") : binary,
-      shim ? [] : args,
-      {
-        cwd: root,
-        encoding: "utf8",
-        timeout: remaining,
-        shell: shim,
-        env: {
-          ...process.env,
-          CARGO_NET_OFFLINE: "true",
-          DOTNET_CLI_TELEMETRY_OPTOUT: "1",
-          DOTNET_NOLOGO: "1",
-          CARGO_TERM_COLOR: "never",
-        },
-      },
-    );
+    const run = runLocal(binary, args, root, remaining);
     if (run.error !== undefined || run.status === null) {
       const timedOut = (run.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT";
-      skipped.push(`${display} was not run: ${timedOut ? "the Stop budget of 20 s ran out" : (run.error?.message ?? "the command timed out")}`);
+      skipped.push(`${display} was not run: ${timedOut ? STOP_BUDGET_MESSAGE : (run.error?.message ?? "the command timed out")}`);
       continue;
     }
     if (run.status === 0) continue;
     const raw = `${run.stdout ?? ""}\n${run.stderr ?? ""}`;
-    const detail = raw.replaceAll("\\", "/").replaceAll(`${root.replaceAll("\\", "/").replace(/\/+$/, "")}/`, "").replace(/\s+/g, " ").trim();
+    const detail = collapseOutput(raw, root);
     if (!paths.some((path) => new RegExp(`(?:^|[\\s"'(\\[{])(?:\\.\\/)?${path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?::\\d+|\\(\\d+|\\s+\\d+:\\d+|\\s+line\\s+\\d+)`).test(detail))) {
       skipped.push(`${display} was not run: ${detail.slice(0, 200)}`);
       continue;
     }
     problems.push(`a planted warning cannot end the turn: ${display} exited ${run.status}${detail === "" ? "" : `: ${detail.slice(0, 500)}`}`);
   }
+  const architecture = architectureAtStop(root, dirty, deadline);
+  problems.push(...architecture.problems);
+  skipped.push(...architecture.skipped);
   return { problems, skipped };
 }
 

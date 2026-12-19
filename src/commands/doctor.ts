@@ -5,6 +5,7 @@ import { canonDrift } from "../embed.ts";
 import { existsSync, lstatSync, readFileSync, readdirSync, statSync, unlinkSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { safeProjectPath } from "../shared-project-fs.ts";
+import { archRulesFile } from "../guards/arch-rules.ts";
 import { spawn, spawnSync } from "node:child_process";
 import { isolatedGit, personalGit } from "../git/run.ts";
 import { repoRoot, loadConfig, home, governanceGap, enabledSurfaces, receiptsDir } from "../env.ts";
@@ -418,36 +419,6 @@ function hasSourceTree(root: string): boolean {
 /** The manifests that say a folder holds code even with no src/ (a Go module, a Python
  *  package laid out flat). */
 const CODE_MANIFESTS = ["package.json", "pyproject.toml", "setup.cfg", "go.mod", "Cargo.toml"];
-
-function readIfPresent(path: string): string {
-  try {
-    return readFileSync(path, "utf8");
-  } catch {
-    return "";
-  }
-}
-
-/** The file that holds this project's layer rules, or null. The rules belong to the
- *  standard tool of the language (D-014) — dependency-cruiser, import-linter, depguard
- *  inside golangci-lint — set up by /ai-refresh-project. A non-empty
- *  .ai-engineering/arch.rules.json still counts: ai-engineering's own test reads one. */
-function archRulesFile(root: string): string | null {
-  const named = [".dependency-cruiser.js", ".dependency-cruiser.cjs", ".dependency-cruiser.mjs", ".dependency-cruiser.json", ".importlinter"];
-  const found = named.find((name) => existsSync(join(root, name)));
-  if (found) return found;
-  if (readIfPresent(join(root, "pyproject.toml")).includes("[tool.importlinter]")) return "pyproject.toml";
-  if (readIfPresent(join(root, "setup.cfg")).includes("[importlinter]")) return "setup.cfg";
-  const golangci = [".golangci.yml", ".golangci.yaml", ".golangci.toml", ".golangci.json"].find((name) => readIfPresent(join(root, name)).includes("depguard"));
-  if (golangci) return golangci;
-  const legacy = ".ai-engineering/arch.rules.json"; // named the same on every OS
-  try {
-    const parsed = JSON.parse(readIfPresent(join(root, ".ai-engineering", "arch.rules.json"))) as { rules?: unknown };
-    if (Array.isArray(parsed.rules) && parsed.rules.length > 0) return legacy;
-  } catch {
-    // absent or not JSON: not a rules file
-  }
-  return null;
-}
 
 function checkArch(root: string | null): CheckResult {
   // 9. layer rules. A repo with no code has nothing to layer yet, and that is fine. A repo

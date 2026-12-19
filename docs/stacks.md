@@ -75,8 +75,12 @@ runner carries. Three pieces arrive together, and only for a Swift tree:
   SwiftLint lints it by default and an agent running the AGENTS.md commands in order has
   built before it lints. A project that already has a `.swiftlint.yml` keeps its own.
 
-The `check` and `security` jobs are unchanged: `check` still installs the governor and runs
-a JavaScript project's declared scripts, `security` still runs gitleaks, semgrep and trivy on
+The `check` job still installs the governor and runs a JavaScript project's declared scripts;
+when the project declares layer rules for Rust or .NET it also carries that stack's
+architecture step. With `[bans]` `wrappers` in `deny.toml` it downloads the cargo-deny 0.22.3
+binary, checks its sha256 and runs `./cargo-deny check bans`; with an ArchUnitNET test project
+it runs `dotnet test` on the project with the SDK the runner carries. A project with neither
+rule source gets neither step. The `security` job is unchanged: gitleaks, semgrep and trivy on
 `ubuntu-latest`. Every action the gate declares stays pinned by commit SHA.
 
 ## What it is not
@@ -88,7 +92,8 @@ a JavaScript project's declared scripts, `security` still runs gitleaks, semgrep
 - It installs no tool on your machine. `Xcode` cannot be installed unattended, so the job
   uses the one the runner ships; a later `doctor` check will name the exact command when a
   local toolchain is missing.
-- Layer rules for Swift are not wired yet: `.ai-engineering/arch.rules.json` still expects
-  the dependency tool of the languages listed above.
+- Layer rules for Swift are not wired yet: `archRules` recognises dependency-cruiser,
+  import-linter, depguard, cargo-deny `wrappers` and ArchUnitNET, and no Swift tool is among
+  them.
 - It does not cover a repository that mixes Swift with another stack, nor a Swift package
   that builds only for iOS and needs an iOS destination. Both are follow-ups.

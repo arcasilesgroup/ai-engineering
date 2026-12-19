@@ -11,6 +11,7 @@ import { SURFACES, surfaceCanGovern, repoCarrier, carrierFiles, type Surface } f
 import { CI_PROVIDERS, type CiProvider } from "../env.ts";
 import { FLOOR_HOOKS } from "../floor/hooks.ts";
 import { isolatedGit } from "../git/run.ts";
+import { archRules } from "../guards/arch-rules.ts";
 
 export function repoTemplateRoot(): string {
   // src/commands → repo root is three up.
@@ -460,6 +461,10 @@ function generatedSection(text: string, name: string, isWanted: boolean): string
 
 const STEP_INDENT = "          ";
 
+/** The .NET architecture test project the template runs; init swaps in the one the
+ *  project's own tree declares when the rules are ArchUnitNET. */
+const ARCHUNIT_TEST_PROJECT = "tests/ArchitectureTests/ArchitectureTests.csproj";
+
 /** The template's Build and Test lines are SwiftPM's, written as plain shell so actionlint
  *  checks the template itself; an Xcode tree's own lines take their place. */
 const SWIFTPM_STEP_LINE = { build: `${STEP_INDENT}swift build\n`, test: `${STEP_INDENT}swift test\n` };
@@ -470,19 +475,27 @@ const SWIFTPM_STEP_LINE = { build: `${STEP_INDENT}swift build\n`, test: `${STEP_
  *  job with no file to write; every other project's gate stays byte-for-byte what it was. */
 function ciGate(templateName: string, root: string): string {
   const swift = swiftBuildOf(root);
+  const rules = archRules(root);
   const optionalSections = [
     { name: "swift", isWanted: swift !== undefined },
     { name: "xcodegen", isWanted: swift?.isXcodeGen === true },
     { name: "a11y", isWanted: hasWebUi(root) },
+    { name: "rust-arch", isWanted: rules?.stack === "rust" },
+    { name: "dotnet-arch", isWanted: rules?.stack === "dotnet" },
   ];
-  const gate = optionalSections.reduce(
+  let gate = optionalSections.reduce(
     (text, section) => generatedSection(text, section.name, section.isWanted),
     embeddedTemplate(templateName),
   );
-  if (swift === undefined) return gate;
-  return gate
-    .replace(SWIFTPM_STEP_LINE.build, () => `${STEP_INDENT}${swift.build}\n`)
-    .replace(SWIFTPM_STEP_LINE.test, () => `${STEP_INDENT}${swift.test}\n`);
+  if (swift !== undefined) {
+    gate = gate
+      .replace(SWIFTPM_STEP_LINE.build, () => `${STEP_INDENT}${swift.build}\n`)
+      .replace(SWIFTPM_STEP_LINE.test, () => `${STEP_INDENT}${swift.test}\n`);
+  }
+  if (rules?.stack === "dotnet" && gate.includes(ARCHUNIT_TEST_PROJECT)) {
+    gate = gate.replaceAll(ARCHUNIT_TEST_PROJECT, rules.file);
+  }
+  return gate;
 }
 
 /** The merge gate for one CI provider. It belongs to the project, not to one editor:

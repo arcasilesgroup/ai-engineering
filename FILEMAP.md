@@ -51,6 +51,7 @@ src/                             The governor: the CLI, the chain of guards, the
     shared-worktree.ts           Where a worktree lives, what a slug may be, and the git argv every `ai-eng worktree` verb runs
     worktree.ts                  The reads every worktree verb shares: location, registered list, cleanliness, in-progress operation
   guards/                        The guards, each a predicate over the payload or over the shared shell model
+    arch-rules.ts                The one place that finds a project's layer rules: dependency-cruiser, import-linter, depguard, cargo-deny wrappers and ArchUnitNET
     checkpoint.ts                The workflow gate: checkpoint schema, lifecycle, gate order and Stop enforcement in the chain
     injection.ts                 Instruction-shaped text in whatever the agent is about to consume, judged by where it came from
     lease.ts                     One folder, one writer: a second session's write in a folder written in the last fifteen minutes
