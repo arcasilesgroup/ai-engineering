@@ -273,6 +273,7 @@ const SHELL_QUESTIONS: Record<string, ShellQuestion> = {
   injection: { asks: "does it carry orders?", clause: "asks whether the text carries orders for the model" },
   checkpoint: { asks: "is a checkpoint broken?", clause: "asks whether the write breaks the active checkpoint" },
   lease: { asks: "is another session here?", clause: "asks whether another session is writing there" },
+  "spoken-secret": { asks: "would it print a secret?", clause: "asks whether the command or read would print a secret" },
 };
 
 /** A guard reads the model when its module imports a value from `./shell.ts`: `import type`
@@ -309,7 +310,7 @@ const GUARD_TOP = 38;
 const GUARD_STEP = 76;
 
 /** The legend sits just under the last guard row, and the canvas ends 24 px below it, so the
- *  roster decides both instead of a constant tuned to today's seven: an eighth reader lands
+ *  roster decides both instead of a constant tuned to today's roster: a new reader lands
  *  inside the drawing rather than past the bottom edge. */
 const singleParseLegendY = (guardCount: number): number => GUARD_TOP + (guardCount - 1) * GUARD_STEP + nodeHeight(1) - 4;
 const singleParseHeight = (guardCount: number): number => singleParseLegendY(guardCount) + 24;

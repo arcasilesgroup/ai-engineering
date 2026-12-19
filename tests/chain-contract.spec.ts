@@ -22,7 +22,7 @@ const LOCAL_RULES =
   `[[guards.local_rules]]\nid = "r-block"\nname = "Block marker"\nenabled = true\nscope = "all_text"\nmatch = "contains"\npattern = "${BLOCK_MARKER}"\naction = "block"\nrisk = 0.9\n`;
 /** An override date the chain accepts: an exception ends at most 30 days from today. */
 const SOON = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
-const ALL_PRE_BASH = ["self-protect", "no-verify", "no-stash", "policy", "injection", "loop", "checkpoint", "lease", "wrap"];
+const ALL_PRE_BASH = ["self-protect", "no-verify", "no-stash", "policy", "injection", "loop", "checkpoint", "lease", "spoken-secret", "wrap"];
 
 let outside: string;
 let cwdBefore: string;

@@ -313,7 +313,7 @@ function inspectMp4(buf: Buffer): {
       expect(README.split("\n"), receipt.operation_id).toContain(receiptLine(receipt));
     }
     expect(guardCountFor("PreToolUse", "Edit")).toBe(5);
-    expect(guardCountFor("PreToolUse", "Bash")).toBe(9);
+    expect(guardCountFor("PreToolUse", "Bash")).toBe(10);
     expect(README).toContain("**Log, not proof.**");
   });
 

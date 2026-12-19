@@ -176,11 +176,11 @@ describe("runChain — routing observed through outcomes", () => {
     }
   });
 
-  test("a Read runs injection and loop only — the write guards never see a read", () => {
+  test("a Read runs injection, loop and spoken-secret only — the write guards never see a read", () => {
     const outcome = RUN({ tool_name: "Read", tool_input: { file_path: "notes.md" }, tool_use_id: "r1", session_id: "dispatch" });
     expect(outcome.action).toBe("allow");
     if (outcome.action === "allow") {
-      expect(outcome.guards).toEqual(["injection", "loop"]);
+      expect(outcome.guards).toEqual(["injection", "loop", "spoken-secret"]);
     }
   });
 

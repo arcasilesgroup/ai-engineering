@@ -165,7 +165,7 @@ export const SAMPLE_RECEIPTS: readonly Receipt[] = [
     surface: "claude-code",
     tool: "Bash",
     guards: {
-      ran: ["self-protect", "no-verify", "no-stash", "policy", "injection", "loop", "checkpoint", "lease", "wrap"],
+      ran: ["self-protect", "no-verify", "no-stash", "policy", "injection", "loop", "checkpoint", "lease", "spoken-secret", "wrap"],
       denied_by: null,
     },
     latency_ms: 3,

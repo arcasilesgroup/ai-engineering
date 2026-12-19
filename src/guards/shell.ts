@@ -514,7 +514,7 @@ function isGrammarPrefix(words: readonly ShellWord[]): boolean {
 export const COMMAND_PREFIXES = new Set(["sudo", "doas", "command", "builtin", "exec", "env", "nohup", "time", "nice", "xargs", "timeout", "stdbuf", "busybox"]);
 
 /** Prefix options that take the next word as their value (`xargs -a list rm`). */
-const PREFIX_VALUE_OPTIONS: Record<string, RegExp> = {
+export const PREFIX_VALUE_OPTIONS: Record<string, RegExp> = {
   xargs: /^-[0-9A-Za-z]*[aIiLlnsPEed]$/,
   sudo: /^-[A-Za-z]*[ugCDhpRrT]$/,
   doas: /^-[A-Za-z]*[uC]$/,
@@ -584,6 +584,8 @@ const FILE_CONTENT_READERS = new Set([
   "cat", "bat", "tac", "nl", "head", "tail", "less", "more", "strings", "xxd", "od",
   "sed", "awk", "grep", "rg", "zgrep", "zcat", "sort", "uniq", "cut", "tr", "column",
   "diff", "jq", "yq",
+  // PowerShell readers (lowercased program names)
+  "get-content", "gc", "type", "select-string", "sls",
 ]);
 
 /** Commands whose operands they only read. Wider than the printers above because naming a

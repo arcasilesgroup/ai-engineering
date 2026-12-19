@@ -152,6 +152,9 @@ when the carrier is written** — next to the launcher rewrite, never chosen at 
   ignored; `Cursor` HAS a `beforeSubmitPrompt` event but it stays unwired (research/009
   did not fire it); OpenCode, Oh My Pi, Pi and agy have no prompt-submit event at all.
   The tool-result arm is a different event; see below.
+- **Secret-dump refusal** (the pre-tool arm of `spoken-secret`) runs on every host whose
+  `PreToolUse` can deny, the same as the other command and read guards; only the prompt
+  arm above depends on a prompt-submit hook.
 - **Fetched-content containment** (`injection` on `PostToolUse`) needs the tool result in
   the payload; agy's `PostToolUse` does not carry it, so that arm cannot run there even
   once a carrier ships.
