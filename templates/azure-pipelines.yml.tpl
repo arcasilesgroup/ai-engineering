@@ -108,7 +108,7 @@ jobs:
 # ai-eng:dotnet-arch-start
 
       # Architecture rules (.NET): the ArchUnitNET test project that declares them. The
-      # project's own build chooses its SDK, so this uses the SDK the agent carries.
+      # project's own build chooses its SDK, so this uses the SDK the runner carries.
       - bash: |
           set -euo pipefail
           dotnet test "tests/ArchitectureTests/ArchitectureTests.csproj" --nologo

@@ -1312,7 +1312,7 @@ The guard against weakening them is the rule `build.settings-protected`. It refu
 - loosens `tsconfig` strictness;
 - raises `--max-warnings`;
 - weakens a Rust `[lints]` table, `deny.toml` or `clippy.toml`;
-- weakens a layer rule in the project's own tool configuration: dependency-cruiser's `allowed`, `severity` or `pathNot`, a `[bans]` rule or `allow` in `deny.toml`, or an ArchUnitNET package reference or assertion;
+- weakens a layer rule in the project's own tool configuration: dependency-cruiser's `allowed`, `severity`, `pathNot`, `exclude` or `doNotFollow`, a `[bans]` rule, `allow`, `skip` or `skip-tree` in `deny.toml`, or an ArchUnitNET package reference, assertion, test attribute or skip attribute;
 - drops `allWarningsAsErrors` or Android Lint `warningsAsErrors`, edits `gradle/verification-metadata.xml` by hand, or weakens `.swiftlint.yml` or `SWIFT_TREAT_WARNINGS_AS_ERRORS`;
 - adds a comment that silences a linter or type checker for a line or a file (ai-engineering's own guards already refuse these today).
 
@@ -3095,7 +3095,7 @@ AXI is a contract, not a language: `tests/axi.spec.ts` (15.10) runs the same ten
 | Enterprise, `serve`, portal, dashboard | We build no UI and no company-wide graph server in this plan |
 | An always-loaded MCP server with 25 tools (`docs/CLI.md:260`) | The README registers it with `alwaysLoad` true. Its schema cost per turn is unmeasured (unverified); our rule is a CLI called on demand, as with Microsoft's MCP server (15.7) |
 | `enola install --hooks` writing agent files and hooks | AI Engineering owns the hooks and the guard. Two owners of one hook file would clash |
-| The `intent` skill that mines architecture rules | Overlaps `arch.rules.json`, which we already generate checks from |
+| The `intent` skill that mines architecture rules | Overlaps the layer rules a project declares in its own tool's configuration (9.4, D-014), proposed by `/ai-refresh-project` |
 | Snapshot receipts and `compare_receipts` | Our evidence pack and `check-result` records already carry the same proof |
 
 **Overlap to settle in the spike.** We already use CodeGraph for structure questions. The spike asks the same ten questions of both on arcasiles.com and ai-engineering, and keeps Enola only if it answers more of them correctly or with fewer tokens.
