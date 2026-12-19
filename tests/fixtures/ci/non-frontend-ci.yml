@@ -21,6 +21,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The diff hygiene step needs history to find the merge base with the branch it goes to.
+          fetch-depth: 0
       # Bun from npm, not from an action: not every organization permits a given
       # third-party action, and one that does not makes the whole workflow fail at
       # startup with no logs at all. Node is on every hosted runner, and the registry
@@ -73,6 +76,12 @@ jobs:
             echo "→ $check"
             bun run --if-present "$check"
           done
+
+      # Added lines only: a suppression marker or a machine-specific home path the change adds fails.
+      - name: Diff hygiene (integrity.no-suppression, privacy.no-machine-paths)
+        env:
+          BASE_BRANCH: ${{ github.base_ref || github.event.repository.default_branch }}
+        run: ai-eng check run hygiene.diff --base "origin/$BASE_BRANCH"
 
   security:
     runs-on: ubuntu-latest

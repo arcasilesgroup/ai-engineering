@@ -322,3 +322,7 @@ A prose mention of a path is not a finding. While `.ai-engineering/overrides.tom
 valid `no-verify` entry with a reason and an end date, the findings print as warnings and the
 check exits 0; an expired entry refuses again. Exit 1 means at least one finding; exit 2 means
 the base ref or the diff could not be read.
+
+The GitHub and Azure gates `ai-eng init` writes run this check on every pull request against
+the branch the change goes to, and a push straight to the default branch has no added line to
+judge, so the step passes: the commit hook is what judges it.

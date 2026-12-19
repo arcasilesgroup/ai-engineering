@@ -34,6 +34,8 @@ jobs:
       vmImage: ubuntu-latest
     steps:
       - checkout: self
+        # The diff hygiene step needs history to find the merge base with the pull request target.
+        fetchDepth: 0
 
       # Bun from npm into the agent's home: no global prefix to own, no marketplace task.
       - bash: |
@@ -93,6 +95,13 @@ jobs:
             bun run --if-present "$check"
           done
         displayName: Project checks — typecheck · lint · test · arch, only when declared
+
+      # Added lines only: a suppression marker or a machine-specific home path the change adds fails.
+      - bash: ai-eng check run hygiene.diff --base "origin/${BASE_BRANCH#refs/heads/}"
+        displayName: Diff hygiene (integrity.no-suppression, privacy.no-machine-paths)
+        condition: and(succeeded(), eq(variables['Build.Reason'], 'PullRequest'))
+        env:
+          BASE_BRANCH: $(System.PullRequest.TargetBranch)
 # ai-eng:rust-arch-start
 
       # Architecture rules (Rust): cargo-deny bans with wrappers, from the project's deny.toml.
