@@ -1,28 +1,54 @@
-// Spoken-secret guard — a high-confidence credential classifier. On a prompt it
-// refuses only three unmistakable shapes:
+// Spoken-secret guard — a high-confidence credential classifier on three arms.
 //
+// The prompt arm (UserPromptSubmit) refuses only three unmistakable shapes:
 //   1. A provider token with a known prefix (GitHub, Stripe, AWS, Slack).
 //   2. A URL/DSN with an inline non-placeholder password.
 //   3. A standalone unquoted `.env` assignment with an uppercase secret key
 //      (public-by-design keys such as `NEXT_PUBLIC_*` stay allowed). The key
 //      names are a closed list on purpose: a key outside it is allowed by design.
+// Everything else — spoken phrases, ordinary prose, quoted or embedded
+// assignment examples with benign values, fixtures, partial keys and short or
+// placeholder values — is allowed by design: a false refusal costs as much as a
+// missed guess.
 //
 // Those three shapes are refused in any context. Everything else — spoken
 // phrases, ordinary prose, quoted or embedded assignment examples with benign
 // values, fixtures, partial keys and short or placeholder values — is allowed by
-// design: a false refusal costs as much as a missed guess. The prompt verdict is advice,
-// never an action: candidates() returns labels and values for the caller to
-// handle, never printing or logging a value.
+// design: a false refusal costs as much as a missed guess.
+//
+// The pre-tool arm (PreToolUse) refuses only a shell command or file read whose
+// single purpose is to show a secret: one short table of three groups (commands
+// that print a credential, blanket environment dumps, and files that hold only
+// credentials), each row naming what would be shown and the safe form. A quoted
+// mention and a value passed on without being shown are allowed by design.
 //
 // The PostToolUse arm reads a tool result instead: it never refuses, names the kind
 // on one line without the value, and on a host whose hook may replace the output
 // sends the result with the value redacted.
+//
+// All arms return labels and guidance, never printing or logging a value.
 
+import { homedir } from "node:os";
+import { basename, posix } from "node:path";
 import type { Payload } from "../payload.ts";
 import type { GuardResult } from "./result.ts";
 import { responseText } from "./local-rules.ts";
 import { MAX_BYTES } from "./injection.ts";
 import { ENV_SECRET_NAMES, JWT_THREE_PART, PEM_BEGIN, PEM_END, RAW_TOKEN_PATTERNS, URL_CREDS, URL_TRAILING_PUNCTUATION, URL_WITH_CREDS } from "../redact.ts";
+import { resolveParentSegments } from "./policy.ts";
+import {
+  COMMAND_PREFIXES,
+  PREFIX_VALUE_OPTIONS,
+  RESERVED_WORDS,
+  SUBSTITUTION,
+  commandOf,
+  expandedSegments,
+  inlineShellPrograms,
+  printsFileContent,
+  readCommandsLenient,
+  shellSegments,
+  type ShellCommand,
+} from "./shell.ts";
 
 export const MIN_BYTES = 8;
 
@@ -218,12 +244,469 @@ export function candidates(prompt: string): Candidates {
   return { auto };
 }
 
-/** Chain entry: the UserPromptSubmit arm. Reads the host's `prompt` field (Claude
- *  Code and Codex both send it; Copilot CLI's `userPromptSubmitted` names it the same).
- *  A hit never echoes the value back — the message names the SHAPE and what to do,
- *  and returns deny so the prompt cannot enter the transcript carrying a secret the
- *  agent has not been told to protect. */
+type SecretDumpDenial = {
+  readonly what: string;
+  readonly safe: string;
+};
+
+type CredentialCommandRule = SecretDumpDenial & {
+  readonly command: string;
+  readonly words: readonly (readonly string[])[];
+};
+
+type CredentialFileRule = SecretDumpDenial & {
+  readonly path: string;
+};
+
+/** The one table of secret-dump rules: three groups and no more. Group 1 lists
+ *  commands whose purpose is to print a credential; group 2 the blanket environment
+ *  dumps; group 3 the files that hold only credentials. Every row names what would
+ *  be shown and the safe form to use instead. */
+const SECRET_DUMP_RULES: {
+  readonly commands: readonly CredentialCommandRule[];
+  readonly environment: {
+    readonly env: SecretDumpDenial;
+    readonly printenv: SecretDumpDenial;
+    readonly printenvName: SecretDumpDenial;
+    readonly exportPrint: SecretDumpDenial;
+    readonly set: SecretDumpDenial;
+  };
+  readonly files: readonly CredentialFileRule[];
+} = {
+  commands: [
+    {
+      command: "gh",
+      words: [["auth", "token"]],
+      what: "`gh auth token` would print your GitHub token into this conversation.",
+      safe: "Use `gh auth status` to see the signed-in account, or let gh read its store for commands such as `gh api user`.",
+    },
+    {
+      command: "gh",
+      words: [["auth", "status", "--show-token"]],
+      what: "`gh auth status --show-token` would print your GitHub token into this conversation.",
+      safe: "Use `gh auth status` without `--show-token` to see the account and token state only.",
+    },
+    {
+      command: "gh",
+      words: [["auth", "git-credential"]],
+      what: "`gh auth git-credential` would print your GitHub credential into this conversation.",
+      safe: "Use `gh auth status` to check the login, and let git call gh itself through its credential helper.",
+    },
+    {
+      command: "security",
+      words: [["find-generic-password", "-w"]],
+      what: "`security find-generic-password -w` would print a stored password into this conversation.",
+      safe: "Use `security find-generic-password` without `-w` to see the item's metadata only.",
+    },
+    {
+      command: "security",
+      words: [["find-internet-password", "-w"]],
+      what: "`security find-internet-password -w` would print a stored password into this conversation.",
+      safe: "Use `security find-internet-password` without `-w` to see the item's metadata only.",
+    },
+    {
+      command: "doctl",
+      words: [["auth", "token"]],
+      what: "`doctl auth token` would print your DigitalOcean token into this conversation.",
+      safe: "Use `doctl account get` to see the account, or let doctl use its own stored token.",
+    },
+    {
+      command: "flyctl",
+      words: [["auth", "token"]],
+      what: "`flyctl auth token` would print your Fly.io token into this conversation.",
+      safe: "Use `flyctl auth whoami` to see the account, or let flyctl use its own stored token.",
+    },
+    {
+      command: "fastly",
+      words: [["auth", "token"]],
+      what: "`fastly auth token` would print your Fastly token into this conversation.",
+      safe: "Use `fastly whoami` to see the account, or let fastly use its own stored token.",
+    },
+    {
+      command: "railway",
+      words: [["variables"], ["variable", "list"], ["variables", "list"], ["variable", "ls"], ["variables", "ls"]],
+      what: "`railway variables` would print your project variables into this conversation.",
+      safe: "Use `railway status` or the Railway dashboard to check the project without printing the values.",
+    },
+  ],
+  environment: {
+    env: {
+      what: "`env` would print the whole environment into this conversation.",
+      safe: "Use `env NAME=value command` to run one command with one variable, or `printenv NAME` to print one non-secret variable.",
+    },
+    printenv: {
+      what: "`printenv` would print the whole environment into this conversation.",
+      safe: "Use `printenv NAME` to print one non-secret variable, or `env NAME=value command` to pass one to a command.",
+    },
+    printenvName: {
+      what: "`printenv NAME` would print a secret-named variable into this conversation.",
+      safe: "Use the command that needs the variable without printing it; non-secret names such as `printenv PATH` stay allowed.",
+    },
+    exportPrint: {
+      what: "`export -p` would print every exported variable into this conversation.",
+      safe: "Use `printenv NAME` to read one non-secret variable, or let the command that needs the value read it.",
+    },
+    set: {
+      what: "`set` would print every shell variable into this conversation.",
+      safe: "Use `set -e` for shell options, or name the one variable you need instead of dumping the environment.",
+    },
+  },
+  files: [
+    {
+      path: "~/.aws/credentials",
+      what: "Reading ~/.aws/credentials would print AWS credentials into this conversation.",
+      safe: "Use `aws sts get-caller-identity` or a named profile without printing the keys.",
+    },
+    {
+      path: "~/.config/gh/hosts.yml",
+      what: "Reading ~/.config/gh/hosts.yml would print GitHub credentials into this conversation.",
+      safe: "Use `gh auth status` to see the account without the token.",
+    },
+    {
+      path: "~/.codex/auth.json",
+      what: "Reading ~/.codex/auth.json would print Codex credentials into this conversation.",
+      safe: "Let Codex use its own stored login; do not print the file.",
+    },
+    {
+      path: "~/.local/share/opencode/auth.json",
+      what: "Reading ~/.local/share/opencode/auth.json would print OpenCode credentials into this conversation.",
+      safe: "Let OpenCode use its own stored login; do not print the file.",
+    },
+    {
+      path: "~/.netrc",
+      what: "Reading ~/.netrc would print stored logins into this conversation.",
+      safe: "Let the tool use the login (for example `curl --netrc`) without printing the file.",
+    },
+    {
+      path: "~/.npmrc",
+      what: "Reading ~/.npmrc would print registry tokens into this conversation.",
+      safe: "Use `npm config get registry` or let npm read the file; do not print it.",
+    },
+    {
+      path: "~/.docker/config.json",
+      what: "Reading ~/.docker/config.json would print Docker credentials into this conversation.",
+      safe: "Use `docker info` or `docker logout` and let Docker read the file; do not print it.",
+    },
+  ],
+};
+
+const SHELL_TOOLS = /^(Bash|PowerShell|shell|command)$/;
+const ASSIGNMENT_VERBS = new Set(["export", "declare", "typeset", "local", "readonly"]);
+const DISPLAY_VERBS = new Set([
+  "echo", "printf", "print", "write-output", "write-host", "out-host",
+  "cat", "tee", "base64", "xxd", "od", "strings", "less", "more", "head", "tail",
+]);
+const GREP_LIKE = new Set(["grep", "egrep", "fgrep", "rg", "ag", "zgrep", "select-string", "sls"]);
+const SCRIPT_FIRST = new Set(["sed", "awk", "jq", "yq"]);
+const GREP_VALUE_OPTIONS = new Set([
+  "-e", "--regexp", "-f", "--file", "-A", "-B", "-C", "-m", "--after-context", "--before-context", "--context", "--max-count",
+  "-d", "-D", "--directories", "--devices",
+]);
+const RG_VALUE_OPTIONS = new Set([
+  ...GREP_VALUE_OPTIONS, "-g", "--glob", "-t", "--type", "-T", "--type-not", "-j", "--threads", "--max-depth",
+  "--color", "--colors", "--type-add", "--iglob", "--include", "--exclude", "--exclude-dir", "--encoding", "-E",
+]);
+const READER_VALUE_OPTIONS: Record<string, ReadonlySet<string>> = {
+  grep: GREP_VALUE_OPTIONS,
+  egrep: GREP_VALUE_OPTIONS,
+  fgrep: GREP_VALUE_OPTIONS,
+  zgrep: GREP_VALUE_OPTIONS,
+  rg: RG_VALUE_OPTIONS,
+  ag: RG_VALUE_OPTIONS,
+  sed: new Set(["-e", "--expression", "-f", "--file", "-l", "--line-length"]),
+  awk: new Set(["-f", "--file", "-v", "-F", "-W"]),
+  jq: new Set(["-f", "--from-file", "-L", "--indent", "--arg", "--argjson", "--slurpfile", "--rawfile"]),
+  yq: new Set(["-f", "--from-file", "--arg", "--argjson", "--slurpfile", "--rawfile", "-p", "--input-format", "-o", "--output-format", "-I", "--indent", "-P", "--prettyPrint"]),
+  "select-string": new Set(["-pattern", "--pattern"]),
+  sls: new Set(["-pattern", "--pattern"]),
+};
+const TWO_VALUE_OPTIONS = new Set(["--arg", "--argjson", "--slurpfile", "--rawfile"]);
+const PATTERN_OPTIONS = new Set(["-e", "--regexp", "-f", "--file", "-pattern", "--pattern"]);
+const SCRIPT_OPTIONS = new Set(["-e", "--expression", "-f", "--file", "--from-file"]);
+
+function programName(word: string): string {
+  return basename(word.replaceAll("\\", "/")).replace(/\.exe$/i, "").toLowerCase();
+}
+
+function secretDumpResult(denial: SecretDumpDenial): GuardResult {
+  return { deny: true, reason: `spoken-secret: ${denial.what}\n${denial.safe}` };
+}
+
+function normaliseCommandText(command: string, isPowerShell: boolean): string {
+  if (!isPowerShell) return command;
+  return command.replace(/`(.)/gs, "$1").replaceAll("\\", "/");
+}
+
+function commandsOf(command: string): ShellCommand[] {
+  const segments = shellSegments(command);
+  if (segments === null) return readCommandsLenient(command);
+  const expanded = expandedSegments(command);
+  return segments.map((segment, index) => commandOf(segment, expanded[index] ?? segment.text));
+}
+
+function containsWords(args: readonly string[], words: readonly string[]): boolean {
+  let at = 0;
+  for (const arg of args) {
+    if (arg !== words[at]) continue;
+    at += 1;
+    if (at === words.length) return true;
+  }
+  return false;
+}
+
+function credentialCommandRule(verb: string, args: readonly string[]): CredentialCommandRule | undefined {
+  return SECRET_DUMP_RULES.commands.find((rule) => rule.command === verb && rule.words.some((words) => containsWords(args, words)));
+}
+
+function nonOptionOperands(args: readonly string[]): string[] {
+  const operands: string[] = [];
+  let optionsEnded = false;
+  for (const arg of args) {
+    if (!optionsEnded && arg === "--") {
+      optionsEnded = true;
+      continue;
+    }
+    if (!optionsEnded && arg.startsWith("-") && arg.length > 1) continue;
+    operands.push(arg);
+  }
+  return operands;
+}
+
+function isBareEnvDump(words: readonly string[]): boolean {
+  let index = 0;
+  let sawEnv = false;
+  while (index < words.length) {
+    const word = words[index]!;
+    if (RESERVED_WORDS.has(word) || /^[A-Za-z_]\w*\+?=/.test(word)) {
+      index += 1;
+      continue;
+    }
+    const name = programName(word);
+    if (name === "env") {
+      sawEnv = true;
+      index += 1;
+      let hasSplitString = false;
+      while (index < words.length && /^(?:-|[A-Za-z_]\w*=|\d+(?:\.\d+)?[smhd]?$)/.test(words[index]!)) {
+        const option = words[index]!;
+        if (option === "-S" || option.startsWith("--split-string")) hasSplitString = true;
+        index += PREFIX_VALUE_OPTIONS["env"]?.test(option) ? 2 : 1;
+      }
+      if (hasSplitString) return false;
+      if (index < words.length) {
+        if (programName(words[index]!) === "env") continue;
+        return false;
+      }
+      return sawEnv;
+    }
+    if (!COMMAND_PREFIXES.has(name)) return false;
+    index += 1;
+    while (index < words.length && /^(?:-|[A-Za-z_]\w*=|\d+(?:\.\d+)?[smhd]?$)/.test(words[index]!)) {
+      index += PREFIX_VALUE_OPTIONS[name]?.test(words[index]!) ? 2 : 1;
+    }
+  }
+  return false;
+}
+
+function isSecretEnvName(name: string): boolean {
+  return isEnvSecretKey(name.toUpperCase()) && !PUBLIC_KEY.test(name);
+}
+
+function environmentRule(command: ShellCommand): SecretDumpDenial | undefined {
+  const values = command.plain.map((word) => word.value);
+  if (isBareEnvDump(values)) return SECRET_DUMP_RULES.environment.env;
+  const verb = programName(values[command.verbIndex] ?? "");
+  const args = command.args.map((word) => word.value);
+  if (verb === "printenv") {
+    const operands = nonOptionOperands(args);
+    if (operands.length === 0) return SECRET_DUMP_RULES.environment.printenv;
+    if (operands.some(isSecretEnvName)) return SECRET_DUMP_RULES.environment.printenvName;
+    return undefined;
+  }
+  if (verb === "export" && args.some((arg) => arg === "-p" || /^-[A-Za-z]*p[A-Za-z]*$/.test(arg))) {
+    const operands = nonOptionOperands(args);
+    if (operands.length === 0 || operands.some(isSecretEnvName)) return SECRET_DUMP_RULES.environment.exportPrint;
+    return undefined;
+  }
+  if (verb === "set" && args.length === 0) return SECRET_DUMP_RULES.environment.set;
+  return undefined;
+}
+
+function homeDirectory(): string {
+  return homedir().replaceAll("\\", "/").replace(/\/+$/, "");
+}
+
+function homeFileKey(path: string): string {
+  return posix.normalize(`${homeDirectory()}${path.slice(1)}`).toLowerCase();
+}
+
+function credentialPathKey(rawPath: string, cwd: string): string | null {
+  let value = rawPath.trim();
+  if (value.length === 0) return null;
+  value = value.replaceAll("\\", "/");
+  const home = homeDirectory();
+  if (value === "~" || value.startsWith("~/")) value = `${home}${value.slice(1)}`;
+  else {
+    value = value
+      .replace(/^\$\{HOME\}(?=\/|$)/i, home)
+      .replace(/^\$HOME(?=\/|$)/i, home)
+      .replace(/^\$\{?env:(?:HOME|USERPROFILE)\}?(?=\/|$)/i, home)
+      .replace(/^%USERPROFILE%(?=\/|$)/i, home);
+  }
+  const resolved = resolveParentSegments(value, cwd.replaceAll("\\", "/"));
+  if (resolved.length === 0) return null;
+  return resolved.replaceAll("\\", "/").toLowerCase();
+}
+
+function credentialFileRule(rawPath: string, cwd: string): CredentialFileRule | undefined {
+  const key = credentialPathKey(rawPath, cwd);
+  if (key === null) return undefined;
+  return SECRET_DUMP_RULES.files.find((rule) => homeFileKey(rule.path) === key);
+}
+
+function optionValueCount(verb: string, arg: string): number {
+  if (arg.includes("=")) return 0;
+  if (TWO_VALUE_OPTIONS.has(arg)) return 2;
+  return READER_VALUE_OPTIONS[verb]?.has(arg) ? 1 : 0;
+}
+
+function contentOperands(verb: string, args: readonly string[]): string[] {
+  if (verb === "tr") return [];
+  const isGrep = GREP_LIKE.has(verb);
+  const isScriptFirst = SCRIPT_FIRST.has(verb);
+  const operands: string[] = [];
+  let optionsEnded = false;
+  let hasPattern = false;
+  let hasScript = false;
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index]!;
+    if (!optionsEnded && arg === "--") {
+      optionsEnded = true;
+      continue;
+    }
+    if (!optionsEnded && arg.startsWith("-") && arg.length > 1) {
+      const name = arg.includes("=") ? arg.slice(0, arg.indexOf("=")) : arg;
+      if (isGrep && (PATTERN_OPTIONS.has(name) || /^-[A-Za-z]*e/.test(arg) || /^--(?:regexp|file)=/.test(arg))) hasPattern = true;
+      if (isScriptFirst && (SCRIPT_OPTIONS.has(name) || arg.startsWith("--from-file="))) hasScript = true;
+      index += optionValueCount(verb, arg);
+      continue;
+    }
+    if (isGrep && !hasPattern) {
+      hasPattern = true;
+      continue;
+    }
+    if (isScriptFirst && !hasScript) {
+      hasScript = true;
+      continue;
+    }
+    operands.push(arg);
+    if (verb === "uniq") break;
+  }
+  return operands;
+}
+
+function commandDenial(command: ShellCommand, cwd: string): SecretDumpDenial | undefined {
+  const verb = programName(command.plain[command.verbIndex]?.value ?? "");
+  const args = command.args.map((word) => word.value);
+  const credential = credentialCommandRule(verb, args);
+  if (credential !== undefined) return credential;
+  const environment = environmentRule(command);
+  if (environment !== undefined) return environment;
+  if (!printsFileContent(verb, args)) return undefined;
+  const targets = [...contentOperands(verb, args), ...command.reads.map((word) => word.value)];
+  for (const target of targets) {
+    const rule = credentialFileRule(target, cwd);
+    if (rule !== undefined) return rule;
+  }
+  return undefined;
+}
+
+function isPipedOnward(commands: readonly ShellCommand[], index: number): boolean {
+  const next = commands[index + 1];
+  return next !== undefined && next.segment.isAfterPipe;
+}
+
+function findParent(commands: readonly ShellCommand[], index: number): number | null {
+  const child = commands[index]!;
+  if (!child.segment.isInSubstitution) return null;
+  const childText = child.segment.text.trim();
+  for (let at = index + 1; at < commands.length; at += 1) {
+    const segment = commands[at]!.segment;
+    if (!segment.opensSubstitution || segment.scope !== child.segment.parentScope) continue;
+    if (segment.substitutions.some((inner) => inner.trim() === childText)) return at;
+  }
+  return null;
+}
+
+function substitutionPrinted(commands: readonly ShellCommand[], parentIndex: number): boolean {
+  const parent = commands[parentIndex]!;
+  const values = parent.plain.map((word) => word.value);
+  const verb = programName(values[parent.verbIndex] ?? "");
+  const placeholders = values.filter((value) => value.includes(SUBSTITUTION));
+  if (placeholders.length === 0) return isCommandShown(commands, parentIndex);
+  const programWord = values[parent.verbIndex];
+  if (programWord !== undefined && programWord.includes(SUBSTITUTION)) return isCommandShown(commands, parentIndex);
+  if (placeholders.every((value) => /^[A-Za-z_]\w*\+?=/.test(value))) return false;
+  if (ASSIGNMENT_VERBS.has(verb)) return false;
+  if (!DISPLAY_VERBS.has(verb)) return false;
+  return isCommandShown(commands, parentIndex);
+}
+
+function isCommandShown(commands: readonly ShellCommand[], index: number): boolean {
+  const command = commands[index]!;
+  if (command.writes.length > 0) return false;
+  if (isPipedOnward(commands, index)) return false;
+  if (!command.segment.isInSubstitution) return true;
+  const parentIndex = findParent(commands, index);
+  if (parentIndex === null) return true;
+  return substitutionPrinted(commands, parentIndex);
+}
+
+function scanCommandLine(command: string, cwd: string, isPowerShell: boolean, depth: number): SecretDumpDenial | undefined {
+  const text = normaliseCommandText(command, isPowerShell);
+  const commands = commandsOf(text);
+  for (const [index, command_] of commands.entries()) {
+    const denial = commandDenial(command_, cwd);
+    if (denial !== undefined && isCommandShown(commands, index)) return denial;
+  }
+  if (depth >= 3) return undefined;
+  for (const [index, command_] of commands.entries()) {
+    if (!isCommandShown(commands, index)) continue;
+    const rawVerb = programName(command_.plain[command_.verbIndex]?.value ?? "");
+    const programIsPowerShell = isPowerShell || rawVerb === "pwsh" || rawVerb === "powershell";
+    for (const program of inlineShellPrograms(command_.segment.text)) {
+      const nested = scanCommandLine(program, cwd, programIsPowerShell, depth + 1);
+      if (nested !== undefined) return nested;
+    }
+  }
+  return undefined;
+}
+
+function preToolSecretDenial(payload: Payload): SecretDumpDenial | undefined {
+  const cwd = typeof payload["cwd"] === "string" && payload["cwd"].length > 0 ? payload["cwd"] : process.cwd();
+  if (SHELL_TOOLS.test(payload.tool_name)) {
+    const command = payload.tool_input["command"];
+    if (typeof command !== "string" || command.length === 0) return undefined;
+    return scanCommandLine(command, cwd, payload.tool_name === "PowerShell", 0);
+  }
+  if (payload.tool_name === "Read" || payload.tool_name === "ReadFile") {
+    const target = payload.tool_input["file_path"] ?? payload.tool_input["path"];
+    if (typeof target !== "string" || target.length === 0) return undefined;
+    return credentialFileRule(target, cwd);
+  }
+  return undefined;
+}
+
+/** Chain entry: both arms of the guard. Before a prompt enters the transcript it refuses
+ *  a high-confidence credential (Claude Code and Codex both send `prompt`; Copilot CLI's
+ *  `userPromptSubmitted` names it the same). Before a shell command or a file read it
+ *  refuses only a command or file whose single purpose is to show a secret, and never
+ *  repeats a value. */
 export function runSpokenSecret(payload: Payload): GuardResult {
+  const event = payload._event;
+  if (event === "PreToolUse" || (event === undefined && typeof payload["prompt"] !== "string")) {
+    const denial = preToolSecretDenial(payload);
+    return denial === undefined ? undefined : secretDumpResult(denial);
+  }
   const prompt = payload["prompt"];
   if (typeof prompt !== "string" || prompt.length === 0) return undefined;
   const { auto } = candidates(prompt);

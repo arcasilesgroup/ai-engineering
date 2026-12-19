@@ -1,0 +1,217 @@
+// The spoken-secret guard's second arm: before a shell command or a file read, it
+// refuses only the commands and files whose single purpose is to show a secret.
+// Three groups: commands that print a credential, blanket environment dumps, and
+// reads of files that hold only credentials. Everything else, including a quoted
+// mention and a value passed on without being shown, stays allowed.
+
+import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
+import { runChain, type ChainOutcome } from "../src/chain/mod.ts";
+
+let repo: string;
+let machineHome: string;
+let cwdBefore: string;
+const homeBefore = process.env.AI_ENG_HOME;
+
+beforeEach(() => {
+  if (!repo) {
+    repo = mkdtempSync(join(tmpdir(), "ai-eng-secret-dump-"));
+    machineHome = mkdtempSync(join(tmpdir(), "ai-eng-secret-dump-home-"));
+    process.env.AI_ENG_HOME = machineHome;
+    cwdBefore = process.cwd();
+    process.chdir(repo);
+  }
+  rmSync(join(repo, ".ai-engineering"), { recursive: true, force: true });
+  rmSync(join(machineHome, "cache"), { recursive: true, force: true });
+  mkdirSync(join(repo, ".ai-engineering"), { recursive: true });
+  writeFileSync(join(repo, ".ai-engineering", "config.toml"), '[surfaces]\nenabled = ["claude-code"]\n');
+});
+
+afterAll(() => {
+  if (cwdBefore) process.chdir(cwdBefore);
+  if (homeBefore === undefined) delete process.env.AI_ENG_HOME;
+  else process.env.AI_ENG_HOME = homeBefore;
+  if (repo) rmSync(repo, { recursive: true, force: true });
+  if (machineHome) rmSync(machineHome, { recursive: true, force: true });
+});
+
+const call = (tool: string, input: Record<string, unknown>): ChainOutcome =>
+  runChain(
+    { tool_name: tool, tool_input: input, cwd: repo, session_id: `secret-dump-${randomUUID()}`, tool_use_id: randomUUID() },
+    "PreToolUse",
+    { inProcess: true },
+  );
+
+const shell = (command: string, tool = "Bash"): ChainOutcome => call(tool, { command });
+const read = (file: string): ChainOutcome => call("Read", { file_path: file });
+
+function expectDenied(outcome: ChainOutcome, command: string): string {
+  expect(outcome.action, command).toBe("deny");
+  if (outcome.action !== "deny") return "";
+  expect(outcome.by, command).toBe("spoken-secret");
+  expect(outcome.reason.split("\n").length, `${command}: one or two lines`).toBeLessThanOrEqual(2);
+  expect(outcome.reason, command).toStartWith("spoken-secret: ");
+  return outcome.reason;
+}
+
+function expectAllowed(outcome: ChainOutcome, command: string): void {
+  expect(outcome.action, command).toBe("allow");
+  if (outcome.action === "allow") expect(outcome.guards, command).toContain("spoken-secret");
+}
+
+const CREDENTIAL_FILES = [
+  ".aws/credentials",
+  ".config/gh/hosts.yml",
+  ".codex/auth.json",
+  ".local/share/opencode/auth.json",
+  ".netrc",
+  ".npmrc",
+  ".docker/config.json",
+] as const;
+
+describe("group 1 — commands that print a credential", () => {
+  const refused: ReadonlyArray<readonly [string, string]> = [
+    ["gh auth token", "gh auth status"],
+    ["gh auth status --show-token", "gh auth status"],
+    ["gh auth git-credential", "gh auth status"],
+    ["gh auth git-credential get", "gh auth status"],
+    ["security find-generic-password -w", "security find-generic-password -a me -s service"],
+    ["security find-internet-password -w", "security find-internet-password -a me -s service"],
+    ["doctl auth token", "doctl account get"],
+    ["flyctl auth token", "flyctl auth whoami"],
+    ["fastly auth token", "fastly whoami"],
+    ["railway variables", "railway status"],
+    ["railway variables list", "railway status"],
+  ];
+
+  for (const [command, safeNeighbor] of refused) {
+    test(`refuses ${command} and allows ${safeNeighbor}`, () => {
+      const reason = expectDenied(shell(command), command);
+      expect(reason).toContain("\n");
+      expectAllowed(shell(safeNeighbor), safeNeighbor);
+    });
+  }
+
+  test("a command with flags between its subcommand and the dumping flag is still refused", () => {
+    expectDenied(shell("security find-generic-password -a me -s service -w"), "security find-generic-password -a me -s service -w");
+    expectDenied(shell("gh auth status --hostname github.com --show-token"), "gh auth status --hostname github.com --show-token");
+  });
+});
+
+describe("group 2 — a dump of the whole environment", () => {
+  const refused = ["env", "printenv", "export -p", "set", "printenv GITHUB_TOKEN", "printenv AWS_SECRET_ACCESS_KEY"];
+  for (const command of refused) {
+    test(`refuses ${command}`, () => {
+      expectDenied(shell(command), command);
+    });
+  }
+
+  test("env NAME=value command and printenv PATH still pass", () => {
+    expectAllowed(shell("env NAME=value command"), "env NAME=value command");
+    expectAllowed(shell("env NODE_ENV=test node -v"), "env NODE_ENV=test node -v");
+    expectAllowed(shell("printenv PATH"), "printenv PATH");
+    expectAllowed(shell("printenv HOME"), "printenv HOME");
+    expectAllowed(shell("set -euo pipefail"), "set -euo pipefail");
+    expectAllowed(shell("export PATH=/usr/bin"), "export PATH=/usr/bin");
+  });
+});
+
+describe("group 3 — a read of a file that holds only credentials", () => {
+  for (const file of CREDENTIAL_FILES) {
+    test(`refuses reading ~/${file} from the shell and from the read tool`, () => {
+      expectDenied(shell(`cat ~/${file}`), `cat ~/${file}`);
+      expectDenied(read(`~/${file}`), `read ~/${file}`);
+    });
+  }
+
+  test("home spellings, printers, redirects and absolute paths are refused", () => {
+    for (const command of [
+      "cat $HOME/.aws/credentials",
+      "cat ${HOME}/.aws/credentials",
+      `cat ${homedir()}/.aws/credentials`,
+      "head -n 5 ~/.codex/auth.json",
+      "grep AWS ~/.aws/credentials",
+      "cat < ~/.netrc",
+      "Get-Content ~/.aws/credentials",
+    ]) {
+      expectDenied(shell(command), command);
+    }
+  });
+
+  test("other reads stay allowed", () => {
+    for (const command of [
+      "cat ~/.aws/config",
+      "cat README.md",
+      "ls ~/.aws/credentials",
+      "stat ~/.aws/credentials",
+      "test -f ~/.aws/credentials",
+      "cat ~/.ssh/config",
+    ]) {
+      expectAllowed(shell(command), command);
+    }
+    expectAllowed(read("~/.aws/config"), "read ~/.aws/config");
+    expectAllowed(read("README.md"), "read README.md");
+  });
+});
+
+describe("quoted mentions and values passed on without being shown", () => {
+  test("a quoted mention in a commit message or search pattern passes", () => {
+    for (const command of [
+      'git commit -m "refuse gh auth token and cat ~/.aws/credentials"',
+      'rg "gh auth token" src',
+      'rg "~/.aws/credentials" src',
+      'grep "~/.aws/credentials" README.md',
+      'grep -e "cat ~/.aws/credentials" notes',
+      'echo "printenv"',
+      'git log --grep "env"',
+    ]) {
+      expectAllowed(shell(command), command);
+    }
+  });
+
+  test("a value passed on to a command or an assignment passes", () => {
+    expectAllowed(shell("TOKEN=$(gh auth token) some-command"), "TOKEN=$(gh auth token) some-command");
+    expectAllowed(shell("gh auth token | docker login --password-stdin"), "gh auth token | docker login --password-stdin");
+    expectAllowed(shell("a=$(cat ~/.aws/credentials)"), "a=$(cat ~/.aws/credentials)");
+    expectAllowed(shell("cat ~/.aws/credentials | docker login --password-stdin"), "cat ~/.aws/credentials | docker login --password-stdin");
+    expectAllowed(shell("cat ~/.aws/credentials > /tmp/copy"), "cat ~/.aws/credentials > /tmp/copy");
+  });
+
+  test("echo of a substitution is refused", () => {
+    expectDenied(shell("echo $(gh auth token)"), "echo $(gh auth token)");
+    expectDenied(shell("echo $(cat ~/.aws/credentials)"), "echo $(cat ~/.aws/credentials)");
+  });
+});
+
+describe("PowerShell where the guards already support it", () => {
+  test("refuses the dumping commands and credential reads, and allows a safe search", () => {
+    expectDenied(shell("gh auth token", "PowerShell"), "PowerShell gh auth token");
+    expectDenied(shell("printenv GITHUB_TOKEN", "PowerShell"), "PowerShell printenv GITHUB_TOKEN");
+    expectDenied(shell("Get-Content ~/.aws/credentials", "PowerShell"), "PowerShell Get-Content ~/.aws/credentials");
+    expectDenied(shell("Get-Content ~\\.aws\\credentials", "PowerShell"), "PowerShell Get-Content ~\\.aws\\credentials");
+    expectAllowed(shell("gh auth status", "PowerShell"), "PowerShell gh auth status");
+    expectAllowed(shell("Get-Content ~/.aws/config", "PowerShell"), "PowerShell Get-Content ~/.aws/config");
+    expectAllowed(shell('rg "gh auth token" src', "PowerShell"), 'PowerShell rg "gh auth token" src');
+  });
+});
+
+describe("the refusal names what would be shown and never a value", () => {
+  test("two lines: what would be printed, then the safe form", () => {
+    const reason = expectDenied(shell("gh auth token"), "gh auth token");
+    expect(reason).toContain("gh auth token");
+    expect(reason).toContain("GitHub token");
+    expect(reason).toContain("gh auth status");
+    const fileReason = expectDenied(shell("cat ~/.aws/credentials"), "cat ~/.aws/credentials");
+    expect(fileReason).toContain("~/.aws/credentials");
+    expect(fileReason).toContain("Use ");
+  });
+
+  test("the chain's hot path stays inside its budget for an ordinary shell command", () => {
+    const started = Date.now();
+    for (let index = 0; index < 25; index++) expectAllowed(shell(`git status --short --branch --${index}`), "git status");
+    expect(Date.now() - started).toBeLessThan(5000);
+  });
+});
