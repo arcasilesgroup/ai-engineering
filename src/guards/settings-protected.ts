@@ -11,7 +11,6 @@ import type { Payload } from "../payload.ts";
 import type { GuardResult } from "./result.ts";
 
 type Row = {
-  readonly fileKind: string;
   readonly matches: (path: string) => boolean;
   readonly protected: (line: string, section: string) => boolean;
   readonly weakening: (line: string, section: string) => boolean;
@@ -55,74 +54,62 @@ const isTsconfig = (path: string): boolean => {
 
 const ROWS: readonly Row[] = [
   {
-    fileKind: "Directory.Build.props, Directory.Build.targets, *.csproj",
     matches: (path) => basename(path) === "Directory.Build.props" || basename(path) === "Directory.Build.targets" || path.endsWith(".csproj"),
     protected: (line) => MSBUILD_PROTECTED.test(line),
     weakening: (line) => MSBUILD_WEAKENING.test(line),
   },
   {
-    fileKind: ".editorconfig",
     matches: (path) => basename(path) === ".editorconfig",
     protected: (line) => EDITORCONFIG_SEVERITY.test(line),
     weakening: (line) => EDITORCONFIG_LOWER.test(line),
   },
   {
-    fileKind: "tsconfig*.json",
     matches: isTsconfig,
     protected: (line) => TSCONFIG_PROTECTED.test(line),
     weakening: (line) => TSCONFIG_WEAKENING.test(line),
   },
   {
-    fileKind: "package.json",
     matches: (path) => basename(path) === "package.json",
     protected: (line) => PACKAGE_PROTECTED.test(line),
     weakening: (line) => PACKAGE_WEAKENING.test(line),
   },
   {
-    fileKind: "Cargo.toml [lints]",
     matches: (path) => basename(path) === "Cargo.toml",
     protected: (line, section) => isLintsHeader(line) || (isLintsSection(section) && isContent(line)),
     weakening: (line, section) => isLintsSection(section) && LINT_LEVEL_LOWERED.test(line),
   },
   {
-    fileKind: "deny.toml",
     matches: (path) => basename(path) === "deny.toml",
     protected: (line) => DENY_PROTECTED.test(line),
     weakening: (line) => DENY_WEAKENING.test(line),
   },
   {
-    fileKind: "clippy.toml",
     matches: (path) => basename(path) === "clippy.toml",
     protected: (line) => CLIPPY_THRESHOLD_LINE.test(line),
     weakening: (line) => CLIPPY_THRESHOLD.test(line),
   },
   {
-    fileKind: "*.gradle, *.gradle.kts",
     matches: (path) => path.endsWith(".gradle") || path.endsWith(".gradle.kts"),
     protected: (line) => GRADLE_SETTING.exec(line)?.[1] === "true",
     weakening: (line) => GRADLE_SETTING.exec(line)?.[1] === "false",
   },
   {
-    fileKind: "verification-metadata.xml",
     matches: (path) => path.endsWith("verification-metadata.xml"),
     protected: (line) => XML_PROTECTED.test(line),
     weakening: (line) => XML_WEAKENING.test(line),
   },
   {
-    fileKind: ".swiftlint.yml",
     matches: isSwiftlint,
     protected: (line, section) => SWIFTLINT_STRICT.test(line) || (section === "opt_in_rules" && /^-\s+\S+/.test(line)),
     weakening: (line, section) =>
       (section === "disabled_rules" && /^-\s+\S+/.test(line)) || SWIFTLINT_WEAKENING.test(line),
   },
   {
-    fileKind: "*.xcconfig",
     matches: (path) => path.endsWith(".xcconfig"),
     protected: (line) => XCCONFIG_YES.test(line),
     weakening: (line) => XCCONFIG_NO.test(line),
   },
   {
-    fileKind: ".shellcheckrc",
     matches: isShellcheckrc,
     protected: (line) => SHELLCHECK_DISABLE.test(line),
     weakening: (line) => SHELLCHECK_ADDED_DISABLE.test(line),
@@ -137,41 +124,21 @@ function kindFor(path: string): Row | undefined {
   return ROWS.find((row) => row.matches(path.replaceAll("\\", "/").replace(/^\.\//, "")));
 }
 
-type ScannedLine = { readonly line: string; readonly section: string };
-
-function scanLines(text: string): readonly ScannedLine[] {
-  const scanned: ScannedLine[] = [];
-  let section = "";
-  for (const raw of text.split(/\r?\n/)) {
-    const line = raw.trim();
-    if (line === "" || COMMENT.test(line)) {
-      scanned.push({ line, section });
-      continue;
-    }
-    const bracket = /^\[([^\]]+)]$/.exec(line);
-    if (bracket !== null) {
-      scanned.push({ line, section });
-      section = bracket[1] ?? "";
-      continue;
-    }
-    const yamlKey = /^([A-Za-z_][\w-]*):\s*$/.exec(raw);
-    if (yamlKey !== null) {
-      scanned.push({ line, section });
-      section = yamlKey[1] ?? "";
-      continue;
-    }
-    scanned.push({ line, section });
-  }
-  return scanned;
-}
-
 function scan(row: Row, text: string): { protectedLines: string[]; weakeningLines: string[] } {
   const protectedLines: string[] = [];
   const weakeningLines: string[] = [];
-  for (const { line, section } of scanLines(text)) {
+  let section = "";
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
     if (!isContent(line)) continue;
     if (row.protected(line, section)) protectedLines.push(line);
     if (row.weakening(line, section)) weakeningLines.push(line);
+    const bracket = /^\[([^\]]+)]$/.exec(line);
+    if (bracket !== null) section = bracket[1] ?? "";
+    else {
+      const yamlKey = /^([A-Za-z_][\w-]*):\s*$/.exec(raw);
+      if (yamlKey !== null) section = yamlKey[1] ?? "";
+    }
   }
   return { protectedLines, weakeningLines };
 }
@@ -198,23 +165,19 @@ function newLine(before: readonly string[], after: readonly string[]): string | 
   return null;
 }
 
-function removedProtectedReason(path: string, line: string): string {
-  return `${path}: the protected line "${line}" was removed or changed; a person must approve changing a protected warning setting, even to a stricter value: keep the line, or a person can record a no-verify exception in .ai-engineering/overrides.toml`;
-}
-
-function addedWeakeningReason(path: string, line: string): string {
-  return `${path}: the new line "${line}" weakens a protected warning setting; revert it, or a person can record a no-verify exception in .ai-engineering/overrides.toml`;
-}
-
 function weakenReason(path: string, before: string, after: string): string | null {
   const row = kindFor(path);
   if (row === undefined) return null;
   const previous = scan(row, before);
   const next = scan(row, after);
   const gone = goneLine(previous.protectedLines, next.protectedLines);
-  if (gone !== null) return removedProtectedReason(path, gone);
+  if (gone !== null) {
+    return `${path}: the protected line "${gone}" was removed or changed; a person must approve changing a protected warning setting, even to a stricter value: keep the line, or a person can record a no-verify exception in .ai-engineering/overrides.toml`;
+  }
   const added = newLine(previous.weakeningLines, next.weakeningLines);
-  if (added !== null) return addedWeakeningReason(path, added);
+  if (added !== null) {
+    return `${path}: the new line "${added}" weakens a protected warning setting; revert it, or a person can record a no-verify exception in .ai-engineering/overrides.toml`;
+  }
   return null;
 }
 
@@ -235,125 +198,73 @@ function readText(absolute: string): string {
   }
 }
 
-type PatchSection = {
-  readonly path: string;
-  readonly kind: "add" | "update" | "delete";
-  readonly lines: string[];
-  moveTo?: string;
-};
+type PatchPart = { path: string; verb: "add" | "update" | "delete"; lines: string[]; moveTo?: string };
 
 const PATCH_FILE = /^\*\*\* (Add|Update|Delete) File: (.+)$/;
 const PATCH_MOVE = /^\*\*\* Move to: (.+)$/;
 
-function patchSections(patch: string): PatchSection[] {
-  const sections: PatchSection[] = [];
-  let current: PatchSection | null = null;
+function patchParts(patch: string): PatchPart[] {
+  const parts: PatchPart[] = [];
+  let part: PatchPart | null = null;
   for (const raw of patch.replace(/\r\n?/g, "\n").split("\n")) {
     const line = raw.trim();
     const file = PATCH_FILE.exec(line);
+    const move = PATCH_MOVE.exec(line);
     if (file !== null) {
       const verb = (file[1] ?? "").toLowerCase();
-      current = {
-        path: (file[2] ?? "").trim(),
-        kind: verb === "add" ? "add" : verb === "delete" ? "delete" : "update",
-        lines: [],
-      };
-      sections.push(current);
-      continue;
-    }
-    const move = PATCH_MOVE.exec(line);
-    if (move !== null && current !== null && current.kind === "update") {
-      current.moveTo = (move[1] ?? "").trim();
-      continue;
-    }
-    if (line === "*** Begin Patch" || line === "*** End Patch") {
-      current = null;
-      continue;
-    }
-    if (current !== null) current.lines.push(raw);
+      part = { path: (file[2] ?? "").trim(), verb: verb === "add" ? "add" : verb === "delete" ? "delete" : "update", lines: [] };
+      parts.push(part);
+    } else if (move !== null && part?.verb === "update") part.moveTo = (move[1] ?? "").trim();
+    else if (line === "*** Begin Patch" || line === "*** End Patch") part = null;
+    else if (part !== null) part.lines.push(raw);
   }
-  return sections;
+  return parts;
 }
 
-type PatchLine = { readonly prefix: string; readonly content: string; readonly text: string };
-
-function patchLine(raw: string): PatchLine | null {
-  if (raw.startsWith("@@") || raw.startsWith("***")) return null;
-  const prefix = raw.charAt(0);
-  if (prefix !== "+" && prefix !== "-" && prefix !== " ") return null;
-  const content = raw.slice(1);
-  return { prefix, content, text: content.trim() };
-}
-
-function patchHeaderSection(content: string, text: string): string | null {
-  const bracket = /^\[([^\]]+)]$/.exec(text);
-  if (bracket !== null) return bracket[1] ?? "";
-  const yamlKey = /^([A-Za-z_][\w-]*):\s*$/.exec(content);
-  return yamlKey === null ? null : (yamlKey[1] ?? "");
-}
-
-function diskSection(scanned: readonly ScannedLine[], text: string): string | null {
-  for (const entry of scanned) {
-    if (entry.line === text) return entry.section;
-  }
-  return null;
-}
-
-function updatePatchReason(path: string, row: Row, lines: readonly string[], before: string): string | null {
-  const scannedDisk = scanLines(before);
-  const hunks: PatchLine[][] = [];
-  let hunk: PatchLine[] = [];
-  for (const raw of lines) {
-    if (raw.startsWith("@@")) {
-      if (hunk.length > 0) hunks.push(hunk);
-      hunk = [];
+function applyPatch(contents: string, lines: readonly string[]): string | null {
+  let current = contents;
+  let hunk: string[] = [];
+  const flush = (): string | null => {
+    const oldText = hunk.filter((line) => /^[ -]/.test(line)).map((line) => line.slice(1)).join("\n");
+    const newText = hunk.filter((line) => /^[ +]/.test(line)).map((line) => line.slice(1)).join("\n");
+    if (oldText === "") return current === "" ? newText : `${current}\n${newText}`;
+    return applyEdit(current, { old_string: oldText, new_string: newText });
+  };
+  for (const raw of [...lines, "@@"]) {
+    if (!raw.startsWith("@@")) {
+      if (/^[ +-]/.test(raw)) hunk.push(raw);
       continue;
     }
-    const entry = patchLine(raw);
-    if (entry !== null) hunk.push(entry);
-  }
-  if (hunk.length > 0) hunks.push(hunk);
-  for (const current of hunks) {
-    let section: string | null = null;
-    const anchor = current.find((entry) => entry.prefix !== "+");
-    if (anchor !== undefined) section = diskSection(scannedDisk, anchor.text);
-    for (const entry of current) {
-      if (section === null && entry.prefix !== "+") section = diskSection(scannedDisk, entry.text);
-      const effective = section ?? "";
-      if (entry.prefix === "-" && row.protected(entry.text, effective)) {
-        return removedProtectedReason(path, entry.text);
-      }
-      if (entry.prefix === "+" && row.weakening(entry.text, effective)) {
-        return addedWeakeningReason(path, entry.text);
-      }
-      const nextSection = patchHeaderSection(entry.content, entry.text);
-      if (nextSection !== null && entry.prefix !== "-") section = nextSection;
+    if (hunk.length > 0) {
+      const next = flush();
+      if (next === null) return null;
+      current = next;
     }
+    hunk = [];
   }
-  return null;
+  return current;
 }
 
-function patchReason(repoRoot: string, cwd: string, path: string, row: Row, sections: readonly PatchSection[]): string | null {
-  for (const section of sections) {
-    const sectionPath = insideRoot(repoRoot, cwd, section.path);
-    const movedPath = section.moveTo === undefined ? null : insideRoot(repoRoot, cwd, section.moveTo);
-    if (sectionPath !== path && movedPath !== path) continue;
-    if (section.kind === "add") {
-      const added = section.lines.filter((line) => line.startsWith("+")).map((line) => line.slice(1)).join("\n");
-      const reason = weakenReason(path, "", added);
-      if (reason !== null) return reason;
-      continue;
-    }
-    const before = readText(resolve(repoRoot, path));
-    if (section.kind === "delete") {
-      const reason = weakenReason(path, before, "");
-      if (reason !== null) return reason;
-      continue;
-    }
-    const reason = updatePatchReason(path, row, section.lines, before);
-    if (reason !== null) return reason;
+function patchReason(repoRoot: string, cwd: string, part: PatchPart): string | null {
+  const source = insideRoot(repoRoot, cwd, part.path);
+  const sourceBefore = source === null ? "" : readText(resolve(repoRoot, source));
+  if (part.verb === "add") {
+    if (source === null) return null;
+    const added = part.lines.filter((line) => line.startsWith("+")).map((line) => line.slice(1)).join("\n");
+    return weakenReason(source, sourceBefore, added);
   }
-  return null;
+  if (part.verb === "delete") return source === null ? null : weakenReason(source, sourceBefore, "");
+  const updated = applyPatch(sourceBefore, part.lines);
+  if (updated === null) return null;
+  if (part.moveTo === undefined) {
+    return source === null ? null : weakenReason(source, sourceBefore, updated);
+  }
+  if (source !== null) {
+    const removal = weakenReason(source, sourceBefore, "");
+    if (removal !== null) return removal;
+  }
+  const destination = insideRoot(repoRoot, cwd, part.moveTo);
+  return destination === null ? null : weakenReason(destination, readText(resolve(repoRoot, destination)), updated);
 }
 
 export function applyEdit(contents: string, edit: Record<string, unknown>): string | null {
@@ -362,7 +273,7 @@ export function applyEdit(contents: string, edit: Record<string, unknown>): stri
   if (typeof oldString !== "string" || oldString.length === 0 || typeof newString !== "string") return null;
   if (!contents.includes(oldString)) return null;
   if (edit.replace_all === true || edit.replaceAll === true) return contents.split(oldString).join(newString);
-  return contents.replace(oldString, newString);
+  return contents.replace(oldString, () => newString);
 }
 
 function nextContents(before: string, input: Record<string, unknown>): string | null {
@@ -382,30 +293,16 @@ function nextContents(before: string, input: Record<string, unknown>): string | 
   return applyEdit(before, input);
 }
 
-function cwdOf(payload: Payload, fallback: string): string {
-  const cwd = payload["cwd"];
-  return typeof cwd === "string" && cwd.length > 0 ? cwd : fallback;
-}
-
 export function guardSettingsEdit(payload: Payload, repoRoot: string | null): GuardResult {
   if (repoRoot === null) return undefined;
   const input = payload.tool_input;
   const target = input["file_path"] ?? input["path"];
-  const cwd = cwdOf(payload, repoRoot);
+  const payloadCwd = payload["cwd"];
+  const cwd = typeof payloadCwd === "string" && payloadCwd.length > 0 ? payloadCwd : repoRoot;
   const patch = input["patch"];
   if (typeof patch === "string") {
-    const sections = patchSections(patch);
-    const listed = [
-      ...(typeof target === "string" ? [target] : []),
-      ...(Array.isArray(input["file_paths"]) ? input["file_paths"] : []),
-      ...sections.flatMap((section) => section.moveTo === undefined ? [section.path] : [section.path, section.moveTo]),
-    ].filter((value): value is string => typeof value === "string" && value.length > 0);
-    for (const rawPath of new Set(listed)) {
-      const path = insideRoot(repoRoot, cwd, rawPath);
-      if (path === null) continue;
-      const row = kindFor(path);
-      if (row === undefined) continue;
-      const reason = patchReason(repoRoot, cwd, path, row, sections);
+    for (const part of patchParts(patch)) {
+      const reason = patchReason(repoRoot, cwd, part);
       if (reason !== null) return deny(reason);
     }
     return undefined;
@@ -420,11 +317,7 @@ export function guardSettingsEdit(payload: Payload, repoRoot: string | null): Gu
   return reason === null ? undefined : deny(reason);
 }
 
-export function guardShellSettings(
-  repoRoot: string | null,
-  cwd: string | null,
-  targets: readonly string[],
-): GuardResult {
+export function guardShellSettings(repoRoot: string | null, cwd: string | null, targets: readonly string[]): GuardResult {
   if (repoRoot === null) return undefined;
   for (const target of targets) {
     const path = insideRoot(repoRoot, cwd ?? repoRoot, target);
@@ -454,27 +347,22 @@ const STACKS: readonly Stack[] = [
     display: () => "eslint --max-warnings 0 .",
     args: () => ["--max-warnings", "0", "."],
     tool: "eslint",
-    touched: (path) => /\.(?:jsx|tsx)$/.test(path),
-    present: (root) => packageDepends(root, "react"),
+    touched: (path) => /\.(?:[cm]?js|jsx|ts|tsx)$/.test(path),
+    present: (root) => packageDepends(root, "eslint"),
   },
   {
     display: () => "svelte-check --fail-on-warnings",
     args: () => ["--fail-on-warnings"],
     tool: "svelte-check",
-    touched: (path) => path.endsWith(".svelte"),
+    touched: (path) => path.endsWith(".svelte") || /\.(?:js|ts)$/.test(path),
     present: (root) => packageDepends(root, "svelte"),
   },
   {
     display: () => "dotnet build --nologo -v q",
     args: () => ["build", "--nologo", "-v", "q"],
     tool: "dotnet",
-    touched: (path) =>
-      path.endsWith(".cs") || path.endsWith(".csproj")
-      || basename(path) === "Directory.Build.props" || basename(path) === "Directory.Build.targets",
-    present: (root) =>
-      existsSync(join(root, "Directory.Build.props"))
-      || existsSync(join(root, "Directory.Build.targets"))
-      || walkFiles(root, (path) => path.endsWith(".csproj")).length > 0,
+    touched: (path) => /\.(?:cs|csproj)$/.test(path) || basename(path) === "Directory.Build.props" || basename(path) === "Directory.Build.targets",
+    present: (root) => existsSync(join(root, "Directory.Build.props")) || existsSync(join(root, "Directory.Build.targets")) || walkFiles(root, (path) => path.endsWith(".csproj")).length > 0,
   },
   {
     display: () => "cargo check --quiet --offline",

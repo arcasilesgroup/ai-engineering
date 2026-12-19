@@ -351,6 +351,42 @@ describe("build.settings-protected", () => {
     }
   });
 
+  test("apply_patch moving a protected file away is refused", () => {
+    const root = scratch();
+    try {
+      writeTree(root, { "Directory.Build.props": PROPS });
+      const patch = "*** Begin Patch\n*** Update File: Directory.Build.props\n*** Move to: backups/Directory.Build.props\n@@\n <Project>\n   <PropertyGroup>\n     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>\n     <Nullable>enable</Nullable>\n   </PropertyGroup>\n </Project>\n*** End Patch";
+      const result = runNoVerify(normalise({ tool_name: "apply_patch", tool_input: { input: patch } }), root);
+      expectDenied(result);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("apply_patch moving a harmless file over a protected one is refused", () => {
+    const root = scratch();
+    try {
+      writeTree(root, { "Directory.Build.props": PROPS, "notes.txt": "<Project></Project>\n" });
+      const patch = "*** Begin Patch\n*** Update File: notes.txt\n*** Move to: Directory.Build.props\n@@\n-<Project></Project>\n+<Project>\n+</Project>\n*** End Patch";
+      const result = runNoVerify(normalise({ tool_name: "apply_patch", tool_input: { input: patch } }), root);
+      expectDenied(result);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("apply_patch moving an unprotected file is allowed", () => {
+    const root = scratch();
+    try {
+      writeTree(root, { "notes.txt": "old\n" });
+      const patch = "*** Begin Patch\n*** Update File: notes.txt\n*** Move to: docs/notes.md\n@@\n-old\n+new\n*** End Patch";
+      const result = runNoVerify(normalise({ tool_name: "apply_patch", tool_input: { input: patch } }), root);
+      expect(result).toBeUndefined();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   test("Edit with replace_all lowers every occurrence, not only the first", () => {
     const root = scratch();
     try {
@@ -437,7 +473,8 @@ const STOP: Payload = { tool_name: "", tool_input: {}, hook_event_name: "Stop", 
 
 const PLANTED: readonly { readonly name: string; readonly tool: string; readonly signal: string; readonly files: Record<string, string> }[] = [
   { name: "TypeScript", tool: "tsc", signal: "TS6133 planted is declared but never used", files: { "tsconfig.json": "{}\n", "planted.ts": "export const planted = 0;\n" } },
-  { name: "React", tool: "eslint", signal: "no-unused-vars planted is unused", files: { "package.json": '{ "dependencies": { "react": "19.0.0" } }\n', "planted.jsx": "export const planted = 0;\n" } },
+  { name: "React", tool: "eslint", signal: "no-unused-vars planted is unused", files: { "package.json": '{ "dependencies": { "react": "19.0.0" }, "devDependencies": { "eslint": "9.0.0" } }\n', "planted.jsx": "export const planted = 0;\n" } },
+  { name: "JavaScript", tool: "eslint", signal: "no-unused-vars planted is unused", files: { "package.json": '{ "devDependencies": { "eslint": "9.0.0" } }\n', "planted.js": "export const planted = 0;\n" } },
   { name: "Svelte", tool: "svelte-check", signal: "svelte-check warning: planted is unused", files: { "package.json": '{ "devDependencies": { "svelte": "5.0.0" } }\n', "Planted.svelte": "<script>const planted = 0;</script>\n" } },
   { name: ".NET", tool: "dotnet", signal: "CS0219 planted is assigned but never used", files: { "Directory.Build.props": "<Project></Project>\n", "Planted.cs": "public class Planted {}\n" } },
   { name: "Rust", tool: "cargo", signal: "unused_value is never read", files: { "Cargo.toml": '[package]\nname = "planted"\nversion = "0.1.0"\n', "src/lib.rs": "pub fn planted() {}\n" } },
