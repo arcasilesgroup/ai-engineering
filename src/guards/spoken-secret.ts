@@ -18,7 +18,7 @@ import type { Payload } from "../payload.ts";
 import type { GuardResult } from "./result.ts";
 import { collectStrings } from "./local-rules.ts";
 import { MAX_BYTES } from "./injection.ts";
-import { ENV_SECRET_NAMES, JWT_THREE_PART, PEM_PRIVATE_KEY, RAW_TOKEN_PATTERNS, URL_CREDS, URL_TRAILING_PUNCTUATION, URL_WITH_CREDS } from "../redact.ts";
+import { ENV_SECRET_NAMES, JWT_THREE_PART, RAW_TOKEN_PATTERNS, URL_CREDS, URL_TRAILING_PUNCTUATION, URL_WITH_CREDS } from "../redact.ts";
 
 export const MIN_BYTES = 8;
 
@@ -237,6 +237,11 @@ export function runSpokenSecret(payload: Payload): GuardResult {
 
 const ROTATE = "Do not repeat it, write it or send it; tell the person to rotate it if it is real.";
 const REDACTED = "<redacted>";
+/** Said only when the host is shown a replaced value, so it does not write that marker back. */
+export const REDACTED_FILE_NOTE = "The value is shown as <redacted>; this part of the file must stay as it is on disk.";
+const PEM_BEGIN = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----/gi;
+const PEM_END = /-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----/gi;
+const BASE64_LINE = /^[A-Za-z0-9+/=]+$/;
 const RESULT_RULE = {
   id: "spoken-secret-result",
   name: "credential in a tool result",
@@ -273,17 +278,76 @@ function keepNonOverlapping(hits: readonly Hit[]): Hit[] {
   return kept;
 }
 
-function credentialHits(text: string): Hit[] {
-  const hits: Hit[] = [];
-  for (const match of patternMatches(PEM_PRIVATE_KEY, text)) {
-    const body = match[0]
-      .replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----/gi, "")
-      .replace(/-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----/gi, "")
-      .replace(/\s+/g, "");
-    if (!isUsableValue(body)) continue;
-    const start = match.index ?? 0;
-    hits.push({ start, end: start + match[0].length, kind: "private key" });
+function isPrivateKeyBody(body: string): boolean {
+  const compact = body.replace(/\\n/g, "").replace(/\s+/g, "");
+  return BASE64_LINE.test(compact) && isUsableValue(compact);
+}
+
+function skipPemBreaks(text: string, index: number): number {
+  let cursor = index;
+  while (cursor < text.length) {
+    if (text.startsWith("\\n", cursor) || text.startsWith("\r\n", cursor)) {
+      cursor += 2;
+      continue;
+    }
+    if (text[cursor] === "\n" || text[cursor] === "\r") {
+      cursor += 1;
+      continue;
+    }
+    break;
   }
+  return cursor;
+}
+
+function nextPemBreak(text: string, index: number): number {
+  const points = ["\n", "\\n", "\r"].map((mark) => text.indexOf(mark, index)).filter((point) => point >= 0);
+  return points.length === 0 ? text.length : Math.min(...points);
+}
+
+/** Base64 lines that follow a BEGIN line. A real newline and the two-character `\\n` both end a line. */
+function base64AfterBegin(text: string, from: number): { start: number; end: number } | undefined {
+  let cursor = skipPemBreaks(text, from);
+  let start = -1;
+  let end = -1;
+  while (cursor < text.length) {
+    const lineEnd = nextPemBreak(text, cursor);
+    if (lineEnd === cursor || !BASE64_LINE.test(text.slice(cursor, lineEnd))) break;
+    if (start < 0) start = cursor;
+    end = lineEnd;
+    const next = skipPemBreaks(text, lineEnd);
+    if (next === lineEnd) break;
+    cursor = next;
+  }
+  return start < 0 ? undefined : { start, end };
+}
+
+/** A private key needs its END line and a base64 body. Without an END line, only the
+ *  base64 lines after BEGIN count, and a BEGIN line with none is not a key. The receipt
+ *  redactor keeps its own pattern: a missing END there still runs to the end of the text. */
+function privateKeyHits(text: string): Hit[] {
+  const hits: Hit[] = [];
+  for (const begin of patternMatches(PEM_BEGIN, text)) {
+    const start = begin.index ?? 0;
+    const after = start + begin[0].length;
+    const rest = text.slice(after);
+    const endMatch = new RegExp(PEM_END.source, PEM_END.flags).exec(rest);
+    const nextBegin = new RegExp(PEM_BEGIN.source, PEM_BEGIN.flags).exec(rest);
+    const endIsThisBlock = endMatch !== null && (nextBegin === null || (endMatch.index ?? 0) <= (nextBegin.index ?? 0));
+    if (endIsThisBlock && endMatch !== null && isPrivateKeyBody(rest.slice(0, endMatch.index))) {
+      hits.push({ start, end: after + (endMatch.index ?? 0) + endMatch[0].length, kind: "private key" });
+      continue;
+    }
+    const span = base64AfterBegin(text, after);
+    if (span === undefined) continue;
+    const compact = text.slice(span.start, span.end).replace(/\\n/g, "").replace(/\s+/g, "");
+    if (!isUsableValue(compact)) continue;
+    hits.push({ start: span.start, end: span.end, kind: "private key" });
+  }
+  return hits;
+}
+
+function credentialHits(text: string): Hit[] {
+  const hits: Hit[] = [...privateKeyHits(text)];
   for (const match of patternMatches(JWT_THREE_PART, text)) {
     if (!isUsableValue(match[0])) continue;
     const start = match.index ?? 0;
@@ -335,8 +399,8 @@ function redactNode(node: unknown, kinds: string[]): unknown {
 /** PostToolUse arm. A shell result, a file read, a web fetch or an MCP result that
  *  carries a private key, a provider token, a URL password or a three-part JWT gets
  *  one line naming the kind. The line never contains the value, and the tool has
- *  already run, so this never denies. A result past the injection size cap is named
- *  as unscanned and left untouched: a prefix is not a verdict. */
+ *  already run, so this never denies. A result past the injection size cap was not
+ *  checked: the line says that and nothing about a credential. A prefix is not a verdict. */
 export function runSpokenSecretResult(payload: Payload): GuardResult {
   if (payload._event !== "PostToolUse") return undefined;
   const response = payload.tool_response;
@@ -345,7 +409,7 @@ export function runSpokenSecretResult(payload: Payload): GuardResult {
     return {
       deny: false,
       review: true,
-      reason: `the result is larger than the credential scan can cover (${MAX_BYTES} bytes). ${ROTATE}`,
+      reason: `the result is larger than the credential scan can cover (${MAX_BYTES} bytes) and was not checked for credentials.`,
       rule: RESULT_RULE,
     };
   }
@@ -355,7 +419,7 @@ export function runSpokenSecretResult(payload: Payload): GuardResult {
   return {
     deny: false,
     review: true,
-    reason: `the result has a credential (${kinds.join(", ")}). ${ROTATE}`,
+    reason: `the result has a credential (${kinds.join(", ")}). ${ROTATE} ${REDACTED_FILE_NOTE}`,
     rule: RESULT_RULE,
     replacement: { value, text: responseText(value), mcp: payload.tool_name.startsWith("mcp__") },
   };

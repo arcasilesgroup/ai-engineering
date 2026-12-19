@@ -23,6 +23,7 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { REDACTED_FILE_NOTE } from "../guards/spoken-secret.ts";
 
 export type Dialect = "claude" | "codex" | "cursor" | "copilot";
 
@@ -118,16 +119,18 @@ export function reviewReplacing(
   event = "PostToolUse",
   replacement: { value: unknown; text: string; mcp: boolean },
 ): void {
-  const text = `[ai-eng] ${guard}: ${message}`.replace(/[\r\n]/g, " ");
+  const replaced = dialect === "claude" || dialect === "copilot" || (dialect === "cursor" && replacement.mcp);
+  const body = replaced ? message : message.replace(` ${REDACTED_FILE_NOTE}`, "");
+  const text = `[ai-eng] ${guard}: ${body}`.replace(/[\r\n]/g, " ");
   process.stderr.write(`${text}\n`);
   if (dialect === "codex") {
     process.stdout.write(`${JSON.stringify({ hookSpecificOutput: { hookEventName: event, permissionDecision: "allow", additionalContext: text } })}\n`);
     return;
   }
   if (dialect === "cursor") {
-    const body: Record<string, unknown> = { permission: "allow", agent_message: text, additional_context: text };
-    if (replacement.mcp) body["updated_mcp_tool_output"] = replacement.value;
-    process.stdout.write(`${JSON.stringify(body)}\n`);
+    const envelope: Record<string, unknown> = { permission: "allow", agent_message: text, additional_context: text };
+    if (replacement.mcp) envelope["updated_mcp_tool_output"] = replacement.value;
+    process.stdout.write(`${JSON.stringify(envelope)}\n`);
     return;
   }
   if (dialect === "copilot") {

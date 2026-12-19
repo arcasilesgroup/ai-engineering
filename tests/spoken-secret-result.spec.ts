@@ -10,7 +10,7 @@ import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MAX_BYTES } from "../src/guards/injection.ts";
-import { runChain } from "../src/chain/mod.ts";
+import { TABLE, runChain } from "../src/chain/mod.ts";
 
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
 const repos: string[] = [];
@@ -44,13 +44,17 @@ function jsonWebToken(): string {
   return [JWT_HEADER, JWT_PAYLOAD, JWT_SIGNATURE].join(".");
 }
 
-function govern(): string {
+function govern(extra = ""): string {
   const repo = mkdtempSync(join(tmpdir(), "ai-eng-secret-result-"));
   repos.push(repo);
   mkdirSync(join(repo, ".ai-engineering"), { recursive: true });
-  writeFileSync(join(repo, ".ai-engineering", "config.toml"), '[surfaces]\nenabled = ["claude-code"]\n');
+  writeFileSync(join(repo, ".ai-engineering", "config.toml"), `[surfaces]\nenabled = ["claude-code"]\n${extra}`);
   return repo;
 }
+
+const REVIEW_MARKER = "agentc-review-marker";
+const REVIEW_RULE =
+  `[[guards.local_rules]]\nid = "r-review"\nname = "Review marker"\nenabled = true\nscope = "all_text"\nmatch = "contains"\npattern = "${REVIEW_MARKER}"\naction = "review"\nrisk = 0.4\n`;
 
 function post(
   repo: string,
@@ -75,10 +79,21 @@ function post(
   return { status: result.status ?? 1, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
 }
 
-function expectCredentialLine(result: { status: number; stdout: string; stderr: string }, kind: string, secret: string): void {
+function expectCredentialLine(
+  result: { status: number; stdout: string; stderr: string },
+  kind: string,
+  secret: string,
+  fileNote: "sent" | "withheld" = "sent",
+): void {
   expect(result.status).toBe(0);
   expect(result.stderr).toContain(`the result has a credential (${kind})`);
   expect(result.stderr).toContain("Do not repeat it, write it or send it; tell the person to rotate it if it is real");
+  if (fileNote === "sent") {
+    expect(result.stderr).toContain("shown as <redacted>");
+    expect(result.stderr).toContain("stay as it is on disk");
+  } else {
+    expect(result.stderr).not.toContain("shown as");
+  }
   expect(result.stderr).not.toContain(secret);
   expect(result.stdout).not.toContain(secret);
 }
@@ -144,7 +159,9 @@ describe("spoken-secret on a tool result", () => {
     const result = post(govern(), "Bash", `${"a".repeat(MAX_BYTES)}\n${secret}`);
     expect(result.status).toBe(0);
     expect(result.stderr).toContain("larger than the credential scan can cover");
-    expect(result.stderr).toContain("Do not repeat it, write it or send it; tell the person to rotate it if it is real");
+    expect(result.stderr).toContain("was not checked for credentials");
+    expect(result.stderr).not.toContain("rotate");
+    expect(result.stderr).not.toContain("shown as");
     expect(result.stderr).not.toContain(TOKEN_BODY);
     expect(result.stdout).not.toContain(TOKEN_BODY);
     const body = JSON.parse(result.stdout) as { hookSpecificOutput?: { updatedToolOutput?: unknown } };
@@ -190,7 +207,7 @@ describe("spoken-secret on a tool result", () => {
   test("Cursor annotates a shell result and does not claim to replace it", () => {
     const secret = providerToken();
     const result = post(govern(), "Bash", secret, "cursor");
-    expectCredentialLine(result, "provider token", TOKEN_BODY);
+    expectCredentialLine(result, "provider token", TOKEN_BODY, "withheld");
     const body = JSON.parse(result.stdout) as { permission?: string; updated_mcp_tool_output?: unknown };
     expect(body.permission).toBe("allow");
     expect(body.updated_mcp_tool_output).toBeUndefined();
@@ -228,10 +245,75 @@ describe("spoken-secret on a tool result", () => {
     expect(outcome.reason).not.toContain(TOKEN_BODY);
   });
 
+  test("a BEGIN line without a key body does not cut the rest of the file", () => {
+    const begin = ["-----", "BEGIN PRIVATE KEY", "-----"].join("");
+    const end = ["-----", "END PRIVATE KEY", "-----"].join("");
+    const tail = 'export const untouched = "the rest of the file stays";\n';
+    const mention = post(govern(), "Read", `return text.includes("${begin}");\n${tail}`);
+    expect(mention.status).toBe(0);
+    expect(mention.stderr).not.toContain("private key");
+    expect(mention.stdout).not.toContain("<redacted>");
+    expect(mention.stdout).not.toContain("updatedToolOutput");
+
+    const partial = post(govern(), "Read", `${begin}\n${PEM_BODY}\n${tail}`);
+    expectCredentialLine(partial, "private key", PEM_BODY);
+    const replaced = JSON.parse(partial.stdout) as { hookSpecificOutput?: { updatedToolOutput?: string } };
+    expect(replaced.hookSpecificOutput?.updatedToolOutput).toContain(begin);
+    expect(replaced.hookSpecificOutput?.updatedToolOutput).toContain(tail.trim());
+    expect(replaced.hookSpecificOutput?.updatedToolOutput).not.toContain(PEM_BODY);
+
+    const escaped = `${begin}\\n${PEM_BODY}\\n${end}`;
+    const whole = post(govern(), "Read", `const key = "${escaped}";\n${tail}`);
+    expectCredentialLine(whole, "private key", PEM_BODY);
+    const block = JSON.parse(whole.stdout) as { hookSpecificOutput?: { updatedToolOutput?: string } };
+    expect(block.hookSpecificOutput?.updatedToolOutput).toContain(tail.trim());
+    expect(block.hookSpecificOutput?.updatedToolOutput).not.toContain(PEM_BODY);
+    expect(block.hookSpecificOutput?.updatedToolOutput).not.toContain(end);
+  });
+
+  test("a host that filters PostToolUse by tool name still delivers every tool the result arm names", () => {
+    const rows = TABLE["PostToolUse"];
+    if (rows === undefined) throw new Error("PostToolUse has no rows");
+    const row = rows.find((entry) => entry.name === "spoken-secret");
+    if (row === undefined) throw new Error("spoken-secret has no PostToolUse row");
+    const body = row.matcher.source.replace(/^\^/, "").replace(/\$$/, "");
+    const group = body.startsWith("(") && body.endsWith(")") ? body.slice(1, -1) : body;
+    const samples = group.split("|").map((part) => (part.endsWith(".*") ? `${part.slice(0, -2)}vault__read` : part));
+    expect(samples).toContain("Read");
+    const settingsDir = join(import.meta.dir, "..", "templates");
+    const hosts = readdirSync(settingsDir).filter((name) => name.startsWith("settings.") && name.endsWith(".json.tpl"));
+    const restricting: string[] = [];
+    for (const host of hosts) {
+      const parsed = JSON.parse(readFileSync(join(settingsDir, host), "utf8")) as { hooks?: Record<string, Array<{ matcher?: string }>> };
+      const hooks = parsed.hooks?.PostToolUse ?? parsed.hooks?.postToolUse ?? [];
+      for (const hook of hooks) {
+        if (hook.matcher === undefined || hook.matcher === "*" || hook.matcher.length === 0) continue;
+        restricting.push(host);
+        const matcher = new RegExp(`^(?:${hook.matcher})$`);
+        for (const sample of samples) {
+          expect(row.matcher.test(sample)).toBe(true);
+          expect(matcher.test(sample)).toBe(true);
+        }
+      }
+    }
+    expect(restricting).toContain("settings.claude.json.tpl");
+  });
+
+  test("an injection review on the same result keeps the credential line and the replacement", () => {
+    const result = post(govern(REVIEW_RULE), "WebFetch", `${REVIEW_MARKER}\nclone ${credentialUrl()}\n`);
+    expect(result.status).toBe(0);
+    expect(result.stderr).toContain('local rule "Review marker"');
+    expect(result.stderr).toContain("the result has a credential (url password)");
+    expect(result.stderr).not.toContain(URL_PASSWORD);
+    const body = JSON.parse(result.stdout) as { hookSpecificOutput?: { updatedToolOutput?: string } };
+    expect(body.hookSpecificOutput?.updatedToolOutput).toContain("<redacted>");
+    expect(body.hookSpecificOutput?.updatedToolOutput).not.toContain(URL_PASSWORD);
+  });
+
   test("Codex annotates and does not send a tool-output replacement", () => {
     const secret = providerToken();
     const result = post(govern(), "Bash", secret, "codex");
-    expectCredentialLine(result, "provider token", TOKEN_BODY);
+    expectCredentialLine(result, "provider token", TOKEN_BODY, "withheld");
     const body = JSON.parse(result.stdout) as { hookSpecificOutput?: { additionalContext?: string; updatedMCPToolOutput?: unknown } };
     expect(body.hookSpecificOutput?.additionalContext).toContain("provider token");
     expect(body.hookSpecificOutput?.updatedMCPToolOutput).toBeUndefined();

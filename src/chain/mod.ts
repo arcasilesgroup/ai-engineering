@@ -304,15 +304,15 @@ export function runChain(rawPayload: Record<string, unknown>, event: string, opt
       }
       continue;
     }
-    // Phase 1: review outcomes are logged but do not block. The first review
-    // match (highest risk, block-priority sorted) is recorded; subsequent
-    // reviews within the same chain run are still collected but not surfaced.
-    if (outcome !== undefined && outcome.deny === false && "review" in outcome && reviewResult === undefined) {
+    // A review does not block. Later reviews join the same line, and a replacement
+    // from any of them is kept: the first review must not hide a credential.
+    if (outcome !== undefined && outcome.deny === false && "review" in outcome) {
+      const replacement = reviewResult?.replacement ?? outcome.replacement;
       reviewResult = {
-        by: row.name,
-        reason: outcome.reason,
-        rule: outcome.rule,
-        ...(outcome.replacement !== undefined ? { replacement: outcome.replacement } : {}),
+        by: reviewResult?.by ?? row.name,
+        reason: reviewResult === undefined ? outcome.reason : `${reviewResult.reason} ${outcome.reason}`,
+        rule: reviewResult?.rule ?? outcome.rule,
+        ...(replacement !== undefined ? { replacement } : {}),
       };
     }
   }

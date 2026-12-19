@@ -27,7 +27,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "Bash|Edit|Write|MultiEdit|WebFetch|WebSearch|mcp__.*",
+        "matcher": "Bash|PowerShell|shell|command|Edit|Write|MultiEdit|Read|NotebookRead|ReadFile|WebFetch|Fetch|WebSearch|mcp__.*",
         "hooks": [
           {
             "type": "command",
