@@ -12,7 +12,7 @@ import {
   type FloorStepRun,
   type Provider,
 } from "./fixtures/a11y-floor-step.ts";
-import { DEFAULT_SCHEMA_FIXTURE } from "../scripts/release-version.ts";
+import { SCHEMA_COPY, SCHEMA_PIN } from "../scripts/release-version.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const TEMPLATE = resolve(ROOT, "templates/ci.yml.tpl");
@@ -558,7 +558,8 @@ describe("the generated floor step runs something, or fails naming the gap", () 
 // The fix is only a fix if the release runs it. The command comes from the changesets/action
 // step's `version-script` input (the input name is the action's published contract) and runs
 // for real in a scratch tree: one pending patch changeset, so semver says the bump lands on
-// 9.9.9 (or 9.9.9-rc.0 in `rc` pre mode), and both pins must name it afterwards.
+// 9.9.9 (or 9.9.9-rc.0 in `rc` pre mode), and both CI pins must name it afterwards.
+// The platform-contracts envelope is pinned to that package, so the bump leaves it alone.
 type WorkflowStep = { uses?: string; with?: Record<string, string> };
 type Workflow = { jobs: Record<string, { steps?: WorkflowStep[] }> };
 
@@ -587,11 +588,10 @@ function releaseTree(preTag?: string): string {
     );
   }
   for (const dir of ["templates", "scripts"]) mkdirSync(join(root, dir));
-  for (const file of [...PINNED_TEMPLATES, "scripts/sync-ci-template-pins.ts", "scripts/sync-release-fixture.ts", "scripts/release-flags.ts", "scripts/release-version.ts"]) {
+  for (const file of [...PINNED_TEMPLATES, "scripts/sync-ci-template-pins.ts", "scripts/release-flags.ts", SCHEMA_COPY, SCHEMA_PIN]) {
+    mkdirSync(dirname(join(root, file)), { recursive: true });
     copyFileSync(resolve(ROOT, file), join(root, file));
   }
-  mkdirSync(dirname(join(root, DEFAULT_SCHEMA_FIXTURE)), { recursive: true });
-  copyFileSync(resolve(ROOT, DEFAULT_SCHEMA_FIXTURE), join(root, DEFAULT_SCHEMA_FIXTURE));
   symlinkSync(resolve(ROOT, "node_modules"), join(root, "node_modules"), "dir");
   return root;
 }
@@ -612,8 +612,8 @@ describe("the version workflow bumps the version and the pins in one command", (
       const { version } = JSON.parse(templateIn(root, "package.json")) as { version: string };
       expect(version).toBe(expected);
       for (const file of PINNED_TEMPLATES) expect(aiEngVersion(templateIn(root, file))).toBe(`v${expected}`);
-      const fixture = JSON.parse(templateIn(root, DEFAULT_SCHEMA_FIXTURE)) as { version: string };
-      expect(fixture.version).toBe(expected);
+      expect(templateIn(root, SCHEMA_COPY)).toBe(templateIn(ROOT, SCHEMA_COPY));
+      expect(templateIn(root, SCHEMA_PIN)).toBe(templateIn(ROOT, SCHEMA_PIN));
     });
   }
 });

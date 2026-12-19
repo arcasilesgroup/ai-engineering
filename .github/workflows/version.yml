@@ -26,13 +26,13 @@ jobs:
       - uses: changesets/action@8488615a623b1b9c987934bb89eae8af6a946ac1 # v2.1.1
         id: changesets
         with:
-          # One act, not two: `version-packages` is changesets followed by the scripts that
-          # rewrite the AI_ENG_VERSION pin in templates/ and the release schema fixture's
-          # version — a bump that leaves either behind ships pipelines pointing at the
-          # previous release or fails the release version test. The action's `version-script`
-          # input is the hook, because changesets 3 bumps package.json without running a
-          # package `version` script, and everything this command writes lands in the same
-          # Version Packages PR.
+          # One act, not two: `version-packages` is changesets followed by the script that
+          # rewrites the AI_ENG_VERSION pin in templates/. A bump that leaves the pin
+          # behind ships pipelines pointing at the previous release. The platform-contracts
+          # envelope pin is a different package's version, so this step does not rewrite it.
+          # The action's `version-script` input is the hook, because changesets 3 bumps
+          # package.json without running a package `version` script, and everything this
+          # command writes lands in the same Version Packages PR.
           version-script: bun run version-packages
           # Deliberately not a publish: a workflow that both versions and deploys makes
           # the deployment a side effect of merging, so versioning stays here and the
