@@ -58,10 +58,10 @@ function envelopeText(fields: readonly string[]): string {
   return `${JSON.stringify({ properties }, null, 2)}\n`;
 }
 
-function pinText(schema: string, version = "1.0.0"): string {
+function pinText(schema: string): string {
   return `${JSON.stringify({
     package: "@arcasiles/platform-contracts",
-    version,
+    version: "1.0.0",
     commit: CONTRACT_COMMIT,
     license: "Apache-2.0",
     source: "schemas/envelope.schema.json",
@@ -89,22 +89,18 @@ function commitAll(root: string, message: string): string {
 type FixtureOptions = {
   readonly packageVersion?: string;
   readonly changelogVersion?: string;
-  readonly schemaFields?: readonly string[];
-  readonly schemaText?: string;
   readonly pinSchema?: string;
-  readonly changesetBump?: Bump | "none";
 };
 
-/** A one-commit repository at fixed versions. The schema pin matches `schemaText`. */
+/** A one-commit repository at fixed versions. The schema pin matches the schema file. */
 function releaseFixture(options: FixtureOptions = {}): { readonly root: string; readonly base: string } {
   const root = writeScratch();
-  const schema = options.schemaText ?? envelopeText(options.schemaFields ?? ["data", "id", "source"]);
+  const schema = envelopeText(["data", "id", "source"]);
   writeFile(root, "package.json", `${JSON.stringify({ name: "ai-engineering", version: options.packageVersion ?? FIXED_VERSION }, null, 2)}\n`);
   writeFile(root, "CHANGELOG.md", `# Changelog\n\n## ${options.changelogVersion ?? FIXED_VERSION}\n`);
   writeFile(root, SCHEMA_COPY, schema);
   writeFile(root, SCHEMA_PIN, pinText(options.pinSchema ?? schema));
-  const bump = options.changesetBump ?? "patch";
-  if (bump !== "none") writeFile(root, ".changeset/fixture.md", changesetFile(bump));
+  writeFile(root, ".changeset/fixture.md", changesetFile("patch"));
   return { root, base: commitAll(root, "base") };
 }
 
