@@ -44,8 +44,10 @@ import {
   commandOf,
   expandedSegments,
   inlineShellPrograms,
+  printsFileContent,
   readCommandsLenient,
   shellSegments,
+  takesPatternOrScript,
   type ShellCommand,
 } from "./shell.ts";
 
@@ -408,14 +410,6 @@ const DISPLAY_VERBS = new Set([
   "echo", "printf", "print", "write-output", "write-host", "out-host",
   "cat", "tee", "base64", "xxd", "od", "strings", "less", "more", "head", "tail",
 ]);
-const INPUT_READERS = new Set([
-  "cat", "bat", "tac", "nl", "head", "tail", "less", "more", "strings", "base64", "xxd", "od", "hexdump",
-  "sort", "uniq", "cut", "tr", "column", "diff", "zcat",
-  "type", "get-content", "gc",
-]);
-const PATTERN_READERS = new Set([
-  "grep", "egrep", "fgrep", "rg", "ag", "zgrep", "sed", "awk", "jq", "yq", "select-string", "sls",
-]);
 
 function programName(word: string): string {
   return basename(word.replaceAll("\\", "/")).replace(/\.exe$/i, "").toLowerCase();
@@ -648,15 +642,16 @@ function credentialFileDenial(
   cwd: string,
 ): SecretDumpDenial | undefined {
   const targets: string[] = [];
-  if (INPUT_READERS.has(verb)) {
-    targets.push(...args);
-  } else if (PATTERN_READERS.has(verb)) {
-    const lastArgument = args.at(-1);
-    if (lastArgument !== undefined) targets.push(lastArgument);
-    const path = pathOperand(args);
-    if (path !== undefined) targets.push(path);
-  } else {
-    return undefined;
+  if (verb !== "tee") {
+    if (!printsFileContent(verb, args)) return undefined;
+    if (takesPatternOrScript(verb)) {
+      const lastArgument = args.at(-1);
+      if (lastArgument !== undefined) targets.push(lastArgument);
+      const path = pathOperand(args);
+      if (path !== undefined) targets.push(path);
+    } else {
+      targets.push(...args);
+    }
   }
   targets.push(...reads);
   for (const target of targets) {
@@ -679,8 +674,18 @@ function commandDenial(command: ShellCommand, cwd: string): SecretDumpDenial | u
 }
 
 function isPipedOnward(commands: readonly ShellCommand[], index: number): boolean {
-  const next = commands[index + 1];
-  return next !== undefined && next.segment.isAfterPipe;
+  const current = commands[index]!;
+  for (let at = index + 1; at < commands.length; at += 1) {
+    const next = commands[at]!;
+    if (current.segment.isInSubstitution) {
+      if (!next.segment.isInSubstitution) return false;
+      if (next.segment.isAfterPipe) return true;
+    } else {
+      if (next.segment.isInSubstitution) continue;
+      return next.segment.isAfterPipe;
+    }
+  }
+  return false;
 }
 
 function findParent(commands: readonly ShellCommand[], index: number): number | null {
@@ -689,8 +694,11 @@ function findParent(commands: readonly ShellCommand[], index: number): number | 
   const childText = child.segment.text.trim();
   for (let at = index + 1; at < commands.length; at += 1) {
     const segment = commands[at]!.segment;
-    if (!segment.opensSubstitution || segment.scope !== child.segment.parentScope) continue;
-    if (segment.substitutions.some((inner) => inner.trim() === childText)) return at;
+    if (!segment.isInSubstitution && !segment.opensSubstitution) return null;
+    if (!segment.opensSubstitution) continue;
+    const substitutions = segment.substitutions.map((inner) => inner.trim());
+    if (substitutions.includes(childText) || substitutions.includes("")) return at;
+    if (!segment.isInSubstitution) return null;
   }
   return null;
 }

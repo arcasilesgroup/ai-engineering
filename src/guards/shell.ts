@@ -581,7 +581,8 @@ export function isWindowsPathWord(word: string): boolean {
 /** Commands that print the bytes of the files they name, so reading one is how a payload
  *  reaches the model. Every guard that asks "what does this command read" asks here. */
 const FILE_CONTENT_READERS = new Set([
-  "cat", "bat", "tac", "nl", "head", "tail", "less", "more", "strings", "xxd", "od",
+  "cat", "bat", "tac", "nl", "head", "tail", "less", "more", "strings", "xxd", "od", "hexdump",
+  "base64", "base32", "basenc",
   "sed", "awk", "grep", "rg", "zgrep", "zcat", "sort", "uniq", "cut", "tr", "column",
   "diff", "jq", "yq",
   // PowerShell readers (lowercased program names)
@@ -617,6 +618,16 @@ const WRITE_FLAGS: Record<string, RegExp> = { sed: /^-[A-Za-z]*i/, awk: /^-[A-Za
 export function printsFileContent(name: string, args: readonly string[]): boolean {
   if (!FILE_CONTENT_READERS.has(name)) return false;
   return !(writesLongOutput(args) || args.some((arg) => WRITE_FLAGS[name]?.test(arg) ?? false));
+}
+
+/** Programs whose first operand is their pattern or script, not a file they read. */
+const PATTERN_OR_SCRIPT_READERS = new Set([
+  "grep", "egrep", "fgrep", "rg", "ag", "zgrep", "sed", "awk", "jq", "yq", "select-string", "sls",
+]);
+
+/** Whether the program's first non-option word is its search pattern or script. */
+export function takesPatternOrScript(name: string): boolean {
+  return PATTERN_OR_SCRIPT_READERS.has(name);
 }
 
 /** Whether `name` only reads the paths it names, so a governed path in its arguments is

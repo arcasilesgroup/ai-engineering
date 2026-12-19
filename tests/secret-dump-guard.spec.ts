@@ -251,6 +251,20 @@ describe("group 3 — a read of a file that holds only credentials", () => {
     expectAllowed(shell("base64 README.md"), "base64 README.md");
   });
 
+  test("write flags and tee are classified by what they print", () => {
+    const guard = (command: string) =>
+      runSpokenSecret({ _event: "PreToolUse", tool_name: "Bash", tool_input: { command }, cwd: repo });
+    for (const command of [
+      "sort -o /tmp/copy ~/.aws/credentials",
+      "sed -i s/a/b/ ~/.aws/credentials",
+      "awk -i inplace x ~/.aws/credentials",
+      "tee ~/.aws/credentials",
+    ]) {
+      expect(guard(command), command).toBeUndefined();
+    }
+    expect(guard("tee /tmp/x < ~/.aws/credentials")?.deny, "tee /tmp/x < ~/.aws/credentials").toBe(true);
+  });
+
   test("search and script programs refuse the credential file as last argument or after -Path", () => {
     for (const command of [
       "grep AWS ~/.aws/credentials",
@@ -326,6 +340,26 @@ describe("quoted mentions and values passed on without being shown", () => {
     expectDenied(shell('echo "TOKEN=$(gh auth token)"'), 'echo "TOKEN=$(gh auth token)"');
     expectDenied(shell("echo TOKEN=$(gh auth token)"), "echo TOKEN=$(gh auth token)");
     expectDenied(shell('printf "TOKEN=$(cat ~/.aws/credentials)"'), 'printf "TOKEN=$(cat ~/.aws/credentials)"');
+  });
+
+  test("pipeline and substitution containment decides what is shown", () => {
+    const guard = (command: string) =>
+      runSpokenSecret({ _event: "PreToolUse", tool_name: "Bash", tool_input: { command }, cwd: repo });
+    for (const command of [
+      "gh auth token | tee $(mktemp)",
+      "cat ~/.aws/credentials | tee $(mktemp)",
+      "env | grep $(echo SECRET)",
+    ]) {
+      expect(guard(command), command).toBeUndefined();
+    }
+    for (const command of [
+      "true | echo $(gh auth token)",
+      "cat x | echo $(cat ~/.aws/credentials)",
+      "(env); x=$(env)",
+      "(cat ~/.aws/credentials); x=$(cat ~/.aws/credentials)",
+    ]) {
+      expect(guard(command)?.deny, command).toBe(true);
+    }
   });
 });
 
