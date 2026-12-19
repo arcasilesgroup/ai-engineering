@@ -66,20 +66,19 @@ jobs:
       # bot (changeset-release/* with github-actions[bot], dependabot/* with
       # dependabot[bot], renovate/* with renovate[bot] or app/renovate), which run
       # changed-scope without --task; fork pull requests and any other branch that maps to
-      # no task fail rather than silently skipping --task. The gate is scoped to that task's requirements plus
-      # every requirement the change touches (design 26.7) against the pull request's base
-      # sha, failing closed when no base commit other than HEAD resolves. A push to the
-      # default branch runs the full-scope gate (no --base/--task) so the whole seeded
-      # requirement set is checked. A push to any other branch measures against
-      # event.before or the merge-base with the default branch, never HEAD itself. The
-      # change-touched scope covers requirements cited by changed tests, requirements added
-      # or edited in spec/requirements.json in the diff, and requirements whose checked_by
-      # test: path changed. The artefact is uploaded whether the gate passes or refuses,
-      # because a refusal is evidence too.
+      # no task fail rather than silently skipping --task. The gate is scoped to that
+      # task's requirements plus every requirement the change touches (design 26.7)
+      # against the pull request's base sha, failing closed when no base commit other than
+      # HEAD resolves. A push to the default branch runs the full-scope gate (no
+      # --base/--task) so the whole seeded requirement set is checked. A push to any other
+      # branch measures against the merge-base with the default branch, never HEAD itself.
+      # The change-touched scope covers requirements cited by changed tests, requirements
+      # added or edited in spec/requirements.json in the diff, and requirements whose
+      # checked_by test: path changed. The artefact is uploaded whether the gate passes or
+      # refuses, because a refusal is evidence too.
       - name: Traceability gate (conformance.traceability)
         env:
           EVENT_NAME: ${{ github.event_name }}
-          EVENT_BEFORE: ${{ github.event.before }}
           BASE_REF: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
           HEAD_REF: ${{ github.event_name == 'pull_request' && github.head_ref || github.ref_name }}
           PR_AUTHOR: ${{ github.event_name == 'pull_request' && github.event.pull_request.user.login || '' }}
@@ -105,6 +104,7 @@ jobs:
             esac
           done
           args=(check run --json)
+          merge_base="$(git merge-base "origin/$DEFAULT_BRANCH" HEAD 2>/dev/null || git rev-parse --verify -q "origin/${DEFAULT_BRANCH}^{commit}" 2>/dev/null || true)"
           if [ "$EVENT_NAME" = "pull_request" ]; then
             is_automated=0
             if [ -n "$REPOSITORY" ] && [ "$HEAD_REPO" = "$REPOSITORY" ]; then
@@ -128,7 +128,7 @@ jobs:
             fi
             base="$BASE_REF"
             if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ] || ! git rev-parse --verify -q "$base^{commit}" >/dev/null; then
-              base="$(git merge-base "origin/$DEFAULT_BRANCH" HEAD 2>/dev/null || git rev-parse --verify -q "origin/${DEFAULT_BRANCH}^{commit}" 2>/dev/null || true)"
+              base="$merge_base"
             fi
             if [ -z "$base" ] || [ "$base" = "$(git rev-parse HEAD)" ]; then
               echo "error: cannot resolve a pull request base commit other than HEAD against origin/$DEFAULT_BRANCH" >&2
@@ -137,10 +137,7 @@ jobs:
             args+=(--base "$base")
             if [ -n "$task" ]; then args+=(--task "$task"); fi
           elif [ "$HEAD_REF" != "$DEFAULT_BRANCH" ]; then
-            base="$EVENT_BEFORE"
-            if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ] || ! git rev-parse --verify -q "$base^{commit}" >/dev/null; then
-              base="$(git merge-base "origin/$DEFAULT_BRANCH" HEAD 2>/dev/null || git rev-parse --verify -q "origin/${DEFAULT_BRANCH}^{commit}" 2>/dev/null || true)"
-            fi
+            base="$merge_base"
             if [ -n "$base" ] && [ "$base" != "$(git rev-parse HEAD)" ]; then
               args+=(--base "$base")
               if [ -n "$task" ]; then args+=(--task "$task"); fi
