@@ -76,7 +76,7 @@ export type ConformanceReport = {
 
 export type GateOptions = {
   /** The open task of this run (design 26.7): narrows refusal 1 to its requirements
-   *  and switches refusal 5 on, because the changed files must belong to that task. */
+   *  and switches refusal 5 on, because each changed file must be listed by that task's record (a new record may arrive with its code). */
   readonly task?: string;
   /** The base ref the change is measured against; switches refusals 5 and 7 on. */
   readonly base?: string;

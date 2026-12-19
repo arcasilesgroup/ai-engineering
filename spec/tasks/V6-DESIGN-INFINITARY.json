@@ -36,6 +36,7 @@
       "spec/tasks/V2-09.json",
       "spec/tasks/V6-DESIGN-INFINITARY.json",
       "src/commands/traceability-gate.ts",
+      "src/shared-verbs.ts",
       "tests/traceability.spec.ts"
     ],
     "records": [
