@@ -94,16 +94,84 @@ describe("the two binaries a release carries", () => {
     expect(missedShippedHook([], "darwin-arm64")).toBeNull();
     expect(missedShippedHook([launcher], "windows-x64")).toBeNull();
     expect(missedShippedHook([launcher], null)).toBeNull();
+    const resolvedAtRuntime = [
+      "command -v ai-eng >/dev/null 2>&1 || exit 0; ai-eng chain PreToolUse --surface copilot-cli",
+      "$c = Get-Command ai-eng -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1; if ($null -eq $c) { exit 0 }; & $c.Source chain PreToolUse --surface copilot-cli",
+    ];
+    expect(missedShippedHook(resolvedAtRuntime, "darwin-arm64")).toBeNull();
   });
 
-  test("checksum, attestation and upload match ai-eng-*", () => {
-    const workflow = readFileSync(join(import.meta.dir, "..", ".github", "workflows", "release.yml"), "utf8");
-    expect(workflow).toContain("dist/BUILD-VERSION-ai-eng-*");
-    expect(workflow).toContain("subject-path: dist/ai-eng-${{ matrix.target }}*");
-    expect(workflow).toContain(`path: ${RELEASE_ARTIFACT_DIR}`);
-    expect(workflow).toContain("needs: [verify, policy, ci-gate, build]");
-    const assetFinds = workflow.match(/find[^\n]*-name 'ai-eng-\*'/g) ?? [];
-    expect(assetFinds).toHaveLength(3);
+  test("the release workflow uploads the stamp, stages darwin-arm64, and keeps stamps out of the assets", () => {
+    type Step = { uses?: string; with?: Record<string, unknown>; run?: string };
+    type Job = { needs?: string | string[]; steps?: Step[] };
+    type Workflow = { jobs?: Record<string, Job> };
+    const workflow = Bun.YAML.parse(
+      readFileSync(join(import.meta.dir, "..", ".github", "workflows", "release.yml"), "utf8"),
+    ) as Workflow;
+    const jobs = workflow.jobs ?? {};
+    const stepsOf = (jobName: string): Step[] => {
+      const job = jobs[jobName];
+      if (!job) throw new Error(`release.yml has no \`${jobName}\` job`);
+      return job.steps ?? [];
+    };
+    const needsOf = (jobName: string): string[] => {
+      const needs = jobs[jobName]?.needs;
+      if (needs === undefined) return [];
+      return Array.isArray(needs) ? needs : [needs];
+    };
+    const commandLines = (step: Step): string[] =>
+      (step.run ?? "")
+        .split("\n")
+        .map((line) => line.trim())
+        .filter((line) => line !== "" && !line.startsWith("#"));
+    const uploadedPaths = (step: Step): string[] => {
+      const path = step.with?.["path"];
+      if (typeof path !== "string") return [];
+      return path
+        .split("\n")
+        .map((entry) => entry.trim())
+        .filter((entry) => entry !== "");
+    };
+    const matchesGlob = (pattern: string, name: string): boolean => new Bun.Glob(pattern).match(name);
+    const withTarget = (pattern: string, target: string): string =>
+      pattern.replaceAll("${{ matrix.target }}", target);
+
+    const buildUpload = stepsOf("build").find((step) => step.uses?.startsWith("actions/upload-artifact@"));
+    expect(buildUpload?.with?.["name"]).toBe("ai-eng-${{ matrix.target }}");
+    const buildUploadPaths = uploadedPaths(buildUpload ?? {});
+    expect(buildUploadPaths.filter((path) => matchesGlob(path, "dist/ai-eng-darwin-arm64"))).toEqual(["dist/ai-eng-*"]);
+    expect(buildUploadPaths.filter((path) => matchesGlob(path, "dist/BUILD-VERSION-ai-eng-darwin-arm64"))).toEqual([
+      "dist/BUILD-VERSION-ai-eng-*",
+    ]);
+
+    expect(needsOf("package")).toContain("build");
+    const companionDownload = stepsOf("package").find((step) => step.uses?.startsWith("actions/download-artifact@"));
+    expect(companionDownload?.with?.["name"]).toBe("ai-eng-darwin-arm64");
+    expect(companionDownload?.with?.["path"]).toBe(RELEASE_ARTIFACT_DIR);
+
+    const attestation = stepsOf("build").find((step) => step.uses?.startsWith("actions/attest-build-provenance@"));
+    const subjectPattern = String(attestation?.with?.["subject-path"] ?? "");
+    for (const target of SHIPPED_TARGETS) {
+      expect(matchesGlob(withTarget(subjectPattern, target), `dist/ai-eng-${target}`)).toBe(true);
+      expect(matchesGlob(withTarget(subjectPattern, target), `dist/BUILD-VERSION-ai-eng-${target}`)).toBe(false);
+    }
+
+    const findLines = stepsOf("publish")
+      .flatMap(commandLines)
+      .filter((line) => /\bfind\b/.test(line));
+    expect(findLines).toHaveLength(3);
+    for (const line of findLines) {
+      const patterns = [...line.matchAll(/(!)?\s*-(?:i?name)\s+(['"])([^'"]+)\2/g)].map((match) => ({
+        excluded: match[1] === "!",
+        pattern: match[3] ?? "",
+      }));
+      const included = patterns.filter((row) => !row.excluded).map((row) => row.pattern);
+      expect(included.length).toBeGreaterThan(0);
+      for (const target of SHIPPED_TARGETS) {
+        expect(included.some((pattern) => matchesGlob(pattern, `ai-eng-${target}`))).toBe(true);
+        expect(included.some((pattern) => matchesGlob(pattern, `BUILD-VERSION-ai-eng-${target}`))).toBe(false);
+      }
+    }
   });
 });
 
