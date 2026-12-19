@@ -284,7 +284,7 @@ function commonDirOf(checkout: string): string | null {
     /* the main checkout */
   }
   // git writes a worktree's pointer as a real path (/private/var on macOS, the long
-  // C:\Users\runneradmin on Windows) while the root may arrive through a link (/var) or an
+  // C:\Users\<user> on Windows) while the root may arrive through a link (/var) or an
   // 8.3 short name (RUNNER~1): compare where they really are. Only the native call expands
   // a short name.
   try {

@@ -23,7 +23,7 @@ export interface WorktreeStatus {
 
 /** git reports canonical paths — so the worktree root, and every comparison
  *  against a registered path, happens in the same realpathed form. `.native`, because
- *  on Windows the plain call keeps 8.3 short names (C:\Users\RUNNER~1) that git expands. */
+ *  on Windows the plain call keeps 8.3 short names (C:\Users\<user>~1) that git expands. */
 export function canonicalize(path: string): string {
   try {
     return realpathSync.native(path);
