@@ -15,12 +15,13 @@
 // What this module reads is the repository it is handed, never the process's cwd:
 // spec/requirements.json, spec/tasks/*.json, tests/**/*.spec.ts, spec/design.lock,
 // docs/v6/design.md, spec/contracts.json, src/** and (with --base) the git diff
-// against the common ancestor of that ref and HEAD. With --task and --base it also
-// reads spec/tasks/<id>.json and spec/requirements.json from the base commit. An existing
+// against the common ancestor of that ref and HEAD; the base side of that diff, the src/
+// tree and package.json also come from the ancestor. With --task and --base it reads
+// spec/tasks/<id>.json and spec/requirements.json from the tip of the base ref. An existing
 // base task record is the authority for refusal 5 and cannot be widened; when the base has
 // no record, a task record brought by the change is the authority for its inputs.files
 // and outputs.files, while the test: paths its spec_ids name still come from the base
-// commit's spec/requirements.json.
+// ref's spec/requirements.json.
 
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";

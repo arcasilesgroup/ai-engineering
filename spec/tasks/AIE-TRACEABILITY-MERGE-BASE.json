@@ -32,5 +32,5 @@
     "two histories with no common ancestor fail with git-diff-unavailable and name the reason"
   ],
   "depends_on": [],
-  "done_when": "readChanges uses one git merge-base of the base ref and HEAD for the changed files, the src/ tree, and package.json dependencies, the task record and requirements stay at the tip of the base, and the five cases above pass in tests/traceability.spec.ts"
+  "done_when": "readChanges uses one git merge-base of the base ref and HEAD for the changed files, the src/ tree, package.json dependencies, and the base side of the changed-file diff (the changed test sources and spec/requirements.json), the task record and the requirement test patterns that refuse widening stay at the tip of the base, and the five cases above pass in tests/traceability.spec.ts"
 }
