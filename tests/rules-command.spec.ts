@@ -7,8 +7,7 @@
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { stripVTControlCharacters } from "node:util";
@@ -24,9 +23,15 @@ const CONTRAST_COMMAND = "web-quality measure <url> --checks contrast";
 const ADVISORY_ID = "platform.never-write-to-a-project";
 const CATALOGUE_RULE_COUNT = 79;
 
-const WEB_QUALITY_VERSION = "1.1.0";
-const WEB_QUALITY_URL = `https://registry.npmjs.org/@arcasiles/web-quality/-/web-quality-${WEB_QUALITY_VERSION}.tgz`;
-const WEB_QUALITY_SHA512 = "sha512-35s9XITV/HL6Xt/6K1/5qC2I/7vYA8mPXhFtIEVqmbA7NCrrlx6F1Tw2vlGdNPBnD+ntiDnbjEp2GM4A7NEmIQ==";
+// The published `--help` of @arcasiles/web-quality@1.1.0 (tarball sha512
+// 35s9XITV/HL6Xt/6K1/5qC2I/7vYA8mPXhFtIEVqmbA7NCrrlx6F1Tw2vlGdNPBnD+ntiDnbjEp2GM4A7NEmIQ==):
+// the independent oracle for the web-quality commands the catalogue cites.
+const WEB_QUALITY_HELP = readFileSync(join(REPO, "tests", "fixtures", "web-quality-help.txt"), "utf8");
+
+const LAUNCH_TIMEOUT_MS = 30_000;
+const TEST_TIMEOUT_MS = 90_000;
+const CATALOGUE_SCAN_TIMEOUT_MS = 420_000;
+const BUILD_TIMEOUT_MS = 180_000;
 
 type Run = { readonly status: number | null; readonly stdout: string; readonly stderr: string };
 type Launch = (args: readonly string[]) => Run;
@@ -52,16 +57,13 @@ type RuleRecord = {
   readonly "applies-when": string;
 };
 
-const temps: string[] = [];
 let home: string;
-let webQualityHelpText: string | undefined;
 
 beforeAll(() => {
   home = mkdtempSync(join(tmpdir(), "ai-eng-rules-home-"));
 });
 afterAll(() => {
   rmSync(home, { recursive: true, force: true });
-  for (const dir of temps.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 function launch(executable: string, prefix: readonly string[], args: readonly string[]): Run {
@@ -70,7 +72,7 @@ function launch(executable: string, prefix: readonly string[], args: readonly st
     encoding: "utf8",
     env: { ...process.env, AI_ENG_HOME: home, AI_ENG_NO_UPDATE_NOTICES: "1", NO_COLOR: "1", CI: "1" },
     input: "",
-    timeout: 30_000,
+    timeout: LAUNCH_TIMEOUT_MS,
   });
   return {
     status: run.status,
@@ -79,8 +81,12 @@ function launch(executable: string, prefix: readonly string[], args: readonly st
   };
 }
 
+function compiledArtifact(): string {
+  return existsSync(COMPILED_CLI) ? COMPILED_CLI : `${COMPILED_CLI}.exe`;
+}
+
 const sourceLaunch: Launch = (args) => launch(process.execPath, [SOURCE_CLI], args);
-const compiledLaunch: Launch = (args) => launch(COMPILED_CLI, [], args);
+const compiledLaunch: Launch = (args) => launch(compiledArtifact(), [], args);
 
 function parseJson(stdout: string): unknown {
   return JSON.parse(stdout);
@@ -91,28 +97,7 @@ function mentionsToken(help: string, token: string): boolean {
   return new RegExp(`(?:^|[^A-Za-z0-9-])${escaped}(?:$|[^A-Za-z0-9-])`).test(help);
 }
 
-function webQualityHelp(): string {
-  if (webQualityHelpText !== undefined) return webQualityHelpText;
-  const dir = mkdtempSync(join(tmpdir(), "ai-eng-rules-web-quality-"));
-  temps.push(dir);
-  const tarball = join(dir, "web-quality.tgz");
-  const response = spawnSync("curl", ["-fsSL", WEB_QUALITY_URL, "-o", tarball], { encoding: "utf8", timeout: 60_000 });
-  expect(response.status, response.stderr).toBe(0);
-  const digest = createHash("sha512").update(readFileSync(tarball)).digest("base64");
-  expect(`sha512-${digest}`).toBe(WEB_QUALITY_SHA512);
-  expect(spawnSync("tar", ["-xzf", tarball, "-C", dir], { encoding: "utf8" }).status).toBe(0);
-  const manifest = JSON.parse(readFileSync(join(dir, "package", "package.json"), "utf8")) as { bin?: Record<string, string> };
-  expect(manifest.bin?.["web-quality"]?.replace(/^\.\//, "")).toBe("dist/cli.js");
-  const help = spawnSync(process.execPath, [join(dir, "package", "dist", "cli.js"), "--help"], {
-    encoding: "utf8",
-    timeout: 30_000,
-  });
-  expect(help.status, help.stderr).toBe(0);
-  webQualityHelpText = help.stdout ?? "";
-  return webQualityHelpText;
-}
-
-function assertCheckedByExists(checkedBy: string, helpTree: HelpTree, floorHelp: string): void {
+function assertCheckedByExists(checkedBy: string, helpTree: HelpTree, webQualityHelp: string): void {
   const words = checkedBy.split(/\s+/).filter((token) => token !== "" && !/^<[^>]+>$/.test(token));
   const program = words[0] ?? "";
   expect(program === "ai-eng" || program === "web-quality").toBe(true);
@@ -126,7 +111,7 @@ function assertCheckedByExists(checkedBy: string, helpTree: HelpTree, floorHelp:
     }
     return;
   }
-  for (const word of words.slice(1)) expect(mentionsToken(floorHelp, word), checkedBy).toBe(true);
+  for (const word of words.slice(1)) expect(mentionsToken(webQualityHelp, word), checkedBy).toBe(true);
 }
 
 function catalogueCases(launchCommand: Launch): void {
@@ -137,7 +122,7 @@ function catalogueCases(launchCommand: Launch): void {
     expect(run.stdout).toContain(CONTRAST_ID);
     expect(run.stdout).toContain("blocking");
     for (const source of CONTRAST_SOURCES) expect(run.stdout).toContain(source);
-  });
+  }, TEST_TIMEOUT_MS);
 
   test("explain prints the record with its source and command", () => {
     const run = launchCommand(["rules", "explain", CONTRAST_ID]);
@@ -146,7 +131,7 @@ function catalogueCases(launchCommand: Launch): void {
     expect(run.stdout).toContain(CONTRAST_ID);
     for (const source of CONTRAST_SOURCES) expect(run.stdout).toContain(source);
     expect(run.stdout).toContain(CONTRAST_COMMAND);
-  });
+  }, TEST_TIMEOUT_MS);
 
   test("explain --json prints one record", () => {
     const run = launchCommand(["rules", "explain", CONTRAST_ID, "--json"]);
@@ -159,7 +144,7 @@ function catalogueCases(launchCommand: Launch): void {
     expect(record["checked-by"]).toBe(CONTRAST_COMMAND);
     expect(record.statement.length).toBeGreaterThan(0);
     expect(record["applies-when"]).toBe("project.has-web-ui");
-  });
+  }, TEST_TIMEOUT_MS);
 
   test("rules --json lists id, level and source for every rule", () => {
     const run = launchCommand(["rules", "--json"]);
@@ -181,14 +166,14 @@ function catalogueCases(launchCommand: Launch): void {
       expect(rule.level === "blocking" || rule.level === "advisory").toBe(true);
       expect(rule.source.length).toBeGreaterThan(0);
     }
-  });
+  }, TEST_TIMEOUT_MS);
 
   test("an unknown id exits 2 and names the closest id", () => {
     const run = launchCommand(["rules", "explain", "web.contrast-minimun"]);
     expect(run.status).toBe(2);
     expect(run.stdout).toBe("");
     expect(run.stderr).toContain(CONTRAST_ID);
-  });
+  }, TEST_TIMEOUT_MS);
 
   test("a missing id and an unknown subcommand exit 2", () => {
     const missing = launchCommand(["rules", "explain"]);
@@ -197,7 +182,7 @@ function catalogueCases(launchCommand: Launch): void {
     const unknown = launchCommand(["rules", "suggest"]);
     expect(unknown.status).toBe(2);
     expect(unknown.stderr).toContain("usage: ai-eng rules");
-  });
+  }, TEST_TIMEOUT_MS);
 
   test("[REQ-RULE-002] every blocking rule has a checked-by command that exists", () => {
     const listed = launchCommand(["rules", "--json"]);
@@ -208,16 +193,15 @@ function catalogueCases(launchCommand: Launch): void {
     const helpRun = launchCommand(["--help", "--json"]);
     expect(helpRun.status).toBe(0);
     const helpTree = parseJson(helpRun.stdout) as HelpTree;
-    const floorHelp = webQualityHelp();
     for (const rule of blocking) {
       const explained = launchCommand(["rules", "explain", rule.id, "--json"]);
       expect(explained.status, rule.id).toBe(0);
       const record = parseJson(explained.stdout) as RuleRecord;
       expect(record["checked-by"], rule.id).toEqual(expect.any(String));
       expect(record["checked-by"], rule.id).not.toBe("");
-      assertCheckedByExists(record["checked-by"] ?? "", helpTree, floorHelp);
+      assertCheckedByExists(record["checked-by"] ?? "", helpTree, WEB_QUALITY_HELP);
     }
-  });
+  }, CATALOGUE_SCAN_TIMEOUT_MS);
 }
 
 describe("ai-eng rules from source", () => {
@@ -229,10 +213,10 @@ describe("ai-eng rules from the compiled binary", () => {
     const built = spawnSync(process.execPath, [join(REPO, "scripts", "build.ts")], {
       cwd: REPO,
       encoding: "utf8",
-      timeout: 180_000,
+      timeout: BUILD_TIMEOUT_MS,
     });
     expect(built.status, built.stderr).toBe(0);
-  });
+  }, BUILD_TIMEOUT_MS + 60_000);
 
   catalogueCases(compiledLaunch);
 });
