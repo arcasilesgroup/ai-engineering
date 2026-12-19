@@ -10,6 +10,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { runChain, type ChainOutcome } from "../src/chain/mod.ts";
+import { runSpokenSecret } from "../src/guards/spoken-secret.ts";
 
 let repo: string;
 let machineHome: string;
@@ -76,6 +77,8 @@ describe("group 1 — commands that print a credential", () => {
   const refused: ReadonlyArray<readonly [string, string]> = [
     ["gh auth token", "gh auth status"],
     ["gh auth status --show-token", "gh auth status"],
+    ["gh auth status -t", "gh auth status"],
+    ["gh auth status --show-token=true", "gh auth status"],
     ["gh auth git-credential", "gh auth status"],
     ["gh auth git-credential get", "gh auth status"],
     ["security find-generic-password -w", "security find-generic-password -a me -s service"],
@@ -117,6 +120,10 @@ describe("group 1 — commands that print a credential", () => {
       expectAllowed(shell(command), command);
     }
   });
+
+  test("gh auth status keeps its token hidden when --show-token is false", () => {
+    expectAllowed(shell("gh auth status --show-token=false"), "gh auth status --show-token=false");
+  });
 });
 
 describe("group 2 — a dump of the whole environment", () => {
@@ -134,6 +141,13 @@ describe("group 2 — a dump of the whole environment", () => {
     expectAllowed(shell("printenv HOME"), "printenv HOME");
     expectAllowed(shell("set -euo pipefail"), "set -euo pipefail");
     expectAllowed(shell("export PATH=/usr/bin"), "export PATH=/usr/bin");
+  });
+
+  test("command -v and -V lookups only print a path or name and pass", () => {
+    for (const command of ["command -v env", "command -v printenv", "command -v set", "command -V env"]) {
+      expectAllowed(shell(command), command);
+    }
+    expectDenied(shell("command env"), "command env");
   });
 });
 
@@ -162,10 +176,29 @@ describe("group 3 — a read of a file that holds only credentials", () => {
   test("the simple operand rule handles options and first pattern or script arguments", () => {
     expectDenied(shell("grep -A 3 text ~/.aws/credentials"), "grep -A 3 text ~/.aws/credentials");
     expectDenied(shell("grep -e text ~/.aws/credentials"), "grep -e text ~/.aws/credentials");
+    expectDenied(shell("grep -eAWS ~/.aws/credentials"), "grep -eAWS ~/.aws/credentials");
+    expectDenied(shell("grep --regexp=AWS ~/.aws/credentials"), "grep --regexp=AWS ~/.aws/credentials");
+    expectDenied(shell("grep -- -eAWS ~/.aws/credentials"), "grep -- -eAWS ~/.aws/credentials");
+    expectDenied(shell("Select-String -Path ~/.aws/credentials -Pattern foo"), "Select-String -Path ~/.aws/credentials -Pattern foo");
     expectDenied(shell("jq --arg a b . ~/.aws/credentials"), "jq --arg a b . ~/.aws/credentials");
     expectAllowed(shell("grep -A 3 text README.md"), "grep -A 3 text README.md");
     expectAllowed(shell("grep -e text README.md"), "grep -e text README.md");
+    expectAllowed(shell("grep -eAWS README.md"), "grep -eAWS README.md");
+    expectAllowed(shell("grep --regexp=AWS README.md"), "grep --regexp=AWS README.md");
+    expectAllowed(shell("grep -- -eAWS README.md"), "grep -- -eAWS README.md");
+    expectAllowed(shell("sed --expression=s/a/b/ README.md"), "sed --expression=s/a/b/ README.md");
+    expectAllowed(shell("Select-String -Path README.md -Pattern foo"), "Select-String -Path README.md -Pattern foo");
     expectAllowed(shell("jq --arg a b . package.json"), "jq --arg a b . package.json");
+  });
+
+  test("sed with an attached script option still refuses the credential file", () => {
+    const outcome = runSpokenSecret({
+      _event: "PreToolUse",
+      tool_name: "Bash",
+      tool_input: { command: "sed --expression=s/a/b/ ~/.aws/credentials" },
+      cwd: repo,
+    });
+    expect(outcome?.deny).toBe(true);
   });
 
   test("other reads stay allowed", () => {
@@ -210,6 +243,9 @@ describe("quoted mentions and values passed on without being shown", () => {
   test("echo of a substitution is refused", () => {
     expectDenied(shell("echo $(gh auth token)"), "echo $(gh auth token)");
     expectDenied(shell("echo $(cat ~/.aws/credentials)"), "echo $(cat ~/.aws/credentials)");
+    expectDenied(shell('echo "TOKEN=$(gh auth token)"'), 'echo "TOKEN=$(gh auth token)"');
+    expectDenied(shell("echo TOKEN=$(gh auth token)"), "echo TOKEN=$(gh auth token)");
+    expectDenied(shell('printf "TOKEN=$(cat ~/.aws/credentials)"'), 'printf "TOKEN=$(cat ~/.aws/credentials)"');
   });
 });
 
