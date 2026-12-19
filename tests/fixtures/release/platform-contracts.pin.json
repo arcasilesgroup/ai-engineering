@@ -1,0 +1,8 @@
+{
+  "package": "@arcasiles/platform-contracts",
+  "version": "1.0.0",
+  "commit": "be4e38bcfdfc43a5f023997a7bc780f48bb7b341",
+  "license": "Apache-2.0",
+  "source": "schemas/envelope.schema.json",
+  "sha256": "c180e92e13b0672b9ee3735007bf42419e140cf17652335507693c495da46625"
+}

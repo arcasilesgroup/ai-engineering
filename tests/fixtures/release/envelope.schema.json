@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.arcasiles.dev/v1/envelope.schema.json",
+  "title": "CloudEvent",
+  "description": "Arcasiles event envelope following CloudEvents 1.0.2. Required attributes are id, source, specversion and type; time is required by this contract (RFC 3339). The only admitted attribute names are the CloudEvents 1.0.2 attributes (id, source, specversion, type, time, subject, datacontenttype, dataschema) plus the configured String extension `schema`; the payload is `data`. Unknown extension attributes are rejected, so a secret value cannot travel in an attribute of a `secret.*` event. `subject` is a String: the lane or task id for project, task and lane scoped events, the provider for `quota.low`, and the secret name for `secret.expiring` and `secret.rotated`; it is never an object. The structured target and the evidence paths live inside `data`; `data.target` is required on every project, task and lane scoped event and absent on `quota.low`, `secret.expiring` and `secret.rotated`. `schema` is the configured String extension attribute with value `arcasiles.event/v1`.",
+  "type": "object",
+  "propertyNames": {
+    "enum": [
+      "specversion",
+      "schema",
+      "id",
+      "time",
+      "source",
+      "type",
+      "subject",
+      "datacontenttype",
+      "dataschema",
+      "data"
+    ]
+  },
+  "required": [
+    "specversion",
+    "schema",
+    "id",
+    "time",
+    "source",
+    "type",
+    "data"
+  ],
+  "properties": {
+    "specversion": {
+      "type": "string",
+      "const": "1.0",
+      "description": "CloudEvents specification version."
+    },
+    "schema": {
+      "type": "string",
+      "const": "arcasiles.event/v1",
+      "description": "Configured CloudEvents extension attribute naming the Arcasiles event contract version."
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "description": "ULID, so the log sorts by time."
+    },
+    "time": {
+      "type": "string",
+      "format": "date-time",
+      "description": "RFC 3339 timestamp stamped by the writer."
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1,
+      "format": "uri-reference",
+      "description": "Context that produced the event, for example `orchestrator.watch`."
+    },
+    "type": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(\\.[a-z][a-z0-9_]*)+$",
+      "description": "Dotted event type name, one of the 29 types in docs/events.md."
+    },
+    "subject": {
+      "type": "string",
+      "minLength": 1,
+      "description": "String identifier: lane or task id for project, task and lane scoped events, the provider for `quota.low`, the secret name for `secret.expiring` and `secret.rotated`. Never an object: the structured target lives inside data."
+    },
+    "datacontenttype": {
+      "type": "string",
+      "description": "Content type of data; JSON in this contract."
+    },
+    "dataschema": {
+      "type": "string",
+      "format": "uri-reference",
+      "description": "Optional URI-reference to the data schema."
+    },
+    "data": {
+      "type": "object",
+      "description": "Event payload. Carries the structured target for project, task and lane scoped events, evidence paths and type-specific fields."
+    }
+  }
+}
