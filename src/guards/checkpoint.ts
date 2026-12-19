@@ -37,7 +37,9 @@ import type { Payload } from "../payload.ts";
 import { embeddedPatchPaths } from "../payload.ts";
 // The shared verdict, under the name this module's readers know; result.ts declares it once.
 import type { GuardResult as CheckpointGuardResult } from "./result.ts";
-import { plantedWarnings } from "./settings-protected.ts";
+import { applyEdit, plantedWarnings } from "./settings-protected.ts";
+
+export { applyEdit };
 
 const GATES = ["behavior", "ui", "review"] as const;
 const STAGES = new Set(["tests", "implement", "behavior", "ui", "review", "fix"]);
@@ -198,15 +200,6 @@ function aliasedCheckpoint(repoRoot: string, filePath: unknown, baseDir: string 
   const sameFile = checkpointWithSameInode(join(repo.root, CHECKPOINTS_DIR), absolutePath);
   if (sameFile !== null) return sameFile;
   return CHECKPOINT_PATH.exec(landsAt(repo, absolutePath))?.[1] ?? null;
-}
-
-function applyEdit(contents: string, edit: Record<string, unknown>): string | null {
-  const oldString = edit.old_string ?? edit.oldString;
-  const newString = edit.new_string ?? edit.newString;
-  if (typeof oldString !== "string" || oldString.length === 0 || typeof newString !== "string") return null;
-  if (!contents.includes(oldString)) return null;
-  if (edit.replace_all === true || edit.replaceAll === true) return contents.split(oldString).join(newString);
-  return contents.replace(oldString, newString);
 }
 
 function proposedContents(payload: Payload, target: { path: string; slug: string }, context: CheckpointContext): string | null {
@@ -938,7 +931,11 @@ function checkStop(payload: Payload, repoRoot: string): CheckpointGuardResult {
   if (payload.stop_reason === "user_interrupt" || payload.stop_reason === "ask_user_question") {
     return { deny: false };
   }
-  const planted = plantedWarnings(repoRoot).problems;
+  const plantedReport = plantedWarnings(repoRoot);
+  for (const notice of plantedReport.skipped) {
+    warnOnce(repoRoot, payload.session_id, `[ai-eng] settings-protected: ${notice}`);
+  }
+  const planted = plantedReport.problems;
   const hasRepo = existsSync(join(repoRoot, ".git"));
   if ((hasRepo && !existsSync(join(repoRoot, ".ai-engineering", "workflow", "checkpoints")))
     || (!hasRepo && existsSync(join(repoRoot, ".ai-engineering", "config.toml")))) {

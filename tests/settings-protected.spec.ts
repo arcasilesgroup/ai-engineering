@@ -2,7 +2,7 @@
 // a protected line that was removed or changed, or a new weakening line, is refused.
 // One refused edit and one allowed near miss per table row. Shell writes reuse the write
 // targets already found by no-verify, and planted warnings are denied by the Stop handler.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -12,7 +12,7 @@ import { runCheckpointGuard } from "../src/guards/checkpoint.ts";
 import { runNoVerify } from "../src/guards/no-verify.ts";
 import { plantedWarnings } from "../src/guards/settings-protected.ts";
 import type { GuardResult } from "../src/guards/result.ts";
-import type { Payload } from "../src/payload.ts";
+import { normalise, type Payload } from "../src/payload.ts";
 
 const PROPS = `<Project>
   <PropertyGroup>
@@ -52,6 +52,13 @@ const CASES: readonly Case[] = [
     before: CSPROJ,
     refused: ["<TargetFramework>net11.0</TargetFramework>", "<TargetFramework>net11.0</TargetFramework>\n    <NoWarn>CS8019</NoWarn>"],
     allowed: ["<TargetFramework>net11.0</TargetFramework>", "<TargetFramework>net10.0</TargetFramework>"],
+  },
+  {
+    name: "Directory.Build.targets: adding NoWarn is refused, an unrelated property passes",
+    file: "Directory.Build.targets",
+    before: PROPS,
+    refused: ["<Nullable>enable</Nullable>", "<Nullable>enable</Nullable>\n    <NoWarn>CS8019</NoWarn>"],
+    allowed: ["<Nullable>enable</Nullable>", "<Nullable>disable</Nullable>"],
   },
   {
     name: "MSBuild: TreatWarningsAsErrors false is refused, a new stricter line passes",
@@ -117,6 +124,13 @@ const CASES: readonly Case[] = [
     allowed: ["[lints.clippy]\n", "[lints.clippy]\nunwrap_used = \"warn\"\n"],
   },
   {
+    name: "Cargo.toml: a single-quoted allow is refused, a single-quoted warn passes",
+    file: "Cargo.toml",
+    before: '[package]\nname = "planted"\nversion = "0.1.0"\n\n[lints.clippy]\n',
+    refused: ["[lints.clippy]\n", "[lints.clippy]\nunwrap_used = 'allow'\n"],
+    allowed: ["[lints.clippy]\n", "[lints.clippy]\nunwrap_used = 'warn'\n"],
+  },
+  {
     name: "Cargo.toml: a new inline level allow is refused, a new inline warn passes",
     file: "Cargo.toml",
     before: '[package]\nname = "planted"\nversion = "0.1.0"\n\n[lints.clippy]\n',
@@ -124,11 +138,11 @@ const CASES: readonly Case[] = [
     allowed: ["[lints.clippy]\n", "[lints.clippy]\nunwrap_used = { level = \"warn\", priority = -1 }\n"],
   },
   {
-    name: "deny.toml: removing a ban is refused, adding a ban passes",
+    name: "deny.toml: removing a deny value is refused, changing an unrelated value passes",
     file: "deny.toml",
-    before: '[bans]\ndeny = [\n  { crate = "infra-db", wrappers = ["app"] },\n]\n',
-    refused: ['  { crate = "infra-db", wrappers = ["app"] },\n', ""],
-    allowed: ['  { crate = "infra-db", wrappers = ["app"] },\n', '  { crate = "infra-db", wrappers = ["app"] },\n  { crate = "other" },\n'],
+    before: '[advisories]\nvulnerability = "deny"\nversion = 2\n',
+    refused: ['vulnerability = "deny"\n', ""],
+    allowed: ["version = 2\n", "version = 1\n"],
   },
   {
     name: "deny.toml: a new warn level passes, adding an allow is refused",
@@ -138,11 +152,18 @@ const CASES: readonly Case[] = [
     allowed: ['vulnerability = "deny"\n', 'vulnerability = "deny"\nyanked = "warn"\n'],
   },
   {
-    name: "clippy.toml: removing a disallowed method is refused, adding a new list passes",
+    name: "clippy.toml: changing a threshold is refused, changing msrv passes",
     file: "clippy.toml",
-    before: 'disallowed-methods = ["std::env::var", "std::fs::read"]\n',
-    refused: ['"std::env::var", ', ""],
-    allowed: ['disallowed-methods = ["std::env::var", "std::fs::read"]\n', 'disallowed-methods = ["std::env::var", "std::fs::read"]\ndisallowed-types = ["std::fs::File"]\n'],
+    before: 'too-many-arguments-threshold = 7\nmsrv = "1.75.0"\n',
+    refused: ["too-many-arguments-threshold = 7", "too-many-arguments-threshold = 10"],
+    allowed: ['msrv = "1.75.0"', 'msrv = "1.80.0"'],
+  },
+  {
+    name: "deny.toml: a single-quoted allow is refused, a single-quoted warn passes",
+    file: "deny.toml",
+    before: '[advisories]\nvulnerability = "deny"\n',
+    refused: ['vulnerability = "deny"\n', 'vulnerability = "deny"\nyanked = \'allow\'\n'],
+    allowed: ['vulnerability = "deny"\n', 'vulnerability = "deny"\nyanked = \'warn\'\n'],
   },
   {
     name: "Gradle Kotlin: allWarningsAsErrors false is refused, another compiler option passes",
@@ -159,18 +180,25 @@ const CASES: readonly Case[] = [
     allowed: ["compileSdk = 35", "compileSdk = 36"],
   },
   {
-    name: "verification-metadata.xml: changing a checksum is refused, adding a component passes",
-    file: "gradle/verification-metadata.xml",
-    before: '<verification-metadata>\n  <components>\n    <component group="com.example" name="lib" version="1.0.0">\n      <artifact name="lib-1.0.0.jar">\n        <sha256 value="aaa" />\n      </artifact>\n    </component>\n  </components>\n</verification-metadata>\n',
-    refused: ['value="aaa"', 'value="zzz"'],
-    allowed: ["  </components>", '    <component group="com.example" name="other" version="1.0.0">\n      <artifact name="other.jar">\n        <sha256 value="bbb" />\n      </artifact>\n    </component>\n  </components>'],
+    name: "Gradle Android: abortOnError false without = is refused, another option passes",
+    file: "app/build.gradle",
+    before: "android {\n    lint {\n        abortOnError true\n    }\n    compileSdk = 35\n}\n",
+    refused: ["abortOnError true", "abortOnError false"],
+    allowed: ["compileSdk = 35", "compileSdk = 36"],
   },
   {
-    name: ".swiftlint.yml: adding a disabled rule is refused, adding an excluded path passes",
+    name: "verification-metadata.xml: disabling verification is refused, updating a dependency entry passes",
+    file: "gradle/verification-metadata.xml",
+    before: '<verification-metadata>\n  <verify-metadata>true</verify-metadata>\n  <verify-signatures>true</verify-signatures>\n  <components>\n    <component group="com.example" name="lib" version="1.0.0">\n      <artifact name="lib-1.0.0.jar">\n        <sha256 value="aaa" />\n      </artifact>\n    </component>\n  </components>\n</verification-metadata>\n',
+    refused: ["<verify-metadata>true</verify-metadata>", "<verify-metadata>false</verify-metadata>"],
+    allowed: ['value="aaa"', 'value="bbb"'],
+  },
+  {
+    name: ".swiftlint.yml: adding a disabled rule is refused, changing an excluded path passes",
     file: ".swiftlint.yml",
-    before: "disabled_rules:\n  - line_length\nwarning_threshold: 10\n",
+    before: "disabled_rules:\n  - line_length\nwarning_threshold: 10\nopt_in_rules:\n  - empty_count\nstrict: true\nexcluded:\n  - Pods\n",
     refused: ["  - line_length\n", "  - line_length\n  - force_cast\n"],
-    allowed: ["warning_threshold: 10\n", "warning_threshold: 10\nexcluded:\n  - Pods\n"],
+    allowed: ["  - Pods\n", "  - Vendor\n"],
   },
   {
     name: ".xcconfig: SWIFT_TREAT_WARNINGS_AS_ERRORS NO is refused, another key passes",
@@ -282,6 +310,61 @@ describe("build.settings-protected", () => {
         },
       }, root);
       expect(result).toBeUndefined();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("apply_patch judges every file it touches, not only the first", () => {
+    const root = scratch();
+    try {
+      writeTree(root, { "README.md": "hello\n" });
+      const patch = "*** Begin Patch\n*** Update File: README.md\n@@\n-hello\n+hello world\n*** Add File: Directory.Build.targets\n+<Project>\n+  <PropertyGroup>\n+    <NoWarn>CS8019</NoWarn>\n+  </PropertyGroup>\n+</Project>\n*** End Patch";
+      const result = runNoVerify(normalise({ tool_name: "apply_patch", tool_input: { input: patch } }), root);
+      expectDenied(result);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("apply_patch on Cargo.toml judges only its hunk, so a version bump passes", () => {
+    const root = scratch();
+    try {
+      writeTree(root, { "Cargo.toml": '[package]\nname = "planted"\nversion = "0.1.0"\n\n[lints.rust]\nwarnings = "deny"\n' });
+      const patch = "*** Begin Patch\n*** Update File: Cargo.toml\n@@\n [package]\n name = \"planted\"\n-version = \"0.1.0\"\n+version = \"0.2.0\"\n*** End Patch";
+      const result = runNoVerify(normalise({ tool_name: "apply_patch", tool_input: { input: patch } }), root);
+      expect(result).toBeUndefined();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("apply_patch on Cargo.toml refuses removing a lint line when the hunk hides its section", () => {
+    const root = scratch();
+    try {
+      writeTree(root, { "Cargo.toml": '[package]\nname = "planted"\nversion = "0.1.0"\n\n[lints.rust]\nwarnings = "deny"\n' });
+      const patch = "*** Begin Patch\n*** Update File: Cargo.toml\n@@\n-warnings = \"deny\"\n+warnings = \"warn\"\n*** End Patch";
+      const result = runNoVerify(normalise({ tool_name: "apply_patch", tool_input: { input: patch } }), root);
+      expectDenied(result);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("Edit with replace_all lowers every occurrence, not only the first", () => {
+    const root = scratch();
+    try {
+      writeTree(root, { ".editorconfig": "# severity = error\nroot = true\n\n[*.cs]\ndotnet_diagnostic.CA1000.severity = error\n" });
+      const result = runNoVerify({
+        tool_name: "Edit",
+        tool_input: {
+          file_path: ".editorconfig",
+          old_string: "severity = error",
+          new_string: "severity = suggestion",
+          replace_all: true,
+        },
+      }, root);
+      expectDenied(result);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -408,11 +491,72 @@ describe("planted warnings cannot end the turn", () => {
     try {
       writeTree(root, PLANTED[1]!.files);
       if (git !== null) symlinkSync(git, join(bin, "git"));
-      withPath(bin, () => {
+      const warnings: string[] = [];
+      const spy = spyOn(process.stderr, "write").mockImplementation(((chunk: string) => {
+        warnings.push(String(chunk));
+        return true;
+      }) as never);
+      try {
+        withPath(bin, () => {
+          const report = plantedWarnings(root);
+          expect(report.problems).toEqual([]);
+          expect(report.skipped.join("\n")).toContain("eslint is not installed");
+          const session = { ...STOP, session_id: "settings-missing" };
+          expect(runCheckpointGuard(session, root)).toEqual({ deny: false });
+          expect(runCheckpointGuard(session, root)).toEqual({ deny: false });
+        });
+      } finally {
+        spy.mockRestore();
+      }
+      expect(warnings.filter((line) => line.includes("eslint is not installed")).length).toBe(1);
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("a tool in the project's node_modules/.bin is found before PATH", () => {
+    const root = gitRepo();
+    const bin = fakeTools();
+    try {
+      writeTree(root, { "tsconfig.json": "{}\n", "planted.ts": "export const planted = 0;\n" });
+      const local = join(root, "node_modules", ".bin");
+      mkdirSync(local, { recursive: true });
+      writeFileSync(join(local, "tsc"), failingTool("TS6133 planted is declared but never used"));
+      chmodSync(join(local, "tsc"), 0o755);
+      withPath(`${bin}:${process.env.PATH ?? ""}`, () => {
         const report = plantedWarnings(root);
-        expect(report.problems).toEqual([]);
-        expect(report.skipped.join("\n")).toContain("eslint is not installed");
-        expect(runCheckpointGuard({ ...STOP, session_id: "settings-missing" }, root)).toEqual({ deny: false });
+        expect(report.problems.join("\n")).toContain("TS6133 planted is declared but never used");
+      });
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("a deleted script is not passed to shellcheck", () => {
+    const root = gitRepo();
+    const bin = fakeTools({ shellcheck: failingTool("SC2086 planted") });
+    try {
+      writeTree(root, { "removed.sh": "#!/bin/sh\necho hi\n" });
+      expect(spawnSync("git", ["add", "removed.sh"], { cwd: root }).status).toBe(0);
+      rmSync(join(root, "removed.sh"));
+      withPath(`${bin}:${process.env.PATH ?? ""}`, () => {
+        expect(plantedWarnings(root).problems).toEqual([]);
+      });
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("a path with spaces is read unquoted from git status", () => {
+    const root = gitRepo();
+    const bin = fakeTools({ shellcheck: failingTool("SC2086 planted") });
+    try {
+      writeTree(root, { "my file.sh": "#!/bin/sh\necho hi\n" });
+      withPath(`${bin}:${process.env.PATH ?? ""}`, () => {
+        expect(plantedWarnings(root).problems.join("\n")).toContain("SC2086 planted");
       });
     } finally {
       rmSync(bin, { recursive: true, force: true });

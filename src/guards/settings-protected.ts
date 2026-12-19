@@ -19,7 +19,6 @@ type Row = {
 
 const COMMENT = /^(?:#|\/\/|;|<!--|-->|\*|\/\*|<\?)/;
 const isContent = (line: string): boolean => line !== "" && !COMMENT.test(line);
-const anyContent = (line: string): boolean => isContent(line);
 
 const MSBUILD_PROTECTED = /<(?:NoWarn|TreatWarningsAsErrors|CodeAnalysisTreatWarningsAsErrors|AnalysisLevel)\b/i;
 const MSBUILD_WEAKENING = /<NoWarn\b[^>]*>\s*[^<\s]|<(?:TreatWarningsAsErrors|CodeAnalysisTreatWarningsAsErrors)\b[^>]*>\s*false\s*<|<AnalysisLevel\b[^>]*>\s*(?:latest|preview|none|\d(?:\.\d+)?)\s*</i;
@@ -30,11 +29,16 @@ const TSCONFIG_PROTECTED = new RegExp(`"(?:${TS_FLAGS})"\\s*:\\s*true\\b`);
 const TSCONFIG_WEAKENING = new RegExp(`"(?:${TS_FLAGS})"\\s*:\\s*false\\b`);
 const PACKAGE_PROTECTED = /--(?:max-warnings(?:=|\s+)\d+|fail-on-warnings)\b/;
 const PACKAGE_WEAKENING = /--max-warnings(?:=|\s+)(?:[1-9]\d*|-\d+)/;
-const LINT_LEVEL_LOWERED = /=\s*"allow"|^workspace\s*=\s*false\b/;
-const DENY_WEAKENING = /^(?:allow|ignore)\s*=\s*\[(?!\])|^[a-z0-9-]+\s*=\s*"allow"/i;
+const LINT_LEVEL_LOWERED = /=\s*["']allow["']|^workspace\s*=\s*false\b/;
+const DENY_PROTECTED = /=\s*["'](?:deny|warn)["']/i;
+const DENY_WEAKENING = /^(?:allow|ignore)\s*=\s*\[(?!\])|^[a-z0-9-]+\s*=\s*["']allow["']/i;
 const CLIPPY_THRESHOLD = /^[a-z0-9-]+-threshold\s*=\s*\d+/i;
-const GRADLE_SETTING = /\b(?:allWarningsAsErrors|warningsAsErrors|abortOnError)\b\s*(?:\.set\s*)?(?:=|\()\s*(true|false)\b/;
-const SWIFTLINT_WEAKENING = /^(?:disabled_rules\s*:\s*\[|warning_threshold\s*:\s*[1-9]\d*)/;
+const CLIPPY_THRESHOLD_LINE = /^[a-z0-9-]+-threshold\s*=/i;
+const GRADLE_SETTING = /\b(?:allWarningsAsErrors|warningsAsErrors|abortOnError)\b(?:\s*\.set\s*)?(?:\s*(?:=|\()\s*|\s+)(true|false)\b/;
+const SWIFTLINT_STRICT = /^strict\s*:\s*true\b/i;
+const SWIFTLINT_WEAKENING = /^(?:disabled_rules\s*:\s*\[|warning_threshold\s*:\s*[1-9]\d*|strict\s*:\s*false\b)/;
+const XML_PROTECTED = /<verify-(?:metadata|signatures)\b[^>]*>\s*true\b/i;
+const XML_WEAKENING = /<verify-(?:metadata|signatures)\b[^>]*>\s*false\b/i;
 const XCCONFIG_YES = /SWIFT_TREAT_WARNINGS_AS_ERRORS\s*=\s*YES\b/i;
 const XCCONFIG_NO = /SWIFT_TREAT_WARNINGS_AS_ERRORS\s*=\s*NO\b/i;
 const SHELLCHECK_DISABLE = /^disable\s*=/i;
@@ -51,8 +55,8 @@ const isTsconfig = (path: string): boolean => {
 
 const ROWS: readonly Row[] = [
   {
-    fileKind: "Directory.Build.props, *.csproj",
-    matches: (path) => basename(path) === "Directory.Build.props" || path.endsWith(".csproj"),
+    fileKind: "Directory.Build.props, Directory.Build.targets, *.csproj",
+    matches: (path) => basename(path) === "Directory.Build.props" || basename(path) === "Directory.Build.targets" || path.endsWith(".csproj"),
     protected: (line) => MSBUILD_PROTECTED.test(line),
     weakening: (line) => MSBUILD_WEAKENING.test(line),
   },
@@ -83,13 +87,13 @@ const ROWS: readonly Row[] = [
   {
     fileKind: "deny.toml",
     matches: (path) => basename(path) === "deny.toml",
-    protected: anyContent,
+    protected: (line) => DENY_PROTECTED.test(line),
     weakening: (line) => DENY_WEAKENING.test(line),
   },
   {
     fileKind: "clippy.toml",
     matches: (path) => basename(path) === "clippy.toml",
-    protected: anyContent,
+    protected: (line) => CLIPPY_THRESHOLD_LINE.test(line),
     weakening: (line) => CLIPPY_THRESHOLD.test(line),
   },
   {
@@ -101,13 +105,13 @@ const ROWS: readonly Row[] = [
   {
     fileKind: "verification-metadata.xml",
     matches: (path) => path.endsWith("verification-metadata.xml"),
-    protected: anyContent,
-    weakening: (line) => /value\s*=\s*""/i.test(line),
+    protected: (line) => XML_PROTECTED.test(line),
+    weakening: (line) => XML_WEAKENING.test(line),
   },
   {
     fileKind: ".swiftlint.yml",
     matches: isSwiftlint,
-    protected: anyContent,
+    protected: (line, section) => SWIFTLINT_STRICT.test(line) || (section === "opt_in_rules" && /^-\s+\S+/.test(line)),
     weakening: (line, section) =>
       (section === "disabled_rules" && /^-\s+\S+/.test(line)) || SWIFTLINT_WEAKENING.test(line),
   },
@@ -194,19 +198,23 @@ function newLine(before: readonly string[], after: readonly string[]): string | 
   return null;
 }
 
+function removedProtectedReason(path: string, line: string): string {
+  return `${path}: the protected line "${line}" was removed or changed; a person must approve changing a protected warning setting, even to a stricter value: keep the line, or a person can record a no-verify exception in .ai-engineering/overrides.toml`;
+}
+
+function addedWeakeningReason(path: string, line: string): string {
+  return `${path}: the new line "${line}" weakens a protected warning setting; revert it, or a person can record a no-verify exception in .ai-engineering/overrides.toml`;
+}
+
 function weakenReason(path: string, before: string, after: string): string | null {
   const row = kindFor(path);
   if (row === undefined) return null;
   const previous = scan(row, before);
   const next = scan(row, after);
   const gone = goneLine(previous.protectedLines, next.protectedLines);
-  if (gone !== null) {
-    return `${path}: the protected line "${gone}" was removed or changed; a person must approve changing a protected warning setting, even to a stricter value: keep the line, or a person can record a no-verify exception in .ai-engineering/overrides.toml`;
-  }
+  if (gone !== null) return removedProtectedReason(path, gone);
   const added = newLine(previous.weakeningLines, next.weakeningLines);
-  if (added !== null) {
-    return `${path}: the new line "${added}" weakens a protected warning setting; revert it, or a person can record a no-verify exception in .ai-engineering/overrides.toml`;
-  }
+  if (added !== null) return addedWeakeningReason(path, added);
   return null;
 }
 
@@ -227,23 +235,151 @@ function readText(absolute: string): string {
   }
 }
 
+type PatchSection = {
+  readonly path: string;
+  readonly kind: "add" | "update" | "delete";
+  readonly lines: string[];
+  moveTo?: string;
+};
+
+const PATCH_FILE = /^\*\*\* (Add|Update|Delete) File: (.+)$/;
+const PATCH_MOVE = /^\*\*\* Move to: (.+)$/;
+
+function patchSections(patch: string): PatchSection[] {
+  const sections: PatchSection[] = [];
+  let current: PatchSection | null = null;
+  for (const raw of patch.replace(/\r\n?/g, "\n").split("\n")) {
+    const line = raw.trim();
+    const file = PATCH_FILE.exec(line);
+    if (file !== null) {
+      const verb = (file[1] ?? "").toLowerCase();
+      current = {
+        path: (file[2] ?? "").trim(),
+        kind: verb === "add" ? "add" : verb === "delete" ? "delete" : "update",
+        lines: [],
+      };
+      sections.push(current);
+      continue;
+    }
+    const move = PATCH_MOVE.exec(line);
+    if (move !== null && current !== null && current.kind === "update") {
+      current.moveTo = (move[1] ?? "").trim();
+      continue;
+    }
+    if (line === "*** Begin Patch" || line === "*** End Patch") {
+      current = null;
+      continue;
+    }
+    if (current !== null) current.lines.push(raw);
+  }
+  return sections;
+}
+
+type PatchLine = { readonly prefix: string; readonly content: string; readonly text: string };
+
+function patchLine(raw: string): PatchLine | null {
+  if (raw.startsWith("@@") || raw.startsWith("***")) return null;
+  const prefix = raw.charAt(0);
+  if (prefix !== "+" && prefix !== "-" && prefix !== " ") return null;
+  const content = raw.slice(1);
+  return { prefix, content, text: content.trim() };
+}
+
+function patchHeaderSection(content: string, text: string): string | null {
+  const bracket = /^\[([^\]]+)]$/.exec(text);
+  if (bracket !== null) return bracket[1] ?? "";
+  const yamlKey = /^([A-Za-z_][\w-]*):\s*$/.exec(content);
+  return yamlKey === null ? null : (yamlKey[1] ?? "");
+}
+
+function diskSection(scanned: readonly ScannedLine[], text: string): string | null {
+  for (const entry of scanned) {
+    if (entry.line === text) return entry.section;
+  }
+  return null;
+}
+
+function updatePatchReason(path: string, row: Row, lines: readonly string[], before: string): string | null {
+  const scannedDisk = scanLines(before);
+  const hunks: PatchLine[][] = [];
+  let hunk: PatchLine[] = [];
+  for (const raw of lines) {
+    if (raw.startsWith("@@")) {
+      if (hunk.length > 0) hunks.push(hunk);
+      hunk = [];
+      continue;
+    }
+    const entry = patchLine(raw);
+    if (entry !== null) hunk.push(entry);
+  }
+  if (hunk.length > 0) hunks.push(hunk);
+  for (const current of hunks) {
+    let section: string | null = null;
+    const anchor = current.find((entry) => entry.prefix !== "+");
+    if (anchor !== undefined) section = diskSection(scannedDisk, anchor.text);
+    for (const entry of current) {
+      if (section === null && entry.prefix !== "+") section = diskSection(scannedDisk, entry.text);
+      const effective = section ?? "";
+      if (entry.prefix === "-" && row.protected(entry.text, effective)) {
+        return removedProtectedReason(path, entry.text);
+      }
+      if (entry.prefix === "+" && row.weakening(entry.text, effective)) {
+        return addedWeakeningReason(path, entry.text);
+      }
+      const nextSection = patchHeaderSection(entry.content, entry.text);
+      if (nextSection !== null && entry.prefix !== "-") section = nextSection;
+    }
+  }
+  return null;
+}
+
+function patchReason(repoRoot: string, cwd: string, path: string, row: Row, sections: readonly PatchSection[]): string | null {
+  for (const section of sections) {
+    const sectionPath = insideRoot(repoRoot, cwd, section.path);
+    const movedPath = section.moveTo === undefined ? null : insideRoot(repoRoot, cwd, section.moveTo);
+    if (sectionPath !== path && movedPath !== path) continue;
+    if (section.kind === "add") {
+      const added = section.lines.filter((line) => line.startsWith("+")).map((line) => line.slice(1)).join("\n");
+      const reason = weakenReason(path, "", added);
+      if (reason !== null) return reason;
+      continue;
+    }
+    const before = readText(resolve(repoRoot, path));
+    if (section.kind === "delete") {
+      const reason = weakenReason(path, before, "");
+      if (reason !== null) return reason;
+      continue;
+    }
+    const reason = updatePatchReason(path, row, section.lines, before);
+    if (reason !== null) return reason;
+  }
+  return null;
+}
+
+export function applyEdit(contents: string, edit: Record<string, unknown>): string | null {
+  const oldString = edit.old_string ?? edit.oldString;
+  const newString = edit.new_string ?? edit.newString;
+  if (typeof oldString !== "string" || oldString.length === 0 || typeof newString !== "string") return null;
+  if (!contents.includes(oldString)) return null;
+  if (edit.replace_all === true || edit.replaceAll === true) return contents.split(oldString).join(newString);
+  return contents.replace(oldString, newString);
+}
+
 function nextContents(before: string, input: Record<string, unknown>): string | null {
   if (typeof input["content"] === "string" && typeof input["new_string"] !== "string") return input["content"];
-  const edits = Array.isArray(input["edits"])
-    ? input["edits"]
-    : [{ old_string: input["old_string"], new_string: input["new_string"] }];
-  let current = before;
-  let applied = false;
-  for (const edit of edits) {
-    if (edit === null || typeof edit !== "object" || Array.isArray(edit)) return null;
-    const from = (edit as Record<string, unknown>)["old_string"];
-    const to = (edit as Record<string, unknown>)["new_string"];
-    if (typeof from !== "string" || typeof to !== "string" || from.length === 0) continue;
-    if (!current.includes(from)) return null;
-    current = current.replace(from, to);
-    applied = true;
+  if (Array.isArray(input["edits"])) {
+    let current = before;
+    let applied = false;
+    for (const edit of input["edits"]) {
+      if (edit === null || typeof edit !== "object" || Array.isArray(edit)) return null;
+      const next = applyEdit(current, edit as Record<string, unknown>);
+      if (next === null) return null;
+      current = next;
+      applied = true;
+    }
+    return applied ? current : null;
   }
-  return applied ? current : null;
+  return applyEdit(before, input);
 }
 
 function cwdOf(payload: Payload, fallback: string): string {
@@ -253,12 +389,32 @@ function cwdOf(payload: Payload, fallback: string): string {
 
 export function guardSettingsEdit(payload: Payload, repoRoot: string | null): GuardResult {
   if (repoRoot === null) return undefined;
-  const target = payload.tool_input["file_path"] ?? payload.tool_input["path"];
+  const input = payload.tool_input;
+  const target = input["file_path"] ?? input["path"];
+  const cwd = cwdOf(payload, repoRoot);
+  const patch = input["patch"];
+  if (typeof patch === "string") {
+    const sections = patchSections(patch);
+    const listed = [
+      ...(typeof target === "string" ? [target] : []),
+      ...(Array.isArray(input["file_paths"]) ? input["file_paths"] : []),
+      ...sections.flatMap((section) => section.moveTo === undefined ? [section.path] : [section.path, section.moveTo]),
+    ].filter((value): value is string => typeof value === "string" && value.length > 0);
+    for (const rawPath of new Set(listed)) {
+      const path = insideRoot(repoRoot, cwd, rawPath);
+      if (path === null) continue;
+      const row = kindFor(path);
+      if (row === undefined) continue;
+      const reason = patchReason(repoRoot, cwd, path, row, sections);
+      if (reason !== null) return deny(reason);
+    }
+    return undefined;
+  }
   if (typeof target !== "string" || target.length === 0) return undefined;
-  const path = insideRoot(repoRoot, cwdOf(payload, repoRoot), target);
+  const path = insideRoot(repoRoot, cwd, target);
   if (path === null || kindFor(path) === undefined) return undefined;
   const before = readText(resolve(repoRoot, path));
-  const after = nextContents(before, payload.tool_input);
+  const after = nextContents(before, input);
   if (after === null) return undefined;
   const reason = weakenReason(path, before, after);
   return reason === null ? undefined : deny(reason);
@@ -312,8 +468,13 @@ const STACKS: readonly Stack[] = [
     display: () => "dotnet build --nologo -v q",
     args: () => ["build", "--nologo", "-v", "q"],
     tool: "dotnet",
-    touched: (path) => path.endsWith(".cs") || path.endsWith(".csproj") || basename(path) === "Directory.Build.props",
-    present: (root) => existsSync(join(root, "Directory.Build.props")) || walkFiles(root, (path) => path.endsWith(".csproj")).length > 0,
+    touched: (path) =>
+      path.endsWith(".cs") || path.endsWith(".csproj")
+      || basename(path) === "Directory.Build.props" || basename(path) === "Directory.Build.targets",
+    present: (root) =>
+      existsSync(join(root, "Directory.Build.props"))
+      || existsSync(join(root, "Directory.Build.targets"))
+      || walkFiles(root, (path) => path.endsWith(".csproj")).length > 0,
   },
   {
     display: () => "cargo check --quiet --offline",
@@ -344,7 +505,8 @@ const NOT_RUN_OUTPUT = /configuration (?:error|problem)|no configuration|could n
  *  warning is a problem `checkStop` denies; a tool that cannot start or reports a
  *  configuration error is "not run", with its message, never a warning. */
 export function plantedWarnings(root: string): { problems: string[]; skipped: string[] } {
-  const dirty = dirtyPaths(root);
+  const deadline = Date.now() + 20_000;
+  const dirty = dirtyPaths(root, deadline);
   if (dirty === null || dirty.length === 0) return { problems: [], skipped: [] };
   const problems: string[] = [];
   const skipped: string[] = [];
@@ -352,15 +514,20 @@ export function plantedWarnings(root: string): { problems: string[]; skipped: st
     const paths = dirty.filter(stack.touched);
     if (paths.length === 0 || !stack.present(root)) continue;
     const display = stack.display(paths);
-    const binary = Bun.which(stack.tool, { PATH: process.env.PATH ?? "" });
+    const binary = localTool(root, stack.tool);
     if (binary === null) {
       skipped.push(`${display} was not run: ${stack.tool} is not installed`);
+      continue;
+    }
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) {
+      skipped.push(`${display} was not run: the Stop budget of 20 s ran out`);
       continue;
     }
     const run = spawnSync(binary, stack.args(paths), {
       cwd: root,
       encoding: "utf8",
-      timeout: 60_000,
+      timeout: remaining,
       env: {
         ...process.env,
         CARGO_NET_OFFLINE: "true",
@@ -370,7 +537,8 @@ export function plantedWarnings(root: string): { problems: string[]; skipped: st
       },
     });
     if (run.error !== undefined || run.status === null) {
-      skipped.push(`${display} was not run: ${run.error?.message ?? "the command timed out"}`);
+      const timedOut = (run.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT";
+      skipped.push(`${display} was not run: ${timedOut ? "the Stop budget of 20 s ran out" : (run.error?.message ?? "the command timed out")}`);
       continue;
     }
     if (run.status === 0) continue;
@@ -384,20 +552,35 @@ export function plantedWarnings(root: string): { problems: string[]; skipped: st
   return { problems, skipped };
 }
 
-function dirtyPaths(root: string): readonly string[] | null {
-  const run = spawnSync("git", ["status", "--porcelain", "--untracked-files=all"], {
+function localTool(root: string, tool: string): string | null {
+  const names = process.platform === "win32" ? [`${tool}.cmd`, tool] : [tool];
+  for (const name of names) {
+    const candidate = join(root, "node_modules", ".bin", name);
+    if (existsSync(candidate)) return candidate;
+  }
+  return Bun.which(tool, { PATH: process.env.PATH ?? "" });
+}
+
+function dirtyPaths(root: string, deadline: number): readonly string[] | null {
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) return null;
+  const run = spawnSync("git", ["status", "--porcelain", "-z", "--untracked-files=all"], {
     cwd: root,
     encoding: "utf8",
-    timeout: 5_000,
+    timeout: Math.min(5_000, remaining),
     env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" },
   });
   if (run.status !== 0) return null;
   const paths: string[] = [];
-  for (const line of (run.stdout ?? "").split("\n")) {
-    if (line.length < 4) continue;
-    const raw = line.slice(3);
-    const path = raw.includes(" -> ") ? (raw.split(" -> ").at(-1) ?? raw) : raw;
-    const normalized = path.trim().replaceAll("\\", "/").replace(/^\.\//, "");
+  const fields = (run.stdout ?? "").split("\0");
+  for (let index = 0; index < fields.length; index++) {
+    const entry = fields[index] ?? "";
+    if (entry.length < 4) continue;
+    const status = entry.slice(0, 2);
+    const raw = entry.slice(3);
+    if (status.includes("R") || status.includes("C")) index++;
+    if (status.includes("D")) continue;
+    const normalized = raw.replaceAll("\\", "/").replace(/^\.\//, "");
     if (normalized === "" || /^(?:bin|obj|target|node_modules|dist)\//.test(normalized)) continue;
     paths.push(normalized);
   }
