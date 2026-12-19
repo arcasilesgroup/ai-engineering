@@ -1,0 +1,54 @@
+{
+  "id": "V6-DESIGN-INFINITARY",
+  "title": "Record the accepted v6 decisions in the design",
+  "milestone": "V6",
+  "role": "implementer",
+  "why": "On 2026-12-19 the four decisions and the ten changes were accepted, with the vision page, the session-instruction check, and the two points from the multi-machine notes. The design has to say each of them once, and the plan has to match.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "3",
+      "5.8",
+      "6",
+      "7.2",
+      "7.3",
+      "7.8",
+      "10.11",
+      "14.5",
+      "17.4",
+      "21",
+      "22",
+      "25",
+      "26"
+    ],
+    "files": [
+      "docs/v6/design.md"
+    ],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      "docs/cli.md",
+      "docs/v6/design.md",
+      "spec/design.lock",
+      "spec/requirements.json",
+      "spec/tasks/V1-11.json",
+      "spec/tasks/V2-09.json",
+      "spec/tasks/V6-DESIGN-INFINITARY.json",
+      "src/commands/traceability-gate.ts",
+      "src/shared-verbs.ts",
+      "tests/traceability.spec.ts"
+    ],
+    "records": [
+      "task"
+    ]
+  },
+  "acceptance": [
+    "DV41 to DV46 are in the decision table, dated 2026-12-19, and DV41 says it changes DV37 only for a new record",
+    "V2-12 to V2-16 are listed after the switch, their text is unchanged, and the day totals stay 32 and 166",
+    "the design is at most 1,000 words longer than the design on main and does not name the flake classifier, aorc secrets rotate, a liveness check, or use the four unpublished state names (running, paused, held, done) as terminal-protocol states; done stays where OSC 7501 or a task record publishes it",
+    "the branch fm/aie-v6-design-infinitary maps to task V6-DESIGN-INFINITARY"
+  ],
+  "depends_on": [],
+  "done_when": "bun test tests/design-lock.spec.ts tests/traceability.spec.ts tests/docs-lint.spec.ts passes, and spec/design.lock matches the SHA-256 of docs/v6/design.md"
+}

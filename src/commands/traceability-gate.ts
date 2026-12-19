@@ -5,7 +5,7 @@
 //   2. a test that cites an unknown requirement id
 //   3. a cited test that is skipped, unverified or not_applicable without a recorded reason
 //   4. a requirement citing a design section or decision that does not exist
-//   5. a changed file that belongs to no requirement of the open task
+//   5. a changed file that no task record lists
 //   6. a public command, flag or schema in the code that the contract does not declare
 //   7. a new core module or a new dependency that no requirement allows
 //
@@ -76,7 +76,7 @@ export type ConformanceReport = {
 
 export type GateOptions = {
   /** The open task of this run (design 26.7): narrows refusal 1 to its requirements
-   *  and switches refusal 5 on, because the changed files must belong to that task. */
+   *  and switches refusal 5 on, because each changed file must be listed by that task's record (a new record may arrive with its code). */
   readonly task?: string;
   /** The base ref the change is measured against; switches refusals 5 and 7 on. */
   readonly base?: string;
@@ -626,7 +626,7 @@ function uncoveredFiles(taskId: string, task: TaskRecord, requirements: readonly
   return changed
     .filter((file) => !allowed.some((pattern) => patternMatches(pattern, file)))
     .map((file) =>
-      finding("uncovered-file", `changed file "${file}" is covered by no requirement of task ${task.id}`, file),
+      finding("uncovered-file", `changed file "${file}" is not allowed by the task record for task ${task.id}`, file),
     );
 }
 

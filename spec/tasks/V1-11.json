@@ -45,11 +45,14 @@
     ]
   },
   "acceptance": [
-    "the gate fails on a requirement with no test, on a test citing an unknown ID and on a skipped citation, and passes on the seeded set"
+    "the gate fails on a requirement with no test, on a test citing an unknown ID and on a skipped citation, and passes on the seeded set",
+    "a pull request with a new record and its code passes",
+    "the same pull request with one unlisted file fails and names the file",
+    "pull request 895 with the record of 896 inside it passes"
   ],
   "depends_on": [
     "V0-09",
     "V1-03"
   ],
-  "done_when": "the gate fails on a requirement with no test, on a test citing an unknown ID and on a skipped citation, and passes on the seeded set"
+  "done_when": "the gate fails on a requirement with no test, on a test citing an unknown ID and on a skipped citation, and passes on the seeded set; a pull request with a new record and its code passes; the same pull request with one unlisted file fails and names the file; pull request 895 with the record of 896 inside it passes"
 }

@@ -19,10 +19,12 @@
     "records": []
   },
   "acceptance": [
-    "every class reports under its ceiling for 20 consecutive CI runs, a second push of the same tree reads the stored result in under 2 s, and a planted 30 s blocking check is refused by the catalogue test"
+    "every class reports under its ceiling for 20 consecutive CI runs, a second push of the same tree reads the stored result in under 2 s, and a planted 30 s blocking check is refused by the catalogue test",
+    "the three harmless commands of 7.3 pass (the read-only process-substitution diff, the read-only python3 read of ~/.claude/settings.json, and the read-only grep naming the hook-skipping flag), the timing loop whose command name came from a variable is refused with that part quoted, and the planted attacks in the current suite are still refused",
+    "a command passes only when every program in it is known to read"
   ],
   "depends_on": [
     "V2-03"
   ],
-  "done_when": "every class reports under its ceiling for 20 consecutive CI runs, a second push of the same tree reads the stored result in under 2 s, and a planted 30 s blocking check is refused by the catalogue test"
+  "done_when": "every class reports under its ceiling for 20 consecutive CI runs, a second push of the same tree reads the stored result in under 2 s, and a planted 30 s blocking check is refused by the catalogue test; the three harmless commands of 7.3 pass (the read-only process-substitution diff, the read-only python3 read of ~/.claude/settings.json, and the read-only grep naming the hook-skipping flag); the timing loop whose command name came from a variable is refused with that part quoted; the planted attacks in the current suite are still refused; a command passes only when every program in it is known to read"
 }
