@@ -10,14 +10,18 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import catalogue from "@arcasiles/engineering-rules" with { type: "json" };
 import {
+  BLOCKING_RULES_COPY,
   SCHEMA_COPY,
   SCHEMA_PIN,
   changelogVersion,
   fileSha256,
   highestBump,
+  newBlockingRuleIds,
   parseChangeset,
   parseSemver,
+  readBlockingRuleIds,
   readChangesets,
   readSchemaFields,
   readSchemaPin,
@@ -167,6 +171,23 @@ describe("release scenarios use fixed versions", () => {
   });
 });
 
+describe("the pinned blocking rule list", () => {
+  test("[REQ-RULE-005] the committed copy is the sorted blocking ids of the pinned catalogue", () => {
+    const committed = readBlockingRuleIds(join(ROOT, BLOCKING_RULES_COPY));
+    const expected = (catalogue as { rules: readonly { id: string; level: string }[] }).rules
+      .filter((rule) => rule.level === "blocking")
+      .map((rule) => rule.id)
+      .sort((left, right) => left.localeCompare(right, "en"));
+    if (JSON.stringify(committed) !== JSON.stringify(expected)) {
+      throw new Error(
+        `${BLOCKING_RULES_COPY} differs from the blocking rules of the pinned @arcasiles/engineering-rules. ` +
+          `Replace the file with this sorted array:\n${JSON.stringify(expected, null, 2)}\n`,
+      );
+    }
+    expect(committed).toEqual(expected);
+  });
+});
+
 describe("the schema diff of a real repository", () => {
   test("[REQ-RULE-005] lowering the changeset below a removed schema field fails", () => {
     const shipped = readFileSync(join(ROOT, SCHEMA_COPY), "utf8");
@@ -205,6 +226,67 @@ describe("the schema diff of a real repository", () => {
     expect(schemaChangeBump(previous, ["id"])).toBe("major");
     expect(schemaChangeBump(null, previous)).toBe("patch");
     expect(schemaChangeBump(previous, null)).toBe("major");
+  });
+});
+
+function releaseTree(): string {
+  const root = writeScratch();
+  const schema = envelopeText(["data", "id", "source"]);
+  writeFile(root, "package.json", `${JSON.stringify({ name: "ai-engineering", version: FIXED_VERSION }, null, 2)}\n`);
+  writeFile(root, "CHANGELOG.md", `# Changelog\n\n## ${FIXED_VERSION}\n`);
+  writeFile(root, SCHEMA_COPY, schema);
+  writeFile(root, SCHEMA_PIN, pinText(schema));
+  return root;
+}
+
+function blockingRulesFixture(): { readonly root: string; readonly base: string } {
+  const root = releaseTree();
+  writeFile(root, BLOCKING_RULES_COPY, readFileSync(join(ROOT, BLOCKING_RULES_COPY), "utf8"));
+  writeFile(root, ".changeset/fixture.md", changesetFile("patch"));
+  return { root, base: commitAll(root, "base") };
+}
+
+describe("the blocking rule diff of a real repository", () => {
+  test("[REQ-RULE-005] a new blocking rule with a minor changeset fails, and a major one passes", () => {
+    const { root, base } = blockingRulesFixture();
+    const current = readBlockingRuleIds(join(root, BLOCKING_RULES_COPY)) ?? [];
+    const added = "web.new-blocking-rule";
+    const next = [...current, added].sort((left, right) => left.localeCompare(right, "en"));
+    writeFile(root, BLOCKING_RULES_COPY, `${JSON.stringify(next, null, 2)}\n`);
+    writeFile(root, ".changeset/fixture.md", changesetFile("minor"));
+    commitAll(root, "add blocking rule");
+
+    const tooLow = verifyRelease(root, { base });
+    expect(tooLow.map((issue) => issue.code)).toEqual(["bump-too-low"]);
+    expect(tooLow.map((issue) => issue.message).join("\n")).toContain(added);
+
+    writeFile(root, ".changeset/fixture.md", changesetFile("major"));
+    expect(verifyRelease(root, { base })).toEqual([]);
+  });
+
+  test("[REQ-RULE-005] a blocking rule list absent at the base is the first copy and needs nothing", () => {
+    const root = releaseTree();
+    const base = commitAll(root, "base");
+    writeFile(root, BLOCKING_RULES_COPY, readFileSync(join(ROOT, BLOCKING_RULES_COPY), "utf8"));
+    commitAll(root, "first blocking rule list");
+    expect(verifyRelease(root, { base })).toEqual([]);
+  });
+
+  test("[REQ-RULE-005] removing a blocking rule needs nothing", () => {
+    const { root, base } = blockingRulesFixture();
+    const current = readBlockingRuleIds(join(root, BLOCKING_RULES_COPY)) ?? [];
+    const remaining = current.slice(1);
+    expect(remaining.length).toBeLessThan(current.length);
+    writeFile(root, BLOCKING_RULES_COPY, `${JSON.stringify(remaining, null, 2)}\n`);
+    rmSync(join(root, ".changeset/fixture.md"));
+    commitAll(root, "remove blocking rule");
+    expect(verifyRelease(root, { base })).toEqual([]);
+  });
+
+  test("blocking rule added ids ignore first copies and removals", () => {
+    expect(newBlockingRuleIds(null, ["a"])).toEqual([]);
+    expect(newBlockingRuleIds(["a", "b"], ["a"])).toEqual([]);
+    expect(newBlockingRuleIds(["a"], ["a", "b"])).toEqual(["b"]);
   });
 });
 

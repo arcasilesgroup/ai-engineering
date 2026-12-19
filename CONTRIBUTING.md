@@ -90,8 +90,9 @@ To test the CLI against real repos: `bun link`, then run `ai-eng` anywhere.
 ## Changesets and releases
 
 - `bun run changeset` → pick bump (patch: fixes · minor: new verbs/flags/skills ·
-  major: breaking CLI surface or a field removed from the platform-contracts
-  envelope since the base commit) + one-sentence summary.
+  major: breaking CLI surface, a field removed from the platform-contracts
+  envelope since the base commit, or a new blocking rule — an advisory rule
+  promoted to blocking counts — since the base commit) + one-sentence summary.
 - Merge to `main` → `.github/workflows/version.yml` opens a Version PR that bumps
   `package.json` and `CHANGELOG.md`; it does not publish. The same PR carries the
   `AI_ENG_VERSION` pin in `templates/ci.yml.tpl` and `templates/azure-pipelines.yml.tpl`:
