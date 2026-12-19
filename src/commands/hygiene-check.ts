@@ -43,7 +43,7 @@ export function runHygieneDiff(root: string, baseRef: string, command: string): 
   const compare = mergeBase.status === 0 && mergeBase.stdout.trim() !== "" ? mergeBase.stdout.trim() : baseCommit;
   const diff = isolatedGit(
     root,
-    ["-c", "core.quotePath=false", "diff", "--unified=0", "--no-color", "--no-ext-diff", "--no-renames", compare],
+    ["-c", "core.quotePath=false", "diff", "--unified=0", "--no-color", "--no-ext-diff", "--find-renames", compare],
     { maxBuffer: 32 * 1024 * 1024 },
   );
   if (diff.status !== 0) {

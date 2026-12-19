@@ -118,8 +118,9 @@ export function readRootOverrides(roots: string[]): RootOverrides[] {
 
 
 /** The exception key of every guard that can deny: the guard's own name. `wrap` rewrites
- *  and never denies, and the git floor is no guard an override reaches. A key outside this
- *  list, a wildcard included, excuses nothing. */
+ *  and never denies; the added-line hygiene scan is the only part of the git floor an
+ *  exception reaches, and the secret scan, the DECISIONS.md gate and the push rules stay
+ *  out of reach. A key outside this list, a wildcard included, excuses nothing. */
 export const OVERRIDE_KEYS: readonly string[] = ["self-protect", "no-verify", "no-stash", "policy", "injection", "loop", "spoken-secret", "checkpoint", "lease"];
 
 /** An exception is time-bound: its `until` is at most this many days after today. */

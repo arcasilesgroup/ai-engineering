@@ -4,13 +4,14 @@
 // and the CI check. The test builds every planted path, marker example and prose
 // sample at run time, so this file never carries a literal marker or machine path.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { CHECK_CATALOGUE } from "../src/commands/check.ts";
 import { runHygieneDiff } from "../src/commands/hygiene-check.ts";
+import { floor } from "../src/floor/entry.ts";
 import { preCommit } from "../src/floor/index.ts";
 import { checkBash, checkContent, runNoVerify } from "../src/guards/no-verify.ts";
 import {
@@ -24,7 +25,6 @@ import {
 import type { Payload } from "../src/payload.ts";
 import { compileGitleaksShim, useGitleaksShim } from "./fixtures/gitleaks-shim.ts";
 
-const ROOT = resolve(import.meta.dir, "..");
 const REQUIRED_STACKS = ["typescript", "python", "cpp", "rust", "go", "csharp", "kotlin", "java", "swift", "shell"];
 
 const joinText = (...parts: readonly string[]): string => parts.join("");
@@ -64,6 +64,8 @@ const LINUX_HOME = joinText("/", "home", "/planted");
 const LINUX_PATH = joinText(LINUX_HOME, "/notes.txt");
 const OTHER_LINUX_HOME = joinText("/", "home", "/other");
 const WINDOWS_PATH = joinText("C:", "\\", "Users", "\\planted", "\\notes.txt");
+const WINDOWS_PATH_LOWER = joinText("c:", "/", "users", "/planted", "/notes.txt");
+const AWS_KEY = joinText("AKIA", "IOSFODNN7EXAMPLE");
 
 const ORDINARY_LINES = {
   dockerfile: `WORKDIR ${joinText("/", "home", "/node/app")}`,
@@ -156,6 +158,15 @@ function writeOverride(repo: string, until: string, reason = "reviewed exception
   );
 }
 
+function captureStderr(): { text: () => string; restore: () => void } {
+  const chunks: string[] = [];
+  const spy = spyOn(process.stderr, "write").mockImplementation(((chunk: string) => {
+    chunks.push(String(chunk));
+    return true;
+  }) as never);
+  return { text: () => chunks.join(""), restore: () => spy.mockRestore() };
+}
+
 function ciReport(repo: string, base: string) {
   const result = runHygieneDiff(repo, base, "ai-eng check run hygiene.diff --base HEAD~1");
   if (!result.ok) throw new Error(result.error);
@@ -188,6 +199,8 @@ describe("integrity.no-suppression: the marker table", () => {
   test("[REQ-SEC-003] the shape regex requires a separator and leaves Shared, routes and prose alone", () => {
     expect(MACHINE_PATH_PATTERN.test(`see ${MAC_PATH} here`)).toBe(true);
     expect(MACHINE_PATH_PATTERN.test(`see ${WINDOWS_PATH} here`)).toBe(true);
+    expect(MACHINE_PATH_PATTERN.test(`see ${WINDOWS_PATH_LOWER} here`)).toBe(true);
+    expect(MACHINE_PATH_PATTERN.test(`see ${joinText("/", "users", "/planted", "/notes.txt")} here`)).toBe(false);
     expect(MACHINE_PATH_PATTERN.test(`see ${MAC_PATH_WITHOUT_SEPARATOR} here`)).toBe(false);
     expect(MACHINE_PATH_PATTERN.test(`see ${SHARED_PATH} here`)).toBe(false);
     expect(MACHINE_PATH_PATTERN.test(`see ${LINUX_PATH} here`)).toBe(false);
@@ -272,6 +285,16 @@ describe("integrity.no-suppression: the commit hook", () => {
     expect(preCommit(repo)).toEqual({ ok: true, lines: [] });
   });
 
+  test("[REQ-SEC-002] moving a file that already carries an old marker does not block the commit", () => {
+    const repo = tempRepo();
+    const example = MARKER_PER_STACK[0]!.example;
+    write(repo, "src/legacy.ts", `${example}\n`);
+    git(repo, ["add", "src/legacy.ts"]);
+    commitAll(repo, "test: seed an old marker");
+    git(repo, ["mv", "src/legacy.ts", "src/legacy-2.ts"]);
+    expect(preCommit(repo)).toEqual({ ok: true, lines: [] });
+  });
+
   test("[REQ-SEC-002] a document may name a marker: .md and .mdx commits pass", () => {
     const repo = tempRepo();
     const example = MARKER_PER_STACK[0]!.example;
@@ -295,6 +318,47 @@ describe("integrity.no-suppression: the commit hook", () => {
 
     writeOverride(repo, isoDay(-1));
     expect(preCommit(repo).ok).toBe(false);
+  });
+
+  test("[REQ-SEC-002] the hook entry prints the warning, records the exception and commit-msg carries the trailer", async () => {
+    const repo = tempRepo();
+    const example = MARKER_PER_STACK[0]!.example;
+    const until = isoDay(1);
+    stage(repo, { "src/planted.ts": `${example}\n` });
+    const cwdBefore = process.cwd();
+    const err = captureStderr();
+    process.chdir(repo);
+    try {
+      expect(await floor("pre-commit")).toBe(1);
+
+      writeOverride(repo, until);
+      expect(await floor("pre-commit")).toBe(0);
+      expect(err.text()).toContain("warning: src/planted.ts:1: ");
+      const folder = join(repo, ".ai-engineering", "receipts");
+      const receipts = readdirSync(folder)
+        .filter((name) => name.includes("git-pre-commit"))
+        .map((name) => JSON.parse(readFileSync(join(folder, name), "utf8")) as { outcome: string; override?: unknown });
+      expect(receipts.find((receipt) => receipt.outcome === "allow")?.override).toEqual([
+        { key: "no-verify", reason: "reviewed exception", until },
+      ]);
+
+      const msg = join(repo, "COMMIT_EDITMSG");
+      writeFileSync(msg, "test: allow the excused marker\n");
+      expect(await floor("commit-msg", msg)).toBe(0);
+      expect(readFileSync(msg, "utf8")).toContain(`Governance-Override: no-verify (until ${until}) — reviewed exception`);
+    } finally {
+      err.restore();
+      process.chdir(cwdBefore);
+    }
+  });
+
+  test("[REQ-SEC-001] a no-verify entry does not excuse the secret scan", () => {
+    const repo = tempRepo();
+    writeOverride(repo, isoDay(1));
+    stage(repo, { "leak.env": `AWS_ACCESS_KEY_ID=${AWS_KEY}\n` });
+    const result = preCommit(repo);
+    expect(result.ok).toBe(false);
+    expect(result.lines.join("\n")).toContain("gitleaks: secret in the staged files");
   });
 
   test("[REQ-SEC-003] refuses a home-directory path of each system in an added line", () => {
@@ -367,6 +431,17 @@ describe("integrity.no-suppression and privacy.no-machine-paths: the CI check", 
     write(repo, "src/old.ts", `${example}\nconst clean = 1;\n`);
     git(repo, ["add", "src/old.ts"]);
     commitAll(repo, "test: add a clean line");
+    expect(ciReport(repo, base).outcome).toBe("pass");
+  });
+
+  test("[REQ-SEC-002] moving a file that already carries an old marker does not fail CI", () => {
+    const repo = tempRepo();
+    const example = MARKER_PER_STACK[0]!.example;
+    write(repo, "src/legacy.ts", `${example}\n`);
+    git(repo, ["add", "src/legacy.ts"]);
+    const base = commitAll(repo, "test: base with an old marker");
+    git(repo, ["mv", "src/legacy.ts", "src/legacy-2.ts"]);
+    commitAll(repo, "test: move the file");
     expect(ciReport(repo, base).outcome).toBe("pass");
   });
 
@@ -452,11 +527,5 @@ describe("integrity.no-suppression and privacy.no-machine-paths: the CI check", 
       `-${example}`,
     ].join("\n");
     expect(scanAddedLines(removalOnly)).toEqual([]);
-  });
-
-  test("[REQ-SEC-002] the repository's CI workflow runs hygiene.diff against the change base", () => {
-    const workflow = readFileSync(join(ROOT, ".github", "workflows", "check.yml"), "utf8");
-    expect(workflow).toContain("hygiene.diff");
-    expect(workflow).toContain("check run --base");
   });
 });

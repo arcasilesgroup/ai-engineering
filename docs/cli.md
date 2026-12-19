@@ -318,8 +318,7 @@ blocks a new change. Each finding is one line naming the file, the line, the rul
   the account name, or at commit only the committing person's own Linux home when it lives
   under the Linux home root. CI has no Linux rule because its home belongs to the runner.
 
-A prose mention of a path is not a finding, and a test builds planted markers and paths at
-run time. While `.ai-engineering/overrides.toml` holds a valid `no-verify` entry with a reason
-and an end date, the findings print as warnings and the check exits 0; an expired entry
-refuses again. Exit 1 means at least one finding; exit 2 means the base ref or the diff could
-not be read.
+A prose mention of a path is not a finding. While `.ai-engineering/overrides.toml` holds a
+valid `no-verify` entry with a reason and an end date, the findings print as warnings and the
+check exits 0; an expired entry refuses again. Exit 1 means at least one finding; exit 2 means
+the base ref or the diff could not be read.

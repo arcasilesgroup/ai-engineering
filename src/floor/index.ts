@@ -18,7 +18,7 @@ import { isolatedGit, runGit } from "../git/run.ts";
 import type { OverrideUse } from "../receipts.ts";
 import { formatHygieneFinding, scanAddedLines } from "../shared-hygiene.ts";
 
-type FloorResult = { ok: boolean; lines: string[] };
+type FloorResult = { ok: boolean; lines: string[]; override?: OverrideUse };
 
 /** The install line both gitleaks hints print: pre-commit and pre-push must never drift
  *  apart, and the specs read this same source. Each one works without administrator
@@ -49,13 +49,13 @@ export function preCommit(cwd = repoRoot() ?? process.cwd(), homeDirectory = hom
   const decisions = decisionsBlock(cwd);
   if (!decisions.ok) return { ok: false, lines: [...lines, ...decisions.lines] };
   if (decisions.lines.length > 0) lines.push(...decisions.lines);
-  return { ok: true, lines };
+  return { ok: true, lines, ...(hygiene.override !== undefined ? { override: hygiene.override } : {}) };
 }
 
 /** The staged lines the commit adds, judged for linter suppressions and home paths. */
 function stagedHygiene(cwd: string, homeDirectory: string): FloorResult {
   const diff = runGit(
-    ["-c", "core.quotePath=false", "diff", "--cached", "--unified=0", "--no-color", "--no-ext-diff", "--no-renames"],
+    ["-c", "core.quotePath=false", "diff", "--cached", "--unified=0", "--no-color", "--no-ext-diff", "--find-renames"],
     { cwd, maxBuffer: 32 * 1024 * 1024 },
   );
   if (diff.status !== 0) {
@@ -64,8 +64,13 @@ function stagedHygiene(cwd: string, homeDirectory: string): FloorResult {
   const findings = scanAddedLines(diff.stdout, { homeDirectory });
   if (findings.length === 0) return { ok: true, lines: [] };
   const entries = readRootOverrides(governedRoots(cwd)).flatMap((root) => root.entries);
-  if (overrideActive(entries, "no-verify") !== null) {
-    return { ok: true, lines: findings.map((finding) => `warning: ${formatHygieneFinding(finding)}`) };
+  const excuse = overrideActive(entries, "no-verify");
+  if (excuse !== null) {
+    return {
+      ok: true,
+      lines: findings.map((finding) => `warning: ${formatHygieneFinding(finding)}`),
+      override: { key: excuse.name, reason: excuse.reason, until: excuse.until ?? "" },
+    };
   }
   return { ok: false, lines: findings.map(formatHygieneFinding) };
 }
