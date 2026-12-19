@@ -101,6 +101,7 @@ describe("ai-eng --help --json", () => {
       work: ["tidy", "park", "resume", "drop", "release"],
       contract: ["suggest"],
       uninstall: [],
+      rules: ["explain"],
       chain: [],
       git: ["pre-commit", "commit-msg", "pre-push"],
       wrap: ["test"],

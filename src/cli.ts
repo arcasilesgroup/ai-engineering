@@ -20,6 +20,7 @@ import { worktreeMain } from "./commands/worktree.ts";
 import { workMain } from "./commands/work.ts";
 import { checkMain } from "./commands/check.ts";
 import { detectMain } from "./commands/detect.ts";
+import { rulesMain } from "./commands/rules.ts";
 import { contractMain } from "./commands/contract.ts";
 import { wrapMain } from "./wrap/index.ts";
 import { floor } from "./floor/entry.ts";
@@ -201,6 +202,7 @@ const verbMain: Record<string, () => number | Promise<number>> = {
       ...(typeof flags.out === "string" ? { out: flags.out } : {}),
     }),
   detect: () => detectMain(flags._.slice(1).map(String), { json: flags.json === true }),
+  rules: () => rulesMain(flags._.slice(1).map(String), { json: flags.json === true }),
   contract: () => contractMain(flags._.slice(1).map(String)),
   uninstall: () => uninstallMain(),
 };

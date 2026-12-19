@@ -46,6 +46,7 @@
     "version-packages": "changeset version && bun scripts/sync-ci-template-pins.ts"
   },
   "dependencies": {
+    "@arcasiles/engineering-rules": "1.0.0",
     "@clack/prompts": "1.7.0",
     "fast-wrap-ansi": "0.2.2"
   },

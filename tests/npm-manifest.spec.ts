@@ -57,7 +57,11 @@ function repositoryPaths(paths: string[]): string[] {
 test("the manifest declares the Bun executable and exact runtime contract", () => {
   expect(pkg.bin).toEqual({ "ai-eng": "bin/ai-eng.js" });
   expect(pkg.engines).toEqual({ bun: ">=1.4.4" });
-  expect(pkg.dependencies).toEqual({ "@clack/prompts": "1.7.0", "fast-wrap-ansi": "0.2.2" });
+  expect(pkg.dependencies).toEqual({
+    "@arcasiles/engineering-rules": "1.0.0",
+    "@clack/prompts": "1.7.0",
+    "fast-wrap-ansi": "0.2.2",
+  });
   expect(pkg.files).toEqual([
     "bin",
     "src",
@@ -72,7 +76,7 @@ test("the manifest declares the Bun executable and exact runtime contract", () =
   ]);
 });
 
-// The web floor is a separate package on purpose: `ai-eng` carries two runtime
+// The web floor is a separate package on purpose: `ai-eng` carries three runtime
 // dependencies and a p95 of a few milliseconds, and a browser engine inside it would
 // charge every Go, Rust and Python repository for a check about the web. Two oracles hold
 // that: the import graph the bundler resolves from every src file, and the artifact the

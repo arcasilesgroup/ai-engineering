@@ -96,6 +96,14 @@ export const HUMAN_VERBS: readonly VerbEntry[] = [
     flags: [],
     note: "Removes the files init installed in this repo; the extra scope takes it off this machine too. Your own files and your own hooks stay.",
   },
+  {
+    verb: "rules",
+    description: "list the engineering rules, or print one record",
+    usage: "ai-eng rules [--json] | explain <id> [--json]",
+    subcommands: ["explain"],
+    flags: [{ flag: "--json", helps: "print the list, or the one record, as JSON" }],
+    note: "Reads the pinned @arcasiles/engineering-rules catalogue, which is bundled into the binary so the command works offline. An unknown id exits 2 and names the closest ids. <url> and <file> in a checked-by command stand for the project's own values.",
+  },
 ];
 
 /** Verbs typed by agents and hooks. One line each in --help, same column as the human verbs. */

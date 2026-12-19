@@ -305,7 +305,7 @@ Some limits are not on the host list at all. ai-eng does not read test content, 
 - **Policy is code, not a prompt.** The model reads `AGENTS.md` and can choose otherwise. The guards run on every call and cannot be talked out of it.
 - **One definition set for every host.** The same guard judges the same call whichever host sent it. [`src/surfaces/surfaces.json`](src/surfaces/surfaces.json) records what each host supports.
 - **Answers in the host's own format.** The chain reads the host's payload on stdin and replies in the same dialect.
-- **Built with** Bun and TypeScript, with 2 runtime dependencies (`@clack/prompts`, `fast-wrap-ansi`).
+- **Built with** Bun and TypeScript, with 3 runtime dependencies (`@arcasiles/engineering-rules`, `@clack/prompts`, `fast-wrap-ansi`).
 
 **Some hosts only advise.** <!-- host line 7 -->The two advisory hosts: Antigravity CLI and Zed.<!-- end of host line 7 --> Zed has no hook API, and the Antigravity CLI has a hook file only when a person enables it by hand, with nothing of ours to judge its calls yet.
 

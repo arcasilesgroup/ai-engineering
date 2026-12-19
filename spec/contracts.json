@@ -23,7 +23,8 @@
     "wrap": [],
     "worktree": ["--force"],
     "check": ["--json", "--task", "--base", "--out"],
-    "detect": ["--json"]
+    "detect": ["--json"],
+    "rules": ["--json"]
   },
   "schemas": ["arcasiles.check-result/v1"]
 }
