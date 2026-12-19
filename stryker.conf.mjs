@@ -39,14 +39,29 @@ export default {
   // TSConfigPreprocessor calls a TypeScript API that TS 7 removed. Its only consumer
   // guards on the path existing, so a path that is not a project file is skipped.
   tsconfigFile: ".stryker/absent.json",
-  // This test rebuilds the bundle with `bun build` and compares bytes: inside the
-  // sandbox src/ is instrumented, so it can never match. It imports nothing mutated,
-  // so it can kill no mutant either. Excluded by pattern, auto-discovery intact.
+  // Tests kept out of the sandbox, each because it can kill no mutant and breaks or
+  // bloats the campaign inside it:
+  // - generated-payload rebuilds the bundle with `bun build` and compares bytes: inside the
+  //   sandbox src/ is instrumented, so it can never match. It imports nothing mutated.
+  // - release-env-overrides compiles a >60 MB program with assets at module load. Every
+  //   mutant run loads every test file, so that compile runs once per mutant, and afterAll
+  //   never cleans its folder when no test of the file runs: ~87 MB per mutant fills the
+  //   disk. It imports no mutated module.
+  // - bench-gate measures CPU time and writes a home folder. Inside the sandbox the guards
+  //   are instrumented, so its 10 ms CPU budget reads instrumentation overhead and the dry
+  //   run fails. It asserts no guard verdict, so it kills no mutant on purpose.
   // `.codegraph/daemon.sock` is a machine-local UNIX socket: copyfile() cannot clone
   // it into the sandbox, and CI never has the directory.
   // dist/ and an interrupted build's *.bun-build scratch are ~250 MB a sandbox, read by no
   // test (the suite runs before the build, on purpose).
-  ignorePatterns: ["tests/generated-payload.spec.ts", ".codegraph/**", "dist/**", "*.bun-build"],
+  ignorePatterns: [
+    "tests/generated-payload.spec.ts",
+    "tests/release-env-overrides.spec.ts",
+    "tests/bench-gate.spec.ts",
+    ".codegraph/**",
+    "dist/**",
+    "*.bun-build",
+  ],
   // The cache is what makes the pull-request job cheap: ~35s warm against ~8min cold.
   // A cached kill survives only while its killing test is unchanged (research 005 §01).
   incremental: true,

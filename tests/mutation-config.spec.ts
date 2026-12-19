@@ -5,18 +5,36 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "bun:test";
 
-function mutationThresholds(): { high: number; low: number; break: number } {
+type MutationConfig = {
+  thresholds: { high: number; low: number; break: number };
+  ignorePatterns: string[];
+};
+
+function mutationConfig(): MutationConfig {
   const run = spawnSync(
     process.execPath,
-    ["-e", "const config = await import('./stryker.conf.mjs'); console.log(JSON.stringify(config.default.thresholds));"],
+    [
+      "-e",
+      "const config = await import('./stryker.conf.mjs'); console.log(JSON.stringify({ thresholds: config.default.thresholds, ignorePatterns: config.default.ignorePatterns }));",
+    ],
     { cwd: fileURLToPath(new URL("..", import.meta.url)), encoding: "utf8" },
   );
   if (run.status !== 0) throw new Error(run.stderr || run.stdout || `could not load stryker.conf.mjs (status ${run.status})`);
-  return JSON.parse(run.stdout) as { high: number; low: number; break: number };
+  return JSON.parse(run.stdout) as MutationConfig;
 }
 
-describe("mutation thresholds", () => {
+const testedOutsideTheSandbox = [
+  "tests/generated-payload.spec.ts",
+  "tests/release-env-overrides.spec.ts",
+  "tests/bench-gate.spec.ts",
+] as const;
+
+describe("mutation config", () => {
   test("break is the measured incremental floor, under the clean score and under the old unreachable 85", () => {
-    expect(mutationThresholds()).toEqual({ high: 90, low: 58, break: 58 });
+    expect(mutationConfig().thresholds).toEqual({ high: 90, low: 58, break: 58 });
+  });
+
+  test("the sandbox skips tests that cannot kill mutants and break the campaign inside it", () => {
+    expect(mutationConfig().ignorePatterns).toEqual(expect.arrayContaining([...testedOutsideTheSandbox]));
   });
 });
