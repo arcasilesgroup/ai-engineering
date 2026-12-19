@@ -11,8 +11,10 @@ import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { hostTarget } from "../bin/ai-eng.js";
 import { carrierPath, type Carrier } from "../src/surfaces/adapters.ts";
 import surfacesJson from "../src/surfaces/surfaces.json";
+import { missedShippedHook } from "./packed-binary.ts";
 
 const IS_WINDOWS = process.platform === "win32";
 const SURFACES = (process.env.PROBE_SURFACES ?? "claude-code,copilot-cli,codex,cursor,opencode,pi").split(",");
@@ -183,6 +185,8 @@ for (const surface of SURFACES) {
     }
     const lines = hookLines(carrier);
     cells.push({ surface, check: `hook lines in ${carrier.replace(homedir(), "~").replace(repo, "<repo>")}`, shell: "-", ok: lines.length > 0, detail: `${lines.length} line(s)` });
+    const missed = missedShippedHook(lines.map((row) => row.line), hostTarget());
+    if (missed !== null) cells.push({ surface, check: missed.check, shell: "-", ok: false, detail: missed.detail });
     for (const { key, line } of lines) {
       const event = eventOf(line);
       // A line judged in no shell would pass in silence (a runner without Git Bash). A

@@ -12,7 +12,8 @@ import { hostTarget } from "../bin/ai-eng.js";
 import { dryRunInventory } from "../scripts/package-consumer-smoke.ts";
 import { RELEASE_ARTIFACT_DIR, stageShippedCompanions } from "../scripts/pack-binary.ts";
 import {
-  isReleaseAssetName,
+  hookOmitsShippedBinary,
+  missedShippedHook,
   megabytes,
   missingShippedTargets,
   PACKED_TARBALL_BUDGET_BYTES,
@@ -76,13 +77,26 @@ describe("the two binaries a release carries", () => {
     expect(PACKED_TARBALL_BUDGET_BYTES).toBeGreaterThanOrEqual((44 + 42) * 1024 * 1024);
   });
 
-  test("a stamp is not a release asset: checksum, attestation and upload match ai-eng-*", () => {
-    expect(isReleaseAssetName("ai-eng-darwin-arm64")).toBe(true);
-    expect(isReleaseAssetName("ai-eng-linux-x64")).toBe(true);
-    expect(isReleaseAssetName("ai-eng-windows-x64.exe")).toBe(true);
-    expect(isReleaseAssetName("BUILD-VERSION-ai-eng-darwin-arm64")).toBe(false);
-    expect(isReleaseAssetName("ai-eng-linux-x64.map")).toBe(false);
+  test("a hook line on a shipped target names that target's binary", () => {
+    const darwin = "'/opt/ai-engineering/prebuilt/ai-eng-darwin-arm64' chain PreToolUse";
+    const launcher = "ai-eng chain PreToolUse";
+    expect(hookOmitsShippedBinary(darwin, "darwin-arm64")).toBe(false);
+    expect(hookOmitsShippedBinary(launcher, "darwin-arm64")).toBe(true);
+    expect(hookOmitsShippedBinary(launcher, "linux-x64")).toBe(true);
+    expect(hookOmitsShippedBinary("'/opt/ai-engineering/prebuilt/ai-eng-linux-x64' chain PreToolUse", "linux-x64")).toBe(false);
+    // A machine the package does not ship a binary for still runs the source.
+    expect(hookOmitsShippedBinary(launcher, "windows-x64")).toBe(false);
+    expect(missedShippedHook([launcher], "darwin-arm64")).toEqual({
+      check: "hook lines name prebuilt/ai-eng-darwin-arm64",
+      detail: launcher,
+    });
+    expect(missedShippedHook([darwin], "darwin-arm64")).toBeNull();
+    expect(missedShippedHook([], "darwin-arm64")).toBeNull();
+    expect(missedShippedHook([launcher], "windows-x64")).toBeNull();
+    expect(missedShippedHook([launcher], null)).toBeNull();
+  });
 
+  test("checksum, attestation and upload match ai-eng-*", () => {
     const workflow = readFileSync(join(import.meta.dir, "..", ".github", "workflows", "release.yml"), "utf8");
     expect(workflow).toContain("dist/BUILD-VERSION-ai-eng-*");
     expect(workflow).toContain("subject-path: dist/ai-eng-${{ matrix.target }}*");
