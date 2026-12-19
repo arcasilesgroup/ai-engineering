@@ -429,7 +429,7 @@ function commandsOf(command: string): { commands: ShellCommand[]; structure: She
   const parsed = shellSegmentsWithStructure(command);
   if (parsed === null) {
     const commands = readCommandsLenient(command);
-    return { commands, structure: { frames: [], containers: commands.map(() => null) } };
+    return { commands, structure: { frames: [], containers: commands.map(() => null), heredocSegments: new Set() } };
   }
   const expanded = expandedSegments(command);
   const commands = parsed.segments.map((segment, index) => commandOf(segment, expanded[index] ?? segment.text));
@@ -681,6 +681,7 @@ function commandDenial(command: ShellCommand, cwd: string): SecretDumpDenial | u
 function isPipedOnward(commands: readonly ShellCommand[], structure: ShellStructure, index: number): boolean {
   const container = structure.containers[index] ?? null;
   for (let at = index + 1; at < commands.length; at += 1) {
+    if (structure.heredocSegments.has(at)) continue;
     if ((structure.containers[at] ?? null) !== container) continue;
     return commands[at]!.segment.isAfterPipe;
   }
@@ -716,6 +717,7 @@ function substitutionPrinted(
 }
 
 function isCommandShown(commands: readonly ShellCommand[], structure: ShellStructure, index: number): boolean {
+  if (structure.heredocSegments.has(index)) return false;
   const command = commands[index]!;
   if (command.stdoutWrites.length > 0) return false;
   if (isPipedOnward(commands, structure, index)) return false;

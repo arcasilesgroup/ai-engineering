@@ -86,6 +86,8 @@ export type ShellStructure = {
   frames: ShellFrame[];
   /** For each segment, the frame that directly contains it, or null at the top level. */
   containers: Array<number | null>;
+  /** Segments parsed from a heredoc body: data, not commands. */
+  heredocSegments: ReadonlySet<number>;
 };
 
 export type ShellSegmentsWithStructure = {
@@ -208,6 +210,7 @@ function readShell(command: string): {
   const segments: ShellSegment[] = [];
   const structureFrames: ShellFrame[] = [];
   const containers: Array<number | null> = [];
+  const heredocSegments = new Set<number>();
   const pendingOuterFrames = new Map<number | null, number[]>();
   let substitutionFrames: number[] = [];
   let normalized = "";
@@ -494,6 +497,7 @@ function readShell(command: string): {
               parentScope: inner.scope === 0 ? scope : base + inner.parentScope,
             });
           }
+          for (let at = segmentBase; at < segments.length; at += 1) heredocSegments.add(at);
           nextScope += maxInner;
         }
       }
@@ -559,7 +563,7 @@ function readShell(command: string): {
     segment.scope = homeScope(segment.scope);
     segment.parentScope = homeScope(segment.parentScope);
   }
-  return { segments, normalized: normalized + source.slice(copiedUpTo), structure: { frames: structureFrames, containers } };
+  return { segments, normalized: normalized + source.slice(copiedUpTo), structure: { frames: structureFrames, containers, heredocSegments } };
 }
 const UNREADABLE = { segments: null, normalized: null, structure: null };
 
