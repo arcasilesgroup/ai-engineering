@@ -1,18 +1,26 @@
 // What the npm tarball may carry, as rules and then as the real package.
 //
-// The rules decide a release: one compiled binary, named the packing host's target,
-// vouched for by the stamp beside it, inside a stated size. The last case packs this
-// checkout exactly as `npm publish` would and holds the answer to them.
+// A developer pack carries the host's binary. A release pack carries the shipped
+// targets, linux-x64 and darwin-arm64, each vouched for by the stamp beside it,
+// inside a stated size. The last case packs this checkout exactly as a developer
+// `npm pack` would and holds the answer to the host rule.
 import { describe, expect, test } from "bun:test";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { hostTarget } from "../bin/ai-eng.js";
 import { dryRunInventory } from "../scripts/package-consumer-smoke.ts";
+import { RELEASE_ARTIFACT_DIR, stageShippedCompanions } from "../scripts/pack-binary.ts";
 import {
+  isReleaseAssetName,
   megabytes,
+  missingShippedTargets,
   PACKED_TARBALL_BUDGET_BYTES,
   PACKED_UNPACKED_BUDGET_BYTES,
   packedBinaryFailures,
   packedBinaryFiles,
   packedExecutable,
+  SHIPPED_TARGETS,
   type PackedInventory,
 } from "../scripts/packed-binary.ts";
 
@@ -31,12 +39,142 @@ function shipped(overrides: Partial<PackedInventory> = {}): PackedInventory {
     ],
     hostTarget: "darwin-arm64",
     version: VERSION,
-    stamp: `${VERSION}\n`,
+    stamps: { "darwin-arm64": `${VERSION}\n` },
     sizeBytes: SMALL,
     unpackedBytes: SMALL,
     ...overrides,
   };
 }
+
+/** The release set: both shipped targets, each stamp naming this manifest. */
+function bothShipped(): PackedInventory {
+  return shipped({
+    files: [
+      ...shipped().files,
+      "prebuilt/ai-eng-linux-x64",
+      "prebuilt/BUILD-VERSION-ai-eng-linux-x64",
+    ],
+    stamps: { "darwin-arm64": `${VERSION}\n`, "linux-x64": `${VERSION}\n` },
+  });
+}
+
+describe("the two binaries a release carries", () => {
+  test("linux-x64 and darwin-arm64, and no other target", () => {
+    expect([...SHIPPED_TARGETS]).toEqual(["linux-x64", "darwin-arm64"]);
+  });
+
+  test("a developer pack may omit one; a release may not", () => {
+    expect(missingShippedTargets(shipped().files)).toEqual([
+      "tarball ships no prebuilt/ai-eng-linux-x64: a release carries linux-x64 and darwin-arm64",
+    ]);
+    expect(missingShippedTargets(bothShipped().files)).toEqual([]);
+  });
+
+  test("the budgets hold the two measured binaries", () => {
+    // darwin-arm64 of v5.1.0 is 96 MB unpacked and 44 MB compressed; linux-x64 is about 94 and 42.
+    expect(PACKED_UNPACKED_BUDGET_BYTES).toBeGreaterThanOrEqual((96 + 94) * 1024 * 1024);
+    expect(PACKED_TARBALL_BUDGET_BYTES).toBeGreaterThanOrEqual((44 + 42) * 1024 * 1024);
+  });
+
+  test("a stamp is not a release asset: checksum, attestation and upload match ai-eng-*", () => {
+    expect(isReleaseAssetName("ai-eng-darwin-arm64")).toBe(true);
+    expect(isReleaseAssetName("ai-eng-linux-x64")).toBe(true);
+    expect(isReleaseAssetName("ai-eng-windows-x64.exe")).toBe(true);
+    expect(isReleaseAssetName("BUILD-VERSION-ai-eng-darwin-arm64")).toBe(false);
+    expect(isReleaseAssetName("ai-eng-linux-x64.map")).toBe(false);
+
+    const workflow = readFileSync(join(import.meta.dir, "..", ".github", "workflows", "release.yml"), "utf8");
+    expect(workflow).toContain("dist/BUILD-VERSION-ai-eng-*");
+    expect(workflow).toContain("subject-path: dist/ai-eng-${{ matrix.target }}*");
+    expect(workflow).toContain(`path: ${RELEASE_ARTIFACT_DIR}`);
+    expect(workflow).toContain("needs: [verify, policy, ci-gate, build]");
+    const assetFinds = workflow.match(/find[^\n]*-name 'ai-eng-\*'/g) ?? [];
+    expect(assetFinds).toHaveLength(3);
+  });
+});
+
+describe("a companion staged from the macOS build artifact", () => {
+  test.skipIf(process.platform === "win32")("an artifact upload strips the executable bit; staging puts it back", () => {
+    const root = mkdtempSync(join(tmpdir(), "ai-eng-companion-"));
+    try {
+      const artifactDir = join(root, "release-binaries");
+      const prebuiltDir = join(root, "prebuilt");
+      mkdirSync(artifactDir);
+      writeFileSync(join(artifactDir, "ai-eng-linux-x64"), "#!/bin/sh\necho linux\n");
+      chmodSync(join(artifactDir, "ai-eng-linux-x64"), 0o644);
+      writeFileSync(join(artifactDir, "BUILD-VERSION-ai-eng-linux-x64"), `${VERSION}\n`);
+
+      stageShippedCompanions({
+        artifactDir,
+        prebuiltDir,
+        version: VERSION,
+        hostTarget: "darwin-arm64",
+      });
+
+      const staged = join(prebuiltDir, "ai-eng-linux-x64");
+      expect(readFileSync(staged, "utf8")).toBe("#!/bin/sh\necho linux\n");
+      expect(readFileSync(join(prebuiltDir, "BUILD-VERSION-ai-eng-linux-x64"), "utf8")).toBe(`${VERSION}\n`);
+      expect(statSync(staged).mode & 0o111).not.toBe(0);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("an empty artifact directory is a release that forgot the companion", () => {
+    const root = mkdtempSync(join(tmpdir(), "ai-eng-companion-empty-"));
+    try {
+      const artifactDir = join(root, RELEASE_ARTIFACT_DIR);
+      mkdirSync(artifactDir);
+      expect(() =>
+        stageShippedCompanions({
+          artifactDir,
+          prebuiltDir: join(root, "prebuilt"),
+          version: VERSION,
+          hostTarget: "darwin-arm64",
+        }),
+      ).toThrow(`pack-binary: ${artifactDir} has no ai-eng-linux-x64: a release stages every shipped target`);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("a companion stamp from another version does not ship", () => {
+    const root = mkdtempSync(join(tmpdir(), "ai-eng-companion-stamp-"));
+    try {
+      const artifactDir = join(root, RELEASE_ARTIFACT_DIR);
+      mkdirSync(artifactDir);
+      writeFileSync(join(artifactDir, "ai-eng-linux-x64"), "bytes");
+      writeFileSync(join(artifactDir, "BUILD-VERSION-ai-eng-linux-x64"), "0.0.0\n");
+      expect(() =>
+        stageShippedCompanions({
+          artifactDir,
+          prebuiltDir: join(root, "prebuilt"),
+          version: VERSION,
+          hostTarget: "darwin-arm64",
+        }),
+      ).toThrow("names 0.0.0, but package.json is 4.0.0");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("no artifact directory is a developer pack: nothing is added", () => {
+    const root = mkdtempSync(join(tmpdir(), "ai-eng-companion-absent-"));
+    try {
+      const prebuiltDir = join(root, "prebuilt");
+      mkdirSync(prebuiltDir);
+      stageShippedCompanions({
+        artifactDir: join(root, "release-binaries"),
+        prebuiltDir,
+        version: VERSION,
+        hostTarget: "darwin-arm64",
+      });
+      expect(statSync(prebuiltDir).isDirectory()).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
 
 describe("the files a packed binary travels as", () => {
   test("the executable is named after the target, and its stamp after the executable", () => {
@@ -73,29 +211,54 @@ describe("what the package gate refuses", () => {
 
   test("a binary with no stamp: bytes nothing vouches for", () => {
     const files = shipped().files.filter((path) => !path.includes("BUILD-VERSION"));
-    expect(packedBinaryFailures(shipped({ files, stamp: null }))).toEqual([
+    expect(packedBinaryFailures(shipped({ files, stamps: { "darwin-arm64": null } }))).toEqual([
       "tarball ships prebuilt/ai-eng-darwin-arm64 with no prebuilt/BUILD-VERSION-ai-eng-darwin-arm64: bytes no stamp vouches for must not travel",
     ]);
   });
 
   test("a stamp from another tree: the binary was built against a different manifest", () => {
-    expect(packedBinaryFailures(shipped({ stamp: "3.2.2\n" }))).toEqual([
+    expect(packedBinaryFailures(shipped({ stamps: { "darwin-arm64": "3.2.2\n" } }))).toEqual([
       "prebuilt/BUILD-VERSION-ai-eng-darwin-arm64 names 3.2.2, but the package is 4.0.0: the binary was built from another tree",
     ]);
   });
 
-  test("a second host's binary: one package carries one binary", () => {
-    const files = [...shipped().files, "prebuilt/ai-eng-linux-x64"];
-    expect(packedBinaryFailures(shipped({ files }))).toEqual([
-      "tarball ships prebuilt/ai-eng-linux-x64 beside prebuilt/ai-eng-darwin-arm64: prebuilt/ carries one binary and its stamp, for its own host",
+  test("linux-x64 beside darwin-arm64: the release carries both, each with its stamp", () => {
+    expect(packedBinaryFailures(bothShipped())).toEqual([]);
+  });
+
+  test("a shipped binary whose stamp names another version", () => {
+    const inventory = bothShipped();
+    expect(packedBinaryFailures({ ...inventory, stamps: { ...inventory.stamps, "linux-x64": "3.2.2\n" } })).toEqual([
+      "prebuilt/BUILD-VERSION-ai-eng-linux-x64 names 3.2.2, but the package is 4.0.0: the binary was built from another tree",
+    ]);
+  });
+
+  test("a shipped binary with no stamp", () => {
+    const files = bothShipped().files.filter((path) => path !== "prebuilt/BUILD-VERSION-ai-eng-linux-x64");
+    expect(packedBinaryFailures({ ...bothShipped(), files, stamps: { "darwin-arm64": `${VERSION}\n`, "linux-x64": null } })).toEqual([
+      "tarball ships prebuilt/ai-eng-linux-x64 with no prebuilt/BUILD-VERSION-ai-eng-linux-x64: bytes no stamp vouches for must not travel",
+    ]);
+  });
+
+  test("a target the package does not ship", () => {
+    const files = [
+      ...shipped().files,
+      "prebuilt/ai-eng-windows-x64.exe",
+      "prebuilt/BUILD-VERSION-ai-eng-windows-x64",
+    ];
+    expect(
+      packedBinaryFailures(shipped({ files, stamps: { "darwin-arm64": `${VERSION}\n`, "windows-x64": `${VERSION}\n` } })),
+    ).toEqual([
+      "tarball ships prebuilt/ai-eng-windows-x64.exe: prebuilt/ carries the packing host and linux-x64 and darwin-arm64, each with its stamp",
+      "tarball ships prebuilt/BUILD-VERSION-ai-eng-windows-x64: prebuilt/ carries the packing host and linux-x64 and darwin-arm64, each with its stamp",
     ]);
   });
 
   test("a binary with no target in its name: nothing says which machine it runs on", () => {
     const files = [...shipped().files, "prebuilt/ai-eng", "prebuilt/BUILD-VERSION-ai-eng"];
     expect(packedBinaryFailures(shipped({ files }))).toEqual([
-      "tarball ships prebuilt/ai-eng beside prebuilt/ai-eng-darwin-arm64: prebuilt/ carries one binary and its stamp, for its own host",
-      "tarball ships prebuilt/BUILD-VERSION-ai-eng beside prebuilt/ai-eng-darwin-arm64: prebuilt/ carries one binary and its stamp, for its own host",
+      "tarball ships prebuilt/ai-eng: prebuilt/ carries the packing host and linux-x64 and darwin-arm64, each with its stamp",
+      "tarball ships prebuilt/BUILD-VERSION-ai-eng: prebuilt/ carries the packing host and linux-x64 and darwin-arm64, each with its stamp",
     ]);
   });
 
@@ -125,7 +288,11 @@ test(
     const host = hostTarget();
     if (host === null) throw new Error("this host has no release target");
     expect(inventory.files).toContain(packedExecutable({ files: inventory.files, hostTarget: host }));
-    expect(inventory.stamp?.trim()).toBe(inventory.version);
+    const hostStamp = inventory.stamps[host];
+    expect(hostStamp?.trim()).toBe(inventory.version);
+    expect(inventory.files.filter((path) => path.startsWith("prebuilt/ai-eng-"))).toEqual([
+      packedExecutable({ files: inventory.files, hostTarget: host }),
+    ]);
     expect(inventory.sizeBytes).toBeLessThanOrEqual(PACKED_TARBALL_BUDGET_BYTES);
     expect(inventory.unpackedBytes).toBeLessThanOrEqual(PACKED_UNPACKED_BUDGET_BYTES);
     // A package that ships no binary passes none of this: the file has to be real bytes,

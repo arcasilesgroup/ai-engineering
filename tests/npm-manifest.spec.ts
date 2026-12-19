@@ -1,9 +1,9 @@
-// The npm contract for a package that ships one compiled binary and the source beside it.
+// The npm contract for a package that ships linux-x64 and darwin-arm64, and the source beside them.
 // The eight `ai-engineering-<target>` optionalDependencies that shipped through 2.5.0
 // never existed on the registry: OIDC trusted publishing cannot create a package (npm:
 // "Package must exist"), so their publish always died with ENEEDAUTH, every release failed
 // at `release.yml:245`, and every install warned 404. So the binary travels inside this
-// package (prebuilt/, for the host that packs it) and engines.bun stays the requirement a
+// package (prebuilt/, linux-x64 and darwin-arm64) and engines.bun stays the requirement a
 // machine of another target needs to run the source — the v0.13.0 requires-python contract,
 // in npm terms.
 import { test, expect } from "bun:test";

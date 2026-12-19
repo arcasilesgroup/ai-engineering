@@ -197,7 +197,7 @@ jobs:
   # by an SBOM of what that install pulls in, and its digest travels with it: publish
   # ships this file, not a second pack of the checkout.
   package:
-    needs: [verify, policy, ci-gate]
+    needs: [verify, policy, ci-gate, build]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -211,11 +211,18 @@ jobs:
           ref: ${{ github.sha }}
       - run: npm install -g bun@1.4.4
       - run: bun install --frozen-lockfile
+      # The signed darwin-arm64 binary from this run's macOS build leg. prepack copies
+      # it into prebuilt/ and restores the executable bit this upload stripped.
+      # linux-x64 is compiled here, on the packing host. No second Mac compile.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ai-eng-darwin-arm64
+          path: release-binaries
       # A fixed name keeps the artifact's paths static; npm reads the package's name
       # and version from the manifest inside the tarball, not from its filename.
-      # `prepack` compiles this runner's release binary into prebuilt/ first, so the
-      # tarball a consumer installs carries it, and the hook lines `ai-eng init` writes
-      # on a machine of this target call it by path instead of starting Bun.
+      # `prepack` compiles this runner's linux-x64 binary and stages the Mac artifact
+      # beside it, so the hook lines `ai-eng init` writes on either machine call the
+      # compiled binary by path instead of starting Bun.
       - name: Pack the tarball and record its digest
         id: pack
         run: |
@@ -302,6 +309,18 @@ jobs:
           CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
           KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
           MACOS_CERT_ID: ${{ secrets.MACOS_CERT_ID }}
+      # The package job stages this exact binary. The stamp has to travel with it:
+      # dist/ai-eng-* does not match BUILD-VERSION-ai-eng-*.
+      - name: The Apple silicon binary keeps its stamp
+        if: matrix.target == 'darwin-arm64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -x "dist/ai-eng-$TARGET"
+          test -s "dist/BUILD-VERSION-ai-eng-$TARGET"
+          grep -qx "$(node -p 'require("./package.json").version')" "dist/BUILD-VERSION-ai-eng-$TARGET"
+        env:
+          TARGET: ${{ matrix.target }}
       # A checksum says a binary is unchanged, not who built it or from which commit.
       # This is the build-provenance attestation that closes that gap.
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -310,12 +329,15 @@ jobs:
           # a bare path fails with "Could not find subject at path dist/ai-eng-windows-x64"
           subject-path: dist/ai-eng-${{ matrix.target }}*
       # This leg stages a GitHub-release asset (the client's CI downloads one by name).
-      # The npm tarball is not assembled here: its `package` job packs its own binary for
-      # the packing host, so no cross-compiled artifact is ever handed to npm.
+      # The stamp is in the same artifact so the package job can stage darwin-arm64.
+      # Checksums, the attestation subject and the release upload still match ai-eng-*
+      # only: a stamp is named BUILD-VERSION-ai-eng-*, which that glob does not match.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ai-eng-${{ matrix.target }}
-          path: dist/ai-eng-*
+          path: |
+            dist/ai-eng-*
+            dist/BUILD-VERSION-ai-eng-*
 
   publish:
     needs: [policy, build, package]
@@ -430,8 +452,8 @@ jobs:
           # One package, one tarball: no platform packages exist to publish
           # alongside it, so the registry channel is one publish of the tarball the
           # package job packed, smoke-tested and described, checked above by digest.
-          # It carries the release binary its own host built (scripts/pack-binary.ts,
-          # run by `prepack`), with the stamp that ties those bytes to this manifest.
+          # It carries linux-x64, built here by prepack, and darwin-arm64 from the
+          # macOS build leg, each with the stamp that ties those bytes to this manifest.
           npm publish ./npm-package/ai-engineering.tgz --provenance --tag "$dist_tag"
           {
             echo "npm publish completed (OIDC trusted publishing)"
