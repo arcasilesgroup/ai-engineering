@@ -1,7 +1,7 @@
 {
   "id": "V2-13",
   "title": "SPDX on request",
-  "milestone": "V2",
+  "milestone": "after-switch",
   "role": "implementer",
   "why": "SPDX has to be available on request, and the default SBOM stays CycloneDX.",
   "spec_ids": [],

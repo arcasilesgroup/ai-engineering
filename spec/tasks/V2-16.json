@@ -1,7 +1,7 @@
 {
   "id": "V2-16",
   "title": "The organisation pack, v1",
-  "milestone": "V2",
+  "milestone": "after-switch",
   "role": "implementer",
   "why": "An organisation pack has to load, a bad signature has to be refused, and resolution has to be a cache hit.",
   "spec_ids": [],

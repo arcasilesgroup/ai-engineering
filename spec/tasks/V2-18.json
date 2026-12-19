@@ -25,12 +25,15 @@
     "records": []
   },
   "acceptance": [
-    "the gate refuses a merge when a blocking requirement loses its test, when a decision invariant breaks, or when a public command is missing from platform-contracts; and a planted breach of DV31, DV32 or DV33 stops the line"
+    "the gate refuses a merge when a blocking requirement loses its test, when a decision invariant breaks, or when a public command is missing from platform-contracts; and a planted breach of DV31, DV32 or DV33 stops the line",
+    "a pull request with a new record and its code passes",
+    "the same pull request with one unlisted file fails and names the file",
+    "pull request 895 with the record of 896 inside it passes"
   ],
   "depends_on": [
     "V1-11",
     "V2-08",
     "V2-09"
   ],
-  "done_when": "the gate refuses a merge when a blocking requirement loses its test, when a decision invariant breaks, or when a public command is missing from platform-contracts; and a planted breach of DV31, DV32 or DV33 stops the line"
+  "done_when": "the gate refuses a merge when a blocking requirement loses its test, when a decision invariant breaks, or when a public command is missing from platform-contracts; and a planted breach of DV31, DV32 or DV33 stops the line; a pull request with a new record and its code passes; the same pull request with one unlisted file fails and names the file; pull request 895 with the record of 896 inside it passes"
 }
