@@ -16,6 +16,7 @@
 
 import type { Payload } from "../payload.ts";
 import type { GuardResult } from "./result.ts";
+import { ENV_SECRET_NAMES, RAW_TOKEN_PATTERNS, URL_CREDS, URL_TRAILING_PUNCTUATION, URL_WITH_CREDS } from "../redact.ts";
 
 export const MIN_BYTES = 8;
 
@@ -25,7 +26,6 @@ const NOT_A_SECRET: Record<string, true> = {
   "utf-8": true, utf8: true, postgres: true, mysql: true, sqlite: true, redis: true, memory: true,
 };
 const PUBLIC_KEY = /(public|publishable|anon[_-]?key|_pub$|client[_-]?id)/i;
-const URL_CREDS = /^[a-z][a-z0-9+.-]*:\/\/(?:[^:/?#\s]*):(?<pw>[^@/?#\s]+)@/i;
 const PLACEHOLDER_WORDS: ReadonlySet<string> = new Set([
   "changeme", "change_me", "change-me", "replace", "placeholder", "example", "dummy", "sample", "todo", "tbd",
   "none", "null", "nil", "n/a", "na", "...", "password", "passwd", "passphrase", "secret", "token", "pwd", "pass",
@@ -47,22 +47,7 @@ const TOKEN_PREFIX_BODIES: ReadonlyArray<readonly [RegExp, number]> = [
 ];
 const ENV_KEY = /^(?:export[ \t]+)?([A-Z][A-Z0-9_]*)$/;
 const ENV_VALUE_FORBIDDEN = /[\s"'`]/;
-const ENV_SECRET_NAMES: ReadonlyArray<string> = [
-  "PASSWORD", "PASSWD", "PASSPHRASE", "PWD", "SECRET", "SECRET_KEY", "TOKEN",
-  "API_KEY", "ACCESS_KEY", "PRIVATE_KEY", "SIGNING_KEY", "ENCRYPTION_KEY", "CREDENTIAL", "CREDENTIALS", "DSN",
-];
 
-const URL_WITH_CREDS = /\b[a-z][a-z0-9+.-]{0,30}:\/\/[^\s"'`<>]+/gi;
-const URL_TRAILING_PUNCTUATION = ".,;:!?)]}";
-
-const RAW_TOKEN_PATTERNS: ReadonlyArray<RegExp> = [
-  /\bgh[pousr]_[A-Za-z0-9]{16,}\b/g,
-  /\bgithub_pat_\w{16,}\b/g,
-  /\bsk_(?:live|test)_[A-Za-z0-9]{16,}\b/g,
-  /\bsk-(?:proj-)?[A-Za-z0-9_-]{16,}\b/g,
-  /\bAKIA[0-9A-Z]{16}\b/g,
-  /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g,
-];
 
 const BARE_PATH = /^(\/|~\/|\.\/|[a-z]:\\)/i;
 

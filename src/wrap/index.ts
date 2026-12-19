@@ -11,7 +11,8 @@ import { judgeWrappedCommand } from "../chain/mod.ts";
 import { isTestCommand } from "../guards/wrap.ts";
 import { writeReceipt, receiptId, type Receipt } from "../receipts.ts";
 import { verbUsage } from "../shared-verbs.ts";
-import { detectRunner, paint, paintVitestJson, countSummary } from "./paint.ts";
+import { redact } from "../redact.ts";
+import { detectRunner, paint, paintVitestJson, countSummary, redactJsonStrings } from "./paint.ts";
 
 /** A hung runner must not hang the agent's context forever. */
 const TIMEOUT_MS = 10 * 60 * 1000;
@@ -58,7 +59,7 @@ export function wrapMain(args: string[]): number {
     ? judgeWrappedCommand(command, process.cwd())
     : "only a test-runner command can be wrapped";
   if (refusal !== null) {
-    process.stderr.write(`ai-eng wrap: refused. ${refusal}\n`);
+    process.stderr.write(`ai-eng wrap: refused. ${redact(refusal)}\n`);
     return 2;
   }
   const runner = detectRunner(command);
@@ -78,14 +79,20 @@ export function wrapMain(args: string[]): number {
   // before the cut is still the run's evidence.
   const neverStarted = !timedOut && !(done.pid > 0);
   if (done.error != null && neverStarted) {
-    process.stderr.write(`ai-eng wrap: could not start ${SHELL}: ${done.error.message}\n`);
+    process.stderr.write(`ai-eng wrap: could not start ${SHELL}: ${redact(done.error.message)}\n`);
     return 127;
   }
   const stdout = done.stdout ?? "";
-  const output = `${stdout}\n${done.stderr ?? ""}`;
+  const stderr = done.stderr ?? "";
+  const output = `${stdout}\n${stderr}`;
 
+  // Parse the runner's report before redaction, so a secret in it cannot eat the format's
+  // delimiters; every painted line and the saved log are redacted on the way out.
   const json = useJson ? paintVitestJson(stdout) : null;
-  const blocks = json?.blocks ?? paint(runner, output);
+  const blocks = (json?.blocks ?? paint(runner, output)).map((block) => ({
+    file: redact(block.file),
+    lines: block.lines.map((line) => redact(line)),
+  }));
   for (const block of blocks) {
     process.stdout.write(`${block.file}\n`);
     for (const line of block.lines) process.stdout.write(`${line}\n`);
@@ -109,7 +116,8 @@ export function wrapMain(args: string[]): number {
   process.stdout.write(
     `[ai-eng] wrap: ${runner} · salida filtrada${receipt ? ` · receipt ${receiptId(receipt)}` : ""}${timedOut ? " · TIMEOUT" : ""}\n`,
   );
-  const logPath = saveFullOutput(receipt, `${stdout}${done.stderr ?? ""}`);
+  const savedStdout = json === null ? redact(stdout) : redactJsonStrings(stdout);
+  const logPath = saveFullOutput(receipt, `${savedStdout}${redact(stderr)}`);
   if (logPath !== null) process.stdout.write(`full output: ${logPath}\n`);
   return status;
 }

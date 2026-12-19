@@ -20,6 +20,7 @@ import { readFileSync, realpathSync } from "node:fs";
 import { join, posix } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import { commandIndex, expandedSegments, inlineShellPrograms, normalizeRedirects, quotedSpanEnd, readCommands, readCommandsLenient, shellWords, stripRedirectWords, SUBSTITUTION, type ShellCommand, type ShellSegment } from "./shell.ts";
+import { redact } from "../redact.ts";
 
 /** What every install and new project gets while config.toml says nothing. System read
  *  includes the paths this file calls sensitive (~/.ssh, .env, *.pem): reading them is
@@ -176,7 +177,9 @@ function asTyped(text: string, typed: string): string {
  *  could have typed. */
 function quoted(text: string, typed: string): string {
   const trimmed = asTyped(text, typed).trim().replaceAll(SUBSTITUTION, "$(…)").replaceAll(/\s+/g, " ");
-  return `\`${trimmed.length > MAX_QUOTED_CHARS ? `${trimmed.slice(0, MAX_QUOTED_CHARS - 1)}…` : trimmed}\``;
+  // Redact before cutting, so a snippet never ends in half a secret.
+  const safe = redact(trimmed);
+  return `\`${safe.length > MAX_QUOTED_CHARS ? `${safe.slice(0, MAX_QUOTED_CHARS - 1)}…` : safe}\``;
 }
 
 /** The segment as written: each substitution back where the reader marked it, spelled
@@ -680,7 +683,7 @@ export function classifyRequiredMode(command: string, cwd: string): string {
  *  quotes the words as the person typed them. */
 function classify(command: string, cwd: string): { required: string; needs: Need[] } {
   if (command.length === 0) return { required: "0000", needs: [] };
-  const mask = scanScript(command.toLowerCase(), cwd.toLowerCase().replaceAll("\\", "/"), command);
+  const mask = scanScript(command.toLowerCase(), cwd.toLowerCase().replaceAll("\\", "/"), redact(command));
   if (mask.value === 0) return { required: maskToMode(PERM_READ), needs: [{ bits: PERM_READ, cause: "every shell command reads the workspace" }] };
   return { required: maskToMode(mask.value), needs: mask.needs };
 }
