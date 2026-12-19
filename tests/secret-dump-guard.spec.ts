@@ -99,6 +99,24 @@ describe("group 1 — commands that print a credential", () => {
     expectDenied(shell("security find-generic-password -a me -s service -w"), "security find-generic-password -a me -s service -w");
     expectDenied(shell("gh auth status --hostname github.com --show-token"), "gh auth status --hostname github.com --show-token");
   });
+
+  test("railway forms that write or delete do not print and pass", () => {
+    expectAllowed(shell("railway variables --set A=b"), "railway variables --set A=b");
+    expectAllowed(shell("railway variables set A=b"), "railway variables set A=b");
+    expectAllowed(shell("railway variables delete A"), "railway variables delete A");
+  });
+
+  test("help and version forms do not print a credential and pass", () => {
+    for (const command of [
+      "gh auth token --help",
+      "gh help auth token",
+      "railway variables --help",
+      "printenv --help",
+      "cat --help ~/.aws/credentials",
+    ]) {
+      expectAllowed(shell(command), command);
+    }
+  });
 });
 
 describe("group 2 — a dump of the whole environment", () => {
@@ -139,6 +157,15 @@ describe("group 3 — a read of a file that holds only credentials", () => {
     ]) {
       expectDenied(shell(command), command);
     }
+  });
+
+  test("the simple operand rule handles options and first pattern or script arguments", () => {
+    expectDenied(shell("grep -A 3 text ~/.aws/credentials"), "grep -A 3 text ~/.aws/credentials");
+    expectDenied(shell("grep -e text ~/.aws/credentials"), "grep -e text ~/.aws/credentials");
+    expectDenied(shell("jq --arg a b . ~/.aws/credentials"), "jq --arg a b . ~/.aws/credentials");
+    expectAllowed(shell("grep -A 3 text README.md"), "grep -A 3 text README.md");
+    expectAllowed(shell("grep -e text README.md"), "grep -e text README.md");
+    expectAllowed(shell("jq --arg a b . package.json"), "jq --arg a b . package.json");
   });
 
   test("other reads stay allowed", () => {
