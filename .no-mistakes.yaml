@@ -2,4 +2,4 @@ commit:
   fix_message: "chore({{.Step}}): apply what the step found"
 
 commands:
-  test: "bun test"
+  test: "bun install --frozen-lockfile && bun test"
