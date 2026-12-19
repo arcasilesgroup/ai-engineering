@@ -1,0 +1,30 @@
+{
+  "id": "AIE-MUTATION-CAMPAIGN-DISK",
+  "title": "Keep the mutation campaign from filling the runner disk and failing its dry run",
+  "milestone": "AIE",
+  "role": "implementer",
+  "why": "The mutation campaign copies test files into its sandbox and loads them for every mutant, so a test that compiles a >60 MB program at module load filled the runner disk, and a test that measures CPU time failed because the sandbox runs instrumented guards.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "17.1"
+    ],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      "stryker.conf.mjs",
+      "tests/mutation-config.spec.ts",
+      "spec/tasks/AIE-MUTATION-CAMPAIGN-DISK.json"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "release-env-overrides.spec.ts and bench-gate.spec.ts are excluded from the Stryker sandbox in ignorePatterns with the reason beside them, and the mutation-config test keeps that exclusion",
+    "a small campaign ends with no compiled release harness or *.bun-build scratch left behind in the temporary folder or the sandbox",
+    "the initial test run of the full campaign passes with the instrumented guards, and the whole test suite still passes"
+  ],
+  "depends_on": [],
+  "done_when": "the mutation campaign runs green for pull requests and the nightly, leaves no compiled program behind, and the branch fm/aie-mutation-campaign-disk maps to task AIE-MUTATION-CAMPAIGN-DISK"
+}
