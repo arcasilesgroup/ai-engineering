@@ -39,7 +39,13 @@
       "spec/tasks/AIE-V6-DESIGN-VISION.json",
       "spec/tasks/V1-04.json",
       "spec/tasks/V1-05.json",
-      "spec/tasks/V2-09.json"
+      "spec/tasks/V2-09.json",
+      "tests/fixtures/gitleaks-shim.ts",
+      "tests/floor-contract.spec.ts",
+      "tests/floor-gates.spec.ts",
+      "tests/floor-hooks.spec.ts",
+      "tests/hardening.spec.ts",
+      "tests/repo-root-precedence.spec.ts"
     ],
     "records": [
       "task"
