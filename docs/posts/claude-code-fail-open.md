@@ -13,7 +13,7 @@ Claude Code runs a tool call anyway when the hook that was supposed to judge it 
 
 ## What failed
 
-ai-eng puts guardrails around the AI coding agents you already run. Each tool call passes through a chain of guards before it executes, and when a guard cannot decide, the call is refused. Inside the chain that is true: a guard that throws returns a deny (`src/chain/mod.ts:462-467`, and `tests/chain-contract.spec.ts:173` checks the refusal text).
+ai-eng puts guardrails around the AI coding agents you already run. Each tool call passes through a chain of guards before it executes, and when a guard cannot decide, the call is refused. Inside the chain that is true: a guard that throws returns a deny (`src/chain/mod.ts:463-470`, and `tests/chain-contract.spec.ts:173` checks the refusal text).
 
 The chain runs inside a process that the host starts. If the host starts it and the process dies, there is no deny to return, and the host decides what happens next. Anthropic's hooks reference says so in its section [Block the action when a hook fails](https://code.claude.com/docs/en/hooks#block-the-action-when-a-hook-fails) (read on 2026-11-29):
 
