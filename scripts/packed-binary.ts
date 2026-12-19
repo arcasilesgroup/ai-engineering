@@ -57,11 +57,22 @@ export function packedExecutable(inventory: Pick<PackedInventory, "files" | "hos
   return inventory.files.includes(`${binary}.exe`) ? `${binary}.exe` : binary;
 }
 
-/** A checksum, an attestation and a release asset match `ai-eng-*` and skip `*.map`.
- *  A stamp is `BUILD-VERSION-ai-eng-*`, so it can ride in the build artifact and
- *  still stay out of those three lists. */
-export function isReleaseAssetName(name: string): boolean {
-  return name.startsWith("ai-eng-") && !name.endsWith(".map");
+/** True when this target ships a binary and the hook line init wrote does not
+ *  name it. Every other target runs the source, so a line that calls `ai-eng` is
+ *  the line it should write. */
+export function hookOmitsShippedBinary(line: string, target: string): boolean {
+  if (!SHIPPED_TARGETS.some((shipped) => shipped === target)) return false;
+  return !line.includes(`prebuilt/ai-eng-${target}`);
+}
+
+/** The refusal the first-install probe records when a hook line on a shipped
+ *  target does not name that target's packed binary. Null when every line names
+ *  it, when there are no lines, or when this target does not ship. */
+export function missedShippedHook(lines: readonly string[], target: string | null): { check: string; detail: string } | null {
+  if (target === null) return null;
+  const omitted = lines.find((line) => hookOmitsShippedBinary(line, target));
+  if (omitted === undefined) return null;
+  return { check: `hook lines name prebuilt/ai-eng-${target}`, detail: omitted.slice(0, 160) };
 }
 
 function binaryTarget(name: string): string | null {

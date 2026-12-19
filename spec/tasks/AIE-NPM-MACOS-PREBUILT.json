@@ -33,6 +33,7 @@
       "scripts/filemap.ts",
       "scripts/pack-binary.ts",
       "scripts/packed-binary.ts",
+      "scripts/first-install-probe.ts",
       "scripts/package-consumer-smoke.ts",
       "spec/tasks/AIE-NPM-MACOS-PREBUILT.json",
       "tests/launcher.spec.ts",

@@ -105,7 +105,7 @@ scripts/                         Maintenance and release tooling, none of it on 
   mutation-plan.ts               The mutation campaign's budget judge: the measured ceiling, the estimate and the refusal that names both
   pack-binary.ts                 Stage the host binary and, when the release job left it, the signed macOS binary, into prebuilt/
   package-consumer-smoke.ts      Pack or take a tarball, install it in temp npm and Bun consumers, run `ai-eng --version`
-  packed-binary.ts               What the packed tarball may carry: the host binary, or linux-x64 and darwin-arm64, each with its stamp, and the size budgets
+  packed-binary.ts               What the packed tarball may carry, and the hook line a shipped target must name: prebuilt/ai-eng-<target>
   proof-cli-ux.sh                Sandbox proofs for the CLI experience gates: EVIDENCE lines, exit 0 only when all hold
   proof-cli.sh                   Every human verb and lane flow end to end, against a real binary in a bare repo
   proof-installed-ci.sh          The pipeline the governor installs into a repo, exercised on this commit's code: machine side, workflow, gate, pins
