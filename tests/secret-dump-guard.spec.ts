@@ -79,10 +79,16 @@ describe("group 1 — commands that print a credential", () => {
     ["gh auth status --show-token", "gh auth status"],
     ["gh auth status -t", "gh auth status"],
     ["gh auth status --show-token=true", "gh auth status"],
+    ["gh auth status --show-token=TRUE", "gh auth status"],
+    ["gh auth status --show-token=True", "gh auth status"],
+    ["gh auth status --show-token=t", "gh auth status"],
+    ["gh auth status -t=true", "gh auth status"],
     ["gh auth git-credential", "gh auth status"],
     ["gh auth git-credential get", "gh auth status"],
     ["security find-generic-password -w", "security find-generic-password -a me -s service"],
+    ["security find-generic-password -g -s service", "security find-generic-password -a me -s service"],
     ["security find-internet-password -w", "security find-internet-password -a me -s service"],
+    ["security find-internet-password -g -s service", "security find-internet-password -a me -s service"],
     ["doctl auth token", "doctl account get"],
     ["flyctl auth token", "flyctl auth whoami"],
     ["fastly auth token", "fastly whoami"],
@@ -123,6 +129,7 @@ describe("group 1 — commands that print a credential", () => {
 
   test("gh auth status keeps its token hidden when --show-token is false", () => {
     expectAllowed(shell("gh auth status --show-token=false"), "gh auth status --show-token=false");
+    expectAllowed(shell("gh auth status -t=false"), "gh auth status -t=false");
   });
 });
 
@@ -148,6 +155,19 @@ describe("group 2 — a dump of the whole environment", () => {
       expectAllowed(shell(command), command);
     }
     expectDenied(shell("command env"), "command env");
+  });
+
+  test("env help and version forms do not dump the environment and pass", () => {
+    for (const command of ["env --help", "env --version", "command env --help"]) {
+      expectAllowed(shell(command), command);
+    }
+    const sudoOutcome = runSpokenSecret({
+      _event: "PreToolUse",
+      tool_name: "Bash",
+      tool_input: { command: "sudo env --version" },
+      cwd: repo,
+    });
+    expect(sudoOutcome).toBeUndefined();
   });
 });
 
@@ -187,18 +207,31 @@ describe("group 3 — a read of a file that holds only credentials", () => {
     expectAllowed(shell("grep --regexp=AWS README.md"), "grep --regexp=AWS README.md");
     expectAllowed(shell("grep -- -eAWS README.md"), "grep -- -eAWS README.md");
     expectAllowed(shell("sed --expression=s/a/b/ README.md"), "sed --expression=s/a/b/ README.md");
+    expectAllowed(shell('grep -e "~/.aws/credentials" README.md'), 'grep -e "~/.aws/credentials" README.md');
+    expectAllowed(shell('grep --regexp "~/.aws/credentials" README.md'), 'grep --regexp "~/.aws/credentials" README.md');
+    expectAllowed(shell('rg -e "~/.aws/credentials" src'), 'rg -e "~/.aws/credentials" src');
+    expectAllowed(shell('sed --expression "s/a/b/" README.md'), 'sed --expression "s/a/b/" README.md');
+    expectAllowed(shell('awk -f prog.awk README.md'), 'awk -f prog.awk README.md');
+    expectAllowed(shell('jq -f filter.jq package.json'), 'jq -f filter.jq package.json');
+    expectAllowed(shell('jq --arg name "~/.aws/credentials" . package.json'), 'jq --arg name "~/.aws/credentials" . package.json');
     expectAllowed(shell("Select-String -Path README.md -Pattern foo"), "Select-String -Path README.md -Pattern foo");
     expectAllowed(shell("jq --arg a b . package.json"), "jq --arg a b . package.json");
   });
 
-  test("sed with an attached script option still refuses the credential file", () => {
-    const outcome = runSpokenSecret({
-      _event: "PreToolUse",
-      tool_name: "Bash",
-      tool_input: { command: "sed --expression=s/a/b/ ~/.aws/credentials" },
-      cwd: repo,
-    });
-    expect(outcome?.deny).toBe(true);
+  test("sed and awk scripting options still refuse the credential file", () => {
+    for (const command of [
+      "sed --expression=s/a/b/ ~/.aws/credentials",
+      "sed --expression s/a/b/ ~/.aws/credentials",
+      "awk -f prog.awk ~/.aws/credentials",
+    ]) {
+      const outcome = runSpokenSecret({
+        _event: "PreToolUse",
+        tool_name: "Bash",
+        tool_input: { command },
+        cwd: repo,
+      });
+      expect(outcome?.deny, command).toBe(true);
+    }
   });
 
   test("other reads stay allowed", () => {
