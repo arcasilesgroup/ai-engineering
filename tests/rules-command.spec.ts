@@ -11,6 +11,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { stripVTControlCharacters } from "node:util";
+import { rulesMain } from "../src/commands/rules.ts";
 
 const REPO = resolve(import.meta.dir, "..");
 const SOURCE_CLI = join(REPO, "src", "cli.ts");
@@ -248,6 +249,82 @@ function catalogueCases(launchCommand: Launch): void {
 
 describe("ai-eng rules from source", () => {
   catalogueCases(sourceLaunch);
+});
+
+function captureRules(args: readonly string[], json: boolean): Run {
+  const out: string[] = [];
+  const err: string[] = [];
+  const writeOut = process.stdout.write.bind(process.stdout);
+  const writeErr = process.stderr.write.bind(process.stderr);
+  const collect = (chunks: string[]) => ((chunk: string | Uint8Array): boolean => {
+    chunks.push(typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8"));
+    return true;
+  }) as typeof process.stdout.write;
+  process.stdout.write = collect(out);
+  process.stderr.write = collect(err);
+  try {
+    const status = rulesMain(args, { json });
+    return { status, stdout: out.join(""), stderr: err.join("") };
+  } finally {
+    process.stdout.write = writeOut;
+    process.stderr.write = writeErr;
+  }
+}
+
+describe("the rules command module in process", () => {
+  test("prints the list with id, level and source", () => {
+    const run = captureRules([], false);
+    expect(run.status).toBe(0);
+    expect(run.stderr).toBe("");
+    expect(run.stdout).toContain(CONTRAST_ID);
+    for (const source of CONTRAST_SOURCES) expect(run.stdout).toContain(source);
+  });
+
+  test("--json prints the list document", () => {
+    const run = captureRules([], true);
+    expect(run.status).toBe(0);
+    expect(run.stderr).toBe("");
+    const document = parseJson(run.stdout) as RuleList;
+    expect(document.schema).toBe("urn:ai-eng:rules:1");
+    expect(document.catalogue).toBe("1.0.0");
+    expect(document.rules).toHaveLength(CATALOGUE_RULE_COUNT);
+  });
+
+  test("explain prints the optional fields the record carries", () => {
+    const full = captureRules(["explain", "web.target-size-minimum"], false);
+    expect(full.status).toBe(0);
+    expect(full.stdout).toContain("fixes-by-itself: ");
+    expect(full.stdout).toContain("axe-rules: ");
+    expect(full.stdout).toContain("ahead-of-legal-baseline: true");
+
+    const unchecked = captureRules(["explain", ADVISORY_ID], false);
+    expect(unchecked.status).toBe(0);
+    expect(unchecked.stdout).toContain("unchecked-because: ");
+    expect(unchecked.stdout).not.toContain("fixes-by-itself: ");
+  });
+
+  test("explain --json prints one record", () => {
+    const run = captureRules(["explain", CONTRAST_ID], true);
+    expect(run.status).toBe(0);
+    const record = parseJson(run.stdout) as RuleRecord;
+    expect(record.id).toBe(CONTRAST_ID);
+    expect(record["checked-by"]).toBe(CONTRAST_COMMAND);
+  });
+
+  test("an unknown id and bad arguments exit 2", () => {
+    const unknown = captureRules(["explain", "web.contrast-minimun"], false);
+    expect(unknown.status).toBe(2);
+    expect(unknown.stdout).toBe("");
+    expect(unknown.stderr).toContain(CONTRAST_ID);
+
+    const missing = captureRules(["explain"], false);
+    expect(missing.status).toBe(2);
+    expect(missing.stderr).toContain("usage: ai-eng rules");
+
+    const extra = captureRules(["explain", CONTRAST_ID, "more"], false);
+    expect(extra.status).toBe(2);
+    expect(extra.stderr).toContain("usage: ai-eng rules");
+  });
 });
 
 describe("ai-eng rules from the compiled binary", () => {
