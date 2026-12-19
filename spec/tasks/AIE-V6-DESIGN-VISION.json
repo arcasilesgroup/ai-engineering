@@ -34,7 +34,10 @@
     "files": [
       "docs/v6/design.md",
       "spec/design.lock",
-      "spec/tasks/AIE-V6-DESIGN-VISION.json"
+      "spec/tasks/AIE-V6-DESIGN-VISION.json",
+      "spec/tasks/V1-04.json",
+      "spec/tasks/V1-05.json",
+      "spec/tasks/V2-09.json"
     ],
     "records": [
       "task"
@@ -48,7 +51,7 @@
     "DV49 says work with nothing to measure still ends, the check is your eyes, and it needs no test",
     "DV50 says every project declares its personal data, a small one included",
     "DV51 says the same error is repaired in every place it appears, in one change",
-    "publishing with watch and undo, teams, and the anonymous count are on the after-the-switch list, their text kept, and the totals stay 32 and 166",
+    "publishing with watch and undo, teams, and the anonymous count are on the after-the-switch list, their text is kept in 25.6 as bullets, and the totals stay 32 and 166",
     "with one pull request merged, one ready and two other open decisions since the last message, aorc brief names both pull requests, asks one question, and shows the next question only after you answer the first",
     "section 17.5 says a package manager updates a package-manager install and the same signed installer updates a script, archive or MSI install, aorc doctor names a newer signed release and prints the exact update command, a new version never replaces a service that has live work, and there is no updater of our own",
     "the branch fm/aie-v6-design-vision maps to task AIE-V6-DESIGN-VISION"

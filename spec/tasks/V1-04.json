@@ -17,7 +17,8 @@
     "records": []
   },
   "acceptance": [
-    "in a fixture per wave-1 stack, ai-eng detect --json prints each fact with the file that proves it, and prints nothing it cannot prove"
+    "in a fixture per wave-1 stack, ai-eng detect --json prints each fact with the file that proves it, and prints nothing it cannot prove",
+    "in a fixture with no exception, ai-eng init writes .ai-engineering/config.toml with only the personal-data declaration set to \"not declared yet\", ai-eng detect --json prints that declaration, and a project with no personal-data declaration is reported as undeclared (DV50)"
   ],
   "depends_on": [
     "V1-03"
