@@ -48,12 +48,15 @@ const SECRET_SUFFIX = [...ENV_SECRET_NAMES]
   .map((name) => name.toLowerCase().replaceAll("_", "[-_]"))
   .join("|");
 const SECRET_NAME = `(?:${SECRET_SUFFIX}|[A-Za-z0-9_-]*[-_](?:${SECRET_SUFFIX}))`;
-const CREDENTIAL_HEADER_PATTERN = /^(?:authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-auth-token|x-access-token)$/i;
-const HEADER_NAME = "authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-auth-token|x-access-token";
+const HEADER_NAMES = [
+  "authorization", "proxy-authorization", "cookie", "set-cookie",
+  "x-api-key", "x-auth-token", "x-access-token",
+];
+const HEADER_NAME = HEADER_NAMES.join("|");
 const AUTH_HEADER = /^(?:proxy-)?authorization$/i;
 const AUTH_SCHEME_ONLY = /^(?:basic|bearer|digest|negotiate|ntlm|oauth|token|apikey|api-key)$/i;
-const HEADER_VALUE_BARE = String.raw`(?:${QUOTED_AT_BOUNDARY}|${QUOTED_AFTER_VALUE}|${UNCLOSED_AT_BOUNDARY}|[^"'\\\n\r]|\\.|${INTERNAL_QUOTE})+`;
-const JSON_HEADER_VALUE_BARE = String.raw`(?:[^"'\\\s,}\]]|\\.)+`;
+const HEADER_RUN = String.raw`(?:[ \t\[]|\\?["'](?=[^ \t"'\\\r\n]))*`;
+const HEADER_VALUE = String.raw`(?![\s{])[^"'\\\n\r]+`;
 const CURL_PLAIN = String.raw`(?:[^"'\s;|&\\]|\\.)`;
 const CURL_SPACE = String.raw`(?:[ \t]|\\\r?\n)`;
 const CURL_SHORT_FLAG = String.raw`-[A-Za-z]*u`;
@@ -68,15 +71,7 @@ export const ANSI_SGR = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g")
 
 const FLAG_ROW = new RegExp(`${LEAD}--(${SECRET_NAME})([ \\t]*=[ \\t]*|[ \\t]+)(${VALUE})`, "gi");
 const HEADER_ROW = new RegExp(
-  String.raw`((?:(?:-H|--header)[ \t]+)?)` +
-    String.raw`(?:"((?:${HEADER_NAME})[ \t]*:[ \t]*)((?:[^"\\\n]|\\.)*)"` +
-    String.raw`|'((?:${HEADER_NAME})[ \t]*:[ \t]*)((?:[^'\\\n]|\\.)*)'` +
-    String.raw`|((?:${HEADER_NAME}))([ \t]*:[ \t]*)(?=\S)(${HEADER_VALUE_BARE}))`,
-  "gi",
-);
-const JSON_HEADER_ROW = new RegExp(
-  String.raw`(["'])(${HEADER_NAME})\1([ \t]*:[ \t]*)` +
-    String.raw`(?:"((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)'|(?=\S)(${JSON_HEADER_VALUE_BARE}))`,
+  String.raw`(${HEADER_NAME})((?:\\*["'])?[ \t]*:[ \t]*${HEADER_RUN})(${HEADER_VALUE})`,
   "gi",
 );
 const CURL_ROW = new RegExp(CURL_SEGMENT, "gi");
@@ -100,22 +95,12 @@ function isSchemeOnlyAuthHeader(name: string, value: string): boolean {
 }
 
 export function isCredentialHeaderName(name: string): boolean {
-  return CREDENTIAL_HEADER_PATTERN.test(name);
+  return HEADER_NAMES.includes(name.toLowerCase());
 }
 
 export function redactHeaderValue(name: string, value: string): string {
-  if (isValueLessHeader(value) || isSchemeOnlyAuthHeader(name, value)) return value;
+  if (value.trim().length === 0 || isSchemeOnlyAuthHeader(name, value)) return value;
   return REDACTED;
-}
-
-function isValueLessHeader(value: string): boolean {
-  const trimmed = value.trim();
-  if (trimmed.length === 0) return true;
-  const quote = trimmed.charAt(0);
-  if ((quote === '"' || quote === "'") && trimmed.length > 1 && trimmed.endsWith(quote)) {
-    return trimmed.slice(1, -1).trim().length === 0;
-  }
-  return false;
 }
 
 function redactCurlCredential(lead: string, credential: string): string {
@@ -147,42 +132,9 @@ const ROWS: ReadonlyArray<Row> = [
   },
   {
     pattern: HEADER_ROW,
-    replace: (
-      _match: string,
-      lead: string,
-      doubleHead: string | undefined,
-      doubleValue: string | undefined,
-      singleHead: string | undefined,
-      singleValue: string | undefined,
-      bareName: string | undefined,
-      bareSeparator: string | undefined,
-      bareValue: string | undefined,
-    ) => {
-      if (doubleValue !== undefined) {
-        return isValueLessHeader(doubleValue) ? _match : `${lead}"${doubleHead}${REDACTED}"`;
-      }
-      if (singleValue !== undefined) {
-        return isValueLessHeader(singleValue) ? _match : `${lead}'${singleHead}${REDACTED}'`;
-      }
-      if (isValueLessHeader(bareValue ?? "") || isSchemeOnlyAuthHeader(bareName ?? "", bareValue ?? "")) {
-        return _match;
-      }
-      return `${lead}${bareName}${bareSeparator}${REDACTED}`;
-    },
-  },
-  {
-    pattern: JSON_HEADER_ROW,
-    replace: (_match, quote, name, separator, doubleValue, singleValue, bareValue) => {
-      if (doubleValue !== undefined) {
-        if (redactHeaderValue(name, doubleValue) === doubleValue) return _match;
-        return `${quote}${name}${quote}${separator}"${REDACTED}"`;
-      }
-      if (singleValue !== undefined) {
-        if (redactHeaderValue(name, singleValue) === singleValue) return _match;
-        return `${quote}${name}${quote}${separator}'${REDACTED}'`;
-      }
-      if (bareValue === undefined || redactHeaderValue(name, bareValue) === bareValue) return _match;
-      return `${quote}${name}${quote}${separator}${REDACTED}`;
+    replace: (_match, name, prefix, value) => {
+      if (isSchemeOnlyAuthHeader(name, value)) return _match;
+      return `${name}${prefix}${REDACTED}`;
     },
   },
   {
