@@ -146,7 +146,7 @@ export const MACHINE_VERBS: readonly VerbEntry[] = [
     usage: "ai-eng check run [--json] [--task <id>] [--base <ref>] [--out <path>] <check-id>",
     subcommands: ["run"],
     flags: [
-      { flag: "--json", helps: "print the check's report as JSON: the conformance report or the skills.lint report" },
+      { flag: "--json", helps: "print one JSON document on stdout: the conformance report, or the arcasiles.check-result/v1 record for skills.lint" },
       { flag: "--task", helps: "the open task: its requirements must have tests, and changed files must belong to it" },
       { flag: "--base", helps: "the git ref the change is measured against: uncovers changed files and new growth" },
       { flag: "--out", helps: "where conformance.json is written (default .ai-engineering/cache/conformance.json)" },

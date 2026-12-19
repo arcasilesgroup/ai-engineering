@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { checkMain, type CheckOptions } from "../src/commands/check.ts";
-import { CHECK_RESULT_SCHEMA } from "../src/commands/check-result.ts";
+import { CHECK_RESULT_SCHEMA, type CheckResultRecord } from "../src/commands/check-result.ts";
 import { loadRequirements, scanTestSource } from "../src/commands/traceability.ts";
 import { runTraceabilityGate, type ConformanceReport, type GateFinding } from "../src/commands/traceability-gate.ts";
 
@@ -192,10 +192,10 @@ const RECORD_KEYS = ["check", "command", "durationMs", "exitCode", "findings", "
 const OUTCOMES = new Set(["pass", "fail", "fixed", "unverified", "skipped", "not_applicable"]);
 const FINDING_KEYS = new Set(["rule", "severity", "message", "file", "line", "column"]);
 
-function expectRecordShape(record: ConformanceReport["record"]): void {
+function expectRecordShape(record: CheckResultRecord, check: string): void {
   expect(Object.keys(record).sort()).toEqual([...RECORD_KEYS].sort());
   expect(record.schema).toBe(CHECK_RESULT_SCHEMA);
-  expect(record.check).toBe("conformance.traceability");
+  expect(record.check).toBe(check);
   expect(record.command.startsWith("ai-eng check run")).toBe(true);
   expect(Object.keys(record.tool).sort()).toEqual(["name", "version"]);
   expect(record.tool.name).toBe("ai-eng");
@@ -227,7 +227,7 @@ describe("conformance.traceability: the seeded set passes", () => {
       expect(report.orphans).toEqual([]);
       expect(report.coverage_scope).toBe("all");
       expect(report.design).toEqual({ path: "docs/v6/design.md", sha256: DESIGN_HASH, outcome: "match" });
-      expectRecordShape(report.record);
+      expectRecordShape(report.record, "conformance.traceability");
       expect(report.record.outcome).toBe("pass");
       expect(report.record.exitCode).toBe(0);
       expect(report.record.findings).toEqual([]);
@@ -1174,6 +1174,19 @@ describe("conformance.traceability: task and change scoping", () => {
   });
 });
 
+describe("one record shape for every check", () => {
+  test("skills.lint --json prints a check-result record, not a document of its own", () => {
+    const run = eng(ROOT, ["check", "run", "--json", "skills.lint"]);
+    expect(run.stderr).toBe("");
+    expect(run.status).toBe(0);
+    const record = JSON.parse(run.stdout) as CheckResultRecord;
+    expectRecordShape(record, "skills.lint");
+    expect(record.outcome).toBe("pass");
+    expect(record.findings).toEqual([]);
+    expect(record.command).toBe("ai-eng check run --json skills.lint");
+  });
+});
+
 describe("conformance.traceability: the CLI", () => {
   test("[REQ-CONF-003] --json prints the report and the record, and the exit code matches the outcome", () => {
     withFixture(seededFiles(), (root) => {
@@ -1183,14 +1196,14 @@ describe("conformance.traceability: the CLI", () => {
       const report = JSON.parse(run.stdout) as ConformanceReport;
       expect(report.check).toBe("conformance.traceability");
       expect(report.outcome).toBe("pass");
-      expectRecordShape(report.record);
+      expectRecordShape(report.record, "conformance.traceability");
     });
     withFixture(seededFiles({ "tests/fixture.spec.ts": "test(\"nothing cited\", () => {});\n" }), (root) => {
       const run = eng(root, ["check", "run", "--json", "conformance.traceability"]);
       expect(run.status).toBe(1);
       const report = JSON.parse(run.stdout) as ConformanceReport;
       expect(report.untested).toEqual(["REQ-FIX-001"]);
-      expectRecordShape(report.record);
+      expectRecordShape(report.record, "conformance.traceability");
       expect(report.record.exitCode).toBe(1);
     });
   });
