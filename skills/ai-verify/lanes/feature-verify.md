@@ -80,7 +80,7 @@ bash <skill>/scripts/setup_harness.sh <repo>
 
 This is idempotent and prints the run directory it created. It:
 
-- resolves the lightweight **`chrome-headless-shell`** binary, installing it once via `<pm> dlx @puppeteer/browsers install chrome-headless-shell@stable` into `~/.cache/puppeteer` (a no-op when already cached; either way it prints the absolute path)
+- resolves the lightweight **`chrome-headless-shell`** binary, installing it once via `<pm> dlx @puppeteer/browsers install chrome-headless-shell@stable` into `~/.cache/puppeteer` (a no-op when already cached; either way it prints the path, shortened with `~` under your home directory)
 - installs `puppeteer-core` as a dev dependency only if it's missing
 - creates `<repo>/.feature-verify/` as the run directory, containing `config.json`, `harness.mjs`, `specs/`, and `artifacts/`
 - detects the dev-server command and port from `package.json` and probes that port

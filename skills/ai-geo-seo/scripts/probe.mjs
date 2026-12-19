@@ -6,9 +6,9 @@
 //   node probe.mjs https://example.com [--page /pricing]... [--indexnow-key KEY] [--json]
 //   node probe.mjs compare before.json after.json
 //
-// Exit code: a scan exits 1 when a fail-severity finding exists and 0 otherwise; compare
-// exits 1 when a non-info finding was added and 0 otherwise; 2 when the probe itself could
-// not run.
+// Exit code: a scan exits 1 when a fail-severity finding exists or the site cannot be
+// reached, and 0 otherwise; compare exits 1 when a non-info finding was added and 0
+// otherwise; usage errors exit 2. Errors print error:, code: and help[] on stdout.
 // The score is readiness, not a citation forecast: it counts checks that pass.
 
 import { Buffer } from "node:buffer";
@@ -529,9 +529,10 @@ export function renderText(report) {
     ...table("pages", ["path", "status", "bytes", "types"], report.pages.map((page) => ({ ...page, types: page.types.join(" ") || "none" }))),
     `agent surfaces: ${report.surfaces.length > 0 ? report.surfaces.join(" ") : "none published"}`,
     ...table("findings", ["severity", "id", "where", "message", "fix"], report.findings),
-    "help:",
-    failures > 0 ? "  Fix the fail rows first, then run the probe again" : "  No fail rows: run the external validators in references/verification.md",
-    "  Add --json for the same report as JSON",
+    "help[3]:",
+    `  Run \`node probe.mjs ${report.target} --json > before.json\` to save this report`,
+    failures > 0 ? "  Run `node probe.mjs <url> --json > after.json` after fixing the fail rows" : "  Run the external validators in references/verification.md",
+    "  Run `node probe.mjs compare before.json after.json` after a fix",
   ].join("\n");
 }
 
@@ -593,14 +594,38 @@ function validateReport(report, name) {
 export function renderComparison(comparison) {
   return [
     `readiness: ${comparison.before.passed}/${comparison.before.total} → ${comparison.after.passed}/${comparison.after.total}`,
+    `count: ${comparison.added.length} of ${comparison.fixed.length + comparison.added.length} changed`,
     `fixed[${comparison.fixed.length}]:`,
     ...comparison.fixed.map((key) => `  ${key}`),
     `added[${comparison.added.length}]:`,
     ...comparison.added.map((key) => `  ${key}`),
+    "help[3]:",
+    "  Fix every added row, then run `node probe.mjs <url> --json > after.json`",
+    "  Compare the new report with `node probe.mjs compare before.json after.json`",
+    "  Run `node probe.mjs --help` for flags and exit codes",
   ].join("\n");
 }
 
-const USAGE = "usage: probe.mjs <https-url> [--page /path]... [--indexnow-key KEY] [--json]\n       probe.mjs compare <before.json> <after.json>";
+const USAGE = [
+  "usage: probe.mjs <https-url> [--page /path]... [--indexnow-key KEY] [--json] | probe.mjs compare <before.json> <after.json>",
+  "Read a site the way search, answer and agent engines do, or compare two saved reports.",
+  "flags:",
+  "  --page PATH         page path to probe (repeatable; default: /)",
+  "  --indexnow-key KEY  check /<KEY>.txt serves KEY",
+  "  --json              print the report as JSON instead of compact rows",
+  "  -h, --help          print this help",
+  "exit codes: 0 ok, 1 findings or failure, 2 usage error",
+].join("\n");
+
+function errorLines(message, code, helpLines) {
+  return [`error: ${message}`, `code: ${code}`, `help[${helpLines.length}]:`, ...helpLines.map((line) => `  ${line}`)].join("\n") + "\n";
+}
+
+function argumentErrorCode(message) {
+  if (message.startsWith("unknown flag")) return "UNKNOWN_FLAG";
+  if (message.includes("needs a value") || message === "a site URL is required") return "MISSING_ARGUMENT";
+  return "INVALID_ARGUMENT";
+}
 
 export function parseArguments(argv) {
   const options = { url: "", pages: [], indexNowKey: undefined, isJson: false };
@@ -636,33 +661,55 @@ export async function main(argv = process.argv.slice(2), fetchImpl = fetch) {
     return 0;
   }
   if (argv[0] === "compare") {
-    if (argv.length !== 3) {
-      process.stderr.write(`error: compare needs two report files\n${USAGE}\n`);
+    const files = argv.slice(1);
+    const unknown = files.find((argument) => argument.startsWith("-"));
+    if (unknown) {
+      process.stdout.write(errorLines(`unknown flag ${unknown}`, "UNKNOWN_FLAG", [
+        "Run `node probe.mjs compare <before.json> <after.json>`",
+        "Run `node probe.mjs --help` for flags and exit codes",
+      ]));
+      return 2;
+    }
+    if (files.length !== 2) {
+      process.stdout.write(errorLines("compare needs two report files", "MISSING_ARGUMENT", [
+        "Run `node probe.mjs compare <before.json> <after.json>`",
+        "Run `node probe.mjs --help` for flags and exit codes",
+      ]));
       return 2;
     }
     let comparison;
     try {
-      const [before, after] = await Promise.all(argv.slice(1).map(async (file) => JSON.parse(await readFile(file, "utf8"))));
+      const [before, after] = await Promise.all(files.map(async (file) => JSON.parse(await readFile(file, "utf8"))));
       validateReport(before, "before");
       validateReport(after, "after");
       comparison = compareReports(before, after);
       process.stdout.write(`${renderComparison(comparison)}\n`);
     } catch (error) {
-      process.stderr.write(`error: cannot compare reports: ${error.message}\n`);
+      const reason = String(error instanceof Error ? error.message : error).replace(/\s+/g, " ");
+      process.stdout.write(errorLines(`cannot compare reports: ${reason}`, "INVALID_REPORT", [
+        "Run `node probe.mjs <url> --json > before.json` to produce a probe report",
+        "Run `node probe.mjs --help` for flags and exit codes",
+      ]));
       return 2;
     }
     return comparison.added.length > 0 ? 1 : 0;
   }
   const parsed = parseArguments(argv);
   if (parsed.error) {
-    process.stderr.write(`error: ${parsed.error}\n${USAGE}\n`);
+    process.stdout.write(errorLines(parsed.error, argumentErrorCode(parsed.error), [
+      "Run `node probe.mjs <https-url>` to scan a site",
+      "Run `node probe.mjs --help` for flags and exit codes",
+    ]));
     return 2;
   }
   const { url, pages, indexNowKey, isJson } = parsed.options;
   const report = await probeSite({ url, pages, indexNowKey, fetchImpl });
   if (report.pages.every((page) => page.status === 0)) {
-    process.stderr.write(`error: ${report.target} did not answer\n`);
-    return 2;
+    process.stdout.write(errorLines(`${report.target} did not answer`, "NO_RESPONSE", [
+      `Check the URL and network, then run \`node probe.mjs ${report.target} --json\``,
+      "Run `node probe.mjs --help` for flags and exit codes",
+    ]));
+    return 1;
   }
   process.stdout.write(`${isJson ? JSON.stringify(report, null, 2) : renderText(report)}\n`);
   return report.findings.some((item) => item.severity === "fail") ? 1 : 0;
