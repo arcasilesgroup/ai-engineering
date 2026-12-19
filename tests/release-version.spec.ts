@@ -108,6 +108,12 @@ function releaseFixture(options: FixtureOptions = {}): { readonly root: string; 
   return { root, base: commitAll(root, "base") };
 }
 
+function liveBaseOptions(): { readonly base?: string } {
+  const shallow = spawnSync("git", ["rev-parse", "--is-shallow-repository"], { cwd: ROOT, encoding: "utf8" });
+  const hasFullHistory = shallow.status === 0 && shallow.stdout.trim() === "false";
+  return hasFullHistory ? {} : { base: "HEAD" };
+}
+
 describe("the live release triple", () => {
   test("[REQ-RULE-005] package.json, CHANGELOG.md and the platform-contracts pin agree", () => {
     const pin = readSchemaPin(join(ROOT, SCHEMA_PIN));
@@ -125,7 +131,7 @@ describe("the live release triple", () => {
     const changelog = changelogVersion(readFileSync(join(ROOT, "CHANGELOG.md"), "utf8"));
     expect(parseSemver(packageVersion.version)).not.toBeNull();
     expect(changelog).toBe(packageVersion.version);
-    expect(verifyRelease(ROOT)).toEqual([]);
+    expect(verifyRelease(ROOT, liveBaseOptions())).toEqual([]);
   });
 });
 

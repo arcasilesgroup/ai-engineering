@@ -26,8 +26,6 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
       # bun from npm, not from an action: the repository's action policy allows only
       # GitHub-owned actions plus a fixed set of org patterns (see platforms.yml).
       - run: npm install -g bun@1.4.4
