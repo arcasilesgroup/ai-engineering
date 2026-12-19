@@ -108,7 +108,7 @@ test(
 /** A package built on purpose to be stale: its manifest says 9.9.9, the source it
  *  ships answers 9.9.9, and the compiled binary beside them still answers 3.2.2
  *  while its stamp claims 9.9.9 — the shape of an install whose binary outvoted
- *  its manifest. The tarball carries its binary in prebuilt/, never in dist/, so
+ *  its manifest. The tarball carries its binaries in prebuilt/, never in dist/, so
  *  the inventory gate must refuse it. Never a real release; the release gate has
  *  to refuse it all the same, which is what makes the gate worth trusting. */
 function stalePackageTarball(root: string): string {

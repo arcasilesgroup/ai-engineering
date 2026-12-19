@@ -393,7 +393,7 @@ ai-eng init
 ai-eng doctor
 ```
 
-The command always starts on Bun: `bin/ai-eng.js` is a Bun script. What it runs is the compiled binary the package ships for the machine that packed it — the release packs on Linux x64 — and the hook lines `ai-eng init` writes on that machine call that binary by its path, so a governed hook pays one process start instead of a Bun start plus the TypeScript module graph. On a machine of another target the hook lines call `ai-eng` and the same source runs under Bun: slower, never wrong.
+The command always starts on Bun: `bin/ai-eng.js` is a Bun script. What it runs is the compiled binary the package ships for this machine — Linux x64 and Apple silicon — and the hook lines `ai-eng init` writes on those machines call that binary by its path, so a governed hook pays one process start instead of a Bun start plus the TypeScript module graph. On every other machine the hook lines call `ai-eng` and the same source runs under Bun: slower, never wrong.
 
 `ai-eng init` asks which agents to govern, installs the skills on your machine, and writes the contract into the repository you are in. Run it again at any time; it converges. Hooks do not run in an untrusted folder, so trust the folder in your agent once. That is the one step `ai-eng` cannot do for you.
 

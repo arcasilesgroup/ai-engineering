@@ -19,7 +19,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { hostTarget } from "../bin/ai-eng.js";
 import { PRODUCT_NAME } from "../src/version.ts";
-import { packedBinaryFailures, packedBinaryFiles, type PackedInventory } from "./packed-binary.ts";
+import { missingShippedTargets, packedBinaryFailures, packedBinaryFiles, type PackedInventory } from "./packed-binary.ts";
 
 type CommandResult = {
   status: number | null;
@@ -34,7 +34,7 @@ type PackageConsumerResult = {
   packedFiles: string[];
   tarballBytes: number;
   unpackedBytes: number;
-  stampText: string | null;
+  stamps: Record<string, string | null>;
   npmInstalledFiles: string[];
   bunInstalledFiles: string[];
   npmInstall: CommandResult;
@@ -133,14 +133,21 @@ function installedBytes(packageRoot: string): number {
   return listFiles(packageRoot).reduce((total, path) => total + statSync(join(packageRoot, path)).size, 0);
 }
 
-/** The stamp the package carries for its own host's binary, or null when the tarball ships
- *  none: `null` is "unknown provenance", the reason packedBinaryFailures refuses it. */
-function stampText(packageRoot: string, host: string): string | null {
-  try {
-    return readFileSync(join(packageRoot, packedBinaryFiles(host).stamp), "utf8");
-  } catch {
-    return null;
+/** Stamp text for every prebuilt binary the file list names. A missing stamp file is
+ *  null: unknown provenance, the reason packedBinaryFailures refuses it. */
+function stampsFrom(packageRoot: string, files: readonly string[]): Record<string, string | null> {
+  const stamps: Record<string, string | null> = {};
+  for (const file of files) {
+    if (!file.startsWith("prebuilt/ai-eng-")) continue;
+    const target = file.slice("prebuilt/ai-eng-".length).replace(/\.exe$/, "");
+    if (target === "") continue;
+    try {
+      stamps[target] = readFileSync(join(packageRoot, packedBinaryFiles(target).stamp), "utf8");
+    } catch {
+      stamps[target] = null;
+    }
   }
+  return stamps;
 }
 
 function createBunOnlyPath(directory: string): string {
@@ -301,7 +308,7 @@ export async function runPackageConsumerSmoke(
       packedFiles: packed.files,
       tarballBytes: statSync(tarballPath).size,
       unpackedBytes: installedBytes(npmPackageRoot),
-      stampText: stampText(npmPackageRoot, host),
+      stamps: stampsFrom(npmPackageRoot, packed.files),
       npmInstalledFiles,
       bunInstalledFiles,
       npmInstall,
@@ -326,7 +333,7 @@ function inventoryOf(result: PackageConsumerResult): PackedInventory {
     files: result.packedFiles,
     hostTarget: result.hostTarget,
     version: result.version,
-    stamp: result.stampText,
+    stamps: result.stamps,
     sizeBytes: result.tarballBytes,
     unpackedBytes: result.unpackedBytes,
   };
@@ -348,11 +355,12 @@ export function dryRunInventory(): PackedInventory {
     throw new Error("npm pack --dry-run did not report a size and a file inventory");
   }
   const { version } = JSON.parse(readFileSync(join(PACKAGE_ROOT, "package.json"), "utf8")) as { version: string };
+  const files = summary.files.flatMap((file) => (file.path === undefined ? [] : [file.path])).sort();
   return {
-    files: summary.files.flatMap((file) => (file.path === undefined ? [] : [file.path])).sort(),
+    files,
     hostTarget: host,
     version,
-    stamp: stampText(PACKAGE_ROOT, host),
+    stamps: stampsFrom(PACKAGE_ROOT, files),
     sizeBytes: summary.size,
     unpackedBytes: summary.unpackedSize,
   };
@@ -371,9 +379,9 @@ export function packageConsumerFailures(result: PackageConsumerResult): string[]
   }
   // A compile freezes the package.json it read into the executable, so a dist/
   // in the tarball is a version claim that can disagree with the manifest beside
-  // it — the 3.3.1-installs-answer-3.2.2 incident. The tarball ships the one
-  // binary prebuilt/ names, and packed-binary.ts decides what that means: the
-  // host's own target, its stamp, and one binary only.
+  // it — the 3.3.1-installs-answer-3.2.2 incident. packed-binary.ts decides which
+  // binaries prebuilt/ may name: the host's, or the host's and the other shipped
+  // target, each with its stamp.
   failures.push(...packedBinaryFailures(inventoryOf(result)));
   if (JSON.stringify(result.npmInstalledFiles) !== JSON.stringify(result.packedFiles)) {
     failures.push("npm consumer files do not exactly match the packed tarball inventory");
@@ -463,6 +471,9 @@ async function main(): Promise<void> {
     }
     const result = await runPackageConsumerSmoke(tarball === undefined ? {} : { tarball });
     const failures = packageConsumerFailures(result);
+    // The release job smoke-tests a tarball it was given. That tarball has to
+    // carry both shipped targets; a developer pack of this checkout does not.
+    if (tarball !== undefined) failures.push(...missingShippedTargets(result.packedFiles));
     if (tarballSha256 !== undefined && result.tarballHashBefore !== tarballSha256) {
       failures.push("the tarball changed between its digest check and the consumer installation");
     }
