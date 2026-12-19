@@ -34,6 +34,7 @@ ai-eng wrap test --base64 <encoded command> # run tests, print only the failures
 ai-eng worktree new <branch>                # start a lane checkout (also: list, merge, rm, request-changes)
 ai-eng check run conformance.traceability   # refuse the seven traceability failures and check the design lock
 ai-eng check run skills.lint                # check SKILL.md headers, name, description and body budget
+ai-eng check run hygiene.diff --base <ref>  # refuse suppressions and home paths on added lines
 ai-eng detect --json                        # the project's facts, each with the file that proves it
 ```
 
@@ -303,3 +304,17 @@ writes under its `record` field: `schema`, `check` (`skills.lint`), `command`, `
 `exitCode`, `findings` (each with `rule`, `severity`, `message`, `file`), `durationMs` and
 `startedAt`. The human run prints one summary line — the skill count, the passing count and the
 findings count — then one line per finding.
+
+## `ai-eng check run hygiene.diff`
+
+`ai-eng check run hygiene.diff --base <ref>` runs the commit hook's added-line scan against
+the change from `<ref>`. It judges only lines the diff adds, so an older marker or path never
+blocks a new change. Each finding is one line naming the file, the line, the rule and the fix:
+
+- `integrity.no-suppression`: a linter-suppression marker of any supported stack (TypeScript,
+  Python, C++, Rust, Go, C#, Kotlin, Java, Swift, Shell or the configuration allow-list);
+- `privacy.no-machine-paths`: a macOS, Linux or Windows home-directory path.
+
+Prose that only mentions a path or a marker is not a finding, and a test, a document or the
+marker table builds such text at run time. Exit 1 means at least one finding; exit 2 means the
+base ref or the diff could not be read.
