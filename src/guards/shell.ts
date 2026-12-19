@@ -920,7 +920,8 @@ export type ShellCommand = {
   /** The files an output redirect creates, or a read-write `<>` opens and may rewrite: no
    *  descriptor copies, no devices. */
   writes: ShellWord[];
-  /** The files stdout is redirected into (no fd, or fd 1): no descriptor copies, no devices. */
+  /** The files stdout is redirected into (no fd, or fd 1): no descriptor copies, and
+   *  `/dev/null` stays because sending stdout there hides it just as a file does. */
   stdoutWrites: ShellWord[];
   /** The files an input redirect reads: a heredoc's delimiter and a here-string's text
    *  name none, and a descriptor copy or a device is no file to read. */
@@ -949,7 +950,7 @@ export function withWords(segment: ShellSegment, words: readonly ShellWord[]): S
   const verbIndex = commandIndex(plain.map((word) => word.value));
   const writes = redirects.flatMap(({ operator, target }) => ((operator.startsWith(">") || operator === "<>") && isFileTarget(target) ? [target] : []));
   const stdoutWrites = redirects.flatMap(({ operator, fd, target }) =>
-    (operator.startsWith(">") && (fd === null || fd === "1") && target !== null && (isFileTarget(target) || target.value === "/dev/null") ? [target] : []));
+    (operator.startsWith(">") && (fd === null || fd === "1") && target !== null && (target.value === "/dev/null" || isFileTarget(target)) ? [target] : []));
   const reads = redirects.flatMap(({ operator, target }) => ((operator === "<" || operator === "<>") && isFileTarget(target) ? [target] : []));
   const stdinReads = redirects.flatMap(({ operator, fd, target }) =>
     ((operator === "<" || operator === "<>") && (fd === null || fd === "0") && isFileTarget(target) ? [target] : []));
