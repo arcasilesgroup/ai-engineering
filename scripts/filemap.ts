@@ -73,7 +73,7 @@ const TREE_DESCRIPTIONS: Record<string, string> = {
   "src/guards/self-protect.ts": "Writes against the things that govern the agent, and nothing else",
   "src/guards/settings-protected.ts": "The settings guard: one table of protected line patterns, and the end-of-turn comparison with HEAD",
   "src/guards/shell.ts": "Just enough POSIX shell grammar to read a command the way the shell will",
-  "src/guards/spoken-secret.ts": The spoken-secret guard: a submitted prompt, a command or read whose purpose is to show a secret, or a tool result that carries a credential of a known shape
+  "src/guards/spoken-secret.ts": "The spoken-secret guard: a submitted prompt, a command or read whose purpose is to show a secret, or a tool result that carries a credential of a known shape",
   "src/guards/wrap.ts": "Test-command detector and the rewrite to `ai-eng wrap test` before the command runs",
   "src/install.ts": "The installer behind init, update and uninstall: templates to disk, idempotent, one rule per file",
   "src/notice.ts": "Two signals decided in one place: a newer release on the registry, and a repo installed by an older binary",

@@ -136,7 +136,7 @@ These are the mistakes that make security audits useless:
    - **The gate that cannot run denies** (`src/floor/index.ts:63`, `:145`): gitleaks
      missing is a HARD FAIL at pre-commit and pre-push, never a skip. A control that
      cannot finish its scan is a denial, never clean.
-   - **A guard that cannot decide denies** (`src/chain/mod.ts:464-471`): any guard crash
+   - **A guard that cannot decide denies** (`src/chain/mod.ts:490-497`): any guard crash
      is a deny, so a broken check never reads as a pass.
    - **The boundary is stated before the promise** (`src/guards/spoken-secret.ts:9`,
      `src/surfaces/surfaces.json` → per-surface `promptHook.supported` with a dated

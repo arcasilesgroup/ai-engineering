@@ -64,7 +64,7 @@ src/                             The governor: the CLI, the chain of guards, the
     self-protect.ts              Writes against the things that govern the agent, and nothing else
     settings-protected.ts        The settings guard: one table of protected line patterns, and the end-of-turn comparison with HEAD
     shell.ts                     Just enough POSIX shell grammar to read a command the way the shell will
-    spoken-secret.ts             The spoken-secret classifier: The spoken-secret guard: a submitted prompt, a command or read whose purpose is to show a secret, or a tool result that carries a credential of a known shape
+    spoken-secret.ts             The spoken-secret guard: a submitted prompt, a command or read whose purpose is to show a secret, or a tool result that carries a credential of a known shape
     wrap.ts                      Test-command detector and the rewrite to `ai-eng wrap test` before the command runs
   install.ts                     The installer behind init, update and uninstall: templates to disk, idempotent, one rule per file
   notice.ts                      Two signals decided in one place: a newer release on the registry, and a repo installed by an older binary
