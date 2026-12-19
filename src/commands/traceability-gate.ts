@@ -626,7 +626,7 @@ function uncoveredFiles(taskId: string, task: TaskRecord, requirements: readonly
   return changed
     .filter((file) => !allowed.some((pattern) => patternMatches(pattern, file)))
     .map((file) =>
-      finding("uncovered-file", `changed file "${file}" is listed by no task record for task ${task.id}`, file),
+      finding("uncovered-file", `changed file "${file}" is not allowed by the task record for task ${task.id}`, file),
     );
 }
 

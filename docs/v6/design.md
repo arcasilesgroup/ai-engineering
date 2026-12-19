@@ -515,7 +515,7 @@ Before any message reaches you, `message-lint` checks it:
 - the message starts with your name;
 - at most eight lines;
 - every pull request mentioned has a full `https://` URL;
-- a decision record (a choice between alternatives) has 2 or 3 options, one price sentence each, exactly one recommendation, and required `tradeoffs` and `recommended` fields; other messages are not checked;
+- a decision record (a choice between alternatives) has 2 or 3 options, one price sentence each, exactly one recommendation, and required `tradeoffs` and `recommended` fields; other messages are not checked for those fields;
 - a message that asks for a decision ends with the exact replies.
 
 Decision records and decision events carry `tradeoffs` and `recommended`. A failing message goes back to the model once, with the reason. A second failure is sent with the problem marked. Banned words and emoji stay writing advice in 3.3.
