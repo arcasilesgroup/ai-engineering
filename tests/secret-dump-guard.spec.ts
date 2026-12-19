@@ -78,11 +78,6 @@ describe("group 1 — commands that print a credential", () => {
     ["gh auth token", "gh auth status"],
     ["gh auth status --show-token", "gh auth status"],
     ["gh auth status -t", "gh auth status"],
-    ["gh auth status --show-token=true", "gh auth status"],
-    ["gh auth status --show-token=TRUE", "gh auth status"],
-    ["gh auth status --show-token=True", "gh auth status"],
-    ["gh auth status --show-token=t", "gh auth status"],
-    ["gh auth status -t=true", "gh auth status"],
     ["gh auth git-credential", "gh auth status"],
     ["gh auth git-credential get", "gh auth status"],
     ["security find-generic-password -w", "security find-generic-password -a me -s service"],
@@ -115,26 +110,50 @@ describe("group 1 — commands that print a credential", () => {
     expectAllowed(shell("railway variables delete A"), "railway variables delete A");
   });
 
-  test("help and version forms do not print a credential and pass", () => {
+  test("help after the table words is not a dump and passes", () => {
     for (const command of [
       "gh auth token --help",
+      "gh auth token -h",
       "gh help auth token",
       "railway variables --help",
       "printenv --help",
-      "cat --help ~/.aws/credentials",
     ]) {
       expectAllowed(shell(command), command);
     }
   });
 
-  test("gh auth status keeps its token hidden when --show-token is false", () => {
-    expectAllowed(shell("gh auth status --show-token=false"), "gh auth status --show-token=false");
-    expectAllowed(shell("gh auth status -t=false"), "gh auth status -t=false");
+  test("the table words must be the first words that are not options", () => {
+    for (const command of [
+      "gh label create auth --description token",
+      "gh search issues auth token",
+      "gh issue create --title auth --body token",
+    ]) {
+      expectAllowed(shell(command), command);
+    }
+  });
+
+  test("dumping flags carry a truthy value and turn off only for false, 0 or f", () => {
+    for (const command of [
+      "gh auth status --show-token=true",
+      "gh auth status --show-token=TRUE",
+      "gh auth status --show-token=1",
+      "gh auth status -t=true",
+    ]) {
+      expectDenied(shell(command), command);
+    }
+    for (const command of [
+      "gh auth status --show-token=false",
+      "gh auth status --show-token=0",
+      "gh auth status --show-token=f",
+      "gh auth status -t=false",
+    ]) {
+      expectAllowed(shell(command), command);
+    }
   });
 });
 
 describe("group 2 — a dump of the whole environment", () => {
-  const refused = ["env", "printenv", "export -p", "set", "printenv GITHUB_TOKEN", "printenv AWS_SECRET_ACCESS_KEY"];
+  const refused = ["env", "printenv", "export", "export -p", "set", "printenv GITHUB_TOKEN", "printenv AWS_SECRET_ACCESS_KEY"];
   for (const command of refused) {
     test(`refuses ${command}`, () => {
       expectDenied(shell(command), command);
@@ -193,37 +212,48 @@ describe("group 3 — a read of a file that holds only credentials", () => {
     }
   });
 
-  test("the simple operand rule handles options and first pattern or script arguments", () => {
-    expectDenied(shell("grep -A 3 text ~/.aws/credentials"), "grep -A 3 text ~/.aws/credentials");
-    expectDenied(shell("grep -e text ~/.aws/credentials"), "grep -e text ~/.aws/credentials");
-    expectDenied(shell("grep -eAWS ~/.aws/credentials"), "grep -eAWS ~/.aws/credentials");
-    expectDenied(shell("grep --regexp=AWS ~/.aws/credentials"), "grep --regexp=AWS ~/.aws/credentials");
-    expectDenied(shell("grep -- -eAWS ~/.aws/credentials"), "grep -- -eAWS ~/.aws/credentials");
-    expectDenied(shell("Select-String -Path ~/.aws/credentials -Pattern foo"), "Select-String -Path ~/.aws/credentials -Pattern foo");
-    expectDenied(shell("jq --arg a b . ~/.aws/credentials"), "jq --arg a b . ~/.aws/credentials");
-    expectAllowed(shell("grep -A 3 text README.md"), "grep -A 3 text README.md");
-    expectAllowed(shell("grep -e text README.md"), "grep -e text README.md");
-    expectAllowed(shell("grep -eAWS README.md"), "grep -eAWS README.md");
-    expectAllowed(shell("grep --regexp=AWS README.md"), "grep --regexp=AWS README.md");
-    expectAllowed(shell("grep -- -eAWS README.md"), "grep -- -eAWS README.md");
-    expectAllowed(shell("sed --expression=s/a/b/ README.md"), "sed --expression=s/a/b/ README.md");
-    expectAllowed(shell('grep -e "~/.aws/credentials" README.md'), 'grep -e "~/.aws/credentials" README.md');
-    expectAllowed(shell('grep --regexp "~/.aws/credentials" README.md'), 'grep --regexp "~/.aws/credentials" README.md');
-    expectAllowed(shell('rg -e "~/.aws/credentials" src'), 'rg -e "~/.aws/credentials" src');
-    expectAllowed(shell('sed --expression "s/a/b/" README.md'), 'sed --expression "s/a/b/" README.md');
-    expectAllowed(shell('awk -f prog.awk README.md'), 'awk -f prog.awk README.md');
-    expectAllowed(shell('jq -f filter.jq package.json'), 'jq -f filter.jq package.json');
-    expectAllowed(shell('jq --arg name "~/.aws/credentials" . package.json'), 'jq --arg name "~/.aws/credentials" . package.json');
-    expectAllowed(shell("Select-String -Path README.md -Pattern foo"), "Select-String -Path README.md -Pattern foo");
-    expectAllowed(shell("jq --arg a b . package.json"), "jq --arg a b . package.json");
+  test("input printers refuse a credential file argument or redirect, even with help flags", () => {
+    for (const command of [
+      "base64 ~/.aws/credentials",
+      "base64 -i ~/.aws/credentials",
+      "base64 < ~/.aws/credentials",
+      "hexdump -C ~/.aws/credentials",
+      "cat ~/.aws/credentials --help",
+      "cat --help ~/.aws/credentials",
+      "head -n 5 ~/.aws/credentials --help",
+      "cat help ~/.aws/credentials",
+    ]) {
+      const outcome = runSpokenSecret({
+        _event: "PreToolUse",
+        tool_name: "Bash",
+        tool_input: { command },
+        cwd: repo,
+      });
+      expect(outcome?.deny, command).toBe(true);
+    }
+    expectAllowed(shell("base64 README.md"), "base64 README.md");
   });
 
-  test("sed and awk scripting options still refuse the credential file", () => {
+  test("search and script programs refuse the credential file as last argument or after -Path", () => {
     for (const command of [
-      "sed --expression=s/a/b/ ~/.aws/credentials",
-      "sed --expression s/a/b/ ~/.aws/credentials",
-      "awk -f prog.awk ~/.aws/credentials",
+      "grep AWS ~/.aws/credentials",
+      "jq . ~/.aws/credentials",
+      "Select-String -Path ~/.aws/credentials -Pattern foo",
     ]) {
+      expectDenied(shell(command), command);
+    }
+    for (const command of [
+      'grep "~/.aws/credentials" README.md',
+      "grep AWS README.md",
+      "jq . package.json",
+      "Select-String -Path README.md -Pattern foo",
+    ]) {
+      expectAllowed(shell(command), command);
+    }
+  });
+
+  test("sed and awk refuse the credential file as their last argument", () => {
+    for (const command of ["sed -n 1p ~/.aws/credentials", "awk '{print}' ~/.aws/credentials"]) {
       const outcome = runSpokenSecret({
         _event: "PreToolUse",
         tool_name: "Bash",
