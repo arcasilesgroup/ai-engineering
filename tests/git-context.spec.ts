@@ -14,7 +14,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve, sep } from "node:path";
+import { delimiter, join, resolve, sep } from "node:path";
 import { embeddedTemplate } from "../src/embed.ts";
 import { loadConfig } from "../src/env.ts";
 import { resolveContext } from "../src/git/context.ts";
@@ -28,10 +28,15 @@ const priorTerminalPrompt = process.env["GIT_TERMINAL_PROMPT"];
 // `GIT_CONFIG_KEY_n`/`GIT_CONFIG_VALUE_n`, or a packed `GIT_CONFIG_PARAMETERS`). Command-line
 // config outranks both `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_SYSTEM`, so a suite that isolates
 // those two still answers with the machine's own hooks path — and fails on the machine a fleet
-// harness runs on, for a reason it did not create. The suite sees the environment first and
+// harness runs on, for a reason it did not create. An exported identity (`GIT_AUTHOR_NAME` and
+// its siblings) outranks `user.name` the same way. The suite sees the environment first and
 // hands it back afterwards, like every other variable it sandboxes.
 const INJECTED_CONFIG = Object.keys(process.env).filter(
-  (name) => name === "GIT_CONFIG_COUNT" || name === "GIT_CONFIG_PARAMETERS" || /^GIT_CONFIG_(?:KEY|VALUE)_\d+$/.test(name),
+  (name) =>
+    name === "GIT_CONFIG_COUNT" ||
+    name === "GIT_CONFIG_PARAMETERS" ||
+    /^GIT_CONFIG_(?:KEY|VALUE)_\d+$/.test(name) ||
+    /^GIT_(?:AUTHOR|COMMITTER)_(?:NAME|EMAIL)$/.test(name),
 );
 const injectedConfig = new Map(INJECTED_CONFIG.map((name) => [name, process.env[name]]));
 const sandboxRoot = realpathSync.native(mkdtempSync(join(tmpdir(), "ai-eng-git-context-")));
@@ -642,6 +647,11 @@ describe("runGit — one runner, status and output, never a throw", () => {
     const systemFile = join(freshDir("system-"), "gitconfig");
     writeFileSync(globalFile, "[aiengtest]\n\tfromglobal = leaked-global\n");
     writeFileSync(systemFile, "[aiengtest]\n\tfromsystem = leaked-system\n");
+    // The `git` first on PATH can be a wrapper that replaces GIT_CONFIG_SYSTEM with a file of
+    // its own, and the premise below then fails. Git's exec path holds the binary behind it.
+    const execPath = spawnSync("git", ["--exec-path"], { encoding: "utf8", env: process.env }).stdout.trim();
+    const priorPath = process.env["PATH"];
+    process.env["PATH"] = `${execPath}${delimiter}${priorPath ?? ""}`;
     process.env.GIT_CONFIG_GLOBAL = globalFile;
     process.env["GIT_CONFIG_SYSTEM"] = systemFile;
     try {
@@ -659,6 +669,7 @@ describe("runGit — one runner, status and output, never a throw", () => {
       git(repo, "config", "aiengtest.fromrepo", "local-value");
       expect(runGit(["config", "--get", "aiengtest.fromrepo"], { cwd: repo, isolated: true })).toEqual({ status: 0, stdout: "local-value\n", stderr: "" });
     } finally {
+      restoreVar("PATH", priorPath);
       process.env.GIT_CONFIG_GLOBAL = emptyGitConfig;
       process.env["GIT_CONFIG_SYSTEM"] = emptyGitConfig;
     }
