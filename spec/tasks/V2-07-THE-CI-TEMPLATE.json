@@ -1,0 +1,44 @@
+{
+  "id": "V2-07-THE-CI-TEMPLATE",
+  "title": "The diff hygiene step in the generated CI gates",
+  "milestone": "V2",
+  "role": "implementer",
+  "why": "V2-07 runs the added-line scan in this repository's commit hook and CI, but not in the gates ai-eng init writes for other projects; this follow-up adds the step to both generated gates without widening V2-07.",
+  "spec_ids": [
+    "REQ-SEC-002",
+    "REQ-SEC-003"
+  ],
+  "inputs": {
+    "sections": [
+      "10.10"
+    ],
+    "files": [
+      "docs/v6/design.md",
+      "spec/tasks/V2-07.json",
+      "spec/tasks/V2-07-SUPPRESSION-GUARD.json"
+    ],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      ".changeset/ci-template-diff-hygiene.md",
+      "docs/cli.md",
+      "spec/tasks/V2-07-THE-CI-TEMPLATE.json",
+      "templates/azure-pipelines.yml.tpl",
+      "templates/ci.yml.tpl",
+      "tests/fixtures/ci/non-frontend-azure-pipelines.yml",
+      "tests/fixtures/ci/non-frontend-ci.yml",
+      "tests/installed-ci.spec.ts"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "the CI gate ai-eng init writes for GitHub and for Azure carries the hygiene.diff step once, against the branch the change goes to, passed through env",
+    "the GitHub step run in a scratch repository with a remote refuses an added suppression marker and passes on a clean change",
+    "the generated GitHub and Azure gates stay byte-identical to their fixtures, and actionlint passes"
+  ],
+  "depends_on": [
+    "V2-07-SUPPRESSION-GUARD"
+  ],
+  "done_when": "a planted suppression marker in a scratch repository with a remote fails the generated GitHub step and a clean change passes, and both generated gates declare the step once"
+}

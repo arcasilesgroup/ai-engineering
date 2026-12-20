@@ -8,9 +8,9 @@
 // a project that renders no page — the same bytes every non-frontend repo already carries.
 import { test, expect, beforeAll, afterAll } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { hasAdapter } from "../src/commands/init-shared.ts";
 import { SURFACES, surfaceCanGovern } from "../src/surfaces/adapters.ts";
 
@@ -37,6 +37,33 @@ function installedJobs(file: string): string[] {
   };
   const jobs = parsed.jobs ?? {};
   return Array.isArray(jobs) ? jobs.map((job) => job.job) : Object.keys(jobs);
+}
+
+type GateStep = {
+  name?: string;
+  displayName?: string;
+  uses?: string;
+  with?: Record<string, unknown>;
+  env?: Record<string, string>;
+  if?: string;
+  run?: string;
+  bash?: string;
+  condition?: string;
+};
+
+/** The steps of the `check` job, read from a generated gate through YAML. */
+function checkSteps(gate: string): GateStep[] {
+  const parsed = Bun.YAML.parse(gate) as {
+    jobs?: Record<string, { steps?: GateStep[] }> | Array<{ job?: string; steps?: GateStep[] }>;
+  };
+  const jobs = parsed.jobs ?? {};
+  const job = Array.isArray(jobs) ? jobs.find((entry) => entry.job === "check") : jobs.check;
+  return job?.steps ?? [];
+}
+
+function git(cwd: string, args: string[]): void {
+  const run = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8" });
+  if (run.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${run.stderr}`);
 }
 
 let sandbox: string;
@@ -161,6 +188,106 @@ test("an Azure DevOps origin is the suggestion when --ci is not given", () => {
   expect(run.status, run.stderr).toBe(0);
   expect(existsSync(join(dir, PIPELINE))).toBe(true);
   expect(existsSync(join(dir, WORKFLOW))).toBe(false);
+});
+
+// V2-07-CI-TEMPLATE: the gates init writes for other projects refuse the added lines the
+// commit hook refuses.
+test("each generated gate runs the diff hygiene check once, on pull requests, against their target", () => {
+  for (const [provider, file] of [
+    ["github-actions", WORKFLOW],
+    ["azure-pipelines", PIPELINE],
+  ] as const) {
+    const dir = join(sandbox, "repos", `hygiene-step-${provider}`);
+    const run = init("claude-code", dir, ["--ci", provider]);
+    expect(run.status, run.stderr).toBe(0);
+    const steps = checkSteps(readFileSync(join(dir, file), "utf8"));
+    const hygieneSteps = steps.filter((step) => (step.run ?? step.bash ?? "").includes("hygiene.diff"));
+    expect(hygieneSteps.length, `${provider} declares the diff hygiene step once`).toBe(1);
+    const step = hygieneSteps[0];
+    if (step === undefined) continue;
+    const script = step.run ?? step.bash ?? "";
+    const env = step.env ?? {};
+    expect(script, `${provider}: the base branch value is passed through env, not script text`).not.toContain("${{ github.");
+    expect(script, `${provider}: the base branch value is passed through env, not script text`).not.toContain("$(");
+    if (provider === "github-actions") {
+      expect(step.if, "github: a push names no target branch, so only a pull request runs the step").toBe(
+        "github.event_name == 'pull_request'",
+      );
+      expect(env.BASE_BRANCH, "github: the env names the pull request base branch").toBe("${{ github.base_ref }}");
+      expect(script).toContain("origin/$BASE_BRANCH");
+      const checkout = steps.find((candidate) => candidate.uses?.startsWith("actions/checkout@"));
+      expect(checkout?.with?.["fetch-depth"], "github: the checkout carries the history").toBe(0);
+      continue;
+    }
+    expect(step.condition ?? "", "azure: only a pull request build runs the step").toContain("Build.Reason");
+    expect(step.condition ?? "").toContain("PullRequest");
+    expect(env.BASE_BRANCH, "azure: the env names the pull request target branch").toBe("$(System.PullRequest.TargetBranch)");
+    expect(script).toContain("${BASE_BRANCH");
+  }
+});
+
+test("the GitHub step in a scratch repository with a remote refuses an added marker and passes on a clean change", () => {
+  const generatedDir = join(sandbox, "repos", "hygiene-step-run");
+  const generated = init("claude-code", generatedDir);
+  expect(generated.status, generated.stderr).toBe(0);
+  const steps = checkSteps(readFileSync(join(generatedDir, WORKFLOW), "utf8"));
+  const step = steps.find((candidate) => (candidate.run ?? "").includes("hygiene.diff"));
+  expect(step).toBeDefined();
+  if (step === undefined) return;
+  const script = step.run ?? "";
+  const scratch = mkdtempSync(join(tmpdir(), "ai-eng-hygiene-step-"));
+  try {
+    const remote = join(scratch, "origin.git");
+    const repo = join(scratch, "repo");
+    mkdirSync(repo, { recursive: true });
+    git(scratch, ["init", "-q", "--bare", remote]);
+    git(repo, ["init", "-q", "-b", "main"]);
+    git(repo, ["config", "user.email", "test@example.invalid"]);
+    git(repo, ["config", "user.name", "Test"]);
+    writeFileSync(join(repo, "clean.ts"), "export const value = 1;\n");
+    git(repo, ["add", "clean.ts"]);
+    git(repo, ["commit", "-q", "-m", "initial"]);
+    git(repo, ["remote", "add", "origin", remote]);
+    git(repo, ["push", "-q", "-u", "origin", "main"]);
+    git(repo, ["checkout", "-q", "-b", "change"]);
+    writeFileSync(join(repo, "change.ts"), "export const added = 2;\n");
+    git(repo, ["add", "change.ts"]);
+    git(repo, ["commit", "-q", "-m", "clean change"]);
+
+    const bin = join(scratch, "bin");
+    mkdirSync(bin, { recursive: true });
+    const shim = join(bin, "ai-eng");
+    writeFileSync(shim, `#!/bin/sh\nexec "${process.execPath}" "${cli}" "$@"\n`);
+    chmodSync(shim, 0o755);
+    const runStep = () =>
+      spawnSync("bash", ["-c", script], {
+        cwd: repo,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          BASE_BRANCH: "main",
+          AI_ENG_HOME: home,
+          NO_COLOR: "1",
+          CI: "1",
+          AI_ENG_NO_UPDATE_NOTICES: "1",
+          PATH: `${bin}${delimiter}${process.env.PATH ?? ""}`,
+        },
+      });
+
+    const clean = runStep();
+    expect(clean.status, `clean change:\n${clean.stdout}\n${clean.stderr}`).toBe(0);
+
+    // Spelled in fragments so the hygiene scan does not judge this test's own line.
+    const marker = ["// eslint-", "disable-next-line no-console"].join("");
+    writeFileSync(join(repo, "change.ts"), `${marker}\nexport const added = 2;\n`);
+    git(repo, ["add", "change.ts"]);
+    git(repo, ["commit", "-q", "-m", "added marker"]);
+    const refused = runStep();
+    expect(refused.status, `added marker:\n${refused.stdout}\n${refused.stderr}`).toBe(1);
+    expect(`${refused.stdout}\n${refused.stderr}`).toContain("integrity.no-suppression");
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
 });
 
 // Azure YAML has no actionlint: what can be checked here is checked here.
