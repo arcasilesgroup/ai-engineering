@@ -752,7 +752,7 @@ describe("Bash writes into the checkpoint folder", () => {
     withFixture((fixture) => {
       save(fixture.planPath, plan());
       expect(run(fixture, bash('echo "$(cd /tmp; pwd)" > demo.json', fixture.folder))).toEqual(refused(SHELL_WRITE));
-      expect(run(fixture, bash(`echo "$(cd ${fixture.folder}; ls)" > demo.json`))).toBeUndefined();
+      expect(run(fixture, bash(`echo "$(cd "${fixture.folder}"; ls)" > demo.json`))).toBeUndefined();
     });
   });
 
@@ -798,17 +798,17 @@ describe("Bash writes into the checkpoint folder", () => {
       })) return;
       expect(run(fixture, bash(`cd "plan dir" && printf x > demo.json`))).toEqual(refused(SHELL_WRITE));
       expect(run(fixture, bash(`cd 'plan dir' && printf x > demo.json`))).toEqual(refused(SHELL_WRITE));
-      expect(run(fixture, bash(`cd "$X" && printf x > ${join(fixture.root, "plans", "demo.json")}`))).toEqual(refused(SHELL_WRITE));
+      expect(run(fixture, bash(`cd "$X" && printf x > "${join(fixture.root, "plans", "demo.json")}"`))).toEqual(refused(SHELL_WRITE));
       mkdirSync(join(fixture.folder, "a~b"));
       expect(run(fixture, bash("cd plans/a~b/.. && printf x > demo.json"))).toEqual(refused(SHELL_WRITE));
       // A `~/` path exists only when the folder sits under the home directory: across Windows
       // drives `relative` answers an absolute path. The shell spells the rest with `/`.
       const fromHome = relative(homedir(), fixture.folder).split(sep).join("/");
       if (fromHome.startsWith("..") || isAbsolute(fromHome)) return;
-      expect(run(fixture, bash(`cd ~/${fromHome} && printf x > demo.json`))).toEqual(refused(SHELL_WRITE));
-      expect(run(fixture, bash(`cd ~ && cd ${fromHome} && printf x > demo.json`))).toEqual(refused(SHELL_WRITE));
+      expect(run(fixture, bash(`cd ~/"${fromHome}" && printf x > demo.json`))).toEqual(refused(SHELL_WRITE));
+      expect(run(fixture, bash(`cd ~ && cd "${fromHome}" && printf x > demo.json`))).toEqual(refused(SHELL_WRITE));
       const linkedFromHome = relative(homedir(), join(fixture.root, "plans", "demo.json")).split(sep).join("/");
-      expect(run(fixture, bash(`cd "$X" && printf x > ~/${linkedFromHome}`))).toEqual(refused(SHELL_WRITE));
+      expect(run(fixture, bash(`cd "$X" && printf x > ~/"${linkedFromHome}"`))).toEqual(refused(SHELL_WRITE));
     });
   });
 

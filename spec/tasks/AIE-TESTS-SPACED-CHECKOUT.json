@@ -1,0 +1,30 @@
+{
+  "id": "AIE-TESTS-SPACED-CHECKOUT",
+  "title": "The suite passes from a checkout path with spaces and behind a git wrapper",
+  "milestone": "AIE",
+  "role": "implementer",
+  "why": "Three cases failed on a Mac for reasons the product did not cause: one built shell commands from an unquoted checkout path, one expected the git first on PATH to honor GIT_CONFIG_SYSTEM when a wrapper replaces it, and one read an identity exported in the environment, a failure that only showed when its file ran alone.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "17.1"
+    ],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      "spec/tasks/AIE-TESTS-SPACED-CHECKOUT.json",
+      "tests/checkpoint-guard-contract.spec.ts",
+      "tests/git-context.spec.ts"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "bun test passes from a checkout whose path has spaces, with a git wrapper that replaces GIT_CONFIG_SYSTEM first on PATH and GIT_AUTHOR_NAME and its siblings exported",
+    "tests/git-context.spec.ts passes in that environment when it runs alone",
+    "the isolation test still fails when an isolated run reads the system config, and the substitution test still fails when a cd inside a substitution moves the outer shell"
+  ],
+  "depends_on": [],
+  "done_when": "the full suite and each of the two spec files alone pass from a checkout path with spaces, and the branch maps to task AIE-TESTS-SPACED-CHECKOUT"
+}
