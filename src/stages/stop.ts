@@ -489,20 +489,20 @@ function namesChangedFile(detail: string, paths: readonly string[]): boolean {
  *  remembered for that hash. */
 export function runStopStage(root: string): StopStageResult {
   const deadline = Date.now() + STOP_BUDGET_MS;
-  const turn = turnPaths(root, deadline);
-  if (turn === null) {
+  const dirty = dirtyPaths(root, deadline);
+  if (dirty === null) {
     return {
       outcome: "unverified",
       problems: [],
       skipped: ["the uncommitted files could not be read because git failed, so no planted warning was checked and build.settings-protected was not run"],
     };
   }
-  const { dirty, deleted } = turn;
   const settings = settingsAtStop(root, dirty, deadline);
   const problems: string[] = [...settings.problems];
   const skipped: string[] = [...settings.skipped];
   if (dirty.length === 0) return finalize(problems, skipped);
 
+  const deleted = deletedPaths(root, deadline);
   const head = headCommit(root, deadline);
   const checks = head === null ? {} : readCache(root);
   let cacheChanged = false;
@@ -569,8 +569,23 @@ function localTool(root: string, tool: string): string | null {
   return Bun.which(tool, { PATH: process.env.PATH ?? "" });
 }
 
-/** The files the turn added or edited, and apart from them the ones it deleted. */
-function turnPaths(root: string, deadline: number): { dirty: readonly string[]; deleted: readonly string[] } | null {
+const isBuildOutput = (path: string): boolean => /^(?:bin|obj|target|node_modules|dist)\//.test(path);
+
+function turnList(names: string): readonly string[] {
+  return [...new Set(names.split("\0").map(repoPath).filter((path) => path !== "" && !isBuildOutput(path)))];
+}
+
+/** Read only once a check may run, so a turn that changed nothing pays for no extra git call.
+ *  Without a commit git fails here, and nothing is remembered that a deletion could stale. */
+function deletedPaths(root: string, deadline: number): readonly string[] {
+  const removed = isolatedGit(root, ["diff", "--name-only", "--relative", "--no-renames", "--diff-filter=D", "-z", "HEAD"], {
+    timeout: Math.min(5_000, Math.max(1, deadline - Date.now())),
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  return removed.status === 0 ? turnList(removed.stdout) : [];
+}
+
+function dirtyPaths(root: string, deadline: number): readonly string[] | null {
   if (deadline - Date.now() <= 0) return null;
   const git = (args: string[]) => isolatedGit(root, args, {
     timeout: Math.min(5_000, Math.max(1, deadline - Date.now())),
@@ -585,13 +600,7 @@ function turnPaths(root: string, deadline: number): { dirty: readonly string[]; 
     tracked = git(["diff", "--cached", "--name-only", "--relative", "--diff-filter=d", "-z"]);
     if (tracked.status !== 0) return null;
   }
-  // Without a commit nothing can have been deleted, and nothing is remembered either.
-  const removed = git(["diff", "--name-only", "--relative", "--no-renames", "--diff-filter=D", "-z", "HEAD"]);
-  const listed = (names: readonly string[]) => [...new Set(names.map(repoPath).filter((path) => path !== "" && !/^(?:bin|obj|target|node_modules|dist)\//.test(path)))];
-  return {
-    dirty: listed([...tracked.stdout.split("\0"), ...untracked.stdout.split("\0")]),
-    deleted: listed(removed.status === 0 ? removed.stdout.split("\0") : []),
-  };
+  return turnList(`${tracked.stdout}\0${untracked.stdout}`);
 }
 
 function packageDepends(root: string, name: string): boolean {
