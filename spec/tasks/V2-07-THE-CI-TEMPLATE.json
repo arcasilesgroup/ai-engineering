@@ -1,5 +1,5 @@
 {
-  "id": "V2-07-CI-TEMPLATE",
+  "id": "V2-07-THE-CI-TEMPLATE",
   "title": "The diff hygiene step in the generated CI gates",
   "milestone": "V2",
   "role": "implementer",
@@ -23,7 +23,7 @@
     "files": [
       ".changeset/ci-template-diff-hygiene.md",
       "docs/cli.md",
-      "spec/tasks/V2-07-CI-TEMPLATE.json",
+      "spec/tasks/V2-07-THE-CI-TEMPLATE.json",
       "templates/azure-pipelines.yml.tpl",
       "templates/ci.yml.tpl",
       "tests/fixtures/ci/non-frontend-azure-pipelines.yml",
