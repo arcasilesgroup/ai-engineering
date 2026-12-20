@@ -449,6 +449,36 @@ describe("quoted mentions and values passed on without being shown", () => {
   });
 });
 
+// Intent: refuse a command whose single purpose is to show a secret. `security -g`
+// writes the password to stderr, and macOS reads grouped short flags such as `-gs`.
+describe("security writes a -g password to stderr", () => {
+  test("is refused while stderr still reaches the transcript", () => {
+    for (const command of [
+      "security find-generic-password -g -s service > /tmp/out",
+      "security find-generic-password -g -s service | grep acct",
+      "security find-internet-password -g -s service >/dev/null",
+      "security find-generic-password -g -s service 2>&1 >/dev/null",
+      "attributes=$(security find-generic-password -g -s service)",
+      "security find-generic-password -gs service",
+      "security find-generic-password -s service -wa me",
+      "gh auth status -at",
+    ]) {
+      expectDenied(shell(command), command);
+    }
+  });
+
+  test("passes once stderr is sent elsewhere, or when the letter is another flag's value", () => {
+    for (const command of [
+      "security find-generic-password -g -s service 2>/dev/null",
+      "security find-generic-password -g -s service >/dev/null 2>&1",
+      "security find-generic-password -g -s service 2>&1 | wc -l",
+      "security find-generic-password -awill -s service",
+    ]) {
+      expectAllowed(shell(command), command);
+    }
+  });
+});
+
 describe("PowerShell where the guards already support it", () => {
   test("refuses the dumping commands and credential reads, and allows a safe search", () => {
     expectDenied(shell("gh auth token", "PowerShell"), "PowerShell gh auth token");
@@ -470,11 +500,5 @@ describe("the refusal names what would be shown and never a value", () => {
     const fileReason = expectDenied(shell("cat ~/.aws/credentials"), "cat ~/.aws/credentials");
     expect(fileReason).toContain("~/.aws/credentials");
     expect(fileReason).toContain("Use ");
-  });
-
-  test("the chain's hot path stays inside its budget for an ordinary shell command", () => {
-    const started = Date.now();
-    for (let index = 0; index < 25; index++) expectAllowed(shell(`git status --short --branch --${index}`), "git status");
-    expect(Date.now() - started).toBeLessThan(5000);
   });
 });

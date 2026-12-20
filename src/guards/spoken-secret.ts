@@ -256,6 +256,11 @@ type CredentialCommandRule = SecretDumpDenial & {
   readonly words: readonly (readonly string[])[];
   /** Flags that make the command print the credential; `=false`, `=0` and `=f` turn one off. */
   readonly dumpFlags?: readonly string[];
+  /** The dump flags whose value goes to stderr, so redirecting stdout does not hide it. */
+  readonly stderrFlags?: readonly string[];
+  /** Short flags that take a value: in a group such as `-awill`, the letters after one
+   *  are its value, not more flags. */
+  readonly valueFlagLetters?: string;
   /** Flags after the table words that mean usage rather than a dump. */
   readonly helpFlags?: readonly string[];
   /** Argument words that mean the command writes or deletes instead of listing. */
@@ -293,6 +298,7 @@ const SECRET_DUMP_RULES: {
       command: "gh",
       words: [["auth", "status"]],
       dumpFlags: ["--show-token", "-t"],
+      valueFlagLetters: "h",
       helpFlags: ["--help"],
       what: "`gh auth status --show-token` would print your GitHub token into this conversation.",
       safe: "Use `gh auth status` without `--show-token` to see the account and token state only.",
@@ -308,6 +314,8 @@ const SECRET_DUMP_RULES: {
       command: "security",
       words: [["find-generic-password"]],
       dumpFlags: ["-w", "-g"],
+      stderrFlags: ["-g"],
+      valueFlagLetters: "acCDGjls",
       what: "`security find-generic-password -w` or `-g` would print a stored password into this conversation.",
       safe: "Use `security find-generic-password` without `-w` or `-g` to see the item's metadata only.",
     },
@@ -315,6 +323,8 @@ const SECRET_DUMP_RULES: {
       command: "security",
       words: [["find-internet-password"]],
       dumpFlags: ["-w", "-g"],
+      stderrFlags: ["-g"],
+      valueFlagLetters: "acCdDjlpPrst",
       what: "`security find-internet-password -w` or `-g` would print a stored password into this conversation.",
       safe: "Use `security find-internet-password` without `-w` or `-g` to see the item's metadata only.",
     },
@@ -471,10 +481,27 @@ function hasHelpAfter(rule: CredentialCommandRule, args: readonly string[], from
   return args.slice(from + 1).some((arg) => flags.includes(arg));
 }
 
-function hasDumpFlagAfter(rule: CredentialCommandRule, args: readonly string[], from: number): boolean {
-  const flags = rule.dumpFlags;
-  if (flags === undefined) return true;
-  return args.slice(from + 1).some((arg) => flags.some((flag) => matchesFlagValue(arg, flag)));
+/** The dump flags an argument turns on: itself, or each one in a group such as `-gs`. */
+function dumpFlagsIn(rule: CredentialCommandRule, arg: string): string[] {
+  const flags = rule.dumpFlags ?? [];
+  if (!/^-[A-Za-z]{2,}$/.test(arg)) return flags.filter((flag) => matchesFlagValue(arg, flag));
+  const found: string[] = [];
+  for (const letter of arg.slice(1)) {
+    if (flags.includes(`-${letter}`)) found.push(`-${letter}`);
+    if (rule.valueFlagLetters?.includes(letter)) break;
+  }
+  return found;
+}
+
+type SecretStreams = { readonly isOnStdout: boolean; readonly isOnStderr: boolean };
+
+/** Which of the command's streams would carry the secret, or undefined when neither does. */
+function dumpedStreams(rule: CredentialCommandRule, args: readonly string[], from: number): SecretStreams | undefined {
+  if (rule.dumpFlags === undefined) return { isOnStdout: true, isOnStderr: false };
+  const found = args.slice(from + 1).flatMap((arg) => dumpFlagsIn(rule, arg));
+  if (found.length === 0) return undefined;
+  const isStderrFlag = (flag: string) => rule.stderrFlags?.includes(flag) === true;
+  return { isOnStdout: found.some((flag) => !isStderrFlag(flag)), isOnStderr: found.some(isStderrFlag) };
 }
 
 function skippedWriteForm(rule: CredentialCommandRule, args: readonly string[]): boolean {
@@ -482,13 +509,15 @@ function skippedWriteForm(rule: CredentialCommandRule, args: readonly string[]):
   return args.some((arg) => rule.unless?.some((word) => arg === word || arg.startsWith(`${word}=`)));
 }
 
-function credentialCommandRule(verb: string, args: readonly string[]): CredentialCommandRule | undefined {
+type ShownSecret = SecretStreams & { readonly denial: SecretDumpDenial };
+
+function credentialCommand(verb: string, args: readonly string[]): ShownSecret | undefined {
   for (const rule of SECRET_DUMP_RULES.commands) {
     if (rule.command !== verb || skippedWriteForm(rule, args)) continue;
     const wordsEnd = ruleWordsEndAt(rule, args);
     if (wordsEnd === undefined || hasHelpAfter(rule, args, wordsEnd)) continue;
-    if (!hasDumpFlagAfter(rule, args, wordsEnd)) continue;
-    return rule;
+    const streams = dumpedStreams(rule, args, wordsEnd);
+    if (streams !== undefined) return { denial: rule, ...streams };
   }
   return undefined;
 }
@@ -666,16 +695,20 @@ function credentialFileDenial(
   return undefined;
 }
 
-function commandDenial(command: ShellCommand, cwd: string): SecretDumpDenial | undefined {
+function onStdout(denial: SecretDumpDenial | undefined): ShownSecret | undefined {
+  return denial === undefined ? undefined : { denial, isOnStdout: true, isOnStderr: false };
+}
+
+function commandSecret(command: ShellCommand, cwd: string): ShownSecret | undefined {
   const plainValues = command.plain.map((word) => word.value);
   if (isLookupCommand(plainValues)) return undefined;
   const verb = programName(plainValues[command.verbIndex] ?? "");
   const args = command.args.map((word) => word.value);
-  const credential = credentialCommandRule(verb, args);
+  const credential = credentialCommand(verb, args);
   if (credential !== undefined) return credential;
   const environment = environmentRule(command);
-  if (environment !== undefined) return environment;
-  return credentialFileDenial(verb, args, command.stdinReads.map((word) => word.value), cwd);
+  if (environment !== undefined) return onStdout(environment);
+  return onStdout(credentialFileDenial(verb, args, command.stdinReads.map((word) => word.value), cwd));
 }
 
 function isPipedOnward(commands: readonly ShellCommand[], structure: ShellStructure, index: number): boolean {
@@ -721,6 +754,11 @@ function isCommandShown(commands: readonly ShellCommand[], structure: ShellStruc
   const command = commands[index]!;
   if (command.stdoutWrites.length > 0) return false;
   if (isPipedOnward(commands, structure, index)) return false;
+  return isContainerShown(commands, structure, index);
+}
+
+/** Whether what the command leaves on its surrounding stdout reaches the transcript. */
+function isContainerShown(commands: readonly ShellCommand[], structure: ShellStructure, index: number): boolean {
   const container = structure.containers[index] ?? null;
   if (container === null) return true;
   const frame = structure.frames[container];
@@ -733,12 +771,37 @@ function isCommandShown(commands: readonly ShellCommand[], structure: ShellStruc
   return isCommandShown(commands, structure, outerIndex);
 }
 
+type StreamEnd = "stdout" | "stderr" | "hidden";
+
+/** Follows the redirections in order to where stderr ends up. A substitution captures only
+ *  stdout, so stderr left alone is read even from inside one. */
+function isStderrShown(commands: readonly ShellCommand[], structure: ShellStructure, index: number): boolean {
+  if (structure.heredocSegments.has(index)) return false;
+  let stdout: StreamEnd = isPipedOnward(commands, structure, index) ? "hidden" : "stdout";
+  let stderr: StreamEnd = "stderr";
+  for (const { operator, fd, target } of commands[index]!.redirects) {
+    if (!operator.startsWith(">") || target === null) continue;
+    const isToStderr = fd === "2";
+    if (!isToStderr && fd !== null && fd !== "1") continue;
+    let destination: StreamEnd = "hidden";
+    if (target.value === "/dev/fd/1" || target.value === "/dev/stdout") destination = stdout;
+    else if (target.value === "/dev/fd/2" || target.value === "/dev/stderr") destination = stderr;
+    else if (target.value === "/dev/tty") destination = "stderr";
+    if (isToStderr) stderr = destination;
+    else stdout = destination === "hidden" ? "hidden" : "stdout";
+  }
+  if (stderr === "stdout") return isContainerShown(commands, structure, index);
+  return stderr === "stderr";
+}
+
 function scanCommandLine(command: string, cwd: string, isPowerShell: boolean, depth: number): SecretDumpDenial | undefined {
   const text = normaliseCommandText(command, isPowerShell);
   const { commands, structure } = commandsOf(text);
   for (const [index, command_] of commands.entries()) {
-    const denial = commandDenial(command_, cwd);
-    if (denial !== undefined && isCommandShown(commands, structure, index)) return denial;
+    const secret = commandSecret(command_, cwd);
+    if (secret === undefined) continue;
+    if (secret.isOnStdout && isCommandShown(commands, structure, index)) return secret.denial;
+    if (secret.isOnStderr && isStderrShown(commands, structure, index)) return secret.denial;
   }
   if (depth >= 3) return undefined;
   for (const [index, command_] of commands.entries()) {
