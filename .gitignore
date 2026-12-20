@@ -3,6 +3,9 @@ dist/
 # The binary the npm package ships (scripts/pack-binary.ts): built from this tree by
 # `prepack`, so it is an artifact beside dist/, never source.
 prebuilt/
+# The signed macOS binary the release job downloads before npm pack (scripts/pack-binary.ts).
+# Absent on a developer machine, which then ships only its own binary.
+release-binaries/
 # Build artifacts the binary and the npm package carry (scripts/chain-bundle.ts): rebuilt
 # by every compile, test run and pack, so they never drift and are never committed.
 generated/

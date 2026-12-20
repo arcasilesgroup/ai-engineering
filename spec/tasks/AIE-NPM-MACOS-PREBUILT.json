@@ -1,0 +1,55 @@
+{
+  "id": "AIE-NPM-MACOS-PREBUILT",
+  "title": "Ship the Apple silicon binary in the npm package beside Linux x64",
+  "milestone": "AIE",
+  "role": "implementer",
+  "why": "The release packs on Linux, so a Mac install starts Bun for every hook: 37-42 ms against 12-13 ms for the compiled binary. The package should carry the signed darwin-arm64 binary the same run already builds, beside linux-x64, and nothing else.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": ["7.3"],
+    "files": [
+      "DECISIONS.md",
+      "bin/ai-eng.js",
+      "scripts/pack-binary.ts",
+      "scripts/packed-binary.ts",
+      "scripts/package-consumer-smoke.ts"
+    ],
+    "commands": [
+      "bun test tests/packed-binary.spec.ts",
+      "bun run bench --binary"
+    ]
+  },
+  "outputs": {
+    "files": [
+      ".changeset/npm-macos-prebuilt.md",
+      ".github/workflows/check.yml",
+      ".github/workflows/release.yml",
+      ".gitignore",
+      "DECISIONS.md",
+      "FILEMAP.md",
+      "README.md",
+      "bin/ai-eng.js",
+      "docs/install.md",
+      "scripts/filemap.ts",
+      "scripts/pack-binary.ts",
+      "scripts/packed-binary.ts",
+      "scripts/first-install-probe.ts",
+      "scripts/package-consumer-smoke.ts",
+      "spec/tasks/AIE-NPM-MACOS-PREBUILT.json",
+      "tests/launcher.spec.ts",
+      "tests/npm-manifest.spec.ts",
+      "tests/package-consumer.spec.ts",
+      "tests/packed-binary.spec.ts"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "a release tarball carries prebuilt/ai-eng-linux-x64 and prebuilt/ai-eng-darwin-arm64, each with a stamp that names the manifest version",
+    "a developer pack carries only the packing host's binary",
+    "a companion copied from the macOS build artifact is executable",
+    "a stamp named BUILD-VERSION-ai-eng-* is not a release asset",
+    "on darwin-arm64, the hook lines ai-eng init writes name prebuilt/ai-eng-darwin-arm64"
+  ],
+  "depends_on": [],
+  "done_when": "npm install and ai-eng init on Apple silicon write hook lines that call prebuilt/ai-eng-darwin-arm64, the release tarball carries that binary beside linux-x64, and the branch maps to task AIE-NPM-MACOS-PREBUILT"
+}

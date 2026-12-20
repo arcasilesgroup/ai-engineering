@@ -471,7 +471,7 @@ Status: Accepted · Date: 2026-12-14
 
 ## D-021: The npm package carries the release binary for the host that packs it
 
-Status: Accepted · Date: 2026-12-14
+Status: Accepted · Date: 2026-12-14 · Amended by D-024
 
 ### Context
 
@@ -545,3 +545,25 @@ D-014 named three tools (dependency-cruiser, import-linter, depguard) and left e
 ### Alternatives considered
 
 - **A generated architecture test and a second rule declaration inside ai-eng:** repeats the layer engine D-014 rejected. Rejected.
+
+## D-024: The npm package carries linux-x64 and darwin-arm64
+
+Status: Accepted · Date: 2026-12-19 · Amends D-021
+
+### Context
+
+D-021 put one binary in the tarball: the one the packing host compiled. The release packs on Linux x64, so an Apple silicon Mac installed the source and started Bun on every hook, 37-42 ms against 12-13 ms for the compiled binary. A package per target still cannot be created by trusted publishing, which is why D-021 rejected it. All eight binaries in one tarball is still eight machines of dead weight.
+
+### Decision
+
+The one tarball carries two binaries, `linux-x64` and `darwin-arm64`, each with the stamp that names this package.json. `scripts/packed-binary.ts` is the one list of those targets. A developer `npm pack` still stages only the host's binary. The release job stages the darwin-arm64 binary the same run already built, signed and attested on macOS; it does not cross-compile a second one. Every other machine runs the source, as D-021 already says.
+
+### Consequences
+
+- `npm install -g ai-engineering` and `ai-eng init` on Apple silicon write hook lines that call `prebuilt/ai-eng-darwin-arm64`.
+- The tarball measured on 2026-12-19 is 99,237,192 bytes packed and 215,821,143 bytes unpacked. The budgets in `scripts/packed-binary.ts` are 128 MB and 256 MB.
+
+### Alternatives considered
+
+- **Cross-compile darwin-arm64 on the Linux packer:** that binary would not be the signed, attested one the macOS build leg already produced. Rejected.
+- **A package per target:** trusted publishing cannot create a package. Rejected, as in D-021.
