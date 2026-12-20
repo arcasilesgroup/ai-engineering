@@ -1,0 +1,43 @@
+{
+  "id": "RUN-DEPENDENCY-CRUISER-AT-STOP",
+  "title": "Run dependency-cruiser at Stop when only its rules change",
+  "milestone": "AIE",
+  "role": "implementer",
+  "why": "The Stop stage picked the architecture check's files by JavaScript extension and skipped dot-prefixed names, so a turn that edited only the dependency-cruiser rules file ran no layer check, and a turn that also edited a script checked that script alone against the new rules. A changed rule can be broken by code the turn never touched, so a changed rules file now checks the whole project.",
+  "spec_ids": [
+    "REQ-PIPE-002"
+  ],
+  "inputs": {
+    "sections": [
+      "7.2",
+      "9.4"
+    ],
+    "files": [
+      "docs/cli.md",
+      "src/guards/arch-rules.ts",
+      "src/stages/stop.ts"
+    ],
+    "commands": [
+      "ai-eng check run --stage stop",
+      "bun test tests/stages/stop.spec.ts tests/architecture-rules.spec.ts"
+    ]
+  },
+  "outputs": {
+    "files": [
+      ".changeset/stop-rules-only-depcruise.md",
+      "tests/architecture-rules.spec.ts",
+      "tests/stages/stop.spec.ts"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "a turn that changes only the dependency-cruiser rules file runs depcruise over the project's JavaScript and is refused when existing code breaks a new rule",
+    "a script changed in the same turn does not narrow that check, and a script changed under unchanged rules is still checked on its own",
+    "its pass is remembered until the rules change again, and a missing tool or a failed file listing is unverified, never a pass"
+  ],
+  "depends_on": [
+    "V2-02",
+    "V2-03"
+  ],
+  "done_when": "the Stop stage runs dependency-cruiser over the whole project whenever the turn changed its rules file"
+}

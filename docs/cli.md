@@ -336,7 +336,9 @@ compares every uncommitted protected settings file with HEAD, runs the warning c
 stack whose files the turn changed (`tsc`, `eslint`, `svelte-check`, `dotnet build`, `cargo`,
 `actionlint`, `shellcheck`), and runs the project's architecture tool for the stack the turn
 touched: dependency-cruiser, cargo-deny, or `dotnet test` on the ArchUnitNET test project after
-`dotnet build`. Every tool shares one 20 s budget, and a missing tool or an expired budget is
+`dotnet build`. dependency-cruiser reads the JavaScript files the turn changed; when the turn
+changed its rules file, it reads the whole project, because code the turn never touched can
+break a new rule. Every tool shares one 20 s budget, and a missing tool or an expired budget is
 reported as not run, never as a pass.
 
 A passing check is remembered in `.ai-engineering/cache/stop.json` by the SHA-256 of HEAD plus
