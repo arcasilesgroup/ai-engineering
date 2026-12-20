@@ -368,6 +368,143 @@ describe("the Stop stage runs only what changed", () => {
   });
 });
 
+describe("a changed dependency-cruiser rules file at Stop", () => {
+  const RULES = "module.exports = {\n  forbidden: [],\n};\n";
+  const CHANGED_RULES = `${RULES}// the domain knows nothing about storage\n`;
+  const LAYERED_PROJECT = {
+    ".dependency-cruiser.cjs": RULES,
+    ".gitignore": "generated/\n*.log\n",
+    "README.md": "notes\n",
+    "docs/guide.md": "guide\n",
+    "index.js": "export {};\n",
+    "src/domain/order.ts": "export const order = 0;\n",
+    "src/infra/store.ts": "export const store = 0;\n",
+  };
+  const cruise = (...paths: string[]): string[] => ["--config", ".dependency-cruiser.cjs", "--output-type", "err-long", ...paths];
+
+  /** Commit the layered project, then run `turn` with only git and `depcruise` on PATH. */
+  function withLayeredProject(
+    depcruise: (log: string) => Record<string, string>,
+    turn: (root: string, cruises: () => string[][]) => void,
+    files: Record<string, string> = LAYERED_PROJECT,
+  ): void {
+    const root = gitRepo();
+    const log = join(root, "depcruise-calls.log");
+    const path = isolatedPath(depcruise(log));
+    try {
+      writeTree(root, files);
+      commitTree(root);
+      withPath(path.bin, () => turn(root, () => calls(log)));
+    } finally {
+      path.cleanup();
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+
+  test("[REQ-PIPE-002] on its own it runs the architecture check over the project's JavaScript", () => {
+    withLayeredProject((log) => ({ depcruise: recordingTool(log, 0) }), (root, cruises) => {
+      writeTree(root, { ".dependency-cruiser.cjs": CHANGED_RULES, "generated/bundle.js": "export {};\n" });
+      expect(runStopStage(root)).toEqual({ outcome: "pass", problems: [], skipped: [] });
+      expect(cruises()).toEqual([cruise("index.js", "src")]);
+    });
+  });
+
+  test("[REQ-PIPE-002] code the turn did not touch is refused when it breaks the new rule", () => {
+    const violation = "  error no-infra-from-domain: src/domain/order.ts → src/infra/store.ts\n    the domain knows nothing about storage";
+    withLayeredProject((log) => ({ depcruise: recordingTool(log, 1, violation) }), (root) => {
+      writeTree(root, { ".dependency-cruiser.cjs": CHANGED_RULES });
+      const report = runStopStage(root);
+      expect(report.outcome).toBe("fail");
+      expect(report.problems.join("\n")).toContain("src/domain/order.ts must not use src/infra/store.ts — the domain knows nothing about storage");
+    });
+  });
+
+  test("[REQ-PIPE-002] a script changed in the same turn does not narrow the check to that script", () => {
+    withLayeredProject((log) => ({ depcruise: recordingTool(log, 0) }), (root, cruises) => {
+      writeTree(root, { ".dependency-cruiser.cjs": CHANGED_RULES, "index.js": "export const changed = 1;\n", "scripts/new.mjs": "export {};\n" });
+      expect(runStopStage(root).outcome).toBe("pass");
+      expect(cruises()).toEqual([cruise("index.js", "scripts", "src")]);
+    });
+  });
+
+  test("[REQ-PIPE-002] a script changed under unchanged rules is checked on its own", () => {
+    withLayeredProject((log) => ({ depcruise: recordingTool(log, 0) }), (root, cruises) => {
+      writeTree(root, { "src/domain/order.ts": "export const order = 1;\n" });
+      expect(runStopStage(root).outcome).toBe("pass");
+      expect(cruises()).toEqual([cruise("src/domain/order.ts")]);
+    });
+  });
+
+  test("[REQ-PIPE-002] its pass is remembered until the rules change again", () => {
+    withLayeredProject((log) => ({ depcruise: recordingTool(log, 0) }), (root, cruises) => {
+      writeTree(root, { ".dependency-cruiser.cjs": CHANGED_RULES });
+      expect(runStopStage(root).outcome).toBe("pass");
+      expect(runStopStage(root).outcome).toBe("pass");
+      expect(cruises()).toHaveLength(1);
+      writeTree(root, { ".dependency-cruiser.cjs": `${CHANGED_RULES}// reviewed\n` });
+      expect(runStopStage(root).outcome).toBe("pass");
+      expect(cruises()).toHaveLength(2);
+    });
+  });
+
+  test("[REQ-PIPE-002] a folder the turn deleted is not handed to the tool", () => {
+    withLayeredProject((log) => ({ depcruise: recordingTool(log, 0) }), (root, cruises) => {
+      writeTree(root, { ".dependency-cruiser.cjs": CHANGED_RULES });
+      rmSync(join(root, "src"), { recursive: true });
+      expect(runStopStage(root).outcome).toBe("pass");
+      expect(cruises()).toEqual([cruise("index.js")]);
+    });
+  });
+
+  test("[REQ-PIPE-002] a missing depcruise is unverified, never a pass", () => {
+    withLayeredProject(() => ({}), (root) => {
+      writeTree(root, { ".dependency-cruiser.cjs": CHANGED_RULES });
+      const report = runStopStage(root);
+      expect(report.outcome).toBe("unverified");
+      expect(report.skipped).toEqual([`depcruise ${cruise("index.js", "src").join(" ")} was not run: depcruise is not installed`]);
+    });
+  });
+
+  test("[REQ-PIPE-002] a git that cannot list the project is unverified, never a pass", () => {
+    const root = gitRepo();
+    const bin = scratch("stop-bin-");
+    const refusesProjectListing = [
+      'import { spawnSync } from "node:child_process";',
+      "const args = process.argv.slice(2);",
+      'if (args.includes("ls-files") && args.includes("--cached")) process.exit(128);',
+      `process.exit(spawnSync(${JSON.stringify(Bun.which("git"))}, args, { stdio: "inherit" }).status ?? 1);`,
+    ].join("\n");
+    try {
+      writeTree(root, LAYERED_PROJECT);
+      commitTree(root);
+      writeTree(root, { ".dependency-cruiser.cjs": CHANGED_RULES });
+      writeTool(bin, "git", refusesProjectListing);
+      withPath(bin, () => {
+        expect(runStopStage(root)).toEqual({
+          outcome: "unverified",
+          problems: [],
+          skipped: ["depcruise --config .dependency-cruiser.cjs was not run: git could not list the project's files"],
+        });
+      });
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("[REQ-PIPE-002] a project with no JavaScript has nothing to check", () => {
+    withLayeredProject(
+      (log) => ({ depcruise: recordingTool(log, 1) }),
+      (root, cruises) => {
+        writeTree(root, { ".dependency-cruiser.cjs": CHANGED_RULES });
+        expect(runStopStage(root)).toEqual({ outcome: "pass", problems: [], skipped: [] });
+        expect(cruises()).toEqual([]);
+      },
+      { ".dependency-cruiser.cjs": RULES, "README.md": "notes\n" },
+    );
+  });
+});
+
 describe("the .NET architecture test at Stop", () => {
   test("[REQ-PIPE-002] runs dotnet test on the ArchUnitNET project after the build", () => {
     const root = gitRepo();

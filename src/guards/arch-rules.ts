@@ -23,6 +23,9 @@ const TEST_PROJECT = new RegExp(
   "i",
 );
 
+/** True for a file that can hold the project's dependency-cruiser rules, as `archRules` finds them. */
+export const isDependencyCruiserConfig = (path: string): boolean => DEPENDENCY_CRUISER_CONFIGS.includes(path);
+
 export function readIfPresent(path: string): string {
   try {
     return readFileSync(path, "utf8");

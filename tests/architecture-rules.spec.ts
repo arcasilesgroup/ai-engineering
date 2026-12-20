@@ -267,8 +267,9 @@ const RUST_CLEAN = {
   "domain/Cargo.toml": '[package]\nname = "domain"\nversion = "0.1.0"\nedition = "2021"\n',
 };
 
-const DEPCRUISER_FAILING = `import { readFileSync, existsSync } from "node:fs";
-const files = process.argv.slice(2).filter((arg) => !arg.startsWith("-") && existsSync(arg));
+const DEPCRUISER_FAILING = `import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";
+const filesIn = (path) => (statSync(path).isDirectory() ? readdirSync(path).flatMap((name) => filesIn(path + "/" + name)) : [path]);
+const files = process.argv.slice(2).filter((arg) => !arg.startsWith("-") && existsSync(arg)).flatMap(filesIn);
 const broken = files.find((file) => readFileSync(file, "utf8").includes("../infra/"));
 if (broken) {
   process.stdout.write("  error no-infra-from-domain: src/domain/c.js → src/infra/b.js\\n    the domain is the core and knows nothing about storage\\n\\nx 1 dependency violations (1 errors, 0 warnings).\\n");

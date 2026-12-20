@@ -13,7 +13,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { isolatedGit } from "../git/run.ts";
-import { archRules } from "../guards/arch-rules.ts";
+import { archRules, isDependencyCruiserConfig } from "../guards/arch-rules.ts";
 import { isTsconfig, settingsAtStop } from "../guards/settings-protected.ts";
 
 /** The ceiling of design 7.3 for every check the Stop stage runs, shared as one budget. */
@@ -196,7 +196,7 @@ function runLocal(binary: string, args: readonly string[], root: string, remaini
   );
 }
 
-const JS_SOURCE = /\.(?:[cm]?[jt]sx?)$/;
+const isJsSource = (path: string): boolean => /\.(?:[cm]?[jt]sx?)$/.test(path) && !basename(path).startsWith(".");
 
 type ToolOutcome =
   | { readonly kind: "cached" }
@@ -369,20 +369,37 @@ function notRun(display: string, reason: string): ArchStop {
   return { problems: [], skipped: [`${display} was not run: ${reason}`] };
 }
 
+/** The top-level files and folders that hold the project's JavaScript, or null when git
+ *  failed. Folders, not every file: a Windows command line holds about 8,000 characters. */
+function jsRoots(root: string, deadline: number): readonly string[] | null {
+  const listed = boundedGit(root, ["ls-files", "--cached", "--others", "--exclude-standard", "-z"], deadline);
+  if (listed.status !== 0) return null;
+  const topLevel = pathList(listed.stdout).filter(isJsSource).map((path) => path.split("/")[0] ?? path);
+  // The index still lists a file the turn deleted, and depcruise refuses a path that is gone.
+  return [...new Set(topLevel)].filter((entry) => existsSync(join(root, entry))).sort(byName);
+}
+
+/** The changed files are enough while the rules stand; a changed rule can be broken by code
+ *  the turn never touched, so it is checked against the whole project. */
 function jsArchitectureStop(
   root: string,
   rulesFile: string,
-  js: readonly string[],
+  dirty: readonly string[],
   deleted: readonly string[],
   deadline: number,
   head: string | null,
   cache: CacheState,
 ): ArchStop {
-  const paths = js.filter((path) => path !== rulesFile);
+  const js = dirty.filter(isJsSource);
+  const paths = dirty.includes(rulesFile) ? jsRoots(root, deadline) : js;
+  if (paths === null) {
+    const reason = Date.now() >= deadline ? STOP_BUDGET_MESSAGE : "git could not list the project's files";
+    return notRun(`depcruise --config ${rulesFile}`, reason);
+  }
   if (paths.length === 0) return emptyArchStop();
   const args = ["--config", rulesFile, "--output-type", "err-long", ...paths];
   const display = `depcruise ${args.join(" ")}`;
-  const hash = head === null ? null : checkHash(root, head, [...js, rulesFile], deleted);
+  const hash = head === null ? null : checkHash(root, head, [...js, rulesFile], deleted.filter(isJsSource));
   const outcome = runCheckedTool(root, { key: "arch:depcruise", hash, tool: "depcruise", args }, deadline, cache);
   if (outcome.kind === "cached" || outcome.kind === "pass") return emptyArchStop();
   if (outcome.kind === "not_run") return notRun(display, outcome.reason);
@@ -466,15 +483,14 @@ function architectureAtStop(
   head: string | null,
   cache: CacheState,
 ): ArchStop {
-  const isJs = (path: string) => JS_SOURCE.test(path) && !basename(path).startsWith(".");
   const isRust = (path: string) => isCargoFile(path) || basename(path) === "deny.toml";
-  const js = dirty.filter(isJs);
+  const hasJsChange = dirty.some((path) => isJsSource(path) || isDependencyCruiserConfig(path));
   const rust = dirty.filter(isRust);
   const dotnet = dirty.filter(isDotnetFile);
-  if (js.length === 0 && rust.length === 0 && dotnet.length === 0) return emptyArchStop();
+  if (!hasJsChange && rust.length === 0 && dotnet.length === 0) return emptyArchStop();
   const rules = archRules(root);
   if (rules === null) return emptyArchStop();
-  if (rules.stack === "js") return jsArchitectureStop(root, rules.file, js, deleted.filter(isJs), deadline, head, cache);
+  if (rules.stack === "js") return jsArchitectureStop(root, rules.file, dirty, deleted, deadline, head, cache);
   if (rules.stack === "rust") return rustArchitectureStop(root, rules.file, rust, deleted.filter(isRust), deadline, head, cache);
   if (rules.stack === "dotnet") return dotnetArchitectureStop(root, rules.file, dotnet, deleted.filter(isDotnetFile), deadline, head, cache);
   return emptyArchStop();
@@ -605,26 +621,28 @@ function localTool(root: string, tool: string): string | null {
 
 const isBuildOutput = (path: string): boolean => /^(?:bin|obj|target|node_modules|dist)\//.test(path);
 
-function turnList(names: string): readonly string[] {
+function pathList(names: string): readonly string[] {
   return [...new Set(names.split("\0").map(repoPath).filter((path) => path !== "" && !isBuildOutput(path)))];
+}
+
+/** A git listing that ends inside the Stop budget and may name every file of a large repository. */
+function boundedGit(root: string, args: string[], deadline: number) {
+  return isolatedGit(root, args, {
+    timeout: Math.min(5_000, Math.max(1, deadline - Date.now())),
+    maxBuffer: 64 * 1024 * 1024,
+  });
 }
 
 /** Read only once a check may run, so a turn that changed nothing pays for no extra git call.
  *  Without a commit git fails here, and nothing is remembered that a deletion could stale. */
 function deletedPaths(root: string, deadline: number): readonly string[] {
-  const removed = isolatedGit(root, ["diff", "--name-only", "--relative", "--no-renames", "--diff-filter=D", "-z", "HEAD"], {
-    timeout: Math.min(5_000, Math.max(1, deadline - Date.now())),
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  return removed.status === 0 ? turnList(removed.stdout) : [];
+  const removed = boundedGit(root, ["diff", "--name-only", "--relative", "--no-renames", "--diff-filter=D", "-z", "HEAD"], deadline);
+  return removed.status === 0 ? pathList(removed.stdout) : [];
 }
 
 function dirtyPaths(root: string, deadline: number): readonly string[] | null {
   if (deadline - Date.now() <= 0) return null;
-  const git = (args: string[]) => isolatedGit(root, args, {
-    timeout: Math.min(5_000, Math.max(1, deadline - Date.now())),
-    maxBuffer: 64 * 1024 * 1024,
-  });
+  const git = (args: string[]) => boundedGit(root, args, deadline);
   const untracked = git(["ls-files", "--others", "--exclude-standard", "-z"]);
   if (untracked.status !== 0) return null;
   // A branch with no commit yet has no HEAD to diff against: its staged files are the
@@ -634,7 +652,7 @@ function dirtyPaths(root: string, deadline: number): readonly string[] | null {
     tracked = git(["diff", "--cached", "--name-only", "--relative", "--diff-filter=d", "-z"]);
     if (tracked.status !== 0) return null;
   }
-  return turnList(`${tracked.stdout}\0${untracked.stdout}`);
+  return pathList(`${tracked.stdout}\0${untracked.stdout}`);
 }
 
 function packageDepends(root: string, name: string): boolean {
