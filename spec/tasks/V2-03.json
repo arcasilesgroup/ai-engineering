@@ -3,7 +3,7 @@
   "title": "The Stop stage",
   "milestone": "V2",
   "role": "implementer",
-  "why": "Stop has to block only on the checks whose inputs changed, and it has to finish inside 20 seconds.",
+  "why": "The end of a turn blocks on the checks whose inputs changed since the last pass only, inside 20 s, and runs nothing when the tree has not changed.",
   "spec_ids": [
     "REQ-PIPE-002",
     "REQ-PERF-004"
@@ -15,27 +15,34 @@
     ],
     "files": [
       "src/stages/",
-      "src/checks/",
+      "src/guards/settings-protected.ts",
+      "src/commands/check.ts",
       "spec/requirements.json"
     ],
     "commands": [
-      "ai-eng check run --help"
+      "ai-eng check run --help",
+      "ai-eng check run --stage stop --json"
     ]
   },
   "outputs": {
     "files": [
-      "src/stages/stop.ts"
+      "src/stages/stop.ts",
+      "tests/stages/stop.spec.ts",
+      "scripts/bench-chain.ts"
     ],
     "records": [
       "check-result"
     ]
   },
   "acceptance": [
-    "the three acceptance commands of the example record in 25.1 exit 0, and a commit that touches no Rust file runs no Rust check"
+    "ai-eng check run --stage stop --json | jq -e '.outcome == \"pass\"' on a clean checkout",
+    "bun test tests/stages/stop.spec.ts",
+    "bun run bench --stage stop | jq -e '.p95_ms < 20000'",
+    "a change with no Rust file runs no Rust check, and the .NET architecture test runs at Stop"
   ],
   "depends_on": [
     "V2-01",
     "V2-02"
   ],
-  "done_when": "the three acceptance commands of the example record in 25.1 exit 0, and a commit that touches no Rust file runs no Rust check"
+  "done_when": "all three acceptance commands of the example record in 25.1 exit 0 on a clean checkout; the stop check reports fail on the fixture with a planted warning, a change with no Rust file runs no Rust check, and the .NET architecture test runs at Stop"
 }

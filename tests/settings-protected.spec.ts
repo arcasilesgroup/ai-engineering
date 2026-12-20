@@ -10,7 +10,7 @@ import { spawnSync } from "node:child_process";
 import { runChain } from "../src/chain/mod.ts";
 import { runCheckpointGuard } from "../src/guards/checkpoint.ts";
 import { runNoVerify } from "../src/guards/no-verify.ts";
-import { plantedWarnings } from "../src/guards/settings-protected.ts";
+import { runStopStage } from "../src/stages/stop.ts";
 import type { GuardResult } from "../src/guards/result.ts";
 import { normalise, type Payload } from "../src/payload.ts";
 
@@ -614,7 +614,7 @@ describe("planted warnings cannot end the turn", () => {
       try {
         writeTree(root, fixture.files);
         withPath([bin, process.env.PATH ?? ""].join(delimiter), () => {
-          const report = plantedWarnings(root);
+          const report = runStopStage(root);
           expect(report.problems.join("\n")).toContain(fixture.signal);
           const stop = runCheckpointGuard({ ...STOP, session_id: `settings-${fixture.name}` }, root);
           expect(stop?.deny).toBe(true);
@@ -668,7 +668,7 @@ describe("planted warnings cannot end the turn", () => {
       }) as never);
       try {
         withPath(searchPath, () => {
-          const report = plantedWarnings(root);
+          const report = runStopStage(root);
           expect(report.problems).toEqual([]);
           expect(report.skipped.join("\n")).toContain("eslint is not installed");
           const session = { ...STOP, session_id: "settings-missing" };
@@ -694,7 +694,7 @@ describe("planted warnings cannot end the turn", () => {
       mkdirSync(local, { recursive: true });
       writeFakeTool(local, "tsc", failingTool("planted.ts:1:1 TS6133 planted is declared but never used"));
       withPath([bin, process.env.PATH ?? ""].join(delimiter), () => {
-        const report = plantedWarnings(root);
+        const report = runStopStage(root);
         expect(report.problems.join("\n")).toContain("planted.ts:1:1 TS6133 planted is declared but never used");
       });
     } finally {
@@ -709,7 +709,7 @@ describe("planted warnings cannot end the turn", () => {
     try {
       writeTree(root, { "tsconfig.json": "{}\n", "a.ts": "export const planted = 0;\n" });
       withPath([bin, process.env.PATH ?? ""].join(delimiter), () => {
-        const report = plantedWarnings(root);
+        const report = runStopStage(root);
         expect(report.problems).toEqual([]);
         expect(report.skipped.join("\n")).toContain("data.ts:1:1");
       });
@@ -725,7 +725,7 @@ describe("planted warnings cannot end the turn", () => {
     try {
       writeTree(root, { "Cargo.toml": '[package]\nname = "planted"\nversion = "0.1.0"\n' });
       withPath([bin, process.env.PATH ?? ""].join(delimiter), () => {
-        const report = plantedWarnings(root);
+        const report = runStopStage(root);
         expect(report.problems).toEqual([]);
         expect(report.skipped.join("\n")).toContain("failed to parse manifest");
       });
@@ -744,7 +744,7 @@ describe("planted warnings cannot end the turn", () => {
       expect(spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "base"], { cwd: root, env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" } }).status).toBe(0);
       rmSync(join(root, "removed.sh"));
       withPath([bin, process.env.PATH ?? ""].join(delimiter), () => {
-        expect(plantedWarnings(root).problems).toEqual([]);
+        expect(runStopStage(root).problems).toEqual([]);
       });
     } finally {
       rmSync(bin, { recursive: true, force: true });
@@ -761,7 +761,7 @@ describe("planted warnings cannot end the turn", () => {
       writeTree(root, { "planted.sh": "#!/bin/sh\necho $X\n" });
       process.env.GIT_DIR = join(other, ".git");
       withPath([bin, process.env.PATH ?? ""].join(delimiter), () => {
-        expect(plantedWarnings(root).problems.join("\n")).toContain("planted.sh:1:1 SC2086 planted");
+        expect(runStopStage(root).problems.join("\n")).toContain("planted.sh:1:1 SC2086 planted");
       });
     } finally {
       if (previous === undefined) delete process.env.GIT_DIR;
@@ -778,7 +778,7 @@ describe("planted warnings cannot end the turn", () => {
     try {
       writeTree(root, { "my file.sh": "#!/bin/sh\necho hi\n" });
       withPath([bin, process.env.PATH ?? ""].join(delimiter), () => {
-        expect(plantedWarnings(root).problems.join("\n")).toContain("my file.sh:1:1 SC2086 planted");
+        expect(runStopStage(root).problems.join("\n")).toContain("my file.sh:1:1 SC2086 planted");
       });
     } finally {
       rmSync(bin, { recursive: true, force: true });
@@ -808,7 +808,7 @@ describe("planted warnings cannot end the turn", () => {
         ].join("\n"),
       );
       withPath([bin, process.env.PATH ?? ""].join(delimiter), () => {
-        expect(plantedWarnings(join(parent, "sub")).problems.join("\n")).toContain("script.sh:1:1: SC2086 planted");
+        expect(runStopStage(join(parent, "sub")).problems.join("\n")).toContain("script.sh:1:1: SC2086 planted");
       });
     } finally {
       rmSync(bin, { recursive: true, force: true });
@@ -823,7 +823,7 @@ describe("planted warnings cannot end the turn", () => {
       writeTree(root, { "planted.sh": "#!/bin/sh\necho $X\n" });
       expect(spawnSync("git", ["add", "planted.sh"], { cwd: root }).status).toBe(0);
       withPath([bin, process.env.PATH ?? ""].join(delimiter), () => {
-        expect(plantedWarnings(root).problems.join("\n")).toContain("planted.sh:1:1 SC2086 planted");
+        expect(runStopStage(root).problems.join("\n")).toContain("planted.sh:1:1 SC2086 planted");
         expect(runCheckpointGuard({ ...STOP, session_id: "settings-unborn" }, root)?.deny).toBe(true);
       });
     } finally {
@@ -838,7 +838,7 @@ describe("planted warnings cannot end the turn", () => {
     try {
       writeTree(root, { "tsconfig.json": "{}\n", "planted.ts": "export const planted = 0;\n" });
       withPath(bin, () => {
-        const report = plantedWarnings(root);
+        const report = runStopStage(root);
         expect(report.problems).toEqual([]);
         expect(report.skipped.join("\n")).toContain("git failed");
       });
@@ -854,7 +854,7 @@ describe("planted warnings cannot end the turn", () => {
     try {
       writeTree(root, PLANTED[1]!.files);
       withPath([bin, process.env.PATH ?? ""].join(delimiter), () => {
-        const report = plantedWarnings(root);
+        const report = runStopStage(root);
         expect(report.problems).toEqual([]);
         expect(report.skipped.join("\n")).toContain("couldn't find an eslint.config");
         expect(runCheckpointGuard({ ...STOP, session_id: "settings-config" }, root)).toEqual({ deny: false });

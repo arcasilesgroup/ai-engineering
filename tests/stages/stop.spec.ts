@@ -1,0 +1,517 @@
+// The Stop stage (design 7.2 stage 2, 7.3): the checks at the end of a turn run through
+// one stage, called by the Stop hook and by `ai-eng check run --stage stop`. Only the
+// checks whose inputs changed since the last pass run; a pass is remembered per check and
+// hash, failures and not-run checks are never remembered, and the .NET architecture test
+// runs after the build inside the same 20 s budget.
+import { describe, expect, test } from "bun:test";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { checkMain } from "../../src/commands/check.ts";
+import { CHECK_RESULT_SCHEMA, type CheckResultRecord } from "../../src/commands/check-result.ts";
+import { STOP_BUDGET_MS, runStopStage } from "../../src/stages/stop.ts";
+const TSCONFIG = '{\n  "compilerOptions": {\n    "strict": true\n  }\n}\n';
+const ESLINT_CONFIG = "export default [];\n";
+const CARGO_TOML = '[package]\nname = "planted"\nversion = "0.1.0"\n';
+const DOTNET_PROPS = "<Project><PropertyGroup><TreatWarningsAsErrors>true</TreatWarningsAsErrors></PropertyGroup></Project>\n";
+const ARCHUNIT_PROJECT = `<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
+    <PackageReference Include="TngTech.ArchUnitNET.xUnit" Version="0.13.5" />
+  </ItemGroup>
+</Project>
+`;
+
+function scratch(prefix: string): string {
+  return mkdtempSync(join(tmpdir(), prefix));
+}
+
+function writeTree(root: string, files: Record<string, string>): void {
+  for (const [file, text] of Object.entries(files)) {
+    const absolute = join(root, file);
+    mkdirSync(dirname(absolute), { recursive: true });
+    writeFileSync(absolute, text);
+  }
+}
+
+function gitRepo(): string {
+  const root = scratch("stop-stage-");
+  expect(spawnSync("git", ["init", "-q"], { cwd: root }).status).toBe(0);
+  return root;
+}
+
+function commitTree(root: string): void {
+  expect(spawnSync("git", ["add", "-A"], { cwd: root }).status).toBe(0);
+  const committed = spawnSync(
+    "git",
+    ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "base"],
+    { cwd: root, env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" } },
+  );
+  expect(committed.status).toBe(0);
+}
+
+function writeTool(directory: string, name: string, script: string): void {
+  const scriptPath = join(directory, `${name}.mjs`);
+  writeFileSync(scriptPath, script);
+  if (process.platform === "win32") {
+    writeFileSync(join(directory, `${name}.cmd`), `@echo off\r\n"${process.execPath}" "${scriptPath}" %*\r\n`);
+    return;
+  }
+  const shim = join(directory, name);
+  writeFileSync(shim, `#!/bin/sh\nexec "${process.execPath}" "${scriptPath}" "$@"\n`);
+  chmodSync(shim, 0o755);
+}
+
+/** A stand-in tool that records each call in `log` and exits with `status`. */
+function recordingTool(log: string, status: number, output = ""): string {
+  return [
+    'import { appendFileSync } from "node:fs";',
+    `appendFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2)) + "\\n");`,
+    output === "" ? "" : `process.stderr.write(${JSON.stringify(`${output}\\n`)});`,
+    `process.exit(${status});`,
+  ].join("\n");
+}
+
+function calls(log: string): string[][] {
+  if (!existsSync(log)) return [];
+  return readFileSync(log, "utf8")
+    .split("\n")
+    .filter((line) => line !== "")
+    .map((line) => JSON.parse(line) as string[]);
+}
+
+function addGitShim(directory: string): boolean {
+  const git = Bun.which("git");
+  if (git === null) return false;
+  if (process.platform === "win32") writeFileSync(join(directory, "git.cmd"), `@echo off\r\n"${git}" %*\r\n`);
+  else symlinkSync(git, join(directory, "git"));
+  return true;
+}
+
+function withPath<T>(path: string, run: () => T): T {
+  const previous = process.env.PATH ?? "";
+  process.env.PATH = path;
+  try {
+    return run();
+  } finally {
+    process.env.PATH = previous;
+  }
+}
+
+/** A scratch PATH holding only git and the stand-in tools given. */
+function isolatedPath(tools: Record<string, string>): { bin: string; cleanup: () => void } {
+  const bin = scratch("stop-bin-");
+  expect(addGitShim(bin)).toBe(true);
+  for (const [name, script] of Object.entries(tools)) writeTool(bin, name, script);
+  return { bin, cleanup: () => rmSync(bin, { recursive: true, force: true }) };
+}
+
+function inProcessStop(root: string, json: boolean): { status: number; stdout: string; stderr: string } {
+  const out: string[] = [];
+  const err: string[] = [];
+  const writeOut = process.stdout.write.bind(process.stdout);
+  const writeErr = process.stderr.write.bind(process.stderr);
+  const previousCwd = process.cwd();
+  process.stdout.write = ((chunk: unknown) => (out.push(String(chunk)), true)) as typeof process.stdout.write;
+  process.stderr.write = ((chunk: unknown) => (err.push(String(chunk)), true)) as typeof process.stderr.write;
+  try {
+    process.chdir(root);
+    return { status: checkMain(["run"], { json, stage: "stop" }), stdout: out.join(""), stderr: err.join("") };
+  } finally {
+    process.chdir(previousCwd);
+    process.stdout.write = writeOut;
+    process.stderr.write = writeErr;
+  }
+}
+
+describe("the Stop stage runs only what changed", () => {
+  test("[REQ-PIPE-002] nothing changed runs nothing", () => {
+    const root = gitRepo();
+    const log = join(root, "tsc-calls.log");
+    const path = isolatedPath({ tsc: recordingTool(log, 0) });
+    try {
+      writeTree(root, { "tsconfig.json": TSCONFIG, "planted.ts": "export const planted = 0;\n" });
+      commitTree(root);
+      rmSync(log, { force: true });
+      withPath(path.bin, () => {
+        const result = runStopStage(root);
+        expect(result.outcome).toBe("pass");
+        expect(result.problems).toEqual([]);
+        expect(result.skipped).toEqual([]);
+      });
+      expect(calls(log)).toEqual([]);
+    } finally {
+      path.cleanup();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("[REQ-PIPE-002] a change with no Rust file runs no Rust check", () => {
+    const root = gitRepo();
+    const tscLog = join(root, "tsc-calls.log");
+    const cargoLog = join(root, "cargo-calls.log");
+    const path = isolatedPath({
+      tsc: recordingTool(tscLog, 0),
+      cargo: recordingTool(cargoLog, 0),
+    });
+    try {
+      writeTree(root, { "tsconfig.json": TSCONFIG, "Cargo.toml": CARGO_TOML, "planted.ts": "export const planted = 0;\n" });
+      commitTree(root);
+      writeFileSync(join(root, "planted.ts"), "export const planted = 1;\n");
+      withPath(path.bin, () => {
+        const result = runStopStage(root);
+        expect(result.problems).toEqual([]);
+      });
+      expect(calls(tscLog)).toHaveLength(1);
+      expect(calls(cargoLog)).toEqual([]);
+    } finally {
+      path.cleanup();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("[REQ-PIPE-002] a second Stop with the same files runs nothing", () => {
+    const root = gitRepo();
+    const log = join(root, "tsc-calls.log");
+    const path = isolatedPath({ tsc: recordingTool(log, 0) });
+    try {
+      writeTree(root, { "tsconfig.json": TSCONFIG, "planted.ts": "export const planted = 0;\n" });
+      commitTree(root);
+      writeFileSync(join(root, "planted.ts"), "export const planted = 1;\n");
+      withPath(path.bin, () => {
+        expect(runStopStage(root).outcome).toBe("pass");
+        expect(calls(log)).toHaveLength(1);
+        expect(runStopStage(root).outcome).toBe("pass");
+      });
+      expect(calls(log)).toHaveLength(1);
+      expect(existsSync(join(root, ".ai-engineering", "cache", "stop.json"))).toBe(true);
+    } finally {
+      path.cleanup();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("[REQ-PIPE-002] an edited file runs its check again", () => {
+    const root = gitRepo();
+    const log = join(root, "tsc-calls.log");
+    const path = isolatedPath({ tsc: recordingTool(log, 0) });
+    try {
+      writeTree(root, { "tsconfig.json": TSCONFIG, "planted.ts": "export const planted = 0;\n" });
+      commitTree(root);
+      writeFileSync(join(root, "planted.ts"), "export const planted = 1;\n");
+      withPath(path.bin, () => {
+        expect(runStopStage(root).outcome).toBe("pass");
+        writeFileSync(join(root, "planted.ts"), "export const planted = 2;\n");
+        expect(runStopStage(root).outcome).toBe("pass");
+      });
+      expect(calls(log)).toHaveLength(2);
+    } finally {
+      path.cleanup();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("[REQ-PIPE-002] deleting a file the check reads runs it again", () => {
+    const root = gitRepo();
+    const log = join(root, "tsc-calls.log");
+    const path = isolatedPath({ tsc: recordingTool(log, 0) });
+    try {
+      writeTree(root, {
+        "tsconfig.json": TSCONFIG,
+        "planted.ts": "export const planted = 0;\n",
+        "imported.ts": "export const imported = 0;\n",
+      });
+      commitTree(root);
+      writeFileSync(join(root, "planted.ts"), "export const planted = 1;\n");
+      withPath(path.bin, () => {
+        expect(runStopStage(root).outcome).toBe("pass");
+        rmSync(join(root, "imported.ts"));
+        expect(runStopStage(root).outcome).toBe("pass");
+      });
+      expect(calls(log)).toHaveLength(2);
+    } finally {
+      path.cleanup();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("[REQ-PIPE-002] a changed .shellcheckrc with no changed script leaves nothing to check", () => {
+    const root = gitRepo();
+    const log = join(root, "shellcheck-calls.log");
+    const path = isolatedPath({ shellcheck: recordingTool(log, 3, "No files specified.") });
+    try {
+      writeTree(root, { ".shellcheckrc": "disable=SC2086\n" });
+      commitTree(root);
+      writeFileSync(join(root, ".shellcheckrc"), "disable=SC2086\n# shared scripts\n");
+      withPath(path.bin, () => {
+        expect(runStopStage(root).outcome).toBe("pass");
+      });
+      expect(calls(log)).toEqual([]);
+    } finally {
+      path.cleanup();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("[REQ-PIPE-002] a failure is never remembered, so the next Stop runs it again", () => {
+    const root = gitRepo();
+    const log = join(root, "tsc-calls.log");
+    const failure = "planted.ts:1:1 - error TS6133 planted is declared but never used";
+    const path = isolatedPath({ tsc: recordingTool(log, 1, failure) });
+    try {
+      writeTree(root, { "tsconfig.json": TSCONFIG, "planted.ts": "export const planted = 0;\n" });
+      commitTree(root);
+      writeFileSync(join(root, "planted.ts"), "export const planted = 1;\n");
+      withPath(path.bin, () => {
+        expect(runStopStage(root).outcome).toBe("fail");
+        expect(runStopStage(root).outcome).toBe("fail");
+      });
+      expect(calls(log)).toHaveLength(2);
+    } finally {
+      path.cleanup();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("[REQ-PIPE-002] a broken cache file means run the check, never an error or a pass", () => {
+    const root = gitRepo();
+    const log = join(root, "tsc-calls.log");
+    const path = isolatedPath({ tsc: recordingTool(log, 0) });
+    try {
+      writeTree(root, {
+        "tsconfig.json": TSCONFIG,
+        "planted.ts": "export const planted = 0;\n",
+        ".ai-engineering/cache/stop.json": "{ not json",
+      });
+      commitTree(root);
+      writeFileSync(join(root, "planted.ts"), "export const planted = 1;\n");
+      withPath(path.bin, () => {
+        const first = runStopStage(root);
+        expect(first.outcome).toBe("pass");
+        expect(calls(log)).toHaveLength(1);
+        const second = runStopStage(root);
+        expect(second.outcome).toBe("pass");
+      });
+      expect(calls(log)).toHaveLength(1);
+      expect(JSON.parse(readFileSync(join(root, ".ai-engineering", "cache", "stop.json"), "utf8"))).toBeObject();
+    } finally {
+      path.cleanup();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("[REQ-PIPE-002] a remembered pass does not survive a change of its own configuration", () => {
+    const cases: readonly { name: string; initial: Record<string, string>; dirty: string; config: string; changed: string; tool: string; alsoInstalled?: string }[] = [
+      { name: "tsconfig", initial: { "tsconfig.json": TSCONFIG, "planted.ts": "export const planted = 0;\n" }, dirty: "planted.ts", config: "tsconfig.json", changed: TSCONFIG.replace('"strict": true', '"strict": true,\n    "target": "es2022"'), tool: "tsc" },
+      { name: "ESLint config", initial: { "package.json": '{ "devDependencies": { "eslint": "9.0.0" } }\n', "eslint.config.js": ESLINT_CONFIG, "planted.js": "export const planted = 0;\n" }, dirty: "planted.js", config: "eslint.config.js", changed: "export default [{ rules: {} }];\n", tool: "eslint" },
+      { name: "Cargo.toml", initial: { "Cargo.toml": CARGO_TOML, "src/lib.rs": "pub fn planted() {}\n" }, dirty: "src/lib.rs", config: "Cargo.toml", changed: `${CARGO_TOML}[lints.rust]\nwarnings = "deny"\n`, tool: "cargo" },
+      { name: "Directory.Build.props", initial: { "Directory.Build.props": DOTNET_PROPS, "Planted.cs": "public class Planted {}\n" }, dirty: "Planted.cs", config: "Directory.Build.props", changed: `${DOTNET_PROPS}<!-- stricter -->\n`, tool: "dotnet" },
+      { name: "Directory.Packages.props", initial: { "Directory.Build.props": DOTNET_PROPS, "Directory.Packages.props": "<Project />\n", "Planted.cs": "public class Planted {}\n" }, dirty: "Planted.cs", config: "Directory.Packages.props", changed: "<Project></Project>\n", tool: "dotnet" },
+      { name: "package.json for tsc", initial: { "package.json": "{}\n", "tsconfig.json": TSCONFIG, "planted.ts": "export const planted = 0;\n" }, dirty: "planted.ts", config: "package.json", changed: '{ "type": "module" }\n', tool: "tsc" },
+      { name: "tsconfig for ESLint", initial: { "package.json": '{ "devDependencies": { "eslint": "9.0.0" } }\n', "tsconfig.json": TSCONFIG, "planted.js": "export const planted = 0;\n" }, dirty: "planted.js", config: "tsconfig.json", changed: TSCONFIG.replace('"strict": true', '"strict": true,\n    "target": "es2022"'), tool: "eslint", alsoInstalled: "tsc" },
+    ];
+    for (const fixture of cases) {
+      const root = gitRepo();
+      const log = join(root, `${fixture.tool}-calls.log`);
+      const path = isolatedPath({
+        [fixture.tool]: recordingTool(log, 0),
+        ...(fixture.alsoInstalled === undefined ? {} : { [fixture.alsoInstalled]: recordingTool(`${log}.other`, 0) }),
+      });
+      try {
+        writeTree(root, fixture.initial);
+        commitTree(root);
+        // Make one source file dirty so the check runs once and is remembered.
+        writeFileSync(join(root, fixture.dirty), `${fixture.initial[fixture.dirty]}\n`);
+        withPath(path.bin, () => {
+          expect(runStopStage(root).outcome, fixture.name).toBe("pass");
+          expect(calls(log), fixture.name).toHaveLength(1);
+          writeFileSync(join(root, fixture.config), fixture.changed);
+          expect(runStopStage(root).outcome, fixture.name).toBe("pass");
+        });
+        expect(calls(log), fixture.name).toHaveLength(2);
+      } finally {
+        path.cleanup();
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  });
+
+  test("[REQ-PIPE-002] a check that had to run and could not is unverified, never a pass", () => {
+    const root = gitRepo();
+    const path = isolatedPath({});
+    try {
+      writeTree(root, { "planted.sh": "#!/bin/sh\necho $UNQUOTED\n" });
+      commitTree(root);
+      writeFileSync(join(root, "planted.sh"), "#!/bin/sh\necho $OTHER\n");
+      withPath(path.bin, () => {
+        const result = runStopStage(root);
+        expect(result.outcome).toBe("unverified");
+        expect(result.problems).toEqual([]);
+        expect(result.skipped.join("\n")).toContain("shellcheck is not installed");
+        const run = inProcessStop(root, true);
+        expect(run.status).toBe(1);
+        const record = JSON.parse(run.stdout) as CheckResultRecord;
+        expect(record.schema).toBe(CHECK_RESULT_SCHEMA);
+        expect(record.check).toBe("stage.stop");
+        expect(record.outcome).toBe("unverified");
+        expect(record.exitCode).toBe(1);
+      });
+    } finally {
+      path.cleanup();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("the .NET architecture test at Stop", () => {
+  test("[REQ-PIPE-002] runs dotnet test on the ArchUnitNET project after the build", () => {
+    const root = gitRepo();
+    const log = join(root, "dotnet-calls.log");
+    const path = isolatedPath({ dotnet: recordingTool(log, 0) });
+    try {
+      writeTree(root, {
+        "tests/Shop.ArchitectureTests/Shop.ArchitectureTests.csproj": ARCHUNIT_PROJECT,
+        "tests/Shop.ArchitectureTests/DomainTests.cs": "public class DomainTests {}\n",
+      });
+      commitTree(root);
+      writeFileSync(join(root, "tests/Shop.ArchitectureTests/DomainTests.cs"), "public class DomainTests { int x; }\n");
+      withPath(path.bin, () => {
+        const result = runStopStage(root);
+        expect(result.problems).toEqual([]);
+        expect(result.skipped).toEqual([]);
+      });
+      const commands = calls(log);
+      expect(commands[0]?.[0]).toBe("build");
+      const test = commands.find((args) => args[0] === "test");
+      expect(test).toContain("tests/Shop.ArchitectureTests/Shop.ArchitectureTests.csproj");
+      expect(commands.indexOf(test ?? [])).toBeGreaterThan(0);
+    } finally {
+      path.cleanup();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("[REQ-PIPE-002] a failing dotnet test is a failure, not a skip", () => {
+    const root = gitRepo();
+    const log = join(root, "dotnet-calls.log");
+    const path = isolatedPath({
+      dotnet: [
+        'import { appendFileSync } from "node:fs";',
+        `appendFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2)) + "\\n");`,
+        'if (process.argv[2] === "test") { process.stdout.write("Failed!  - Failed: 1\\n"); process.exit(1); }',
+        "process.exit(0);",
+      ].join("\n"),
+    });
+    try {
+      writeTree(root, {
+        "tests/Shop.ArchitectureTests/Shop.ArchitectureTests.csproj": ARCHUNIT_PROJECT,
+        "tests/Shop.ArchitectureTests/DomainTests.cs": "public class DomainTests {}\n",
+      });
+      commitTree(root);
+      writeFileSync(join(root, "tests/Shop.ArchitectureTests/DomainTests.cs"), "public class DomainTests { int x; }\n");
+      withPath(path.bin, () => {
+        const result = runStopStage(root);
+        expect(result.outcome).toBe("fail");
+        expect(result.problems.join("\n")).toContain("dotnet test");
+        expect(result.skipped).toEqual([]);
+      });
+    } finally {
+      path.cleanup();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("[REQ-PIPE-002] a missing dotnet records the architecture test as not run, never a pass", () => {
+    const root = gitRepo();
+    const path = isolatedPath({});
+    try {
+      writeTree(root, {
+        "tests/Shop.ArchitectureTests/Shop.ArchitectureTests.csproj": ARCHUNIT_PROJECT,
+        "tests/Shop.ArchitectureTests/DomainTests.cs": "public class DomainTests {}\n",
+      });
+      commitTree(root);
+      writeFileSync(join(root, "tests/Shop.ArchitectureTests/DomainTests.cs"), "public class DomainTests { int x; }\n");
+      withPath(path.bin, () => {
+        const result = runStopStage(root);
+        expect(result.outcome).toBe("unverified");
+        expect(result.problems).toEqual([]);
+        expect(result.skipped.join("\n")).toContain("dotnet test");
+        expect(result.skipped.join("\n")).toContain("not run");
+        expect(result.skipped.join("\n")).toContain("dotnet is not installed");
+      });
+    } finally {
+      path.cleanup();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("ai-eng check run --stage stop", () => {
+  test("[REQ-PIPE-002] reports pass with --json on a clean checkout and fails on a planted warning", () => {
+    const root = gitRepo();
+    const log = join(root, "shellcheck-calls.log");
+    const path = isolatedPath({
+      shellcheck: recordingTool(log, 1, "planted.sh:1:1: SC2086 double quote to prevent globbing"),
+    });
+    try {
+      writeTree(root, { "planted.sh": "#!/bin/sh\necho $UNQUOTED\n" });
+      commitTree(root);
+      withPath(path.bin, () => {
+        const clean = inProcessStop(root, true);
+        expect(clean.status).toBe(0);
+        expect(clean.stderr).toBe("");
+        const cleanRecord = JSON.parse(clean.stdout) as CheckResultRecord;
+        expect(cleanRecord.check).toBe("stage.stop");
+        expect(cleanRecord.outcome).toBe("pass");
+        expect(cleanRecord.exitCode).toBe(0);
+        expect(cleanRecord.findings).toEqual([]);
+
+        writeFileSync(join(root, "planted.sh"), "#!/bin/sh\necho $ANOTHER\n");
+        const failed = inProcessStop(root, true);
+        expect(failed.status).toBe(1);
+        const failedRecord = JSON.parse(failed.stdout) as CheckResultRecord;
+        expect(failedRecord.outcome).toBe("fail");
+        expect(failedRecord.exitCode).toBe(1);
+        expect(failedRecord.findings.map((finding) => finding.message).join("\n")).toContain("planted.sh:1:1");
+      });
+    } finally {
+      path.cleanup();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("[REQ-PIPE-002] an unknown stage or a missing check id exits 2", () => {
+    expect(checkMain(["run"], { json: false, stage: "commit" })).toBe(2);
+    expect(checkMain(["run"], { json: false })).toBe(2);
+  });
+});
+
+describe("[REQ-PERF-004] the Stop stage fits its 20 s budget", () => {
+  test("[REQ-PERF-004] the budget is 20 s and an unchanged tree finishes the stage far inside it", () => {
+    expect(STOP_BUDGET_MS).toBe(20_000);
+    const root = gitRepo();
+    const path = isolatedPath({});
+    try {
+      writeTree(root, { "tsconfig.json": TSCONFIG, "planted.ts": "export const planted = 0;\n" });
+      commitTree(root);
+      const samples: number[] = [];
+      withPath(path.bin, () => {
+        for (let index = 0; index < 10; index++) {
+          const started = performance.now();
+          expect(runStopStage(root).outcome).toBe("pass");
+          samples.push(performance.now() - started);
+        }
+      });
+      samples.sort((left, right) => left - right);
+      expect(samples[Math.ceil(samples.length * 0.95) - 1]).toBeLessThan(5_000);
+    } finally {
+      path.cleanup();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});

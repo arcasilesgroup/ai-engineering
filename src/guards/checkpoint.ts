@@ -37,7 +37,8 @@ import type { Payload } from "../payload.ts";
 import { embeddedPatchPaths } from "../payload.ts";
 // The shared verdict, under the name this module's readers know; result.ts declares it once.
 import type { GuardResult as CheckpointGuardResult } from "./result.ts";
-import { applyEdit, plantedWarnings } from "./settings-protected.ts";
+import { applyEdit } from "./settings-protected.ts";
+import { runStopStage } from "../stages/stop.ts";
 
 const GATES = ["behavior", "ui", "review"] as const;
 const STAGES = new Set(["tests", "implement", "behavior", "ui", "review", "fix"]);
@@ -929,7 +930,7 @@ function checkStop(payload: Payload, repoRoot: string): CheckpointGuardResult {
   if (payload.stop_reason === "user_interrupt" || payload.stop_reason === "ask_user_question") {
     return { deny: false };
   }
-  const plantedReport = plantedWarnings(repoRoot);
+  const plantedReport = runStopStage(repoRoot);
   for (const notice of plantedReport.skipped) {
     warnOnce(repoRoot, payload.session_id, `[ai-eng] settings-protected: ${notice}`);
   }

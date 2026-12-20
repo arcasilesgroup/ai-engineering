@@ -4362,15 +4362,15 @@ Every task is one file, `spec/tasks/<ID>.json`, committed to the product's repos
   "title": "Stop stage: only the checks whose inputs changed",
   "milestone": "V2",
   "role": "implementer",
-  "why": "Today the Stop hook runs no build and no test (7.3). The design wants the end of a turn to block on the affected checks only, inside 20 s.",
+  "why": "The end of a turn blocks on the checks whose inputs changed since the last pass only, inside 20 s, and runs nothing when the tree has not changed.",
   "spec_ids": ["REQ-PIPE-002", "REQ-PERF-004"],
   "inputs": {
     "sections": ["7.2", "7.3", "25"],
-    "files": ["src/stages/", "src/checks/", "spec/requirements.json"],
-    "commands": ["ai-eng check run --help"]
+    "files": ["src/stages/", "src/guards/settings-protected.ts", "src/commands/check.ts", "spec/requirements.json"],
+    "commands": ["ai-eng check run --help", "ai-eng check run --stage stop --json"]
   },
   "outputs": {
-    "files": ["src/stages/stop.ts", "tests/stages/stop.spec.ts"],
+    "files": ["src/stages/stop.ts", "tests/stages/stop.spec.ts", "scripts/bench-chain.ts"],
     "records": ["check-result"]
   },
   "acceptance": [
@@ -4379,7 +4379,7 @@ Every task is one file, `spec/tasks/<ID>.json`, committed to the product's repos
     "bun run bench --stage stop | jq -e '.p95_ms < 20000'"
   ],
   "depends_on": ["V2-01", "V2-02"],
-  "done_when": "all three acceptance commands exit 0 on a clean checkout and on the fixture with a planted warning"
+  "done_when": "all three acceptance commands exit 0 on a clean checkout; the stop check reports fail on the fixture with a planted warning, a change with no Rust file runs no Rust check, and the .NET architecture test runs at Stop"
 }
 ```
 
@@ -4427,7 +4427,7 @@ V2 is the milestone that makes the promise true for every stack. Its tasks are t
 | V2-01 | Warnings as errors, every wave-1 stack, and the settings guard | 9.3, `build.settings-protected` | the per-stack settings, `Directory.Build.props`, the lint tables, the PreToolUse guard | one planted warning per stack cannot end the turn, and an edit that adds `NoWarn` or raises `--max-warnings` is denied with `guardrail.denied` | V1-04 | 7.5, 9.3 |
 | V2-02 | Architecture rules, native per stack | 9.4, D-014 | the layer declarations and the native checks | one planted layer violation fails Stop and CI for JavaScript and Rust, and CI for .NET, in 0.1 s for the architecture test | V2-01 | 9.4 |
 | V2-03 | The Stop stage | 7.2 stage 2, 7.3 | `src/stages/stop.ts`, the affected-check selector | the three acceptance commands of the example record in 25.1 exit 0, a commit that touches no Rust file runs no Rust check, and the .NET architecture test runs at Stop | V2-01, V2-02 | 7.3 |
-| V2-04 | The wave-1 stack packs | 9.2 | one pack per stack: TypeScript/JavaScript, React, Svelte, .NET, Rust, YAML, Bash | one planted defect per stack fails the push, and a clean copy passes | V2-01, V2-02, V2-03 | 9.2 |
+| V2-04 | The wave-1 stack packs | 9.2 | one pack per stack: TypeScript/JavaScript, React, Svelte, .NET, Rust, YAML, Bash; the tests of the changed packages that 7.2 names belong here, one test command per stack | one planted defect per stack fails the push, and a clean copy passes | V2-01, V2-02, V2-03 | 9.2 |
 | V2-05 | The back-end, data and documentation packs | 9.7, 11.2 | Spectral, contract tests, authz tests, squawk, the docs generator, lychee | one planted OpenAPI error, one unsafe migration and one broken link each fail at the stage the catalogue names | V2-04 | 9.7, 11.2 |
 | V2-06 | The infrastructure packs | 9.7, DV20 | Terraform, OpenTofu, Bicep, CloudFormation and SAM, Dockerfile, Kubernetes, Helm, Kustomize, conftest | one planted defect per kind fails, with no cloud account and no credentials present | V2-04 | 9.7 |
 | V2-07 | The suppression guard and the machine paths | 10.10 | the markers of every stack, the home-directory regex, the commit and CI scans | a planted suppression marker of each stack and a planted home-directory path each fail the commit; the 24 existing paths are gone | V2-01 | 10.10 |

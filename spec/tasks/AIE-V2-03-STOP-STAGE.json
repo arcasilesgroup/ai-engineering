@@ -1,0 +1,70 @@
+{
+  "id": "AIE-V2-03-STOP-STAGE",
+  "title": "The Stop stage: changed checks only, cached passes, and the .NET architecture test",
+  "milestone": "AIE",
+  "role": "implementer",
+  "why": "V2-03 joins the Stop code into src/stages/stop.ts, called by the Stop hook and by `ai-eng check run --stage stop [--json]`. Each stack warning check and the project's architecture tool run only when the turn changed their inputs and no pass is remembered for the same hash in `.ai-engineering/cache/stop.json`; protected settings are compared with HEAD every time; the .NET architecture test runs after the build inside the same 20 s budget. Design 25.1, V2-03 and V2-04 are corrected to the result, REQ-PIPE-002 and REQ-PERF-004 are linked to tests/stages/stop.spec.ts, and D-023 is amended.",
+  "spec_ids": [
+    "REQ-PIPE-002",
+    "REQ-PERF-004"
+  ],
+  "inputs": {
+    "sections": [
+      "7.2",
+      "7.3",
+      "25.1",
+      "25.4"
+    ],
+    "files": [
+      ".ai-engineering/arch.rules.json",
+      "DECISIONS.md",
+      "FILEMAP.md",
+      "README.md",
+      "docs/cli.md",
+      "docs/stacks.md",
+      "docs/v6/design.md",
+      "docs/what-this-misses.md",
+      "scripts/bench-chain.ts",
+      "scripts/filemap.ts",
+      "spec/contracts.json",
+      "spec/design.lock",
+      "spec/requirements.json",
+      "src/cli.ts",
+      "src/commands/check.ts",
+      "src/guards/checkpoint.ts",
+      "src/guards/settings-protected.ts",
+      "src/shared-verbs.ts",
+      "src/stages/stop.ts"
+    ],
+    "commands": [
+      "ai-eng check run --stage stop --json",
+      "bun run bench --stage stop",
+      "bun test tests/stages/stop.spec.ts"
+    ]
+  },
+  "outputs": {
+    "files": [
+      ".changeset/v2-03-stop-stage.md",
+      "spec/tasks/V2-03.json",
+      "tests/architecture-rules.spec.ts",
+      "tests/bench-gate.spec.ts",
+      "tests/settings-protected.spec.ts",
+      "tests/stages/stop.spec.ts",
+      "tests/traceability.spec.ts"
+    ],
+    "records": [
+      "check-result"
+    ]
+  },
+  "acceptance": [
+    "ai-eng check run --stage stop --json reports pass on a clean checkout and fail on a planted warning",
+    "a change with no Rust file runs no Rust check, and the .NET architecture test runs with a stand-in dotnet",
+    "a second Stop with the same files runs nothing, an edited file or changed configuration runs its check again, a failure or broken cache means the check runs",
+    "bun run bench --stage stop prints p95_ms under 20000 and is not a CI gate"
+  ],
+  "depends_on": [
+    "V2-01",
+    "V2-02"
+  ],
+  "done_when": "src/stages/stop.ts is the one Stop stage called by the Stop hook and `ai-eng check run --stage stop [--json]`, only changed checks run inside 20 s with passing hashes cached, the .NET architecture test runs at Stop, and the branch fm/aie-v2-03-stop-stage maps to task AIE-V2-03-STOP-STAGE"
+}

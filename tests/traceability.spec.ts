@@ -308,9 +308,7 @@ describe("conformance.traceability: the seeded set passes", () => {
       "REQ-DEC-032",
       "REQ-DEC-033",
       "REQ-DEC-040",
-      "REQ-PERF-004",
       "REQ-PIPE-001",
-      "REQ-PIPE-002",
       "REQ-PIPE-007",
       "REQ-PIPE-008",
       "REQ-PIPE-009",
@@ -326,14 +324,14 @@ describe("conformance.traceability: the seeded set passes", () => {
     const { report } = runTraceabilityGate(ROOT);
     expect(loaded.issues).toEqual([]);
     expect(loaded.requirements).toHaveLength(28);
-    expect(expectedUnverified).toHaveLength(20);
+    expect(expectedUnverified).toHaveLength(18);
     expect(report.outcome).toBe("pass");
     expect(report.findings).toEqual([]);
     expect(report.requirement_count).toBe(28);
-    expect(report.blocking_count).toBe(8);
-    expect(report.tested_count).toBe(8);
+    expect(report.blocking_count).toBe(10);
+    expect(report.tested_count).toBe(10);
     expect(report.untested).toEqual([]);
-    expect(report.unverified_count).toBe(20);
+    expect(report.unverified_count).toBe(18);
     expect(report.unverified).toEqual(expectedUnverified);
   });
 

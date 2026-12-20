@@ -62,7 +62,7 @@ src/                             The governor: the CLI, the chain of guards, the
     policy.ts                    Command-scope policy: the classification core of bash-guard, ported and verified against the original
     result.ts                    The verdict union every guard answers with, declared once so a new member lands in all of them
     self-protect.ts              Writes against the things that govern the agent, and nothing else
-    settings-protected.ts        The settings guard: one table of protected line patterns, the end-of-turn comparison with HEAD, and the planted-warning Stop check
+    settings-protected.ts        The settings guard: one table of protected line patterns, and the end-of-turn comparison with HEAD
     shell.ts                     Just enough POSIX shell grammar to read a command the way the shell will
     spoken-secret.ts             The spoken-secret classifier: a submitted prompt, or a tool result, that carries a credential of a known shape
     wrap.ts                      Test-command detector and the rewrite to `ai-eng wrap test` before the command runs
@@ -76,6 +76,8 @@ src/                             The governor: the CLI, the chain of guards, the
   shared-project-fs.ts           Root-bound reads, rewrites and removals: no links and no path that leaves the repository
   shared-regex.ts                ReDoS screening for patterns that arrive from configuration and run inside the hook
   shared-verbs.ts                The verb vocabulary and its suggestion line: an unknown verb is answered with what to type instead
+  stages/                        The delivery pipeline's stages, shared by the hooks and `ai-eng check run --stage`
+    stop.ts                      Stage 2, at the end of a turn: protected settings, the warning check of each stack whose files changed, and the project's architecture tool inside one 20 s budget
   surfaces/                      Each host: what it supports, where its carrier lives, and what wrote it on this machine
     adapters.ts                  The surfaces registry and carrier table, read from surfaces.json
     canon-install.ts             Install the global canon once per machine and mirror it into the hosts' skill folders

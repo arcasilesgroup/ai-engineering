@@ -12,7 +12,7 @@ import * as archRulesModule from "../src/guards/arch-rules.ts";
 import { archRulesFile } from "../src/guards/arch-rules.ts";
 import { runCheckpointGuard } from "../src/guards/checkpoint.ts";
 import { runNoVerify } from "../src/guards/no-verify.ts";
-import { plantedWarnings } from "../src/guards/settings-protected.ts";
+import { runStopStage } from "../src/stages/stop.ts";
 import { ciEntries } from "../src/commands/init-shared.ts";
 import type { GuardResult } from "../src/guards/result.ts";
 import type { Payload } from "../src/payload.ts";
@@ -296,7 +296,7 @@ describe("a planted layer violation stops the turn, and its clean copy passes", 
       writeTree(root, JS_VIOLATION);
       writeTool(bin, "depcruise", DEPCRUISER_FAILING);
       withPath([bin, process.env.PATH ?? ""].join(delimiter), () => {
-        const report = plantedWarnings(root);
+        const report = runStopStage(root);
         const problem = report.problems.join("\n");
         expect(problem).toContain("src/domain/c.js");
         expect(problem).toContain("src/infra/b.js");
@@ -321,7 +321,7 @@ describe("a planted layer violation stops the turn, and its clean copy passes", 
       writeTree(root, JS_CLEAN);
       writeTool(bin, "depcruise", DEPCRUISER_FAILING);
       withPath([bin, process.env.PATH ?? ""].join(delimiter), () => {
-        const report = plantedWarnings(root);
+        const report = runStopStage(root);
         expect(report.problems).toEqual([]);
       });
     } finally {
@@ -338,7 +338,7 @@ describe("a planted layer violation stops the turn, and its clean copy passes", 
       writeTool(bin, "cargo", "process.exit(0);\n");
       writeTool(bin, "cargo-deny", CARGO_DENY_FAILING);
       withPath([bin, process.env.PATH ?? ""].join(delimiter), () => {
-        const report = plantedWarnings(root);
+        const report = runStopStage(root);
         const problem = report.problems.join("\n");
         expect(problem).toContain("domain");
         expect(problem).toContain("infra-db");
@@ -360,7 +360,7 @@ describe("a planted layer violation stops the turn, and its clean copy passes", 
       writeTool(bin, "cargo", "process.exit(0);\n");
       writeTool(bin, "cargo-deny", CARGO_DENY_FAILING);
       withPath([bin, process.env.PATH ?? ""].join(delimiter), () => {
-        const report = plantedWarnings(root);
+        const report = runStopStage(root);
         expect(report.problems).toEqual([]);
       });
     } finally {
@@ -382,7 +382,7 @@ describe("a planted layer violation stops the turn, and its clean copy passes", 
       }) as never);
       try {
         withPath(bin, () => {
-          const report = plantedWarnings(root);
+          const report = runStopStage(root);
           expect(report.problems).toEqual([]);
           expect(report.skipped.join("\n")).toContain("depcruise");
           expect(report.skipped.join("\n")).toContain("not run");
@@ -398,24 +398,40 @@ describe("a planted layer violation stops the turn, and its clean copy passes", 
     }
   });
 
-  test("the .NET test needs a build, so Stop records it not run until V2-03", () => {
+  test("the .NET architecture test runs at Stop after the build", () => {
     const root = gitRepo();
+    // The settings comparison reads HEAD, so a clean result needs a repository with a commit.
+    const committed = spawnSync(
+      "git",
+      ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "base"],
+      { cwd: root, env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" } },
+    );
+    expect(committed.status).toBe(0);
     const bin = scratch("arch-bin-dotnet-");
+    const log = join(scratch("arch-dotnet-log-"), "calls.log");
     try {
       writeTree(root, {
         "tests/Shop.ArchitectureTests/Shop.ArchitectureTests.csproj": ARCHUNIT_PROJECT,
         "tests/Shop.ArchitectureTests/DomainTests.cs": "public class DomainTests {}\n",
       });
-      writeTool(bin, "dotnet", "process.exit(1);\n");
+      writeTool(
+        bin,
+        "dotnet",
+        `import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(log)}, process.argv.slice(2).join(" ") + "\\n");\nprocess.exit(0);\n`,
+      );
       withPath([bin, process.env.PATH ?? ""].join(delimiter), () => {
-        const report = plantedWarnings(root);
+        const report = runStopStage(root);
         expect(report.problems).toEqual([]);
-        expect(report.skipped.join("\n")).toContain("dotnet test");
-        expect(report.skipped.join("\n")).toContain("not run");
+        expect(report.skipped).toEqual([]);
       });
+      const calls = readFileSync(log, "utf8").split("\n").filter((line) => line !== "");
+      expect(calls[0]?.startsWith("build ")).toBe(true);
+      const test = calls.findIndex((line) => line.startsWith("test tests/Shop.ArchitectureTests/Shop.ArchitectureTests.csproj"));
+      expect(test).toBeGreaterThan(0);
     } finally {
       rmSync(bin, { recursive: true, force: true });
       rmSync(root, { recursive: true, force: true });
+      rmSync(dirname(log), { recursive: true, force: true });
     }
   });
 
@@ -431,7 +447,7 @@ describe("a planted layer violation stops the turn, and its clean copy passes", 
       writeFileSync(join(root, "README.md"), "changed notes\n");
       const spy = spyOn(archRulesModule, "archRules").mockImplementation(() => null);
       try {
-        const report = plantedWarnings(root);
+        const report = runStopStage(root);
         expect(report.problems).toEqual([]);
         expect(spy).not.toHaveBeenCalled();
       } finally {
@@ -456,7 +472,7 @@ describe("a planted layer violation stops the turn, and its clean copy passes", 
       expect(spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "base"], { cwd: root }).status).toBe(0);
       writeFileSync(join(root, "README.md"), "changed notes\n");
       withPath([bin, process.env.PATH ?? ""].join(delimiter), () => {
-        const report = plantedWarnings(root);
+        const report = runStopStage(root);
         expect(report.problems).toEqual([]);
         expect(report.skipped).toEqual([]);
       });
@@ -477,7 +493,7 @@ describe("a planted layer violation stops the turn, and its clean copy passes", 
       });
       writeTool(bin, "depcruise", DEPCRUISER_FAILING);
       withPath([bin, process.env.PATH ?? ""].join(delimiter), () => {
-        const report = plantedWarnings(root);
+        const report = runStopStage(root);
         expect(report.problems).toEqual([]);
         expect(report.skipped.join("\n")).not.toContain("depcruise");
         expect(runCheckpointGuard(STOP, root)).toEqual({ deny: false });
@@ -499,7 +515,7 @@ describe("the real tool proves the fixture where the machine has it", () => {
         writeTree(root, JS_VIOLATION);
         expect(addGitShim(bin)).toBe(true);
         withPath(bin, () => {
-          const report = plantedWarnings(root);
+          const report = runStopStage(root);
           expect(report.problems).toEqual([]);
           expect(report.skipped.join("\n")).toContain("was not run: depcruise is not installed");
         });
@@ -513,7 +529,7 @@ describe("the real tool proves the fixture where the machine has it", () => {
       const root = gitRepo();
       try {
         writeTree(root, files);
-        const report = plantedWarnings(root);
+        const report = runStopStage(root);
         if (shouldFail) expect(report.problems.join("\n")).toContain("src/domain/c.js");
         else expect(report.problems).toEqual([]);
       } finally {
@@ -532,7 +548,7 @@ describe("the real tool proves the fixture where the machine has it", () => {
         expect(addGitShim(bin)).toBe(true);
         writeTool(bin, "cargo", "process.exit(0);\n");
         withPath(bin, () => {
-          const report = plantedWarnings(root);
+          const report = runStopStage(root);
           expect(report.problems).toEqual([]);
           expect(report.skipped.join("\n")).toContain("was not run: cargo-deny is not installed");
         });
@@ -546,7 +562,7 @@ describe("the real tool proves the fixture where the machine has it", () => {
       const root = gitRepo();
       try {
         writeTree(root, files);
-        const report = plantedWarnings(root);
+        const report = runStopStage(root);
         if (shouldFail) expect(report.problems.join("\n")).toContain("infra-db");
         else expect(report.problems).toEqual([]);
       } finally {
