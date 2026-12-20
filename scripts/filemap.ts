@@ -71,7 +71,7 @@ const TREE_DESCRIPTIONS: Record<string, string> = {
   "src/guards/policy.ts": "Command-scope policy: the classification core of bash-guard, ported and verified against the original",
   "src/guards/result.ts": "The verdict union every guard answers with, declared once so a new member lands in all of them",
   "src/guards/self-protect.ts": "Writes against the things that govern the agent, and nothing else",
-  "src/guards/settings-protected.ts": "The settings guard: one table of protected line patterns, the end-of-turn comparison with HEAD, and the planted-warning Stop check",
+  "src/guards/settings-protected.ts": "The settings guard: one table of protected line patterns, and the end-of-turn comparison with HEAD",
   "src/guards/shell.ts": "Just enough POSIX shell grammar to read a command the way the shell will",
   "src/guards/spoken-secret.ts": "The spoken-secret classifier: a submitted prompt, or a tool result, that carries a credential of a known shape",
   "src/guards/wrap.ts": "Test-command detector and the rewrite to `ai-eng wrap test` before the command runs",
