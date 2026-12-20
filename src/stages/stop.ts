@@ -4,8 +4,9 @@
 // turn changed, and runs the project's architecture tool, inside one 20 s budget.
 //
 // A check that passed is remembered by its hash: SHA-256 of HEAD plus the bytes of every
-// changed file it reads and every configuration file that selects it, so a configuration
-// change is a cache miss. Failures, missing tools and timeouts are never remembered.
+// changed file it reads and every configuration file that selects it, and the names of the
+// ones the turn deleted, so a configuration change or a deletion is a cache miss.
+// Failures, missing tools and timeouts are never remembered.
 
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
@@ -41,6 +42,7 @@ const isDotnetFile = (path: string): boolean => {
     /\.(?:cs|csproj)$/.test(path)
     || name === "Directory.Build.props"
     || name === "Directory.Build.targets"
+    || name === "Directory.Packages.props"
     || name === ".editorconfig"
     || name === "global.json"
   );
@@ -61,6 +63,8 @@ const isCargoFile = (path: string): boolean => {
 const isActionlintConfig = (path: string): boolean =>
   path.replaceAll("\\", "/") === ".github/actionlint.yaml" || path.replaceAll("\\", "/") === ".github/actionlint.yml";
 
+const isPackageManifest = (path: string): boolean => basename(path) === "package.json";
+
 const isShellcheckConfig = (path: string): boolean => {
   const name = basename(path);
   return name === ".shellcheckrc" || name === "shellcheckrc";
@@ -74,6 +78,8 @@ type Stack = {
   /** Every changed file the check reads, its configuration included: a hit here is a run. */
   readonly reads: (path: string) => boolean;
   readonly present: (root: string) => boolean;
+  /** The tool refuses an empty file list, so a change to its configuration alone has nothing to check. */
+  readonly needsFiles?: boolean;
 };
 
 const STACKS: readonly Stack[] = [
@@ -82,7 +88,7 @@ const STACKS: readonly Stack[] = [
     display: () => "tsc --noEmit --pretty false",
     args: () => ["--noEmit", "--pretty", "false"],
     tool: "tsc",
-    reads: (path) => /\.(?:[cm]?(?:ts|js)x?)$/.test(path) || isTsconfig(path),
+    reads: (path) => /\.(?:[cm]?(?:ts|js)x?)$/.test(path) || isTsconfig(path) || isPackageManifest(path),
     present: (root) => existsSync(join(root, "tsconfig.json")) || readdirNames(root).some((name) => /^tsconfig\..+\.json$/.test(name)),
   },
   {
@@ -90,7 +96,7 @@ const STACKS: readonly Stack[] = [
     display: () => "eslint --max-warnings 0 .",
     args: () => ["--max-warnings", "0", "."],
     tool: "eslint",
-    reads: (path) => /\.(?:[cm]?js|jsx|ts|tsx)$/.test(path) || isEslintConfig(path),
+    reads: (path) => /\.(?:[cm]?js|jsx|ts|tsx)$/.test(path) || isEslintConfig(path) || isTsconfig(path),
     present: (root) => packageDepends(root, "eslint"),
   },
   {
@@ -98,7 +104,7 @@ const STACKS: readonly Stack[] = [
     display: () => "svelte-check --fail-on-warnings",
     args: () => ["--fail-on-warnings"],
     tool: "svelte-check",
-    reads: (path) => path.endsWith(".svelte") || /\.(?:js|ts)$/.test(path) || isSvelteConfig(path) || isTsconfig(path),
+    reads: (path) => path.endsWith(".svelte") || /\.(?:js|ts)$/.test(path) || isSvelteConfig(path) || isTsconfig(path) || isPackageManifest(path),
     present: (root) => packageDepends(root, "svelte"),
   },
   {
@@ -132,6 +138,7 @@ const STACKS: readonly Stack[] = [
     tool: "shellcheck",
     reads: (path) => /\.(?:sh|bash)$/.test(path) || isShellcheckConfig(path),
     present: () => true,
+    needsFiles: true,
   },
 ];
 
@@ -231,8 +238,9 @@ function writeCache(root: string, checks: Record<string, string>): void {
   }
 }
 
-function checkHash(root: string, head: string, paths: readonly string[]): string {
+function checkHash(root: string, head: string, paths: readonly string[], deleted: readonly string[]): string {
   const hash = createHash("sha256").update(`head:${head}\n`);
+  for (const path of [...deleted].sort()) hash.update(`deleted:${path}\n`);
   for (const path of [...new Set(paths)].sort()) {
     hash.update(`path:${path}\n`);
     hash.update(readBytes(join(root, path)));
@@ -363,6 +371,7 @@ function jsArchitectureStop(
   root: string,
   rulesFile: string,
   js: readonly string[],
+  deleted: readonly string[],
   deadline: number,
   head: string | null,
   cache: CacheState,
@@ -371,7 +380,7 @@ function jsArchitectureStop(
   if (paths.length === 0) return emptyArchStop();
   const args = ["--config", rulesFile, "--output-type", "err-long", ...paths];
   const display = `depcruise ${args.join(" ")}`;
-  const hash = head === null ? null : checkHash(root, head, [...js, rulesFile]);
+  const hash = head === null ? null : checkHash(root, head, [...js, rulesFile], deleted);
   const outcome = runCheckedTool(root, { key: "arch:depcruise", hash, tool: "depcruise", args }, deadline, cache);
   if (outcome.kind === "cached" || outcome.kind === "pass") return emptyArchStop();
   if (outcome.kind === "not_run") return notRun(display, outcome.reason);
@@ -391,13 +400,14 @@ function rustArchitectureStop(
   root: string,
   rulesFile: string,
   rust: readonly string[],
+  deleted: readonly string[],
   deadline: number,
   head: string | null,
   cache: CacheState,
 ): ArchStop {
   if (rust.length === 0) return emptyArchStop();
   const display = "cargo-deny check bans";
-  const hash = head === null ? null : checkHash(root, head, [...rust, rulesFile]);
+  const hash = head === null ? null : checkHash(root, head, [...rust, rulesFile], deleted);
   const outcome = runCheckedTool(
     root,
     { key: "arch:cargo-deny", hash, tool: "cargo-deny", args: ["check", "bans"] },
@@ -424,6 +434,7 @@ function dotnetArchitectureStop(
   root: string,
   rulesFile: string,
   dotnet: readonly string[],
+  deleted: readonly string[],
   deadline: number,
   head: string | null,
   cache: CacheState,
@@ -431,7 +442,7 @@ function dotnetArchitectureStop(
   if (dotnet.length === 0) return emptyArchStop();
   const args = ["test", rulesFile, "--nologo", "-v", "q"];
   const display = `dotnet ${args.join(" ")}`;
-  const hash = head === null ? null : checkHash(root, head, [...dotnet, rulesFile]);
+  const hash = head === null ? null : checkHash(root, head, [...dotnet, rulesFile], deleted);
   const outcome = runCheckedTool(root, { key: "arch:dotnet", hash, tool: "dotnet", args }, deadline, cache);
   if (outcome.kind === "cached" || outcome.kind === "pass") return emptyArchStop();
   if (outcome.kind === "not_run") return notRun(display, outcome.reason);
@@ -448,19 +459,22 @@ function dotnetArchitectureStop(
 function architectureAtStop(
   root: string,
   dirty: readonly string[],
+  deleted: readonly string[],
   deadline: number,
   head: string | null,
   cache: CacheState,
 ): ArchStop {
-  const js = dirty.filter((path) => JS_SOURCE.test(path) && !basename(path).startsWith("."));
-  const rust = dirty.filter((path) => isCargoFile(path) || basename(path) === "deny.toml");
+  const isJs = (path: string) => JS_SOURCE.test(path) && !basename(path).startsWith(".");
+  const isRust = (path: string) => isCargoFile(path) || basename(path) === "deny.toml";
+  const js = dirty.filter(isJs);
+  const rust = dirty.filter(isRust);
   const dotnet = dirty.filter(isDotnetFile);
   if (js.length === 0 && rust.length === 0 && dotnet.length === 0) return emptyArchStop();
   const rules = archRules(root);
   if (rules === null) return emptyArchStop();
-  if (rules.stack === "js") return jsArchitectureStop(root, rules.file, js, deadline, head, cache);
-  if (rules.stack === "rust") return rustArchitectureStop(root, rules.file, rust, deadline, head, cache);
-  if (rules.stack === "dotnet") return dotnetArchitectureStop(root, rules.file, dotnet, deadline, head, cache);
+  if (rules.stack === "js") return jsArchitectureStop(root, rules.file, js, deleted.filter(isJs), deadline, head, cache);
+  if (rules.stack === "rust") return rustArchitectureStop(root, rules.file, rust, deleted.filter(isRust), deadline, head, cache);
+  if (rules.stack === "dotnet") return dotnetArchitectureStop(root, rules.file, dotnet, deleted.filter(isDotnetFile), deadline, head, cache);
   return emptyArchStop();
 }
 
@@ -475,14 +489,15 @@ function namesChangedFile(detail: string, paths: readonly string[]): boolean {
  *  remembered for that hash. */
 export function runStopStage(root: string): StopStageResult {
   const deadline = Date.now() + STOP_BUDGET_MS;
-  const dirty = dirtyPaths(root, deadline);
-  if (dirty === null) {
+  const turn = turnPaths(root, deadline);
+  if (turn === null) {
     return {
       outcome: "unverified",
       problems: [],
       skipped: ["the uncommitted files could not be read because git failed, so no planted warning was checked and build.settings-protected was not run"],
     };
   }
+  const { dirty, deleted } = turn;
   const settings = settingsAtStop(root, dirty, deadline);
   const problems: string[] = [...settings.problems];
   const skipped: string[] = [...settings.skipped];
@@ -511,8 +526,9 @@ export function runStopStage(root: string): StopStageResult {
   for (const stack of STACKS) {
     const paths = dirty.filter(stack.reads);
     if (paths.length === 0 || !stack.present(root)) continue;
+    if (stack.needsFiles === true && stack.args(paths).length === 0) continue;
     const display = stack.display(paths);
-    const hash = head === null ? null : checkHash(root, head, paths);
+    const hash = head === null ? null : checkHash(root, head, paths, deleted.filter(stack.reads));
     const outcome = runCheckedTool(
       root,
       { key: `stack:${stack.id}`, hash, tool: stack.tool, args: stack.args(paths) },
@@ -532,7 +548,7 @@ export function runStopStage(root: string): StopStageResult {
     problems.push(`a planted warning cannot end the turn: ${display} exited ${outcome.status}${detail === "" ? "" : `: ${detail.slice(0, 500)}`}`);
   }
 
-  const architecture = architectureAtStop(root, dirty, deadline, head, cache);
+  const architecture = architectureAtStop(root, dirty, deleted, deadline, head, cache);
   problems.push(...architecture.problems);
   skipped.push(...architecture.skipped);
   if (cacheChanged) writeCache(root, checks);
@@ -553,7 +569,8 @@ function localTool(root: string, tool: string): string | null {
   return Bun.which(tool, { PATH: process.env.PATH ?? "" });
 }
 
-function dirtyPaths(root: string, deadline: number): readonly string[] | null {
+/** The files the turn added or edited, and apart from them the ones it deleted. */
+function turnPaths(root: string, deadline: number): { dirty: readonly string[]; deleted: readonly string[] } | null {
   if (deadline - Date.now() <= 0) return null;
   const git = (args: string[]) => isolatedGit(root, args, {
     timeout: Math.min(5_000, Math.max(1, deadline - Date.now())),
@@ -568,12 +585,13 @@ function dirtyPaths(root: string, deadline: number): readonly string[] | null {
     tracked = git(["diff", "--cached", "--name-only", "--relative", "--diff-filter=d", "-z"]);
     if (tracked.status !== 0) return null;
   }
-  const names = [
-    ...(tracked.stdout ?? "").split("\0"),
-    ...(untracked.stdout ?? "").split("\0"),
-  ];
-  const paths = names.map(repoPath).filter((path) => path !== "" && !/^(?:bin|obj|target|node_modules|dist)\//.test(path));
-  return [...new Set(paths)];
+  // Without a commit nothing can have been deleted, and nothing is remembered either.
+  const removed = git(["diff", "--name-only", "--relative", "--no-renames", "--diff-filter=D", "-z", "HEAD"]);
+  const listed = (names: readonly string[]) => [...new Set(names.map(repoPath).filter((path) => path !== "" && !/^(?:bin|obj|target|node_modules|dist)\//.test(path)))];
+  return {
+    dirty: listed([...tracked.stdout.split("\0"), ...untracked.stdout.split("\0")]),
+    deleted: listed(removed.status === 0 ? removed.stdout.split("\0") : []),
+  };
 }
 
 function packageDepends(root: string, name: string): boolean {

@@ -400,6 +400,13 @@ describe("a planted layer violation stops the turn, and its clean copy passes", 
 
   test("the .NET architecture test runs at Stop after the build", () => {
     const root = gitRepo();
+    // The settings comparison reads HEAD, so a clean result needs a repository with a commit.
+    const committed = spawnSync(
+      "git",
+      ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "base"],
+      { cwd: root, env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" } },
+    );
+    expect(committed.status).toBe(0);
     const bin = scratch("arch-bin-dotnet-");
     const log = join(scratch("arch-dotnet-log-"), "calls.log");
     try {

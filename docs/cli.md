@@ -341,9 +341,10 @@ reported as not run, never as a pass.
 
 A passing check is remembered in `.ai-engineering/cache/stop.json` by the SHA-256 of HEAD plus
 the bytes of every changed file the check reads and every configuration file that selects it,
-so a changed configuration (`tsconfig.json`, an ESLint config, `Cargo.toml`,
-`Directory.Build.props`) is a cache miss. The rule in one line: the key covers HEAD, the
-changed inputs and the check's own configuration. A second Stop with the same files runs
+plus the names of the files it reads that the turn deleted, so a changed configuration
+(`tsconfig.json`, `package.json`, an ESLint config, `Cargo.toml`, `Directory.Build.props`) or
+a deleted file is a cache miss. The rule in one line: the key covers HEAD, the changed and
+deleted inputs and the check's own configuration. A second Stop with the same files runs
 nothing; a failure, a missing tool and an expired budget are never remembered; a missing,
 broken or unwritable cache file only makes the check run again. The settings comparison costs
 milliseconds and always runs.

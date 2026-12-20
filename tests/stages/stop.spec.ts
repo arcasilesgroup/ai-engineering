@@ -216,6 +216,48 @@ describe("the Stop stage runs only what changed", () => {
     }
   });
 
+  test("[REQ-PIPE-002] deleting a file the check reads runs it again", () => {
+    const root = gitRepo();
+    const log = join(root, "tsc-calls.log");
+    const path = isolatedPath({ tsc: recordingTool(log, 0) });
+    try {
+      writeTree(root, {
+        "tsconfig.json": TSCONFIG,
+        "planted.ts": "export const planted = 0;\n",
+        "imported.ts": "export const imported = 0;\n",
+      });
+      commitTree(root);
+      writeFileSync(join(root, "planted.ts"), "export const planted = 1;\n");
+      withPath(path.bin, () => {
+        expect(runStopStage(root).outcome).toBe("pass");
+        rmSync(join(root, "imported.ts"));
+        expect(runStopStage(root).outcome).toBe("pass");
+      });
+      expect(calls(log)).toHaveLength(2);
+    } finally {
+      path.cleanup();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("[REQ-PIPE-002] a changed .shellcheckrc with no changed script leaves nothing to check", () => {
+    const root = gitRepo();
+    const log = join(root, "shellcheck-calls.log");
+    const path = isolatedPath({ shellcheck: recordingTool(log, 3, "No files specified.") });
+    try {
+      writeTree(root, { ".shellcheckrc": "disable=SC2086\n" });
+      commitTree(root);
+      writeFileSync(join(root, ".shellcheckrc"), "disable=SC2086\n# shared scripts\n");
+      withPath(path.bin, () => {
+        expect(runStopStage(root).outcome).toBe("pass");
+      });
+      expect(calls(log)).toEqual([]);
+    } finally {
+      path.cleanup();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   test("[REQ-PIPE-002] a failure is never remembered, so the next Stop runs it again", () => {
     const root = gitRepo();
     const log = join(root, "tsc-calls.log");
@@ -264,16 +306,22 @@ describe("the Stop stage runs only what changed", () => {
   });
 
   test("[REQ-PIPE-002] a remembered pass does not survive a change of its own configuration", () => {
-    const cases: readonly { name: string; initial: Record<string, string>; dirty: string; config: string; changed: string; tool: string }[] = [
+    const cases: readonly { name: string; initial: Record<string, string>; dirty: string; config: string; changed: string; tool: string; alsoInstalled?: string }[] = [
       { name: "tsconfig", initial: { "tsconfig.json": TSCONFIG, "planted.ts": "export const planted = 0;\n" }, dirty: "planted.ts", config: "tsconfig.json", changed: TSCONFIG.replace('"strict": true', '"strict": true,\n    "target": "es2022"'), tool: "tsc" },
       { name: "ESLint config", initial: { "package.json": '{ "devDependencies": { "eslint": "9.0.0" } }\n', "eslint.config.js": ESLINT_CONFIG, "planted.js": "export const planted = 0;\n" }, dirty: "planted.js", config: "eslint.config.js", changed: "export default [{ rules: {} }];\n", tool: "eslint" },
       { name: "Cargo.toml", initial: { "Cargo.toml": CARGO_TOML, "src/lib.rs": "pub fn planted() {}\n" }, dirty: "src/lib.rs", config: "Cargo.toml", changed: `${CARGO_TOML}[lints.rust]\nwarnings = "deny"\n`, tool: "cargo" },
       { name: "Directory.Build.props", initial: { "Directory.Build.props": DOTNET_PROPS, "Planted.cs": "public class Planted {}\n" }, dirty: "Planted.cs", config: "Directory.Build.props", changed: `${DOTNET_PROPS}<!-- stricter -->\n`, tool: "dotnet" },
+      { name: "Directory.Packages.props", initial: { "Directory.Build.props": DOTNET_PROPS, "Directory.Packages.props": "<Project />\n", "Planted.cs": "public class Planted {}\n" }, dirty: "Planted.cs", config: "Directory.Packages.props", changed: "<Project></Project>\n", tool: "dotnet" },
+      { name: "package.json for tsc", initial: { "package.json": "{}\n", "tsconfig.json": TSCONFIG, "planted.ts": "export const planted = 0;\n" }, dirty: "planted.ts", config: "package.json", changed: '{ "type": "module" }\n', tool: "tsc" },
+      { name: "tsconfig for ESLint", initial: { "package.json": '{ "devDependencies": { "eslint": "9.0.0" } }\n', "tsconfig.json": TSCONFIG, "planted.js": "export const planted = 0;\n" }, dirty: "planted.js", config: "tsconfig.json", changed: TSCONFIG.replace('"strict": true', '"strict": true,\n    "target": "es2022"'), tool: "eslint", alsoInstalled: "tsc" },
     ];
     for (const fixture of cases) {
       const root = gitRepo();
       const log = join(root, `${fixture.tool}-calls.log`);
-      const path = isolatedPath({ [fixture.tool]: recordingTool(log, 0) });
+      const path = isolatedPath({
+        [fixture.tool]: recordingTool(log, 0),
+        ...(fixture.alsoInstalled === undefined ? {} : { [fixture.alsoInstalled]: recordingTool(`${log}.other`, 0) }),
+      });
       try {
         writeTree(root, fixture.initial);
         commitTree(root);
