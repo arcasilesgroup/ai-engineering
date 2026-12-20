@@ -274,6 +274,15 @@ function repoPath(path: string): string {
   return path.replaceAll("\\", "/").replace(/^\.\//, "");
 }
 
+/** A file absent at HEAD reads as empty; any other git failure says why it could not be read. */
+function committedText(git: (args: string[]) => ReturnType<typeof isolatedGit>, path: string): { text: string } | { unreadable: string } {
+  const shown = git(["show", `HEAD:./${path}`]);
+  if (shown.status === 0) return { text: shown.stdout };
+  const listed = git(["ls-tree", "--name-only", "-z", "HEAD", "--", `./${path}`]);
+  if (listed.status === 0 && listed.stdout === "") return { text: "" };
+  return { unreadable: (shown.stderr || listed.stderr).trim() || `git exited ${shown.status}` };
+}
+
 export function settingsAtStop(root: string, paths: readonly string[], deadline: number): { problems: string[]; skipped: string[] } {
   const problems: string[] = [];
   const skipped: string[] = [];
@@ -305,19 +314,13 @@ export function settingsAtStop(root: string, paths: readonly string[], deadline:
       skipped.push("build.settings-protected was not run: the Stop budget of 20 s ran out");
       break;
     }
-    let before = "";
-    const shown = git(["show", `HEAD:./${path}`]);
-    if (shown.status === 0) before = shown.stdout;
-    else {
-      const listed = git(["ls-tree", "--name-only", "-z", "HEAD", "--", `./${path}`]);
-      if (listed.status !== 0 || listed.stdout !== "") {
-        const detail = (shown.stderr || listed.stderr).trim() || `git exited ${shown.status}`;
-        skipped.push(`build.settings-protected was not run: git could not read ${path} at HEAD (${detail})`);
-        continue;
-      }
+    const committed = committedText(git, path);
+    if ("unreadable" in committed) {
+      skipped.push(`build.settings-protected was not run: git could not read ${path} at HEAD (${committed.unreadable})`);
+      continue;
     }
     const after = removed.has(path) ? "" : readText(resolve(root, path));
-    const reason = weakenReason(path, before, after, "checkpoint");
+    const reason = weakenReason(path, committed.text, after, "checkpoint");
     if (reason !== null) problems.push(reason);
   }
   return { problems, skipped };

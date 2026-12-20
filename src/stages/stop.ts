@@ -238,10 +238,12 @@ function writeCache(root: string, checks: Record<string, string>): void {
   }
 }
 
+const byName = (a: string, b: string): number => a.localeCompare(b, "en");
+
 function checkHash(root: string, head: string, paths: readonly string[], deleted: readonly string[]): string {
   const hash = createHash("sha256").update(`head:${head}\n`);
-  for (const path of [...deleted].sort()) hash.update(`deleted:${path}\n`);
-  for (const path of [...new Set(paths)].sort()) {
+  for (const path of [...deleted].sort(byName)) hash.update(`deleted:${path}\n`);
+  for (const path of [...new Set(paths)].sort(byName)) {
     hash.update(`path:${path}\n`);
     hash.update(readBytes(join(root, path)));
     hash.update("\n");
@@ -449,7 +451,7 @@ function dotnetArchitectureStop(
   const detail = collapseOutput(outcome.output, root);
   return {
     problems: [
-      `a layer rule violation cannot end the turn: ${display} exited ${outcome.status}${detail === "" ? "" : `: ${detail.slice(0, 500)}`}`,
+      `a layer rule violation cannot end the turn: ${exitLine(display, outcome.status, detail)}`,
     ],
     skipped: [],
   };
@@ -479,9 +481,16 @@ function architectureAtStop(
 }
 
 function namesChangedFile(detail: string, paths: readonly string[]): boolean {
-  return paths.some((path) =>
-    new RegExp(`(?:^|[\\s"'(\\[{])(?:\\.\\/)?${path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?::\\d+|\\(\\d+|\\s+\\d+:\\d+|\\s+line\\s+\\d+)`).test(detail),
-  );
+  return paths.some((path) => {
+    const literalPath = path.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+    return new RegExp(String.raw`(?:^|[\s"'(\[{])(?:\.\/)?${literalPath}(?::\d+|\(\d+|\s+\d+:\d+|\s+line\s+\d+)`).test(detail);
+  });
+}
+
+/** How a failed tool reads in a problem line: its command, exit code and the start of its output. */
+function exitLine(display: string, status: number | null, detail: string): string {
+  const exit = `${display} exited ${status}`;
+  return detail === "" ? exit : `${exit}: ${detail.slice(0, 500)}`;
 }
 
 /** The Stop stage: the protected-settings comparison always runs; each stack check and the
@@ -504,6 +513,17 @@ export function runStopStage(root: string): StopStageResult {
 
   const deleted = deletedPaths(root, deadline);
   const head = headCommit(root, deadline);
+  const { cache, save } = openCache(root, head);
+  const stacks = stackChecksAtStop(root, dirty, deleted, deadline, head, cache);
+  const architecture = architectureAtStop(root, dirty, deleted, deadline, head, cache);
+  problems.push(...stacks.problems, ...architecture.problems);
+  skipped.push(...stacks.skipped, ...architecture.skipped);
+  save();
+  return finalize(problems, skipped);
+}
+
+/** The remembered passes of this checkout; without a commit nothing is read or written. */
+function openCache(root: string, head: string | null): { cache: CacheState; save: () => void } {
   const checks = head === null ? {} : readCache(root);
   let cacheChanged = false;
   const cache: CacheState = {
@@ -522,7 +542,22 @@ export function runStopStage(root: string): StopStageResult {
       }
     },
   };
+  const save = () => {
+    if (cacheChanged) writeCache(root, checks);
+  };
+  return { cache, save };
+}
 
+function stackChecksAtStop(
+  root: string,
+  dirty: readonly string[],
+  deleted: readonly string[],
+  deadline: number,
+  head: string | null,
+  cache: CacheState,
+): { problems: string[]; skipped: string[] } {
+  const problems: string[] = [];
+  const skipped: string[] = [];
   for (const stack of STACKS) {
     const paths = dirty.filter(stack.reads);
     if (paths.length === 0 || !stack.present(root)) continue;
@@ -545,19 +580,18 @@ export function runStopStage(root: string): StopStageResult {
       skipped.push(`${display} was not run: ${detail.slice(0, 200)}`);
       continue;
     }
-    problems.push(`a planted warning cannot end the turn: ${display} exited ${outcome.status}${detail === "" ? "" : `: ${detail.slice(0, 500)}`}`);
+    problems.push(`a planted warning cannot end the turn: ${exitLine(display, outcome.status, detail)}`);
   }
-
-  const architecture = architectureAtStop(root, dirty, deleted, deadline, head, cache);
-  problems.push(...architecture.problems);
-  skipped.push(...architecture.skipped);
-  if (cacheChanged) writeCache(root, checks);
-  return finalize(problems, skipped);
+  return { problems, skipped };
 }
 
 function finalize(problems: readonly string[], skipped: readonly string[]): StopStageResult {
-  const outcome: StopStageOutcome = problems.length > 0 ? "fail" : skipped.length > 0 ? "unverified" : "pass";
-  return { outcome, problems, skipped };
+  return { outcome: stopOutcome(problems, skipped), problems, skipped };
+}
+
+function stopOutcome(problems: readonly string[], skipped: readonly string[]): StopStageOutcome {
+  if (problems.length > 0) return "fail";
+  return skipped.length > 0 ? "unverified" : "pass";
 }
 
 function localTool(root: string, tool: string): string | null {
