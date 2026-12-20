@@ -45,6 +45,7 @@ type GateStep = {
   uses?: string;
   with?: Record<string, unknown>;
   env?: Record<string, string>;
+  if?: string;
   run?: string;
   bash?: string;
   condition?: string;
@@ -60,7 +61,6 @@ function checkSteps(gate: string): GateStep[] {
   return job?.steps ?? [];
 }
 
-/** A scratch git repository with a bare remote, for running a gate step as GitHub would. */
 function git(cwd: string, args: string[]): void {
   const run = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8" });
   if (run.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${run.stderr}`);
@@ -190,8 +190,9 @@ test("an Azure DevOps origin is the suggestion when --ci is not given", () => {
   expect(existsSync(join(dir, WORKFLOW))).toBe(false);
 });
 
-// Azure YAML has no actionlint: what can be checked here is checked here.
-test("each generated gate runs the diff hygiene check once, against the branch the change goes to", () => {
+// V2-07-CI-TEMPLATE: the gates init writes for other projects refuse the added lines the
+// commit hook refuses.
+test("each generated gate runs the diff hygiene check once, on pull requests, against their target", () => {
   for (const [provider, file] of [
     ["github-actions", WORKFLOW],
     ["azure-pipelines", PIPELINE],
@@ -209,21 +210,19 @@ test("each generated gate runs the diff hygiene check once, against the branch t
     expect(script, `${provider}: the base branch value is passed through env, not script text`).not.toContain("${{ github.");
     expect(script, `${provider}: the base branch value is passed through env, not script text`).not.toContain("$(");
     if (provider === "github-actions") {
-      const baseKey = Object.keys(env).find((key) => (env[key] ?? "").includes("github.base_ref"));
-      expect(baseKey, "github: the env names the pull request base branch").toBeDefined();
-      expect(env[baseKey ?? ""], "github: a push falls back to the default branch").toContain(
-        "github.event.repository.default_branch",
+      expect(step.if, "github: a push names no target branch, so only a pull request runs the step").toBe(
+        "github.event_name == 'pull_request'",
       );
-      expect(script).toContain(`origin/$${baseKey}`);
+      expect(env.BASE_BRANCH, "github: the env names the pull request base branch").toBe("${{ github.base_ref }}");
+      expect(script).toContain("origin/$BASE_BRANCH");
       const checkout = steps.find((candidate) => candidate.uses?.startsWith("actions/checkout@"));
       expect(checkout?.with?.["fetch-depth"], "github: the checkout carries the history").toBe(0);
       continue;
     }
     expect(step.condition ?? "", "azure: only a pull request build runs the step").toContain("Build.Reason");
     expect(step.condition ?? "").toContain("PullRequest");
-    const baseKey = Object.keys(env).find((key) => (env[key] ?? "").includes("System.PullRequest.TargetBranch"));
-    expect(baseKey, "azure: the env names the pull request target branch").toBeDefined();
-    expect(script).toContain(`\${${baseKey}`);
+    expect(env.BASE_BRANCH, "azure: the env names the pull request target branch").toBe("$(System.PullRequest.TargetBranch)");
+    expect(script).toContain("${BASE_BRANCH");
   }
 });
 
@@ -236,11 +235,6 @@ test("the GitHub step in a scratch repository with a remote refuses an added mar
   expect(step).toBeDefined();
   if (step === undefined) return;
   const script = step.run ?? "";
-  const env = step.env ?? {};
-  const baseKey = Object.keys(env).find((key) => (env[key] ?? "").includes("github.base_ref"));
-  expect(baseKey).toBeDefined();
-  if (baseKey === undefined) return;
-
   const scratch = mkdtempSync(join(tmpdir(), "ai-eng-hygiene-step-"));
   try {
     const remote = join(scratch, "origin.git");
@@ -271,7 +265,7 @@ test("the GitHub step in a scratch repository with a remote refuses an added mar
         encoding: "utf8",
         env: {
           ...process.env,
-          [baseKey]: "main",
+          BASE_BRANCH: "main",
           AI_ENG_HOME: home,
           NO_COLOR: "1",
           CI: "1",
@@ -296,6 +290,7 @@ test("the GitHub step in a scratch repository with a remote refuses an added mar
   }
 });
 
+// Azure YAML has no actionlint: what can be checked here is checked here.
 test("the Azure template parses, runs on push, and pins what the GitHub one pins", () => {
   const azure = readFileSync(AZURE_TEMPLATE, "utf8");
   const github = readFileSync(TEMPLATE, "utf8");
