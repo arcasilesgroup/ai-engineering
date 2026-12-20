@@ -2,74 +2,138 @@
 // turn, called by the Stop hook and by `ai-eng check run --stage stop`. It compares
 // protected settings with HEAD, runs the warning check of each stack whose files the
 // turn changed, and runs the project's architecture tool, inside one 20 s budget.
+//
+// A check that passed is remembered by its hash: SHA-256 of HEAD plus the bytes of every
+// changed file it reads and every configuration file that selects it, so a configuration
+// change is a cache miss. Failures, missing tools and timeouts are never remembered.
 
+import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { basename, join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { isolatedGit } from "../git/run.ts";
 import { archRules } from "../guards/arch-rules.ts";
 import { isTsconfig, settingsAtStop } from "../guards/settings-protected.ts";
 
+/** The ceiling of design 7.3 for every check the Stop stage runs, shared as one budget. */
+export const STOP_BUDGET_MS = 20_000;
+const STOP_BUDGET_MESSAGE = "the Stop budget of 20 s ran out";
+const CACHE_PATH = join(".ai-engineering", "cache", "stop.json");
+
+export type StopStageOutcome = "pass" | "fail" | "unverified";
+
+export type StopStageResult = {
+  readonly outcome: StopStageOutcome;
+  readonly problems: readonly string[];
+  readonly skipped: readonly string[];
+};
+
+const isEslintConfig = (path: string): boolean => {
+  const name = basename(path);
+  return name.startsWith(".eslintrc") || name.startsWith("eslint.config.") || name === "package.json";
+};
+
+const isSvelteConfig = (path: string): boolean => basename(path).startsWith("svelte.config.");
+
+const isDotnetFile = (path: string): boolean => {
+  const name = basename(path);
+  return (
+    /\.(?:cs|csproj)$/.test(path)
+    || name === "Directory.Build.props"
+    || name === "Directory.Build.targets"
+    || name === ".editorconfig"
+    || name === "global.json"
+  );
+};
+
+const isCargoFile = (path: string): boolean => {
+  const name = basename(path);
+  return (
+    path.endsWith(".rs")
+    || name === "Cargo.toml"
+    || name === "Cargo.lock"
+    || name === "rust-toolchain"
+    || name === "rust-toolchain.toml"
+    || path.replaceAll("\\", "/").endsWith(".cargo/config.toml")
+  );
+};
+
+const isActionlintConfig = (path: string): boolean =>
+  path.replaceAll("\\", "/") === ".github/actionlint.yaml" || path.replaceAll("\\", "/") === ".github/actionlint.yml";
+
+const isShellcheckConfig = (path: string): boolean => {
+  const name = basename(path);
+  return name === ".shellcheckrc" || name === "shellcheckrc";
+};
+
 type Stack = {
+  readonly id: string;
   readonly display: (paths: readonly string[]) => string;
   readonly args: (paths: readonly string[]) => readonly string[];
   readonly tool: string;
-  readonly touched: (path: string) => boolean;
+  /** Every changed file the check reads, its configuration included: a hit here is a run. */
+  readonly reads: (path: string) => boolean;
   readonly present: (root: string) => boolean;
 };
 
 const STACKS: readonly Stack[] = [
   {
+    id: "tsc",
     display: () => "tsc --noEmit --pretty false",
     args: () => ["--noEmit", "--pretty", "false"],
     tool: "tsc",
-    touched: (path) => /\.(?:[cm]?(?:ts|js)x?)$/.test(path) || isTsconfig(path),
+    reads: (path) => /\.(?:[cm]?(?:ts|js)x?)$/.test(path) || isTsconfig(path),
     present: (root) => existsSync(join(root, "tsconfig.json")) || readdirNames(root).some((name) => /^tsconfig\..+\.json$/.test(name)),
   },
   {
+    id: "eslint",
     display: () => "eslint --max-warnings 0 .",
     args: () => ["--max-warnings", "0", "."],
     tool: "eslint",
-    touched: (path) => /\.(?:[cm]?js|jsx|ts|tsx)$/.test(path),
+    reads: (path) => /\.(?:[cm]?js|jsx|ts|tsx)$/.test(path) || isEslintConfig(path),
     present: (root) => packageDepends(root, "eslint"),
   },
   {
+    id: "svelte-check",
     display: () => "svelte-check --fail-on-warnings",
     args: () => ["--fail-on-warnings"],
     tool: "svelte-check",
-    touched: (path) => path.endsWith(".svelte") || /\.(?:js|ts)$/.test(path),
+    reads: (path) => path.endsWith(".svelte") || /\.(?:js|ts)$/.test(path) || isSvelteConfig(path) || isTsconfig(path),
     present: (root) => packageDepends(root, "svelte"),
   },
   {
+    id: "dotnet-build",
     display: () => "dotnet build --nologo -v q",
     args: () => ["build", "--nologo", "-v", "q"],
     tool: "dotnet",
-    touched: (path) => /\.(?:cs|csproj)$/.test(path) || basename(path) === "Directory.Build.props" || basename(path) === "Directory.Build.targets",
+    reads: isDotnetFile,
     present: (root) => existsSync(join(root, "Directory.Build.props")) || existsSync(join(root, "Directory.Build.targets")) || walkFiles(root, (path) => path.endsWith(".csproj")).length > 0,
   },
   {
+    id: "cargo",
     display: () => "cargo check --quiet --offline",
     args: () => ["check", "--quiet", "--offline"],
     tool: "cargo",
-    touched: (path) => path.endsWith(".rs") || basename(path) === "Cargo.toml",
+    reads: isCargoFile,
     present: (root) => existsSync(join(root, "Cargo.toml")),
   },
   {
+    id: "actionlint",
     display: (paths) => `actionlint ${paths.filter((path) => path.startsWith(".github/workflows/")).join(" ")}`.trim(),
     args: (paths) => paths.filter((path) => path.startsWith(".github/workflows/")),
     tool: "actionlint",
-    touched: (path) => path.startsWith(".github/workflows/") && /\.ya?ml$/.test(path),
+    reads: (path) => (path.startsWith(".github/workflows/") && /\.ya?ml$/.test(path)) || isActionlintConfig(path),
     present: (root) => existsSync(join(root, ".github", "workflows")),
   },
   {
+    id: "shellcheck",
     display: (paths) => `shellcheck ${paths.filter((path) => /\.(?:sh|bash)$/.test(path)).join(" ")}`.trim(),
     args: (paths) => paths.filter((path) => /\.(?:sh|bash)$/.test(path)),
     tool: "shellcheck",
-    touched: (path) => /\.(?:sh|bash)$/.test(path),
+    reads: (path) => /\.(?:sh|bash)$/.test(path) || isShellcheckConfig(path),
     present: () => true,
   },
 ];
-
 
 function repoPath(path: string): string {
   return path.replaceAll("\\", "/").replace(/^\.\//, "");
@@ -81,6 +145,14 @@ function readText(absolute: string): string {
     return readFileSync(absolute, "utf8");
   } catch {
     return "";
+  }
+}
+
+function readBytes(absolute: string): Buffer {
+  try {
+    return readFileSync(absolute);
+  } catch {
+    return Buffer.alloc(0);
   }
 }
 
@@ -118,8 +190,93 @@ function runLocal(binary: string, args: readonly string[], root: string, remaini
 }
 
 const JS_SOURCE = /\.(?:[cm]?[jt]sx?)$/;
-const DOTNET_SOURCE = /\.(?:cs|csproj)$/;
-const STOP_BUDGET_MESSAGE = "the Stop budget of 20 s ran out";
+
+type ToolOutcome =
+  | { readonly kind: "cached" }
+  | { readonly kind: "pass" }
+  | { readonly kind: "fail"; readonly status: number; readonly output: string }
+  | { readonly kind: "not_run"; readonly reason: string };
+
+type CacheState = {
+  readonly isFresh: (key: string, hash: string | null) => boolean;
+  readonly remember: (key: string, hash: string | null, didPass: boolean) => void;
+};
+
+type CacheFile = { readonly checks: Record<string, string> };
+
+/** A missing, broken or unreadable cache is an empty one: the check runs, never an error. */
+function readCache(root: string): Record<string, string> {
+  try {
+    const parsed = JSON.parse(readFileSync(join(root, CACHE_PATH), "utf8")) as Partial<CacheFile> | null;
+    const checks = parsed?.checks;
+    if (typeof checks !== "object" || checks === null || Array.isArray(checks)) return {};
+    const entries: Record<string, string> = {};
+    for (const [key, value] of Object.entries(checks as Record<string, unknown>)) {
+      if (typeof value === "string") entries[key] = value;
+    }
+    return entries;
+  } catch {
+    return {};
+  }
+}
+
+/** An unwritable cache only costs a rerun later: never an error and never a pass. */
+function writeCache(root: string, checks: Record<string, string>): void {
+  try {
+    const path = join(root, CACHE_PATH);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, `${JSON.stringify({ checks } satisfies CacheFile, null, 2)}\n`);
+  } catch {
+    // The next Stop simply runs the check again.
+  }
+}
+
+function checkHash(root: string, head: string, paths: readonly string[]): string {
+  const hash = createHash("sha256").update(`head:${head}\n`);
+  for (const path of [...new Set(paths)].sort()) {
+    hash.update(`path:${path}\n`);
+    hash.update(readBytes(join(root, path)));
+    hash.update("\n");
+  }
+  return hash.digest("hex");
+}
+
+function headCommit(root: string, deadline: number): string | null {
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) return null;
+  const result = isolatedGit(root, ["rev-parse", "--verify", "--quiet", "HEAD"], {
+    timeout: Math.min(5_000, remaining),
+    maxBuffer: 1024 * 1024,
+  });
+  if (result.status !== 0) return null;
+  return result.stdout.trim() || null;
+}
+
+function runTool(root: string, tool: string, args: readonly string[], remaining: number): ToolOutcome {
+  const binary = localTool(root, tool);
+  if (binary === null) return { kind: "not_run", reason: `${tool} is not installed` };
+  if (remaining <= 0) return { kind: "not_run", reason: STOP_BUDGET_MESSAGE };
+  const run = runLocal(binary, args, root, remaining);
+  if (run.error !== undefined || run.status === null) {
+    const timedOut = (run.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT";
+    return { kind: "not_run", reason: timedOut ? STOP_BUDGET_MESSAGE : (run.error?.message ?? "the command timed out") };
+  }
+  if (run.status === 0) return { kind: "pass" };
+  return { kind: "fail", status: run.status, output: `${run.stdout ?? ""}\n${run.stderr ?? ""}` };
+}
+
+/** Run a check unless its hash already passed; remember a pass and forget everything else. */
+function runCheckedTool(
+  root: string,
+  check: { readonly key: string; readonly hash: string | null; readonly tool: string; readonly args: readonly string[] },
+  deadline: number,
+  cache: CacheState,
+): ToolOutcome {
+  if (cache.isFresh(check.key, check.hash)) return { kind: "cached" };
+  const outcome = runTool(root, check.tool, check.args, deadline - Date.now());
+  cache.remember(check.key, check.hash, outcome.kind === "pass");
+  return outcome;
+}
 
 type CruiserViolation = { readonly rule: string; readonly from: string; readonly to: string; readonly reason: string };
 
@@ -194,45 +351,33 @@ function rustViolations(output: string, denyToml: string): RustViolation[] {
 
 type ArchStop = { problems: string[]; skipped: string[] };
 
-type ArchToolRun =
-  | { skipped: string }
-  | { skipped: null; ok: boolean; output: string };
-
 function emptyArchStop(): ArchStop {
   return { problems: [], skipped: [] };
 }
 
-function runArchTool(
-  root: string,
-  tool: string,
-  display: string,
-  args: readonly string[],
-  deadline: number,
-): ArchToolRun {
-  const binary = localTool(root, tool);
-  if (binary === null) return { skipped: `${display} was not run: ${tool} is not installed` };
-  const remaining = deadline - Date.now();
-  if (remaining <= 0) return { skipped: `${display} was not run: ${STOP_BUDGET_MESSAGE}` };
-  const run = runLocal(binary, args, root, remaining);
-  if (run.error !== undefined || run.status === null) {
-    const timedOut = (run.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT";
-    return { skipped: `${display} was not run: ${timedOut ? STOP_BUDGET_MESSAGE : (run.error?.message ?? "the command timed out")}` };
-  }
-  if (run.status === 0) return { skipped: null, ok: true, output: "" };
-  return { skipped: null, ok: false, output: `${run.stdout ?? ""}\n${run.stderr ?? ""}` };
+function notRun(display: string, reason: string): ArchStop {
+  return { problems: [], skipped: [`${display} was not run: ${reason}`] };
 }
 
-function jsArchitectureStop(root: string, rulesFile: string, js: readonly string[], deadline: number): ArchStop {
+function jsArchitectureStop(
+  root: string,
+  rulesFile: string,
+  js: readonly string[],
+  deadline: number,
+  head: string | null,
+  cache: CacheState,
+): ArchStop {
   const paths = js.filter((path) => path !== rulesFile);
   if (paths.length === 0) return emptyArchStop();
   const args = ["--config", rulesFile, "--output-type", "err-long", ...paths];
   const display = `depcruise ${args.join(" ")}`;
-  const run = runArchTool(root, "depcruise", display, args, deadline);
-  if (run.skipped !== null) return { problems: [], skipped: [run.skipped] };
-  if (run.ok) return emptyArchStop();
-  const violations = cruiserViolations(run.output);
+  const hash = head === null ? null : checkHash(root, head, [...js, rulesFile]);
+  const outcome = runCheckedTool(root, { key: "arch:depcruise", hash, tool: "depcruise", args }, deadline, cache);
+  if (outcome.kind === "cached" || outcome.kind === "pass") return emptyArchStop();
+  if (outcome.kind === "not_run") return notRun(display, outcome.reason);
+  const violations = cruiserViolations(outcome.output);
   if (violations.length === 0) {
-    return { problems: [], skipped: [`${display} was not run: ${collapseOutput(run.output, root).slice(0, 200)}`] };
+    return { problems: [], skipped: [`${display} was not run: ${collapseOutput(outcome.output, root).slice(0, 200)}`] };
   }
   return {
     problems: violations.map((violation) =>
@@ -242,15 +387,28 @@ function jsArchitectureStop(root: string, rulesFile: string, js: readonly string
   };
 }
 
-function rustArchitectureStop(root: string, rulesFile: string, rust: readonly string[], deadline: number): ArchStop {
+function rustArchitectureStop(
+  root: string,
+  rulesFile: string,
+  rust: readonly string[],
+  deadline: number,
+  head: string | null,
+  cache: CacheState,
+): ArchStop {
   if (rust.length === 0) return emptyArchStop();
   const display = "cargo-deny check bans";
-  const run = runArchTool(root, "cargo-deny", display, ["check", "bans"], deadline);
-  if (run.skipped !== null) return { problems: [], skipped: [run.skipped] };
-  if (run.ok) return emptyArchStop();
-  const violations = rustViolations(run.output, readText(join(root, rulesFile)));
+  const hash = head === null ? null : checkHash(root, head, [...rust, rulesFile]);
+  const outcome = runCheckedTool(
+    root,
+    { key: "arch:cargo-deny", hash, tool: "cargo-deny", args: ["check", "bans"] },
+    deadline,
+    cache,
+  );
+  if (outcome.kind === "cached" || outcome.kind === "pass") return emptyArchStop();
+  if (outcome.kind === "not_run") return notRun(display, outcome.reason);
+  const violations = rustViolations(outcome.output, readText(join(root, rulesFile)));
   if (violations.length === 0) {
-    return { problems: [], skipped: [`${display} was not run: ${collapseOutput(run.output, root).slice(0, 200)}`] };
+    return { problems: [], skipped: [`${display} was not run: ${collapseOutput(outcome.output, root).slice(0, 200)}`] };
   }
   return {
     problems: violations.map((violation) =>
@@ -260,73 +418,130 @@ function rustArchitectureStop(root: string, rulesFile: string, rust: readonly st
   };
 }
 
-/** The project's own architecture tool at Stop: only the stacks whose tool needs no build,
- *  only when the turn changed a file of that stack, inside the Stop budget. .NET needs a
- *  build, so it is recorded as not run here until V2-03. */
-function architectureAtStop(root: string, dirty: readonly string[], deadline: number): ArchStop {
+/** Run `dotnet test` on the ArchUnitNET project after the stack build. A non-zero exit is
+ *  a failed architecture test; a missing dotnet or an expired budget is "not run". */
+function dotnetArchitectureStop(
+  root: string,
+  rulesFile: string,
+  dotnet: readonly string[],
+  deadline: number,
+  head: string | null,
+  cache: CacheState,
+): ArchStop {
+  if (dotnet.length === 0) return emptyArchStop();
+  const args = ["test", rulesFile, "--nologo", "-v", "q"];
+  const display = `dotnet ${args.join(" ")}`;
+  const hash = head === null ? null : checkHash(root, head, [...dotnet, rulesFile]);
+  const outcome = runCheckedTool(root, { key: "arch:dotnet", hash, tool: "dotnet", args }, deadline, cache);
+  if (outcome.kind === "cached" || outcome.kind === "pass") return emptyArchStop();
+  if (outcome.kind === "not_run") return notRun(display, outcome.reason);
+  const detail = collapseOutput(outcome.output, root);
+  return {
+    problems: [
+      `a layer rule violation cannot end the turn: ${display} exited ${outcome.status}${detail === "" ? "" : `: ${detail.slice(0, 500)}`}`,
+    ],
+    skipped: [],
+  };
+}
+
+/** The project's architecture tool at Stop: one stack, inside the shared budget. */
+function architectureAtStop(
+  root: string,
+  dirty: readonly string[],
+  deadline: number,
+  head: string | null,
+  cache: CacheState,
+): ArchStop {
   const js = dirty.filter((path) => JS_SOURCE.test(path) && !basename(path).startsWith("."));
-  const rust = dirty.filter((path) => path.endsWith(".rs") || basename(path) === "Cargo.toml" || basename(path) === "deny.toml");
-  const dotnet = dirty.filter((path) => DOTNET_SOURCE.test(path));
+  const rust = dirty.filter((path) => isCargoFile(path) || basename(path) === "deny.toml");
+  const dotnet = dirty.filter(isDotnetFile);
   if (js.length === 0 && rust.length === 0 && dotnet.length === 0) return emptyArchStop();
   const rules = archRules(root);
   if (rules === null) return emptyArchStop();
-  if (rules.stack === "js") return jsArchitectureStop(root, rules.file, js, deadline);
-  if (rules.stack === "rust") return rustArchitectureStop(root, rules.file, rust, deadline);
-  if (rules.stack === "dotnet" && dotnet.length > 0) {
-    return {
-      problems: [],
-      skipped: [`dotnet test ${rules.file} was not run: the .NET architecture test needs a build, so it belongs to V2-03; CI runs it`],
-    };
-  }
+  if (rules.stack === "js") return jsArchitectureStop(root, rules.file, js, deadline, head, cache);
+  if (rules.stack === "rust") return rustArchitectureStop(root, rules.file, rust, deadline, head, cache);
+  if (rules.stack === "dotnet") return dotnetArchitectureStop(root, rules.file, dotnet, deadline, head, cache);
   return emptyArchStop();
 }
-/** The uncommitted files of the turn, checked by the stack each one belongs to. A failed
- *  tool stops the turn only when its output names a changed file of the stack; everything
- *  else is "not run", with its message. A tool given no file argument leaves other files to CI. */
-export function plantedWarnings(root: string): { problems: string[]; skipped: string[] } {
-  const deadline = Date.now() + 20_000;
+
+function namesChangedFile(detail: string, paths: readonly string[]): boolean {
+  return paths.some((path) =>
+    new RegExp(`(?:^|[\\s"'(\\[{])(?:\\.\\/)?${path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?::\\d+|\\(\\d+|\\s+\\d+:\\d+|\\s+line\\s+\\d+)`).test(detail),
+  );
+}
+
+/** The Stop stage: the protected-settings comparison always runs; each stack check and the
+ *  architecture tool run only when the turn changed one of their inputs and no pass is
+ *  remembered for that hash. */
+export function runStopStage(root: string): StopStageResult {
+  const deadline = Date.now() + STOP_BUDGET_MS;
   const dirty = dirtyPaths(root, deadline);
   if (dirty === null) {
-    return { problems: [], skipped: ["the uncommitted files could not be read because git failed, so no planted warning was checked and build.settings-protected was not run"] };
+    return {
+      outcome: "unverified",
+      problems: [],
+      skipped: ["the uncommitted files could not be read because git failed, so no planted warning was checked and build.settings-protected was not run"],
+    };
   }
   const settings = settingsAtStop(root, dirty, deadline);
-  if (dirty.length === 0) return settings;
   const problems: string[] = [...settings.problems];
   const skipped: string[] = [...settings.skipped];
+  if (dirty.length === 0) return finalize(problems, skipped);
+
+  const head = headCommit(root, deadline);
+  const checks = head === null ? {} : readCache(root);
+  let cacheChanged = false;
+  const cache: CacheState = {
+    isFresh: (key, hash) => hash !== null && checks[key] === hash,
+    remember: (key, hash, didPass) => {
+      if (hash === null) return;
+      if (didPass) {
+        if (checks[key] === hash) return;
+        checks[key] = hash;
+        cacheChanged = true;
+        return;
+      }
+      if (key in checks) {
+        delete checks[key];
+        cacheChanged = true;
+      }
+    },
+  };
+
   for (const stack of STACKS) {
-    const paths = dirty.filter(stack.touched);
+    const paths = dirty.filter(stack.reads);
     if (paths.length === 0 || !stack.present(root)) continue;
     const display = stack.display(paths);
-    const binary = localTool(root, stack.tool);
-    if (binary === null) {
-      skipped.push(`${display} was not run: ${stack.tool} is not installed`);
+    const hash = head === null ? null : checkHash(root, head, paths);
+    const outcome = runCheckedTool(
+      root,
+      { key: `stack:${stack.id}`, hash, tool: stack.tool, args: stack.args(paths) },
+      deadline,
+      cache,
+    );
+    if (outcome.kind === "cached" || outcome.kind === "pass") continue;
+    if (outcome.kind === "not_run") {
+      skipped.push(`${display} was not run: ${outcome.reason}`);
       continue;
     }
-    const remaining = deadline - Date.now();
-    if (remaining <= 0) {
-      skipped.push(`${display} was not run: ${STOP_BUDGET_MESSAGE}`);
-      continue;
-    }
-    const args = stack.args(paths);
-    const run = runLocal(binary, args, root, remaining);
-    if (run.error !== undefined || run.status === null) {
-      const timedOut = (run.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT";
-      skipped.push(`${display} was not run: ${timedOut ? STOP_BUDGET_MESSAGE : (run.error?.message ?? "the command timed out")}`);
-      continue;
-    }
-    if (run.status === 0) continue;
-    const raw = `${run.stdout ?? ""}\n${run.stderr ?? ""}`;
-    const detail = collapseOutput(raw, root);
-    if (!paths.some((path) => new RegExp(`(?:^|[\\s"'(\\[{])(?:\\.\\/)?${path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?::\\d+|\\(\\d+|\\s+\\d+:\\d+|\\s+line\\s+\\d+)`).test(detail))) {
+    const detail = collapseOutput(outcome.output, root);
+    if (!namesChangedFile(detail, paths)) {
       skipped.push(`${display} was not run: ${detail.slice(0, 200)}`);
       continue;
     }
-    problems.push(`a planted warning cannot end the turn: ${display} exited ${run.status}${detail === "" ? "" : `: ${detail.slice(0, 500)}`}`);
+    problems.push(`a planted warning cannot end the turn: ${display} exited ${outcome.status}${detail === "" ? "" : `: ${detail.slice(0, 500)}`}`);
   }
-  const architecture = architectureAtStop(root, dirty, deadline);
+
+  const architecture = architectureAtStop(root, dirty, deadline, head, cache);
   problems.push(...architecture.problems);
   skipped.push(...architecture.skipped);
-  return { problems, skipped };
+  if (cacheChanged) writeCache(root, checks);
+  return finalize(problems, skipped);
+}
+
+function finalize(problems: readonly string[], skipped: readonly string[]): StopStageResult {
+  const outcome: StopStageOutcome = problems.length > 0 ? "fail" : skipped.length > 0 ? "unverified" : "pass";
+  return { outcome, problems, skipped };
 }
 
 function localTool(root: string, tool: string): string | null {

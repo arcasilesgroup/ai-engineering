@@ -35,6 +35,7 @@ ai-eng worktree new <branch>                # start a lane checkout (also: list,
 ai-eng check run conformance.traceability   # refuse the seven traceability failures and check the design lock
 ai-eng check run skills.lint                # check SKILL.md headers, name, description and body budget
 ai-eng check run hygiene.diff --base <ref>  # refuse suppressions and home paths on added lines
+ai-eng check run --stage stop --json        # run the Stop stage by hand and print its check-result record
 ai-eng detect --json                        # the project's facts, each with the file that proves it
 ```
 
@@ -326,3 +327,31 @@ the base ref or the diff could not be read.
 The GitHub and Azure gates `ai-eng init` writes run this check on every pull request, against
 the branch the change goes to. A plain push skips the step, because it does not say where the
 branch goes: the commit hook is what judges it.
+
+## `ai-eng check run --stage stop`
+
+`ai-eng check run --stage stop [--json]` runs the Stop stage (design 7.2 stage 2) by hand.
+The Stop hook calls the same stage, so the terminal and the command can never disagree. It
+compares every uncommitted protected settings file with HEAD, runs the warning check of each
+stack whose files the turn changed (`tsc`, `eslint`, `svelte-check`, `dotnet build`, `cargo`,
+`actionlint`, `shellcheck`), and runs the project's architecture tool for the stack the turn
+touched: dependency-cruiser, cargo-deny, or `dotnet test` on the ArchUnitNET test project after
+`dotnet build`. Every tool shares one 20 s budget, and a missing tool or an expired budget is
+reported as not run, never as a pass.
+
+A passing check is remembered in `.ai-engineering/cache/stop.json` by the SHA-256 of HEAD plus
+the bytes of every changed file the check reads and every configuration file that selects it,
+so a changed configuration (`tsconfig.json`, an ESLint config, `Cargo.toml`,
+`Directory.Build.props`) is a cache miss. The rule in one line: the key covers HEAD, the
+changed inputs and the check's own configuration. A second Stop with the same files runs
+nothing; a failure, a missing tool and an expired budget are never remembered; a missing,
+broken or unwritable cache file only makes the check run again. The settings comparison costs
+milliseconds and always runs.
+
+`--json` prints one `arcasiles.check-result/v1` record with `check` `stage.stop` and one of
+three outcomes: `pass` when no check failed and nothing was left not run; `fail` when a
+planted warning, a weakened setting or a layer-rule violation is open; `unverified` when a
+check that had to run could not run and nothing failed. Findings carry the problems as errors
+and the not-run lines as warnings. Exit 0 means `pass`; exit 1 means `fail` or `unverified`;
+exit 2 means the stage name or the command is wrong. The human run prints the findings and one
+summary line.

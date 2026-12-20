@@ -80,7 +80,8 @@ when the project declares layer rules for Rust or .NET it also carries that stac
 architecture step. With `[bans]` `wrappers` in `deny.toml` it downloads the cargo-deny 0.22.3
 binary, checks its sha256 and runs `./cargo-deny check bans`; with an ArchUnitNET test project
 it runs `dotnet test` on the project with the SDK the runner carries. A project with neither
-rule source gets neither step. The `security` job is unchanged: gitleaks, semgrep and trivy on
+rule source gets neither step. At Stop the same tools run inside the shared 20 s budget when the
+turn changed a file of that stack, `dotnet test` after `dotnet build`. The `security` job is unchanged: gitleaks, semgrep and trivy on
 `ubuntu-latest`. Every action the gate declares stays pinned by commit SHA.
 
 ## What it is not

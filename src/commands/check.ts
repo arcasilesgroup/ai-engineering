@@ -1,10 +1,12 @@
-// `ai-eng check run`: the registered checks. `conformance.traceability` refuses the seven
-// things of design 26.3 and verifies the design's SHA-256 against spec/design.lock; every
-// run writes its `conformance.json` artefact (default `.ai-engineering/cache/conformance.json`,
-// or `--out <path>`). `skills.lint` checks the shipped SKILL.md headers and budgets, and its
-// `--json` prints one `arcasiles.check-result/v1` record; conformance.traceability prints its
-// report with the same record under `record`. `hygiene.diff` scans the added lines of a
-// change against --base for linter suppressions and home-directory paths.
+// `ai-eng check run`: the registered checks and the pipeline stages. `conformance.traceability`
+// refuses the seven things of design 26.3 and verifies the design's SHA-256 against
+// spec/design.lock; every run writes its `conformance.json` artefact (default
+// `.ai-engineering/cache/conformance.json`, or `--out <path>`). `skills.lint` checks the
+// shipped SKILL.md headers and budgets, and its `--json` prints one `arcasiles.check-result/v1`
+// record; conformance.traceability prints its report with the same record under `record`.
+// `hygiene.diff` scans the added lines of a change against --base for linter suppressions and
+// home-directory paths. `--stage stop` runs the Stop stage of design 7.2 by hand, the same
+// stage the Stop hook calls, and prints its one check-result record with `--json`.
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
@@ -12,14 +14,16 @@ import { repoRoot } from "../env.ts";
 import { verbUsage } from "../shared-verbs.ts";
 import { VERSION } from "../version.ts";
 import { formatHygieneFinding } from "../shared-hygiene.ts";
-import { checkResultRecord } from "./check-result.ts";
+import { checkResultRecord, type CheckFinding } from "./check-result.ts";
 import { HYGIENE_DIFF, runHygieneDiff } from "./hygiene-check.ts";
 import { skillsLint, type SkillsLintReport } from "./skills-lint.ts";
 import { loadRequirements } from "./traceability.ts";
+import { runStopStage } from "../stages/stop.ts";
 import { runTraceabilityGate, type ConformanceReport, type GateOptions } from "./traceability-gate.ts";
 
 const TRACEABILITY = "conformance.traceability";
 const SKILLS_LINT = "skills.lint";
+const STOP_STAGE = "stage.stop";
 const DEFAULT_ARTIFACT = join(".ai-engineering", "cache", "conformance.json");
 
 export type CheckOptions = {
@@ -27,7 +31,12 @@ export type CheckOptions = {
   readonly task?: string;
   readonly base?: string;
   readonly out?: string;
+  readonly stage?: string;
 };
+
+function stopCommand(options: CheckOptions): string {
+  return `ai-eng check run --stage stop${options.json ? " --json" : ""}`;
+}
 
 function commandOf(checkId: string, options: CheckOptions): string {
   const flags: string[] = [];
@@ -140,6 +149,39 @@ function runSkillsLint(root: string, options: CheckOptions): number {
   return exitCode;
 }
 
+function runStopStageCheck(root: string, options: CheckOptions): number {
+  const startedAt = new Date().toISOString();
+  const started = Date.now();
+  const result = runStopStage(root);
+  const exitCode = result.outcome === "pass" ? 0 : 1;
+  const findings: readonly CheckFinding[] = [
+    ...result.problems.map((message) => ({ severity: "error" as const, message })),
+    ...result.skipped.map((message) => ({ severity: "warning" as const, message })),
+  ];
+  if (options.json) {
+    const record = checkResultRecord({
+      check: STOP_STAGE,
+      command: stopCommand(options),
+      outcome: result.outcome,
+      exitCode,
+      findings,
+      durationMs: Date.now() - started,
+      startedAt,
+      toolVersion: VERSION,
+    });
+    process.stdout.write(`${JSON.stringify(record, null, 2)}\n`);
+    return exitCode;
+  }
+  if (result.outcome === "pass") {
+    process.stdout.write("stop stage: pass\n");
+    return 0;
+  }
+  for (const problem of result.problems) process.stdout.write(`${problem}\n`);
+  for (const skipped of result.skipped) process.stdout.write(`${skipped}\n`);
+  process.stdout.write(`stop stage: ${result.outcome} (${result.problems.length} problems, ${result.skipped.length} not run)\n`);
+  return exitCode;
+}
+
 type CheckRunner = (root: string, options: CheckOptions) => number;
 
 /** Every check `ai-eng check run` knows, in help order, with the runner its id dispatches to. */
@@ -149,13 +191,31 @@ export const CHECK_CATALOGUE: readonly { readonly id: string; readonly run: Chec
   { id: HYGIENE_DIFF, run: runHygieneDiffCheck },
 ];
 
-/** Exit 1 when a check refuses, 2 when the command or the record file is wrong. */
+/** Exit 1 when a check refuses or stays unverified, 2 when the command or the record file is wrong. */
 export function checkMain(args: readonly string[], options: CheckOptions): number {
-  if (args[0] !== "run" || args.length !== 2) {
+  if (args[0] !== "run") {
     process.stderr.write(`${verbUsage("check")}\n`);
     return 2;
   }
-  const checkId = args[1] ?? "";
+  const rest = args.slice(1);
+  if (options.stage !== undefined) {
+    if (options.stage !== "stop" || rest.length !== 0) {
+      process.stderr.write(`unknown stage: ${options.stage}\n`);
+      process.stderr.write(`${verbUsage("check")}\n`);
+      return 2;
+    }
+    const root = repoRoot();
+    if (root === null) {
+      process.stderr.write("ai-eng check: not in a repository\n");
+      return 2;
+    }
+    return runStopStageCheck(root, options);
+  }
+  if (rest.length !== 1) {
+    process.stderr.write(`${verbUsage("check")}\n`);
+    return 2;
+  }
+  const checkId = rest[0] ?? "";
   const entry = CHECK_CATALOGUE.find((candidate) => candidate.id === checkId);
   if (entry === undefined) {
     process.stderr.write(`unknown check: ${checkId}\n`);

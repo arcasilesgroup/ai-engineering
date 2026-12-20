@@ -200,6 +200,7 @@ const verbMain: Record<string, () => number | Promise<number>> = {
       ...(typeof flags.task === "string" ? { task: flags.task } : {}),
       ...(typeof flags.base === "string" ? { base: flags.base } : {}),
       ...(typeof flags.out === "string" ? { out: flags.out } : {}),
+      ...(typeof flags.stage === "string" ? { stage: flags.stage } : {}),
     }),
   detect: () => detectMain(flags._.slice(1).map(String), { json: flags.json === true }),
   rules: () => rulesMain(flags._.slice(1).map(String), { json: flags.json === true }),

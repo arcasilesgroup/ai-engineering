@@ -17,11 +17,15 @@
 //   bun run bench --plant-delay-ms 20                 burns 20 ms of CPU inside the measured region, which
 //                                                     is how the gate proves it can fail: a budget nobody
 //                                                     has watched reject anything is not a gate
+//   bun run bench --stage stop                        times the Stop stage on a fixture and prints one JSON
+//                                                     line with p95_ms; always exits 0, never a CI gate
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { runChain } from "../src/chain/mod.ts";
+import { runStopStage } from "../src/stages/stop.ts";
 
 /** Calls measured. With 200 samples, nearest-rank p95 sits at the 190th value, leaving ten
  *  outliers above it so a few scheduler pauses cannot move the gate. */
@@ -175,6 +179,39 @@ export function measureBinary(binary: string): BinaryTimings {
   return measurement;
 }
 
+/** Samples the Stop stage takes on its fixture: enough for a nearest-rank p95 while staying
+ *  well under the hook bench's own runtime. */
+export const STOP_STAGE_SAMPLES = 20;
+
+/** Time the Stop stage on a scratch repository with one committed file and one changed
+ *  script: the fixture pays git, the settings comparison and whichever stack check applies. */
+export function measureStopStage(): { p95_ms: number; samples: number } {
+  const scratch = mkdtempSync(join(realpathSync(tmpdir()), "ai-eng-bench-stop-"));
+  const repo = join(scratch, "repo");
+  const wallMs: number[] = [];
+  try {
+    mkdirSync(repo, { recursive: true });
+    writeFileSync(join(repo, "planted.sh"), "#!/bin/sh\necho $UNQUOTED\n");
+    const env = { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" };
+    spawnSync("git", ["init", "-q"], { cwd: repo, env });
+    spawnSync("git", ["add", "-A"], { cwd: repo, env });
+    spawnSync(
+      "git",
+      ["-c", "user.name=bench", "-c", "user.email=bench@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "fixture"],
+      { cwd: repo, env },
+    );
+    writeFileSync(join(repo, "planted.sh"), "#!/bin/sh\necho $CHANGED\n");
+    for (let index = 0; index < STOP_STAGE_SAMPLES; index++) {
+      const started = performance.now();
+      runStopStage(repo);
+      wallMs.push(performance.now() - started);
+    }
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+  return { p95_ms: Number(nearestRankP95(wallMs).toFixed(2)), samples: STOP_STAGE_SAMPLES };
+}
+
 /** The one line a gate prints: what was measured, against what ceiling, the verdict, and the
  *  wall clock beside it for the reader. */
 function report(label: string, measured: Timings, budgetMs: number): { text: string; within: boolean; cpu: { name: "p95" | "mean"; value: number } } {
@@ -198,6 +235,7 @@ function main(): void {
       binary: { type: "string" },
       "overhead-only": { type: "boolean", default: false },
       "plant-delay-ms": { type: "string" },
+      stage: { type: "string" },
     },
   });
   const plantMs = Number(values["plant-delay-ms"] ?? 0);
@@ -210,6 +248,16 @@ function main(): void {
   // Absolute before anything runs: each sample is spawned with the scratch repo as its
   // working directory, where a path relative to this one would not resolve.
   const binary = values.binary === undefined ? undefined : resolve(values.binary);
+  if (values.stage !== undefined) {
+    if (values.stage !== "stop" || binary !== undefined || plantMs > 0) {
+      process.stderr.write("bench: --stage takes stop on its own, with no --binary or --plant-delay-ms\n");
+      process.exitCode = 2;
+      return;
+    }
+    process.stdout.write(`${JSON.stringify(measureStopStage())}\n`);
+    process.exitCode = 0;
+    return;
+  }
   if (isOverheadOnly && binary === undefined) {
     process.stderr.write("bench: --overhead-only requires --binary <path>\n");
     process.exitCode = 2;

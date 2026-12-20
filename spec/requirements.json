@@ -23,7 +23,7 @@
     {
       "id": "REQ-PIPE-002",
       "statement": "The Stop stage runs only the checks whose inputs changed since the last green result, and runs nothing when the tree has not changed.",
-      "level": "unverified",
+      "level": "blocking",
       "source": {
         "sections": [
           "7.2",
@@ -32,7 +32,10 @@
         "decisions": [],
         "tests": []
       },
-      "checked_by": [],
+      "checked_by": [
+        "module:src/stages",
+        "test:tests/stages/stop.spec.ts"
+      ],
       "applies_to": [
         "ai-engineering"
       ],
@@ -41,7 +44,7 @@
     {
       "id": "REQ-PERF-004",
       "statement": "The Stop stage finishes within 20 seconds at p95.",
-      "level": "unverified",
+      "level": "blocking",
       "source": {
         "sections": [
           "7.2",
@@ -50,7 +53,9 @@
         "decisions": [],
         "tests": []
       },
-      "checked_by": [],
+      "checked_by": [
+        "test:tests/stages/stop.spec.ts"
+      ],
       "applies_to": [
         "ai-engineering"
       ],

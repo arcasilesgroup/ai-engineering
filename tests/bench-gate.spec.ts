@@ -96,6 +96,22 @@ describe("the in-process gate", () => {
     expect(result.stdout).toContain(`${SAMPLE_COUNT} in-process calls`);
   }, 60_000);
 
+  test("--stage stop times the Stop stage on a fixture and prints p95_ms as JSON", () => {
+    const result = runBench(["--stage", "stop"]);
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(0);
+    const report = JSON.parse(result.stdout) as { p95_ms: number; samples: number };
+    expect(report.p95_ms).toBeGreaterThanOrEqual(0);
+    expect(report.p95_ms).toBeLessThan(20_000);
+    expect(report.samples).toBeGreaterThan(0);
+  }, 60_000);
+
+  test("--stage refuses a stage it does not know", () => {
+    const result = runBench(["--stage", "commit"]);
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("--stage takes stop");
+  }, 60_000);
+
   test("fails on a planted 20 ms delay in the measured region", () => {
     const result = runBench(["--plant-delay-ms", "20"]);
     expect(result.status).toBe(1);
