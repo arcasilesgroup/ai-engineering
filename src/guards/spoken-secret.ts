@@ -453,17 +453,20 @@ function matchesFlagValue(arg: string, flag: string): boolean {
   return value !== "false" && value !== "0" && value !== "f";
 }
 
+/** Where the rule's words end among the arguments. Before each word, a non-option right after
+ *  a flag may be that flag's value (`gh --hostname x auth token`), so it is passed over. */
 function wordsEndAt(words: readonly string[], args: readonly string[]): number | undefined {
-  const nonOptions: Array<{ value: string; at: number }> = [];
-  for (const [at, value] of args.entries()) {
-    if (value.startsWith("-") && value.length > 1) continue;
-    nonOptions.push({ value, at });
+  let at = 0;
+  for (const expected of words) {
+    for (; at < args.length && args[at] !== expected; at += 1) {
+      const isOption = args[at]!.startsWith("-") && args[at]!.length > 1;
+      const followsFlag = args[at - 1]?.startsWith("-") === true && !args[at - 1]!.includes("=");
+      if (!isOption && !followsFlag) return undefined;
+    }
+    if (at >= args.length) return undefined;
+    at += 1;
   }
-  if (nonOptions.length < words.length) return undefined;
-  for (const [index, expected] of words.entries()) {
-    if (nonOptions[index]?.value !== expected) return undefined;
-  }
-  return nonOptions[words.length - 1]?.at;
+  return at - 1;
 }
 
 function ruleWordsEndAt(rule: CredentialCommandRule, args: readonly string[]): number | undefined {
@@ -751,10 +754,10 @@ function substitutionPrinted(
 
 function isCommandShown(commands: readonly ShellCommand[], structure: ShellStructure, index: number): boolean {
   if (structure.heredocSegments.has(index)) return false;
-  const command = commands[index]!;
-  if (command.stdoutWrites.length > 0) return false;
-  if (isPipedOnward(commands, structure, index)) return false;
-  return isContainerShown(commands, structure, index);
+  const { stdout } = streamEnds(commands, structure, index);
+  if (stdout === "hidden") return false;
+  // Copied onto stderr, the output skips the pipe or substitution around the command.
+  return stdout === "stderr" || isContainerShown(commands, structure, index);
 }
 
 /** Whether what the command leaves on its surrounding stdout reaches the transcript. */
@@ -773,10 +776,8 @@ function isContainerShown(commands: readonly ShellCommand[], structure: ShellStr
 
 type StreamEnd = "stdout" | "stderr" | "hidden";
 
-/** Follows the redirections in order to where stderr ends up. A substitution captures only
- *  stdout, so stderr left alone is read even from inside one. */
-function isStderrShown(commands: readonly ShellCommand[], structure: ShellStructure, index: number): boolean {
-  if (structure.heredocSegments.has(index)) return false;
+/** Follows the redirections in order to where stdout and stderr end up. */
+function streamEnds(commands: readonly ShellCommand[], structure: ShellStructure, index: number): { stdout: StreamEnd; stderr: StreamEnd } {
   let stdout: StreamEnd = isPipedOnward(commands, structure, index) ? "hidden" : "stdout";
   let stderr: StreamEnd = "stderr";
   for (const { operator, fd, target } of commands[index]!.redirects) {
@@ -788,8 +789,15 @@ function isStderrShown(commands: readonly ShellCommand[], structure: ShellStruct
     else if (target.value === "/dev/fd/2" || target.value === "/dev/stderr") destination = stderr;
     else if (target.value === "/dev/tty") destination = "stderr";
     if (isToStderr) stderr = destination;
-    else stdout = destination === "hidden" ? "hidden" : "stdout";
+    else stdout = destination;
   }
+  return { stdout, stderr };
+}
+
+/** A substitution captures only stdout, so stderr left alone is read even from inside one. */
+function isStderrShown(commands: readonly ShellCommand[], structure: ShellStructure, index: number): boolean {
+  if (structure.heredocSegments.has(index)) return false;
+  const { stderr } = streamEnds(commands, structure, index);
   if (stderr === "stdout") return isContainerShown(commands, structure, index);
   return stderr === "stderr";
 }

@@ -140,6 +140,13 @@ describe("group 1 — commands that print a credential", () => {
     }
   });
 
+  // Review finding on PR #933: a tool accepts its global options before the subcommand.
+  test("an option and its value before the subcommand do not hide the dump", () => {
+    for (const command of ["gh --hostname github.com auth token", "gh auth --hostname github.com token", "railway --environment prod variables"]) {
+      expectDenied(shell(command), command);
+    }
+  });
+
   test("dumping flags carry a truthy value and turn off only for false, 0 or f", () => {
     for (const command of [
       "gh auth status --show-token=true",
@@ -419,6 +426,16 @@ describe("quoted mentions and values passed on without being shown", () => {
       "(cat ~/.aws/credentials) | cat",
     ]) {
       expect(guard(command), command).toBeUndefined();
+    }
+  });
+
+  // Review finding on PR #933: the shell applies redirections in order, so the last one wins.
+  test("a later copy of stderr brings redirected output back to the transcript", () => {
+    for (const command of ["gh auth token >/dev/null >&2", "gh auth token > /tmp/out 1>&2", "gh auth token >&2 | cat"]) {
+      expectDenied(shell(command), command);
+    }
+    for (const command of ["gh auth token 2>/dev/null >&2", "gh auth token >&2 >/dev/null"]) {
+      expectAllowed(shell(command), command);
     }
   });
 

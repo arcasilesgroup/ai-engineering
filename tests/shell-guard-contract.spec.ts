@@ -391,8 +391,6 @@ describe("the command model — one parse every guard is a predicate over", () =
     expect(command("echo x 2>&1 2>/dev/null").writes).toEqual([]);
     expect(command("echo x > out").writes.map((word) => word.value)).toEqual(["out"]);
     expect(command("cat notes.txt 2>/tmp/err").writes.map((word) => word.value)).toEqual(["/tmp/err"]);
-    expect(command("cat notes.txt 2>/tmp/err").stdoutWrites).toEqual([]);
-    expect(command("cat notes.txt > /tmp/out").stdoutWrites.map((word) => word.value)).toEqual(["/tmp/out"]);
   });
 
   test("an input redirect reads a file, a here-string and a heredoc delimiter name none", () => {
