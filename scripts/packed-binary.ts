@@ -15,15 +15,14 @@ export const PACKED_BINARY_DIR = "prebuilt";
 
 /** The targets a release tarball carries. A developer pack stages only the host;
  *  the release job is what demands both. Not the other six: every other machine
- *  runs the source, as it does today. */
+ *  runs the source. */
 export const SHIPPED_TARGETS = ["linux-x64", "darwin-arm64"] as const;
 
 /** 128 MB of tarball. Measured 2026-12-19: darwin-arm64 is 96,177,666 bytes,
  *  linux-x64 compiled beside it is 116,172,976 bytes, and the tarball of both
- *  plus the source is 99,237,192 bytes. Raised from the one-binary budget of 64 MB. */
+ *  plus the source is 99,237,192 bytes. */
 export const PACKED_TARBALL_BUDGET_BYTES = 128 * 1024 * 1024;
-/** 256 MB unpacked. The same pack unpacks to 215,821,143 bytes. Raised from the
- *  one-binary budget of 128 MB. */
+/** 256 MB unpacked. The same pack unpacks to 215,821,143 bytes. */
 export const PACKED_UNPACKED_BUDGET_BYTES = 256 * 1024 * 1024;
 
 const EXTRA =
