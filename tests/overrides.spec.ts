@@ -144,6 +144,16 @@ describe("every guard that can deny takes its own dated exception", () => {
     });
   }
 
+  test("the spoken-secret exception also excuses a secret-dumping command before it runs", () => {
+    const denied = runChain(tool("Bash", { command: "gh auth token" }, `dump-${randomUUID()}`), "PreToolUse", { inProcess: true });
+    expect(denied.action).toBe("deny");
+    const until = isoDay(7);
+    writeOverride("spoken-secret", "planned exception", until);
+    const outcome = runChain(tool("Bash", { command: "gh auth token" }, `dump-on-${randomUUID()}`), "PreToolUse", { inProcess: true });
+    expect(outcome.action).toBe("allow");
+    if (outcome.action === "allow") expect(receiptOf(outcome).override).toEqual([{ key: "spoken-secret", reason: "planned exception", until }]);
+  });
+
   test("an exception dated more than 30 days out is refused", () => {
     writeOverride("no-stash", "too long", isoDay(45));
     expect(DENIED["no-stash"]!(`far-${randomUUID()}`).action).toBe("deny");

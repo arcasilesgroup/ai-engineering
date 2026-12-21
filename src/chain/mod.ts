@@ -58,6 +58,7 @@ export const TABLE: Record<string, GuardRow[]> = {
     { name: "loop", matcher: /^.*$/ },
     { name: "checkpoint", matcher: /^(Write|Edit|MultiEdit|NotebookEdit|Task|Agent|Bash|PowerShell|shell|command)$/ },
     { name: "lease", matcher: /^(Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|shell|command)$/ },
+    { name: "spoken-secret", matcher: /^(Bash|PowerShell|shell|command|Read|ReadFile)$/ },
     { name: "wrap", matcher: /^(Bash|PowerShell|shell|command)$/ },
   ],
   Stop: [{ name: "checkpoint", matcher: /^$/ }],
@@ -372,7 +373,7 @@ export function judgeWrappedCommand(command: string, cwd: string): string | null
   // The same exceptions as the call that was rewritten: without them, a command an
   // override let through would be refused again by its own wrapper.
   const ctx: ChainContext = { repoRoot: root, roots, overrides: readRootOverrides(roots) };
-  for (const name of ["self-protect", "no-verify", "no-stash", "policy", "injection", "checkpoint"] as const) {
+  for (const name of ["self-protect", "no-verify", "no-stash", "policy", "injection", "checkpoint", "spoken-secret"] as const) {
     const outcome = dispatchGuard(name, payload, ctx);
     if (outcome === undefined || outcome.deny !== true || outcome.rewriteTo !== undefined) continue;
     const blocking = outcome.denials.find((denial) => excusingEntry(name, payload, ctx, denial) === null);

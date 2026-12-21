@@ -70,7 +70,7 @@ The agent can't edit its own rules, and every refusal it gets is saved as a file
 - a `review` verdict lets the call go ahead with a note
 - `ai-eng doctor` warns about drift and false alarms
 
-Ten guards answer before the agent acts. Seven refuse a tool call; `checkpoint` gates the workflow instead, `wrap` rewrites a test command instead of refusing it, and `spoken-secret` checks the prompts you submit and a tool result that carries a credential of a known shape. The two lists split what stops the agent from what only tells it. The hosts where a refusal stands are in [Where the agent still can](#where-it-stops).
+Ten guards answer before the agent acts. Eight refuse a tool call; `checkpoint` gates the workflow instead, `wrap` rewrites a test command instead of refusing it, and `spoken-secret` also checks the prompts you submit and a tool result that carries a credential of a known shape. The two lists split what stops the agent from what only tells it. The hosts where a refusal stands are in [Where the agent still can](#where-it-stops).
 
 <details>
 <summary>The ten guards, in order</summary>
@@ -85,8 +85,8 @@ Each guard runs where its surface applies, in this order, and the first refusal 
 6. `loop` refuses the same call repeated, or the same failure retried with small changes.
 7. `checkpoint` refuses phase and gate writes that break the active workflow checkpoint. It is the workflow gate, not a protection guard.
 8. `lease` refuses a write in a folder another session wrote in during the last 15 minutes. The second session goes to a worktree; `ai-eng work release` frees the folder.
-9. `wrap` refuses nothing. It rewrites a recognized test command to `ai-eng wrap test --base64 <encoded command>`, which prints only the failures and a summary.
-10. `spoken-secret` refuses nothing before a tool call. It checks each prompt you submit and refuses one that carries a high-confidence credential, never printing the value it found: a provider token with a known prefix, a URL/DSN with an inline non-placeholder password, or a standalone unquoted `.env` assignment with an uppercase secret key (public-by-design keys such as `NEXT_PUBLIC_*` stay allowed). Those three shapes are refused in any context; spoken phrases, ordinary prose, quoted or embedded assignment examples with benign values, fixtures, partial keys and short or placeholder values stay allowed by design — guessing at ambiguous shapes caused false refusals as costly as the misses it tried to close. The same guard reads a shell result, a file read, a web fetch and an MCP result after the tool has run. A private key, a provider token, a URL password or a three-part JWT produces one line naming the kind and telling the agent not to repeat, write or send the value. The line never contains the value, and it does not block. On a host whose PostToolUse hook can replace the tool output, the value is replaced before the agent reads it.
+9. `spoken-secret` refuses a shell command or file read whose single purpose is to show a secret: a credential-printing command (`gh auth token`, `security find-generic-password -w`, and the rest of its short table), a blanket environment dump (`env`, `printenv`, `export`, `export -p`, `set`, or `printenv NAME` for a secret name), or a read of a file that holds only credentials (`~/.aws/credentials`, `~/.config/gh/hosts.yml`, `~/.codex/auth.json`, `~/.local/share/opencode/auth.json`, `~/.netrc`, `~/.npmrc`, `~/.docker/config.json`). Quoted mentions, other reads, a command inside a heredoc body, and a value passed on without being shown (`TOKEN=$(gh auth token) some-command`, `gh auth token | docker login --password-stdin`) pass. It also checks each prompt you submit, on hosts whose prompt hook can block (Claude Code and Codex), and refuses one that carries a high-confidence credential, never printing the value it found: a provider token with a known prefix, a URL/DSN with an inline non-placeholder password, or a standalone unquoted `.env` assignment with an uppercase secret key (public-by-design keys such as `NEXT_PUBLIC_*` stay allowed). Those three shapes are refused in any context; spoken phrases, ordinary prose, quoted or embedded assignment examples with benign values, fixtures, partial keys and short or placeholder values stay allowed by design — guessing at ambiguous shapes caused false refusals as costly as the misses it tried to close. The same guard reads a shell result, a file read, a web fetch and an MCP result after the tool has run. A private key, a provider token, a URL password or a three-part JWT produces one line naming the kind and telling the agent not to repeat, write or send the value. The line never contains the value, and it does not block. On a host whose PostToolUse hook can replace the tool output, the value is replaced before the agent reads it.
+10. `wrap` refuses nothing. It rewrites a recognized test command to `ai-eng wrap test --base64 <encoded command>`, which prints only the failures and a summary.
 
 </details>
 
@@ -97,9 +97,9 @@ Each guard runs where its surface applies, in this order, and the first refusal 
 
 Each file is named `<ISO stamp>-<event>-<operation_id>.json`, so the name says what was tried.
 
-- `7d07ec0d` · Bash · **deny** by `no-verify` · 3 ms · 2 of 9 guards ran
+- `7d07ec0d` · Bash · **deny** by `no-verify` · 3 ms · 2 of 10 guards ran
 - `c6f8ffd7` · Edit · **deny** by `self-protect` · 2 ms · 1 of 5 guards ran
-- `a20c2d8e` · Bash · **allow** · 3 ms · 9 of 9 guards ran
+- `a20c2d8e` · Bash · **allow** · 3 ms · 10 of 10 guards ran
 
 **Log, not proof.** Each verdict writes one JSON file in `.ai-engineering/receipts/`. Anyone who can write to that folder can write one, so treat it as an audit trail, never as cryptographic evidence.
 
@@ -287,7 +287,7 @@ Some limits are not on the host list at all. ai-eng does not read what a test ch
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/figure-5-single-parse-dark.webp">
-    <img src=".github/assets/readme/figure-5-single-parse-light.webp" alt="Figure 5. One command goes through one shell parse in src/guards/shell.ts into a typed command model. Seven guards read that model as predicates: self-protect, no-verify, no-stash, policy, injection, checkpoint and lease. A dashed check, tests/shell-guard-contract.spec.ts, pins what the one reader returns." width="880">
+    <img src=".github/assets/readme/figure-5-single-parse-light.webp" alt="Figure 5. One command goes through one shell parse in src/guards/shell.ts into a typed command model. Eight guards read that model as predicates: self-protect, no-verify, no-stash, policy, injection, checkpoint, lease and spoken-secret. A dashed check, tests/shell-guard-contract.spec.ts, pins what the one reader returns." width="880">
   </picture>
   <br/><sub><b>Figure 5.</b> One parse, many guards. Each guard asks a question of the same typed model, so none reads a command differently from the shell. The dashed box is a test, not a step.</sub>
 </p>
@@ -298,7 +298,7 @@ Some limits are not on the host list at all. ai-eng does not read what a test ch
 1. A command arrives as text, for example `git commit -n -m fix`.
 2. One reader, `src/guards/shell.ts`, parses it the way the shell will: quotes, escapes, substitutions and heredocs.
 3. The result is a typed command model: segments, their words, and which text is code and which is data.
-4. Seven guards read that model as predicates: `self-protect` asks whether a rule is edited, `no-verify` asks whether a hook is skipped, `no-stash` asks whether a stash is created, `policy` asks whether the call is inside the scope, `injection` asks whether the text carries orders for the model, `checkpoint` asks whether the write breaks the active checkpoint and `lease` asks whether another session is writing there.
+4. Eight guards read that model as predicates: `self-protect` asks whether a rule is edited, `no-verify` asks whether a hook is skipped, `no-stash` asks whether a stash is created, `policy` asks whether the call is inside the scope, `injection` asks whether the text carries orders for the model, `checkpoint` asks whether the write breaks the active checkpoint, `lease` asks whether another session is writing there and `spoken-secret` asks whether the command or read would print a secret.
 5. The check on the reader is `tests/shell-guard-contract.spec.ts`. It pins what every guard reads, so a reader that splits or decodes one character differently from the shell fails.
 
 </details>

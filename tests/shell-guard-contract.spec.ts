@@ -47,7 +47,7 @@ const resolved = (command: string): string[] => shellSegments(command)!.map(reso
 
 describe("normalizeRedirects", () => {
   test("input duplication reads as `<`, every output form as `>`, process substitution untouched", () => {
-    expect(normalizeRedirects("a <&3 2>&1 >| f >(tee g)")).toBe("a  < /dev/fd/3  > /dev/fd/1  >  f >(tee g)");
+    expect(normalizeRedirects("a <&3 2>&1 >| f >(tee g)")).toBe("a  < /dev/fd/3  2> /dev/fd/1  >  f >(tee g)");
   });
 });
 
@@ -390,12 +390,16 @@ describe("the command model — one parse every guard is a predicate over", () =
     expect(command("echo x >& 1").redirects.map(({ target }) => target?.value)).toEqual(["/dev/fd/1"]);
     expect(command("echo x 2>&1 2>/dev/null").writes).toEqual([]);
     expect(command("echo x > out").writes.map((word) => word.value)).toEqual(["out"]);
+    expect(command("cat notes.txt 2>/tmp/err").writes.map((word) => word.value)).toEqual(["/tmp/err"]);
   });
 
   test("an input redirect reads a file, a here-string and a heredoc delimiter name none", () => {
     const read = command("cat < notes.txt <<< 'done'");
     expect(read.reads.map((word) => word.value)).toEqual(["notes.txt"]);
+    expect(read.stdinReads.map((word) => word.value)).toEqual(["notes.txt"]);
     expect(read.writes).toEqual([]);
+    expect(command("cat 2< notes.txt").stdinReads).toEqual([]);
+    expect(command("cat 2< notes.txt").reads.map((word) => word.value)).toEqual(["notes.txt"]);
     expect(command("bash <<'EOF'").reads).toEqual([]);
     // Closing a descriptor is respelled as the file it is, like every other fd form.
     expect(command("cat 3<&-").redirects.map(({ target }) => target?.value)).toEqual(["/dev/fd/-"]);

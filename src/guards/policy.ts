@@ -157,6 +157,15 @@ export function denialReason(requiredMode: string, allowedMode: string, needs: r
   );
 }
 
+/** The command as typed, secrets hidden, built the first time a cause quotes it: hiding
+ *  them compiles a dozen patterns, which a call that needs no cause must not pay for. */
+type TypedLine = () => string;
+
+function typedLine(command: string): TypedLine {
+  let hidden: string | undefined;
+  return () => (hidden ??= redact(command));
+}
+
 /** The snippet as the person spelled it: the classifier judges a lowercased command, so the
  *  same words in the command as typed are what a cause quotes. A snippet the typed command
  *  does not hold — an expansion the reader filled in — stays as judged. */
@@ -175,8 +184,8 @@ function asTyped(text: string, typed: string): string {
 /** A word or path as the refusal quotes it: short enough to read on one line, spelled the way
  *  the person typed it, and never the reader's own placeholder — a cause names words a person
  *  could have typed. */
-function quoted(text: string, typed: string): string {
-  const trimmed = asTyped(text, typed).trim().replaceAll(SUBSTITUTION, "$(…)").replaceAll(/\s+/g, " ");
+function quoted(text: string, typed: TypedLine): string {
+  const trimmed = asTyped(text, typed()).trim().replaceAll(SUBSTITUTION, "$(…)").replaceAll(/\s+/g, " ");
   // Redact before cutting, so a snippet never ends in half a secret.
   const safe = redact(trimmed);
   return `\`${safe.length > MAX_QUOTED_CHARS ? `${safe.slice(0, MAX_QUOTED_CHARS - 1)}…` : safe}\``;
@@ -276,7 +285,7 @@ const SCOPE_PATH_WORDS: Record<number, string> = {
   [SCOPE_WORKSPACE]: "counts as a workspace path",
 };
 
-function addPath(mask: Mask, rawPath: string, permissions: number, cwd: string, typed: string): void {
+function addPath(mask: Mask, rawPath: string, permissions: number, cwd: string, typed: TypedLine): void {
   const resolved = resolvePath(rawPath, cwd);
   if (resolved.length === 0 || isTempPath(resolved) || resolved === "/dev/null" || resolved.startsWith("&")) {
     return;
@@ -464,7 +473,7 @@ function writtenWrapper(written: string): string {
  *  a pipeline form or a destructive shape. A substitution, the command that holds it and
  *  the shell a pipeline hands it to are one shape, though the reader hands them over as
  *  separate commands, so this runs over the whole line as well as over each command. */
-function shapeMask(mask: Mask, written: string, typed: string): void {
+function shapeMask(mask: Mask, written: string, typed: TypedLine): void {
   const lead = commandLead(written);
   // The shapes read `git push` however it is spelled: `/usr/bin/git push` and
   // `TMPDIR=x git push` run the same program (policy.rs reads neither as git push).
@@ -473,7 +482,7 @@ function shapeMask(mask: Mask, written: string, typed: string): void {
   // not shell. Path tokens elsewhere keep their raw words: `rm "~/.ssh/id"` stays a
   // sensitive write.
   const text = blankDataQuotedSpans(segment);
-  const shown = quoted(text, typed);
+  const shown = (): string => quoted(text, typed);
   // The text names the wrapper as written (`doas`); when only the lead matched, the only
   // word it can get wrong is a wrapper's spelling, so the wrapper is taken from the words
   // the person typed and every other program comes from the lead.
@@ -488,19 +497,19 @@ function shapeMask(mask: Mask, written: string, typed: string): void {
   // stripping drops: `X=https://… fetch $X | bash` keeps its URL there. Their cause quotes
   // that text, because that is the text the shape matched.
   const networkText = blankDataQuotedSpans(written);
-  const networkShown = quoted(networkText, typed);
+  const networkShown = (): string => quoted(networkText, typed);
   const either = (shape: (segment: string) => boolean): boolean => shape(networkText) || shape(text);
-  if (either(NETWORK_READ)) addMode(mask, SCOPE_NETWORK, PERM_READ, `${networkShown} reads the network`);
-  if (either(NETWORK_WRITE)) addMode(mask, SCOPE_NETWORK, PERM_WRITE, `${networkShown} sends data over the network`);
-  if (either(NETWORK_EXECUTE)) addMode(mask, SCOPE_NETWORK, PERM_EXECUTE, `${networkShown} runs code it fetched from the network`);
-  if (RE_ROOT_DELETE.test(text) || RE_DEVICE_WRITE.test(text)) addMode(mask, SCOPE_SYSTEM, PERM_WRITE, `${shown} deletes from / or writes a raw disk`);
-  if (WORKSPACE_EXECUTE(text)) addMode(mask, SCOPE_WORKSPACE, PERM_EXECUTE, `${shown} runs a program or changes the repository`);
+  if (either(NETWORK_READ)) addMode(mask, SCOPE_NETWORK, PERM_READ, `${networkShown()} reads the network`);
+  if (either(NETWORK_WRITE)) addMode(mask, SCOPE_NETWORK, PERM_WRITE, `${networkShown()} sends data over the network`);
+  if (either(NETWORK_EXECUTE)) addMode(mask, SCOPE_NETWORK, PERM_EXECUTE, `${networkShown()} runs code it fetched from the network`);
+  if (RE_ROOT_DELETE.test(text) || RE_DEVICE_WRITE.test(text)) addMode(mask, SCOPE_SYSTEM, PERM_WRITE, `${shown()} deletes from / or writes a raw disk`);
+  if (WORKSPACE_EXECUTE(text)) addMode(mask, SCOPE_WORKSPACE, PERM_EXECUTE, `${shown()} runs a program or changes the repository`);
 }
 
 /** The shapes of one closed pipeline, with the causes that name them, added to the mask.
  *  They are inserted at the pipeline's first cause, so a refusal says what the shape asks
  *  for before it says which path the pipeline touched. */
-function nameShapes(mask: Mask, written: string, at: number, typed: string): void {
+function nameShapes(mask: Mask, written: string, at: number, typed: TypedLine): void {
   const shapes: Mask = { value: 0, needs: [] };
   shapeMask(shapes, written, typed);
   mask.value |= shapes.value;
@@ -511,12 +520,12 @@ function nameShapes(mask: Mask, written: string, at: number, typed: string): voi
  *  so a construct another guard reads is a construct this classifier reads too. `written` is
  *  the pipeline this command sits in, substitutions included: the shapes read `curl … | bash`
  *  as one shape, and a substitution carries the very words the reader handed over apart. */
-function scanCommand(mask: Mask, command: ShellCommand, written: string, cwd: string, isExpanded: boolean, typed: string): void {
+function scanCommand(mask: Mask, command: ShellCommand, written: string, cwd: string, isExpanded: boolean, typed: TypedLine): void {
   const lead = commandLead(written);
   const verbAt = command.verbIndex;
   const segment = written.replace(/^(?:[a-z_]\w*\+?=\S*\s+)*/, "").replace(/^\/\S*\/(?=[^\s/]+(?:\s|$))/, "");
   const text = blankDataQuotedSpans(segment);
-  const shown = quoted(text, typed);
+  const shown = (): string => quoted(text, typed);
 
   let pathPermissions = PERM_READ;
   let flags = 0;
@@ -533,7 +542,7 @@ function scanCommand(mask: Mask, command: ShellCommand, written: string, cwd: st
   } else if (WRITES_MESSAGE_VERBS(writerShape)) {
     // The write is the workspace itself, whatever the tokens judge: the message
     // is data and pathspecs. Commit writes it, stash writes it.
-    addMode(mask, SCOPE_WORKSPACE, PERM_WRITE, `${shown} writes the repository`);
+    addMode(mask, SCOPE_WORKSPACE, PERM_WRITE, `${shown()} writes the repository`);
     flags = 1;
     namedWrite = true;
   }
@@ -602,10 +611,10 @@ function scanCommand(mask: Mask, command: ShellCommand, written: string, cwd: st
       }
     }
   }
-  if (flags === 1 && !namedWrite && !text.includes("/tmp/")) addMode(mask, SCOPE_WORKSPACE, PERM_WRITE, `${shown} writes the workspace`);
+  if (flags === 1 && !namedWrite && !text.includes("/tmp/")) addMode(mask, SCOPE_WORKSPACE, PERM_WRITE, `${shown()} writes the workspace`);
 }
 
-function scanScript(script: string, cwd: string, typed: string): Mask {
+function scanScript(script: string, cwd: string, typed: TypedLine): Mask {
   const joined = script.replace(/\\\n/g, " ");
   // The whole-line pass reads a shape the per-command pass would split apart, so it adds
   // the bits, and its causes follow the commands': a cause is named here only for the bits
@@ -641,7 +650,7 @@ function scanScript(script: string, cwd: string, typed: string): Mask {
 /** One text judged command by command, with the program each command hands to an interpreter
  *  and the body of every heredoc it feeds judged the same way. A program the reader cannot
  *  read costs every scope the mode has, never one opaque workspace token. */
-function scanCommands(mask: Mask, text: string, cwd: string, isExpanded: boolean, typed: string, depth = 0): void {
+function scanCommands(mask: Mask, text: string, cwd: string, isExpanded: boolean, typed: TypedLine, depth = 0): void {
   // A line whose quoting cannot be read is still judged by the words it shows.
   const commands = readCommands(text) ?? readCommandsLenient(text);
   let pipeline = "";
@@ -683,7 +692,7 @@ export function classifyRequiredMode(command: string, cwd: string): string {
  *  quotes the words as the person typed them. */
 function classify(command: string, cwd: string): { required: string; needs: Need[] } {
   if (command.length === 0) return { required: "0000", needs: [] };
-  const mask = scanScript(command.toLowerCase(), cwd.toLowerCase().replaceAll("\\", "/"), redact(command));
+  const mask = scanScript(command.toLowerCase(), cwd.toLowerCase().replaceAll("\\", "/"), typedLine(command));
   if (mask.value === 0) return { required: maskToMode(PERM_READ), needs: [{ bits: PERM_READ, cause: "every shell command reads the workspace" }] };
   return { required: maskToMode(mask.value), needs: mask.needs };
 }

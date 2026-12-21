@@ -53,9 +53,15 @@ jobs:
     # that only held one large file refused that campaign before it started. Run 46232586772
     # (2026-11-29) then consolidated the guard verdict union across ten governance files —
     # 7,019 mutants and 121 planned minutes — and 120 refused it one minute before it started.
-    # 150 is the deliberate bound for that widest surface a pull request can carry here, and
-    # the preflight still refuses anything bigger, so a queued campaign is never killed here.
-    timeout-minutes: 150
+    # The 60 a minute above is the preflight's planning rate, and a pull request's fresh
+    # mutants run far slower: run 50649718819 (2026-12-20, green) ran 2,511 fresh mutants of
+    # 4,923 in 123 minutes, about 21 a minute, against 75 planned. The same branch with four
+    # files, 5,416 mutants and 2,888 fresh to run was then cancelled at this wall twice (runs
+    # 50669650916 and 50676881167), and a cancelled run writes no incremental report, so each
+    # restart began from the nightly baseline again. 240 is the nightly's own ceiling and
+    # holds 2,888 fresh mutants at 21 a minute (about 146 minutes) with margin; the preflight
+    # still refuses anything bigger, so a queued campaign is never killed here.
+    timeout-minutes: 240
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -110,7 +116,7 @@ jobs:
       - name: Will this campaign fit in the ceiling?
         if: steps.surface.outputs.surface != ''
         env:
-          MUTATION_CEILING: "150"
+          MUTATION_CEILING: "240"
           MUTATION_SURFACE: ${{ steps.surface.outputs.surface }}
         run: >-
           bun scripts/mutation-plan.ts
