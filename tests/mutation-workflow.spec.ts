@@ -151,9 +151,15 @@ describe("mutation.yml — each job runs under the ceiling its preflight was tol
     // guard verdict union across ten governance files — 7,019 mutants, 121 planned minutes —
     // which is the widest surface a pull request can carry here, and the ceiling holds it.
     const plannedPrMinutes = 121;
+    // Run 50649718819 (2026-12-20, green) ran 2,511 fresh mutants in 123 minutes, 21 a minute,
+    // and two later runs of 2,888 fresh mutants reached the old 150-minute wall and were cancelled.
+    const measuredPrMinutes = 123;
+    const cancelledAtOldWallMinutes = 150;
     const prTimeout = jobs[PR_JOB]?.["timeout-minutes"] ?? 0;
-    expect(prTimeout).toBe(150);
+    expect(prTimeout).toBe(240);
     expect(prTimeout).toBeGreaterThan(plannedPrMinutes);
+    expect(prTimeout).toBeGreaterThan(measuredPrMinutes);
+    expect(prTimeout).toBeGreaterThan(cancelledAtOldWallMinutes);
   });
 
   test("the preflight runs after the results are restored and before the campaign, in both jobs", () => {
