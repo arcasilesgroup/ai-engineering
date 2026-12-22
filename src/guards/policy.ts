@@ -23,8 +23,9 @@ import { commandIndex, expandedSegments, inlineShellPrograms, normalizeRedirects
 import { redact } from "../redact.ts";
 
 /** What every install and new project gets while config.toml says nothing. System read
- *  includes the paths this file calls sensitive (~/.ssh, .env, *.pem): reading them is
- *  allowed; writing or executing anything at system scope is not. */
+ *  includes the paths this file calls sensitive (~/.ssh, .env, *.pem): this guard allows
+ *  reading them and refuses writing or executing anything at system scope. Which of them
+ *  hold a secret that must not be printed is spoken-secret's to say. */
 export const DEFAULT_MODE = "4667";
 
 const SCOPE_SYSTEM = 8;

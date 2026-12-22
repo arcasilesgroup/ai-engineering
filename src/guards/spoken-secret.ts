@@ -19,8 +19,9 @@
 // The pre-tool arm (PreToolUse) refuses only a shell command or file read whose
 // single purpose is to show a secret: one short table of three groups (commands
 // that print a credential, blanket environment dumps, and files that hold only
-// credentials), each row naming what would be shown and the safe form. A quoted
-// mention and a value passed on without being shown are allowed by design.
+// credentials, private keys or environment values), each naming what would be shown
+// and the safe form. A quoted mention and a value passed on without being shown are
+// allowed by design; a viewer or filter at the end of a pipe shows a private file.
 //
 // The PostToolUse arm reads a tool result instead: it never refuses, names the kind
 // on one line without the value, and on a host whose hook may replace the output
@@ -28,6 +29,7 @@
 //
 // All arms return labels and guidance, never printing or logging a value.
 
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, posix } from "node:path";
 import type { Payload } from "../payload.ts";
@@ -36,8 +38,10 @@ import { responseText } from "./local-rules.ts";
 import { MAX_BYTES } from "./injection.ts";
 import { ENV_SECRET_NAMES, JWT_THREE_PART, PEM_BEGIN, PEM_END, RAW_TOKEN_PATTERNS, URL_CREDS, URL_TRAILING_PUNCTUATION, URL_WITH_CREDS } from "../redact.ts";
 import { resolveParentSegments } from "./policy.ts";
+import { landingPath, privateFileKind, type PrivateFileKind } from "./private-files.ts";
 import {
   COMMAND_PREFIXES,
+  GLOB_CHARS,
   PREFIX_VALUE_OPTIONS,
   RESERVED_WORDS,
   SUBSTITUTION,
@@ -512,7 +516,7 @@ function skippedWriteForm(rule: CredentialCommandRule, args: readonly string[]):
   return args.some((arg) => rule.unless?.some((word) => arg === word || arg.startsWith(`${word}=`)));
 }
 
-type ShownSecret = SecretStreams & { readonly denial: SecretDumpDenial };
+type ShownSecret = SecretStreams & { readonly denial: SecretDumpDenial; readonly isShownByFilters?: boolean };
 
 function credentialCommand(verb: string, args: readonly string[]): ShownSecret | undefined {
   for (const rule of SECRET_DUMP_RULES.commands) {
@@ -640,9 +644,9 @@ function homeFileKey(path: string): string {
   return posix.normalize(`${homeDirectory()}${path.slice(1)}`).toLowerCase();
 }
 
-function credentialPathKey(rawPath: string, cwd: string): string | null {
+function absolutePath(rawPath: string, cwd: string): string {
   let value = rawPath.trim();
-  if (value.length === 0) return null;
+  if (value.length === 0) return "";
   value = value.replaceAll("\\", "/");
   const home = homeDirectory();
   if (value === "~" || value.startsWith("~/")) value = `${home}${value.slice(1)}`;
@@ -653,23 +657,137 @@ function credentialPathKey(rawPath: string, cwd: string): string | null {
       .replace(/^\$\{?env:(?:HOME|USERPROFILE)\}?(?=\/|$)/i, home)
       .replace(/^%USERPROFILE%(?=\/|$)/i, home);
   }
-  const resolved = resolveParentSegments(value, cwd.replaceAll("\\", "/"));
-  if (resolved.length === 0) return null;
-  return resolved.replaceAll("\\", "/").toLowerCase();
+  return resolveParentSegments(value, cwd.replaceAll("\\", "/")).replaceAll("\\", "/");
 }
 
 function credentialFileRule(rawPath: string, cwd: string): CredentialFileRule | undefined {
-  const key = credentialPathKey(rawPath, cwd);
-  if (key === null) return undefined;
-  return SECRET_DUMP_RULES.files.find((rule) => homeFileKey(rule.path) === key);
+  const path = absolutePath(rawPath, cwd);
+  if (path === "") return undefined;
+  // The landing path too, so a link under another name is still the credential file.
+  const keys = [path.toLowerCase(), landingPath(path).toLowerCase()];
+  return SECRET_DUMP_RULES.files.find((rule) => keys.includes(homeFileKey(rule.path)));
 }
 
-function pathOperand(args: readonly string[]): string | undefined {
-  for (let at = 0; at < args.length - 1; at += 1) {
-    const flag = args[at]?.toLowerCase();
-    if (flag === "-path" || flag === "-literalpath") return args[at + 1];
+/** Larger than any real environment file; past it the values are not checked, only refused. */
+const MAX_ENV_FILE_BYTES = 64 * 1024;
+const ENV_LINE = /^\s*(?:export\s+)?([A-Za-z_][\w.-]*)\s*(?:=|:\s)(.*)$/;
+
+function envLineValue(rest: string): string {
+  const text = rest.trim();
+  const quote = text.charAt(0);
+  if (quote === '"' || quote === "'") {
+    const closing = text.indexOf(quote, 1);
+    return closing === -1 ? text.slice(1) : text.slice(1, closing);
+  }
+  return text.startsWith("#") ? "" : text.replace(/\s+#.*$/, "");
+}
+
+/** An example file may carry defaults such as a port, so only a secret counts there. In any
+ *  other environment file every value counts, unless it is an obvious placeholder. */
+function envContentHoldsValues(content: string, isExample: boolean): boolean {
+  if (candidates(content).auto.length > 0 || patternMatches(PEM_BEGIN, content).length > 0) return true;
+  return content.split("\n").some((line) => {
+    const [, key = "", rest = ""] = ENV_LINE.exec(line) ?? [];
+    const value = envLineValue(rest);
+    if (value === "" || isPlaceholder(value)) return false;
+    if (!isExample) return true;
+    return isEnvSecretKey(key.toUpperCase()) && !PUBLIC_KEY.test(key) && isUsableValue(value);
+  });
+}
+
+function envFileHoldsValues(path: string, isExample: boolean): boolean {
+  try {
+    const stats = statSync(path);
+    // A pipe or a device would block the hook, and an oversized file is not read to the end.
+    if (!stats.isFile() || stats.size > MAX_ENV_FILE_BYTES) return true;
+    return envContentHoldsValues(readFileSync(path, "utf8"), isExample);
+  } catch {
+    return true; // a file that exists and cannot be checked is not proven empty
+  }
+}
+
+/** Where the paths of a command line can be relative to: the session's folder and every
+ *  folder a `cd` on the line names. */
+type Bases = { readonly folders: readonly string[]; readonly hasUnknownFolder: boolean };
+
+/** Bounds the work a line full of `cd` can ask of the hook. */
+const MAX_BASE_FOLDERS = 8;
+
+function basesAfterCd(bases: Bases, target: string): Bases {
+  if (target === "-" || /[$`*?]/.test(target)) return { ...bases, hasUnknownFolder: true };
+  const moved = bases.folders.map((folder) => absolutePath(target, folder));
+  return { ...bases, folders: [...new Set([...bases.folders, ...moved])].slice(0, MAX_BASE_FOLDERS) };
+}
+
+/** Both spellings of one path are judged, and the strictest kind wins: `.env.example`
+ *  linked to `.env` is the `.env`. */
+const STRICTEST_FIRST: readonly PrivateFileKind[] = ["ssh-key", "gnupg-key", "env-file", "env-example"];
+
+function privatePathKind(path: string, bases: Bases): PrivateFileKind | undefined {
+  const landing = landingPath(path);
+  const kinds = [privateFileKind(path), privateFileKind(landing)];
+  const kind = STRICTEST_FIRST.find((candidate) => kinds.includes(candidate));
+  if (kind !== "env-file" && kind !== "env-example") return kind;
+  // A glob names files the guard has not read.
+  if (GLOB_CHARS.test(basename(path))) return kind === "env-file" ? kind : undefined;
+  if (!existsSync(landing)) return kind === "env-file" && bases.hasUnknownFolder ? kind : undefined;
+  return envFileHoldsValues(landing, kind === "env-example") ? kind : undefined;
+}
+
+const PRIVATE_FILE_DENIALS: Record<PrivateFileKind, (shown: string) => SecretDumpDenial> = {
+  "ssh-key": (shown) => ({
+    what: `Reading ${shown} would print a private SSH key into this conversation.`,
+    safe: "Let ssh and git use the key themselves; `~/.ssh/config`, `known_hosts` and `.pub` files stay readable, and `ssh-add -l` lists the loaded keys.",
+  }),
+  "gnupg-key": (shown) => ({
+    what: `Reading ${shown} would print private GnuPG key material into this conversation.`,
+    safe: "Let git and gpg use the key themselves; `.conf` files stay readable, and `gpg --list-secret-keys` shows which keys exist.",
+  }),
+  "env-file": (shown) => ({
+    what: `Reading ${shown} would print its environment values into this conversation.`,
+    safe: "Let the program that needs the values load the file; read `.env.example` for the names, or ask the person.",
+  }),
+  "env-example": (shown) => ({
+    what: `Reading ${shown} would print a real secret that this example file holds.`,
+    safe: "Ask the person to replace the value with a placeholder and rotate the secret.",
+  }),
+};
+
+function privateFileDenial(rawPath: string, bases: Bases): SecretDumpDenial | undefined {
+  for (const folder of bases.folders) {
+    const path = absolutePath(rawPath, folder);
+    if (path === "") return undefined;
+    const kind = privatePathKind(path, bases);
+    if (kind !== undefined) return PRIVATE_FILE_DENIALS[kind](rawPath);
   }
   return undefined;
+}
+
+const PATTERN_FLAGS = /^(?:-e|-f|--regexp|--file|-pattern)$/i;
+
+/** The words a reader opens as files: all of them, or for a search or script program the
+ *  ones after its pattern. */
+function fileOperands(verb: string, args: readonly string[]): readonly string[] {
+  if (!takesPatternOrScript(verb)) return args;
+  const operands: string[] = [];
+  let hasPatternFlag = false;
+  for (let at = 0; at < args.length; at += 1) {
+    const arg = args[at]!;
+    if (PATTERN_FLAGS.test(arg)) {
+      hasPatternFlag = true;
+      at += 1;
+    } else if (/^--(?:regexp|file)=/.test(arg)) hasPatternFlag = true;
+    else if (!arg.startsWith("-") || arg === "-") operands.push(arg);
+  }
+  return hasPatternFlag ? operands : operands.slice(1);
+}
+
+function readTargets(verb: string, args: readonly string[], reads: readonly string[]): readonly string[] {
+  if (verb === "tee" || !printsFileContent(verb, args)) {
+    // `$(<file)` has no program: the shell itself prints the file.
+    return verb === "tee" || verb === "" ? reads : [];
+  }
+  return [...fileOperands(verb, args), ...reads];
 }
 
 function credentialFileDenial(
@@ -678,31 +796,68 @@ function credentialFileDenial(
   reads: readonly string[],
   cwd: string,
 ): SecretDumpDenial | undefined {
-  const targets: string[] = [];
-  if (verb !== "tee") {
-    if (!printsFileContent(verb, args)) return undefined;
-    if (takesPatternOrScript(verb)) {
-      const lastArgument = args.at(-1);
-      if (lastArgument !== undefined) targets.push(lastArgument);
-      const path = pathOperand(args);
-      if (path !== undefined) targets.push(path);
-    } else {
-      targets.push(...args);
-    }
-  }
-  targets.push(...reads);
-  for (const target of targets) {
+  if (verb === "") return undefined;
+  for (const target of readTargets(verb, args, reads)) {
     const rule = credentialFileRule(target, cwd);
     if (rule !== undefined) return rule;
   }
   return undefined;
 }
 
+const SEARCH_VERBS = new Set(["grep", "egrep", "fgrep", "rg", "ag", "zgrep"]);
+/** A search that answers with a status, a count or a file name prints none of the file. */
+const SILENT_SEARCH_FLAG = /^(?:-[A-Za-z]*[qclL][A-Za-z]*|--quiet|--silent|--count|--files-with(?:out)?-match(?:es)?)$/;
+
+function isSilentSearch(verb: string, args: readonly string[]): boolean {
+  return SEARCH_VERBS.has(verb) && args.some((arg) => SILENT_SEARCH_FLAG.test(arg));
+}
+
+/** Programs that also print a file they are given, watched for private files only. */
+function extraPrivateTargets(verb: string, args: readonly string[]): readonly string[] {
+  if (verb === "paste" || verb === "rev" || verb === "fold") return args;
+  if (verb === "openssl") return args.filter((_, at) => args[at - 1] === "-in");
+  if (verb === "dd" && !args.some((arg) => arg.startsWith("of="))) {
+    return args.filter((arg) => arg.startsWith("if=")).map((arg) => arg.slice(3));
+  }
+  return [];
+}
+
+function privateTargetsDenial(
+  verb: string,
+  args: readonly string[],
+  reads: readonly string[],
+  bases: Bases,
+): SecretDumpDenial | undefined {
+  if (isSilentSearch(verb, args)) return undefined;
+  for (const target of [...readTargets(verb, args, reads), ...extraPrivateTargets(verb, args)]) {
+    const denial = privateFileDenial(target, bases);
+    if (denial !== undefined) return denial;
+  }
+  return undefined;
+}
+
+const GPG_EXPORT_DENIAL: SecretDumpDenial = {
+  what: "`gpg --export-secret-keys` would print a private GnuPG key into this conversation.",
+  safe: "Let git and gpg use the key themselves; `gpg --list-secret-keys` shows which keys exist.",
+};
+
+function isSecretKeyExport(verb: string, args: readonly string[]): boolean {
+  if (verb !== "gpg" && verb !== "gpg2") return false;
+  const outputAt = args.findIndex((arg) => arg === "-o" || arg === "--output");
+  const isWrittenToFile = outputAt !== -1 && args[outputAt + 1] !== "-";
+  return !isWrittenToFile && args.some((arg) => arg.startsWith("--export-secret-"));
+}
+
 function onStdout(denial: SecretDumpDenial | undefined): ShownSecret | undefined {
   return denial === undefined ? undefined : { denial, isOnStdout: true, isOnStderr: false };
 }
 
-function commandSecret(command: ShellCommand, cwd: string): ShownSecret | undefined {
+/** A private file or key stays private through a pipe that only shows or filters it. */
+function onStdoutThroughFilters(denial: SecretDumpDenial | undefined): ShownSecret | undefined {
+  return denial === undefined ? undefined : { denial, isOnStdout: true, isOnStderr: false, isShownByFilters: true };
+}
+
+function commandSecret(command: ShellCommand, cwd: string, bases: Bases): ShownSecret | undefined {
   const plainValues = command.plain.map((word) => word.value);
   if (isLookupCommand(plainValues)) return undefined;
   const verb = programName(plainValues[command.verbIndex] ?? "");
@@ -711,17 +866,22 @@ function commandSecret(command: ShellCommand, cwd: string): ShownSecret | undefi
   if (credential !== undefined) return credential;
   const environment = environmentRule(command);
   if (environment !== undefined) return onStdout(environment);
-  return onStdout(credentialFileDenial(verb, args, command.stdinReads.map((word) => word.value), cwd));
+  const reads = command.stdinReads.map((word) => word.value);
+  const credentialFile = credentialFileDenial(verb, args, reads, cwd);
+  if (credentialFile !== undefined) return onStdout(credentialFile);
+  if (isSecretKeyExport(verb, args)) return onStdoutThroughFilters(GPG_EXPORT_DENIAL);
+  return onStdoutThroughFilters(privateTargetsDenial(verb, args, reads, bases));
 }
 
-function isPipedOnward(commands: readonly ShellCommand[], structure: ShellStructure, index: number): boolean {
+/** The command this one pipes into, or undefined when it pipes into none. */
+function pipeTarget(commands: readonly ShellCommand[], structure: ShellStructure, index: number): number | undefined {
   const container = structure.containers[index] ?? null;
   for (let at = index + 1; at < commands.length; at += 1) {
     if (structure.heredocSegments.has(at)) continue;
     if ((structure.containers[at] ?? null) !== container) continue;
-    return commands[at]!.segment.isAfterPipe;
+    return commands[at]!.segment.isAfterPipe ? at : undefined;
   }
-  return false;
+  return undefined;
 }
 
 function placeholderWordIndex(command: ShellCommand, ordinal: number): number | null {
@@ -778,7 +938,7 @@ type StreamEnd = "stdout" | "stderr" | "hidden";
 
 /** Follows the redirections in order to where stdout and stderr end up. */
 function streamEnds(commands: readonly ShellCommand[], structure: ShellStructure, index: number): { stdout: StreamEnd; stderr: StreamEnd } {
-  let stdout: StreamEnd = isPipedOnward(commands, structure, index) ? "hidden" : "stdout";
+  let stdout: StreamEnd = pipeTarget(commands, structure, index) === undefined ? "stdout" : "hidden";
   let stderr: StreamEnd = "stderr";
   for (const { operator, fd, target } of commands[index]!.redirects) {
     if (!operator.startsWith(">") || target === null) continue;
@@ -802,13 +962,40 @@ function isStderrShown(commands: readonly ShellCommand[], structure: ShellStruct
   return stderr === "stderr";
 }
 
-function scanCommandLine(command: string, cwd: string, isPowerShell: boolean, depth: number): SecretDumpDenial | undefined {
+/** A program that puts what it is piped back on its own output. */
+function isFilter(command: ShellCommand): boolean {
+  const words = command.plain.map((word) => word.value);
+  const verb = programName(words[command.verbIndex] ?? "");
+  const args = command.args.map((word) => word.value);
+  // `xargs` with no program echoes what it reads.
+  if (verb === "") return words.map(programName).includes("xargs");
+  return !isSilentSearch(verb, args) && (DISPLAY_VERBS.has(verb) || printsFileContent(verb, args));
+}
+
+function isShownThroughFilters(commands: readonly ShellCommand[], structure: ShellStructure, index: number): boolean {
+  if (isCommandShown(commands, structure, index)) return true;
+  const next = pipeTarget(commands, structure, index);
+  return next !== undefined && isFilter(commands[next]!) && isShownThroughFilters(commands, structure, next);
+}
+
+/** The folder a `cd` or `pushd` names, `~` for a bare `cd`, undefined for any other command. */
+function cdTarget(command: ShellCommand): string | undefined {
+  const verb = programName(command.plain[command.verbIndex]?.value ?? "");
+  if (verb !== "cd" && verb !== "pushd") return undefined;
+  return nonOptionOperands(command.args.map((word) => word.value))[0] ?? "~";
+}
+
+function scanCommandLine(command: string, cwd: string, isPowerShell: boolean, depth: number, startBases: Bases): SecretDumpDenial | undefined {
   const text = normaliseCommandText(command, isPowerShell);
   const { commands, structure } = commandsOf(text);
+  let bases = startBases;
   for (const [index, command_] of commands.entries()) {
-    const secret = commandSecret(command_, cwd);
+    const folder = cdTarget(command_);
+    if (folder !== undefined) bases = basesAfterCd(bases, folder);
+    const secret = commandSecret(command_, cwd, bases);
     if (secret === undefined) continue;
-    if (secret.isOnStdout && isCommandShown(commands, structure, index)) return secret.denial;
+    const isShown = secret.isShownByFilters === true ? isShownThroughFilters : isCommandShown;
+    if (secret.isOnStdout && isShown(commands, structure, index)) return secret.denial;
     if (secret.isOnStderr && isStderrShown(commands, structure, index)) return secret.denial;
   }
   if (depth >= 3) return undefined;
@@ -817,7 +1004,7 @@ function scanCommandLine(command: string, cwd: string, isPowerShell: boolean, de
     const rawVerb = programName(command_.plain[command_.verbIndex]?.value ?? "");
     const programIsPowerShell = isPowerShell || rawVerb === "pwsh" || rawVerb === "powershell";
     for (const program of inlineShellPrograms(command_.segment.text)) {
-      const nested = scanCommandLine(program, cwd, programIsPowerShell, depth + 1);
+      const nested = scanCommandLine(program, cwd, programIsPowerShell, depth + 1, bases);
       if (nested !== undefined) return nested;
     }
   }
@@ -829,12 +1016,12 @@ function preToolSecretDenial(payload: Payload): SecretDumpDenial | undefined {
   if (SHELL_TOOLS.test(payload.tool_name)) {
     const command = payload.tool_input["command"];
     if (typeof command !== "string" || command.length === 0) return undefined;
-    return scanCommandLine(command, cwd, payload.tool_name === "PowerShell", 0);
+    return scanCommandLine(command, cwd, payload.tool_name === "PowerShell", 0, { folders: [cwd], hasUnknownFolder: false });
   }
   if (payload.tool_name === "Read" || payload.tool_name === "ReadFile") {
     const target = payload.tool_input["file_path"] ?? payload.tool_input["path"];
     if (typeof target !== "string" || target.length === 0) return undefined;
-    return credentialFileRule(target, cwd);
+    return credentialFileRule(target, cwd) ?? privateFileDenial(target, { folders: [cwd], hasUnknownFolder: false });
   }
   return undefined;
 }
