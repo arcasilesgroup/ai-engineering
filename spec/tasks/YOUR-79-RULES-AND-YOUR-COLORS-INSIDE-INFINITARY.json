@@ -1,7 +1,7 @@
 {
   "id": "YOUR-79-RULES-AND-YOUR-COLORS-INSIDE-INFINITARY",
   "title": "Your 79 rules and your colors inside Infinitary",
-  "milestone": "PLAN",
+  "milestone": "YOUR",
   "role": "implementer",
   "why": "PLAN-0-6 declares only part of the change. This record declares every file it touches: the command, its registration, its documentation and its tests.",
   "spec_ids": [],
