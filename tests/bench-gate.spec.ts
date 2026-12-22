@@ -7,12 +7,14 @@ import { chmodSync, existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  atReferenceSpeed,
   budgetVerdict,
   CHAIN_OVER_BARE_BUDGET_MS,
   CPU_BUDGET_MS,
   INSTALLED_CPU_BUDGET_MS,
   mean,
   nearestRankP95,
+  REFERENCE_RUNTIME_START_MS,
   SAMPLE_COUNT,
 } from "../scripts/bench-chain.ts";
 
@@ -81,6 +83,28 @@ describe("the arithmetic a gate has to get right", () => {
     expect(budgetVerdict(9.99, 10)).toEqual({ within: true, verdict: "within" });
     expect(budgetVerdict(10, 10)).toEqual({ within: false, verdict: "OVER" });
     expect(budgetVerdict(20, CPU_BUDGET_MS)).toEqual({ within: false, verdict: "OVER" });
+  });
+});
+
+// Intent: D-025. The gate answers for the change and not for the runner it landed on. Each pair
+// was read on a GitHub runner on 2026-12-22: what the chain added over bare start, and what
+// starting Bun cost there.
+describe("the runner's speed does not decide the verdict", () => {
+  const verdictFor = ({ chainMs, bunStartMs }: { chainMs: number; bunStartMs: number }) =>
+    budgetVerdict(atReferenceSpeed(chainMs, bunStartMs), CHAIN_OVER_BARE_BUDGET_MS).verdict;
+
+  test("one commit passes on the slowest runner, where it read over 12 ms, and on the fastest", () => {
+    expect(verdictFor({ chainMs: 13.76, bunStartMs: 6.33 })).toBe("within");
+    expect(verdictFor({ chainMs: 7.6, bunStartMs: 3.25 })).toBe("within");
+  });
+
+  test("a chain slowed down on purpose fails on a slow runner, and on a fast one where it read under 12 ms", () => {
+    expect(verdictFor({ chainMs: 19.0, bunStartMs: 5.65 })).toBe("OVER");
+    expect(verdictFor({ chainMs: 10.21, bunStartMs: 4.18 })).toBe("OVER");
+  });
+
+  test("a reading taken at the reference speed is left as it is", () => {
+    expect(atReferenceSpeed(7.49, REFERENCE_RUNTIME_START_MS)).toBeCloseTo(7.49, 5);
   });
 });
 
@@ -158,8 +182,28 @@ describe.skipIf(IS_WINDOWS)("the installed hook line's gate", () => {
     expect(result.stdout).toContain("The assertion reads CPU time");
   }, 60_000);
 
-  test("fails both default and --overhead-only when the chain itself burns 20 ms more", () => {
-    const slow = standInBinary("ai-eng-bench-slow-", { delayMs: 20 });
+  // Intent: D-025. The verdict on the line is the one for the corrected reading, and the line
+  // shows the reading it came from.
+  test.skipIf(process.platform !== "linux")("judges the chain at the reference speed and prints what it read here", () => {
+    const { stdout } = runBench(["--binary", standInBinary("ai-eng-bench-corrected-", { delayMs: 40 })]);
+    const judgedMs = Number(/chain over bare start (\d+\.\d\d) ms \(/.exec(stdout)?.[1]);
+    const [, readHereMs, bunStartMs] = /judged at the reference speed: (\d+\.\d\d) ms on this machine, where Bun starts in (\d+\.\d\d) ms/.exec(stdout)!.map(Number);
+    expect(readHereMs!).toBeGreaterThan(30);
+    expect(judgedMs / readHereMs!).toBeCloseTo(REFERENCE_RUNTIME_START_MS / bunStartMs!, 2);
+  }, 60_000);
+
+  test.skipIf(process.platform === "linux")("judges the chain as measured where Bun's start does not follow the machine's speed", () => {
+    const { stdout } = runBench(["--binary", standInBinary("ai-eng-bench-measured-", { delayMs: 40 })]);
+    const p95 = (label: string) => Number(new RegExp(`${label} CPU p95 (\\d+\\.\\d\\d) ms`).exec(stdout)?.[1]);
+    const judgedMs = Number(/chain over bare start (\d+\.\d\d) ms \(/.exec(stdout)?.[1]);
+    expect(judgedMs).toBeCloseTo(p95("installed hook") - p95("bare start"), 1);
+    expect(stdout).not.toContain("reference speed");
+  }, 60_000);
+
+  // 40 ms and not a budget's worth: the stand-in burns the same time on any runner, so a slow
+  // one, whose time counts for less, still has to read well over 12 ms.
+  test("fails both default and --overhead-only when the chain itself burns 40 ms more", () => {
+    const slow = standInBinary("ai-eng-bench-slow-", { delayMs: 40 });
     for (const args of [["--binary", slow], ["--binary", slow, "--overhead-only"]]) {
       const result = runBench(args);
       expect(result.status).toBe(1);

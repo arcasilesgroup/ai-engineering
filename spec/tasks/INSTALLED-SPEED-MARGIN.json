@@ -1,0 +1,38 @@
+{
+  "id": "INSTALLED-SPEED-MARGIN",
+  "title": "The chain's speed gate answers for the change and not for the runner",
+  "milestone": "AIE",
+  "role": "implementer",
+  "why": "The 12 ms gate on what the chain adds over bare start failed changes that touched only documents. In 486 readings from past runs the runner's own speed decided the number: one commit read 8.6 ms on one runner and 14.2 ms on another, and 18 readings were at or over 12 ms.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "7.3"
+    ],
+    "files": [
+      "scripts/bench-chain.ts",
+      "src/guards/shell.ts"
+    ],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      ".changeset/one-shell-reading.md",
+      ".github/workflows/check.yml",
+      "DECISIONS.md",
+      "scripts/bench-chain.ts",
+      "spec/tasks/INSTALLED-SPEED-MARGIN.json",
+      "src/guards/shell.ts",
+      "tests/bench-gate.spec.ts",
+      "tests/one-shell-reader.spec.ts"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "the guards read one command's text once and share a frozen reading, and a guard that edits it throws",
+    "on Linux the chain-over-bare-start reading is judged at the reference runner's speed against the same 12.0 ms budget, and the line prints the uncorrected reading beside it",
+    "one commit gets one verdict on the slowest and the fastest runner read, and a chain slowed down on purpose is OVER on both"
+  ],
+  "depends_on": [],
+  "done_when": "the installed-speed and check jobs pass this change on GitHub's runners, the same gate fails a deliberately slowed chain on every runner tried, and the branch maps to task INSTALLED-SPEED-MARGIN"
+}

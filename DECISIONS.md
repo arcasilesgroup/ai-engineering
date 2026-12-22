@@ -472,7 +472,7 @@ Status: Accepted · Date: 2026-12-14
 
 ## D-021: The npm package carries the release binary for the host that packs it
 
-Status: Accepted · Date: 2026-12-14 · Amended by D-024
+Status: Accepted · Date: 2026-12-14 · Amended by D-024, D-025
 
 ### Context
 
@@ -568,3 +568,37 @@ The one tarball carries two binaries, `linux-x64` and `darwin-arm64`, each with 
 
 - **Cross-compile darwin-arm64 on the Linux packer:** that binary would not be the signed, attested one the macOS build leg already produced. Rejected.
 - **A package per target:** trusted publishing cannot create a package. Rejected, as in D-021.
+
+## D-025: The chain's budget is judged at one reference speed
+
+Status: Accepted · Date: 2026-12-22 · Amends D-021
+
+### Context
+
+D-021 gates what the chain adds over a bare process start at 12 ms CPU p95. That number followed the runner more than the change. In 486 readings from 300 past CI runs it went from 5.95 to 15.71 ms with a median of 9.12, 18 readings were at or over 12 ms, and one commit read 8.59 ms on one runner and 14.16 ms on another. The reading rose and fell with the bare process start beside it (correlation 0.93), so it was the runner's speed and not sampling noise: more samples would have repeated the same answer. The budget failed changes that touched only documents, and on a fast runner it would have passed a chain that really was slower.
+
+The chain also had time to give back. The guards each parsed the same command again: one `echo` was read 38 times.
+
+### Decision
+
+The budget stays 12.0 ms and the checks that assert it stay the same. Two things change.
+
+The shell reader in `src/guards/shell.ts` parses each distinct text once per process and hands every guard the same frozen reading. A guard that tried to edit it throws, and a guard that throws denies.
+
+On Linux, `bun run bench --binary` also times Bun starting on an empty script, between the other two samples, and multiplies what the chain added by the reference start (5.0 ms, the median runner) over the start it measured. Bun's own start runs none of this repository's code, so a change cannot move it. The line prints the verdict's number and the uncorrected one beside it.
+
+### Consequences
+
+- On 14 GitHub runners the shared reading took the median from 10.49 to 7.41 ms before any correction, and the slowest runner from 13.76 to 9.73 ms.
+- On 8 GitHub runners the finished gate put this chain between 5.9 and 8.0 ms at the reference speed. The same chain slowed down on purpose read between 12.2 and 17.8 ms and failed on all 8; on two of them it had read 10.21 and 10.96 ms uncorrected, which the old gate passed.
+- The correction halves the spread between runners and does not remove it: starting Bun follows a runner's speed closely, not exactly.
+- The reference belongs to the Bun version CI pins. A new Bun version can start faster or slower, so its start is measured again then.
+- A Mac starts Bun slower than the reference runner and still runs the chain faster, so its start does not say how fast the chain runs. Outside Linux the reading is judged as measured.
+- The 35 ms ceiling on the whole installed hook stays uncorrected in its non-required job: it is a promise about what a person's machine pays.
+
+### Alternatives considered
+
+- **A higher budget, or a check that may fail:** it would hide the slowdowns the gate exists to catch. Rejected.
+- **More samples:** they narrow the noise within one runner, and the spread is between runners. Rejected.
+- **The binary's own bare start as the measure of speed:** it follows the runner more closely, and it is this repository's code: a change that slowed the start would loosen the chain's gate. Rejected.
+- **Build the base commit too and compare the two:** each change could add a little and pass, and no single number would hold the total. Rejected.

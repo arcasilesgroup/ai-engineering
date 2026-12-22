@@ -11,7 +11,8 @@
 //   bun run bench --binary <path> [--overhead-only]   the installed hook line, 200 runs each of
 //                                                     `<path> chain PreToolUse` and `<path> --version`:
 //                                                     what an agent's tool call pays (process start
-//                                                     included) and what the chain adds over bare start.
+//                                                     included) and what the chain adds over bare start,
+//                                                     judged on Linux at the reference runner's speed.
 //                                                     `--overhead-only` gates the chain-over-bare-start
 //                                                     budget while still printing the total breakdown
 //   bun run bench --plant-delay-ms 20                 burns 20 ms of CPU inside the measured region, which
@@ -35,6 +36,16 @@ export const CPU_BUDGET_MS = 10;
 /** What the chain adds over a bare process start (`chain PreToolUse` minus `--version`):
  *  the part this change controls on the compiled binary. */
 export const CHAIN_OVER_BARE_BUDGET_MS = 12;
+/** CPU p95 of starting Bun on an empty script, on the machine CHAIN_OVER_BARE_BUDGET_MS is
+ *  written for: the median CI runner. The CI pool mixes machines whose speeds differ almost
+ *  twofold, so one commit read 8.6 ms on one runner and 14.2 ms on another. Bun's own start
+ *  runs none of this repository's code, so it moves with the machine and never with the
+ *  change. A new Bun version can move it: measure it again then (D-025). */
+export const REFERENCE_RUNTIME_START_MS = 5.0;
+/** Only Linux is judged at the reference speed, because only there does starting Bun say how
+ *  fast the chain runs: a Mac starts Bun in 8.8 ms, slower than the reference, and still runs
+ *  the chain faster. Elsewhere the reading is judged as measured. */
+const IS_JUDGED_AT_REFERENCE_SPEED = process.platform === "linux";
 /** The amended installed-hook ceiling (V0-05, D-021): `ai-eng chain PreToolUse` from the
  *  installed package, process start included (measured 26.8–31.1 ms CPU p95, with bare
  *  process start alone at 12.6 ms median / 15.9 ms p95). */
@@ -64,6 +75,12 @@ function cpuStatistic(samples: number[]): { name: "p95" | "mean"; value: number 
 export function budgetVerdict(measuredMs: number, budgetMs: number): { within: boolean; verdict: "within" | "OVER" } {
   const within = measuredMs < budgetMs;
   return { within, verdict: within ? "within" : "OVER" };
+}
+
+/** What `measuredMs` would have cost on the reference runner, given what starting Bun cost
+ *  on this one. */
+export function atReferenceSpeed(measuredMs: number, runtimeStartMs: number): number {
+  return measuredMs * (REFERENCE_RUNTIME_START_MS / runtimeStartMs);
 }
 
 type Timings = { cpuMs: number[]; wallMs: number[] };
@@ -127,51 +144,36 @@ export function measureInProcess(plantMs: number): Timings {
   return measurement;
 }
 
-type BinaryTimings = { hook: Timings; bare: Timings; failure: string | null };
+type BinaryTimings = { hook: Timings; bare: Timings; runtime: Timings; failure: string | null };
 
-/** The installed hook line and bare process start, interleaved across 200 samples so load
- *  and frequency scaling hit both equally. Each child's CPU comes from its own rusage, so
- *  the start it pays is charged and the machine's other load is not. A run that exits
- *  non-zero never completed its work, and its cost would only flatter the gate: the first
- *  one is returned as a failure. */
+/** The installed hook line, bare process start and, where the reference speed needs it, Bun's
+ *  own start, interleaved across 200 samples so load and frequency scaling hit them equally.
+ *  Each child's CPU comes from its own rusage, so the start it pays is charged and the
+ *  machine's other load is not. A run that exits non-zero never completed its work, and its
+ *  cost would only flatter the gate: the first one is returned as a failure. */
 export function measureBinary(binary: string): BinaryTimings {
   const { scratch, repo, home } = governedScratch();
   const measurement: BinaryTimings = {
     hook: { cpuMs: [], wallMs: [] },
     bare: { cpuMs: [], wallMs: [] },
+    runtime: { cpuMs: [], wallMs: [] },
     failure: null,
   };
+  const env = { ...process.env, AI_ENG_HOME: home };
+  const sample = (timings: Timings, cmd: string[], stdin = ""): void => {
+    const startedAt = performance.now();
+    const run = Bun.spawnSync({ cmd, cwd: repo, stdin: Buffer.from(stdin), env, stdout: "pipe", stderr: "pipe" });
+    timings.wallMs.push(performance.now() - startedAt);
+    timings.cpuMs.push(Number(run.resourceUsage.cpuTime.total) / 1000);
+    if (run.exitCode !== 0) {
+      measurement.failure ??= `run ${timings.cpuMs.length}: ${cmd.join(" ")} exited ${String(run.exitCode)}: ${run.stderr.toString().trim()}`;
+    }
+  };
   try {
-    const env = { ...process.env, AI_ENG_HOME: home };
     for (let index = 0; index < SAMPLE_COUNT; index++) {
-      const bareStart = performance.now();
-      const bareRun = Bun.spawnSync({
-        cmd: [binary, "--version"],
-        cwd: repo,
-        env,
-        stdout: "pipe",
-        stderr: "pipe",
-      });
-      measurement.bare.wallMs.push(performance.now() - bareStart);
-      measurement.bare.cpuMs.push(Number(bareRun.resourceUsage.cpuTime.total) / 1000);
-      if (bareRun.exitCode !== 0 && measurement.failure === null) {
-        measurement.failure = `run ${index + 1}: ${binary} --version exited ${String(bareRun.exitCode)}: ${bareRun.stderr.toString().trim()}`;
-      }
-
-      const hookStart = performance.now();
-      const hookRun = Bun.spawnSync({
-        cmd: [binary, "chain", "PreToolUse"],
-        cwd: repo,
-        stdin: Buffer.from(payloadFor(index)),
-        env,
-        stdout: "pipe",
-        stderr: "pipe",
-      });
-      measurement.hook.wallMs.push(performance.now() - hookStart);
-      measurement.hook.cpuMs.push(Number(hookRun.resourceUsage.cpuTime.total) / 1000);
-      if (hookRun.exitCode !== 0 && measurement.failure === null) {
-        measurement.failure = `run ${index + 1}: ${binary} chain PreToolUse exited ${String(hookRun.exitCode)}: ${hookRun.stderr.toString().trim()}`;
-      }
+      if (IS_JUDGED_AT_REFERENCE_SPEED) sample(measurement.runtime, [process.execPath, "-e", "0"]);
+      sample(measurement.bare, [binary, "--version"]);
+      sample(measurement.hook, [binary, "chain", "PreToolUse"], payloadFor(index));
     }
   } finally {
     rmSync(scratch, { recursive: true, force: true });
@@ -282,13 +284,19 @@ function main(): void {
   const measured = measureBinary(binary);
   const hookGate = report("installed hook", measured.hook, INSTALLED_CPU_BUDGET_MS);
   const bareCpu = cpuStatistic(measured.bare.cpuMs);
-  const chainOverBareMs = Math.max(0, hookGate.cpu.value - bareCpu.value);
+  const runtimeCpu = cpuStatistic(measured.runtime.cpuMs);
+  const chainOverBareHereMs = Math.max(0, hookGate.cpu.value - bareCpu.value);
+  const chainOverBareMs = IS_JUDGED_AT_REFERENCE_SPEED ? atReferenceSpeed(chainOverBareHereMs, runtimeCpu.value) : chainOverBareHereMs;
   const overheadGate = budgetVerdict(chainOverBareMs, CHAIN_OVER_BARE_BUDGET_MS);
   process.stdout.write(
     `${hookGate.text}, ${SAMPLE_COUNT} runs of \`${binary} chain PreToolUse\`\n` +
       `bare start CPU ${bareCpu.name} ${bareCpu.value.toFixed(2)} ms · ` +
       `chain over bare start ${chainOverBareMs.toFixed(2)} ms (budget ${CHAIN_OVER_BARE_BUDGET_MS.toFixed(1)} ms): ${overheadGate.verdict}, ` +
       `${SAMPLE_COUNT} runs of \`${binary} --version\`\n` +
+      (IS_JUDGED_AT_REFERENCE_SPEED
+        ? `chain over bare start is judged at the reference speed: ${chainOverBareHereMs.toFixed(2)} ms on this machine, ` +
+          `where Bun starts in ${runtimeCpu.value.toFixed(2)} ms against the reference ${REFERENCE_RUNTIME_START_MS.toFixed(2)} ms\n`
+        : "") +
       `${CLOCK_NOTE}\n`,
   );
   if (measured.failure !== null) process.stderr.write(`bench: ${measured.failure}\n`);
