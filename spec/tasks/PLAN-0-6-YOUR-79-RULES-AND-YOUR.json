@@ -3,11 +3,13 @@
   "title": "Your 79 rules and your colors inside Infinitary",
   "milestone": "PLAN",
   "role": "implementer",
-  "plan_task": "0.6",
   "why": "Each brief cites the rules that apply to it, and a theme applies your colors.",
   "spec_ids": [],
   "inputs": {
-    "sections": [],
+    "sections": [
+      "0.8",
+      "21.3"
+    ],
     "files": [],
     "commands": []
   },

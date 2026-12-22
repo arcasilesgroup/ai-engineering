@@ -3,11 +3,13 @@
   "title": "A change description built from facts, including what was not done",
   "milestone": "PLAN",
   "role": "implementer",
-  "plan_task": "3.1",
   "why": "A deterministic program writes what changes, with which proof, and what is left out.",
   "spec_ids": [],
   "inputs": {
-    "sections": [],
+    "sections": [
+      "0.8",
+      "21.3"
+    ],
     "files": [
       "src/commands/traceability.ts",
       "spec/requirements.json"

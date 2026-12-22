@@ -3,11 +3,13 @@
   "title": "Your guard inside Infinitary",
   "milestone": "PLAN",
   "role": "implementer",
-  "plan_task": "0.5",
   "why": "The guard stops any model in Infinitary, without changing Infinitary's code.",
   "spec_ids": [],
   "inputs": {
-    "sections": [],
+    "sections": [
+      "0.8",
+      "21.3"
+    ],
     "files": [],
     "commands": []
   },

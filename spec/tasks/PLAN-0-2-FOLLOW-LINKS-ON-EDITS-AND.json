@@ -3,11 +3,13 @@
   "title": "Follow links on edits, and protect your policy files",
   "milestone": "PLAN",
   "role": "implementer",
-  "plan_task": "0.2",
   "why": "A symbolic link cannot get past the guard. An agent cannot write your policy files or a key, or force-push the main branch.",
   "spec_ids": [],
   "inputs": {
-    "sections": [],
+    "sections": [
+      "0.8",
+      "21.3"
+    ],
     "files": [],
     "commands": []
   },

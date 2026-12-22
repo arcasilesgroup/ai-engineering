@@ -3,11 +3,13 @@
   "title": "Give the end-of-turn check the time it needs",
   "milestone": "PLAN",
   "role": "implementer",
-  "plan_task": "0.7",
   "why": "The check gets the 20 seconds it asks for. Today it is cut off at 5.",
   "spec_ids": [],
   "inputs": {
-    "sections": [],
+    "sections": [
+      "0.8",
+      "21.3"
+    ],
     "files": [
       "src/stages/stop.ts"
     ],

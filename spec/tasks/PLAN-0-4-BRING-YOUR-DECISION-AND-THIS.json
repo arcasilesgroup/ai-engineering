@@ -3,11 +3,13 @@
   "title": "Bring your decision and this plan into plan v6",
   "milestone": "PLAN",
   "role": "implementer",
-  "plan_task": "0.4",
   "why": "On 2026-12-22 the captain's answers on the AIE-18 card (base, agents, name, icon, orchestrator role, rollout, look and merge rule) and the approved plan must be in the design and VISION.md, with no contradictions.",
   "spec_ids": [],
   "inputs": {
-    "sections": [],
+    "sections": [
+      "0.8",
+      "21.3"
+    ],
     "files": [],
     "commands": []
   },

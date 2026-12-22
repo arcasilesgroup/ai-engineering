@@ -3,11 +3,13 @@
   "title": "State which version is supported, and how to report a defect",
   "milestone": "PLAN",
   "role": "implementer",
-  "plan_task": "0.3",
   "why": "Version 5 has declared support, and the repository has three issue forms.",
   "spec_ids": [],
   "inputs": {
-    "sections": [],
+    "sections": [
+      "0.8",
+      "21.3"
+    ],
     "files": [],
     "commands": []
   },

@@ -3,11 +3,13 @@
   "title": "Five Infinitary checks that ai-engineering lacks",
   "milestone": "PLAN",
   "role": "implementer",
-  "plan_task": "3.9",
   "why": "A maximum file size, paths that exist, a note for each change, secrets hidden in receipts and every failure reported at once.",
   "spec_ids": [],
   "inputs": {
-    "sections": [],
+    "sections": [
+      "0.8",
+      "21.3"
+    ],
     "files": [],
     "commands": []
   },

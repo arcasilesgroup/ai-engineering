@@ -3,11 +3,13 @@
   "title": "Deny agents your private keys",
   "milestone": "PLAN",
   "role": "implementer",
-  "plan_task": "0.1",
   "why": "An agent cannot read an SSH or GPG key or a `.env` file. It can still read their configuration.",
   "spec_ids": [],
   "inputs": {
-    "sections": [],
+    "sections": [
+      "0.8",
+      "21.3"
+    ],
     "files": [],
     "commands": []
   },
