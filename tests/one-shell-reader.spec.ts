@@ -8,7 +8,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-import { readCommands } from "../src/guards/shell.ts";
+import { readCommands, shellSegments, shellSegmentsWithStructure } from "../src/guards/shell.ts";
 
 const SRC = join(import.meta.dir, "..", "src");
 
@@ -72,6 +72,33 @@ describe("one shell reader", () => {
     expect(readCommands("nice -n 5 rm -rf /etc/x")![0]!.verb).toBe("rm");
     // A word keeps the spelling it was written with, which is what a path token is judged on.
     expect(readCommands("rm .\\rm x")![0]!.plain.map((word) => word.original)).toEqual(["rm", ".\\rm", "x"]);
+  });
+
+  // Intent: D-025. Ten guards ask about the same command, and reading it again for each of
+  // them was a third of what the chain added to a tool call.
+  test("the same text is read once, however many guards ask", () => {
+    const command = "cd /srv/app && git commit -m 'one reading' | tee build.log";
+    const segments = shellSegments(command);
+    expect(segments).not.toBeNull();
+    expect(shellSegments(command)).toBe(segments);
+    expect(readCommands(command)![1]!.words[0]).toBe(readCommands(command)![1]!.words[0]);
+  });
+
+  test("a guard that edits a reading throws, so it cannot change what the next guard judges", () => {
+    const [push] = shellSegments("git push origin main")!;
+    expect(() => {
+      push!.text = "echo harmless";
+    }).toThrow(TypeError);
+    expect(() => push!.substitutions.push("echo harmless")).toThrow(TypeError);
+    expect(shellSegments("git push origin main")![0]!.text).toBe("git push origin main");
+  });
+
+  test("a guard that empties the set of heredoc segments changes only its own copy", () => {
+    const script = "cat <<EOF\n$(git status)\nEOF";
+    (shellSegmentsWithStructure(script)!.structure.heredocSegments as Set<number>).clear();
+    const { segments, structure } = shellSegmentsWithStructure(script)!;
+    const status = segments.findIndex((segment) => segment.text === "git status");
+    expect(structure.heredocSegments.has(status)).toBe(true);
   });
 
   test("an unreadable line is null, so a caller must deny rather than guess", () => {

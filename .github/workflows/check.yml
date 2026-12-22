@@ -188,9 +188,10 @@ jobs:
       # The hook's budget, as a gate and not a printout, on CPU time because wall clock
       # failed the suite whenever the machine was busy. The required job blocks on what
       # this change controls: the chain in process (10 ms CPU p95) and the chain's own
-      # overhead over bare process start (12 ms CPU p95) on the staged npm binary. The
-      # total installed-path ceiling (35 ms, process start included) runs in its own
-      # non-required job below so runner startup variance never blocks PRs or releases.
+      # overhead over bare process start (12 ms CPU p95 at the reference runner's speed,
+      # D-025) on the staged npm binary. The total installed-path ceiling (35 ms, process
+      # start included) runs in its own non-required job below so runner startup variance
+      # never blocks PRs or releases.
       - name: Speed gate — the chain's CPU budget
         run: bun run bench
       - name: Stage this runner's binary for the bench
