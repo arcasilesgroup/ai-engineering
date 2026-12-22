@@ -17,7 +17,16 @@
     "files": [
       "docs/v6/design.md",
       "VISION.md",
-      "spec/design.lock"
+      "spec/design.lock",
+      "spec/tasks/PLAN-0-1-DENY-AGENTS-YOUR-PRIVATE-KEYS.json",
+      "spec/tasks/PLAN-0-2-FOLLOW-LINKS-ON-EDITS-AND.json",
+      "spec/tasks/PLAN-0-3-STATE-WHICH-VERSION-IS-SUPPORTED.json",
+      "spec/tasks/PLAN-0-5-YOUR-GUARD-INSIDE-INFINITARY.json",
+      "spec/tasks/PLAN-0-6-YOUR-79-RULES-AND-YOUR.json",
+      "spec/tasks/PLAN-0-7-GIVE-THE-END-OF-TURN.json",
+      "spec/tasks/PLAN-3-1-A-CHANGE-DESCRIPTION-BUILT-FROM.json",
+      "spec/tasks/PLAN-3-6-EXCEPTIONS-WITH-A-PATH-AND.json",
+      "spec/tasks/PLAN-3-9-FIVE-INFINITARY-CHECKS-THAT-AI.json"
     ],
     "records": [
       "task"
