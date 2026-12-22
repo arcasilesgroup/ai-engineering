@@ -20,7 +20,7 @@
           {
             "type": "command",
             "command": "ai-eng chain Stop",
-            "timeout": 5
+            "timeout": 30
           }
         ]
       }

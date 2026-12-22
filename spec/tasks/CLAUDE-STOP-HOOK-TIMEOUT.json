@@ -1,0 +1,40 @@
+{
+  "id": "CLAUDE-STOP-HOOK-TIMEOUT",
+  "title": "Claude Code waits for the whole Stop stage",
+  "milestone": "CLAUDE",
+  "role": "implementer",
+  "why": "The Claude Code carrier gave `ai-eng chain Stop` 5 s while the Stop stage may use 20 s. Claude Code kills a hook at its timeout and ends the turn, and it ignores `onFailure` on Stop, so every check that failed after 5 s was let through. The Stop line now allows 30 s: the 20 s budget plus room for the process start and the checkpoint reads around it.",
+  "spec_ids": [
+    "REQ-PERF-004"
+  ],
+  "inputs": {
+    "sections": [
+      "7.2",
+      "7.3"
+    ],
+    "files": [
+      "docs/cli.md",
+      "docs/surface-capability-matrix.md",
+      "src/stages/stop.ts",
+      "templates/settings.claude.json.tpl"
+    ],
+    "commands": [
+      "bun test tests/stages/stop.spec.ts"
+    ]
+  },
+  "outputs": {
+    "files": [
+      ".changeset/claude-stop-hook-timeout.md",
+      "tests/stages/stop.spec.ts"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "the Stop line of the Claude Code carrier allows more time than the Stop stage's budget and the work around it",
+    "a Stop check that fails after more than 5 s still exits 2 inside the time the carrier allows, so the turn is blocked"
+  ],
+  "depends_on": [
+    "V2-03"
+  ],
+  "done_when": "a Stop check that runs longer than 5 s and fails blocks the turn on Claude Code"
+}
