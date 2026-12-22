@@ -1,0 +1,74 @@
+{
+  "schema": "urn:ai-eng:infinitary-themes:1",
+  "brandCanon": "5.0.1",
+  "themes": [
+    {
+      "id": "own-arcasiles-light",
+      "name": "Arcasiles Light",
+      "base": "light",
+      "colors": {
+        "background": "#faf9f7",
+        "text": "#272727",
+        "accent": "#114f82",
+        "hot": "#8d5d27",
+        "danger": "#b3362a",
+        "captain": "#674a98"
+      },
+      "tokenSources": {
+        "background": "primitive.color.neutral.25 (surface.canvas)",
+        "text": "primitive.color.neutral.950 (text.primary)",
+        "accent": "primitive.color.blue.950 (text.link)",
+        "hot": "primitive.color.amber.900 (text.warning)",
+        "danger": "primitive.color.red.500 (text.danger)",
+        "captain": "primitive.color.lila.500"
+      },
+      "contrast": {
+        "textOnWorstSurface": 14.2,
+        "accentOnCard": 8.52,
+        "hotOnCard": 5.63,
+        "dangerOnCard": 6.04,
+        "captainOnCard": 6.98,
+        "onAccentContrast": 8.52,
+        "distanceAccentHot": 0.222,
+        "distanceAccentDanger": 0.271,
+        "distanceHotDanger": 0.105,
+        "passesMinimums": true,
+        "faults": []
+      }
+    },
+    {
+      "id": "own-arcasiles-dark",
+      "name": "Arcasiles Dark",
+      "base": "dark",
+      "colors": {
+        "background": "#272727",
+        "text": "#f5f5f5",
+        "accent": "#8acdee",
+        "hot": "#f9be4a",
+        "danger": "#e39992",
+        "captain": "#b8a6dc"
+      },
+      "tokenSources": {
+        "background": "primitive.color.neutral.950 (surface.inverse)",
+        "text": "primitive.color.neutral.50 (text.inverse)",
+        "accent": "primitive.color.blue.300 (text.link-inverse)",
+        "hot": "primitive.color.amber.500 (accent.fill)",
+        "danger": "primitive.color.red.300 (state.invalid-text-inverse)",
+        "captain": "primitive.color.lila.300"
+      },
+      "contrast": {
+        "textOnWorstSurface": 9.36,
+        "accentOnCard": 6.83,
+        "hotOnCard": 7.08,
+        "dangerOnCard": 5.24,
+        "captainOnCard": 5.4,
+        "onAccentContrast": 8.57,
+        "distanceAccentHot": 0.221,
+        "distanceAccentDanger": 0.179,
+        "distanceHotDanger": 0.145,
+        "passesMinimums": true,
+        "faults": []
+      }
+    }
+  ]
+}

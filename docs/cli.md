@@ -67,6 +67,13 @@ values. An unknown id exits 2 and names the closest ids.
 | `catalogue` | the catalogue version, `1.0.0` for this release |
 | `rules` | one entry per rule, sorted by `id`: `{ id, level, source }` |
 
+`ai-eng rules infinitary [--out <dir>] [--json]` generates the selective Infinitary runbook
+from the pinned `@arcasiles/engineering-rules` catalogue, along with the Arcasiles Light
+and Dark Infinitary themes (`themes.json`) and the measured brief token budget
+(`token-budget.json`). Without `--out`, it prints the measured token budget and theme
+contrast summary; with `--out <dir>`, it writes the full pack into `<dir>`. Installing the
+pack into a person's Infinitary asks their permission on a card first.
+
 `source` is the list of clauses the rule cites. `ai-eng rules explain <id> --json`
 prints the catalogue record itself, not that list document: the same fields the
 human record shows, including `checked-by`. Exit 0 means the catalogue answered;

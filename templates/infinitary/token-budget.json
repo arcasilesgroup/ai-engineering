@@ -1,0 +1,85 @@
+{
+  "schema": "urn:ai-eng:infinitary-budget:1",
+  "catalogueVersion": "1.0.0",
+  "totalRules": 79,
+  "fullCatalogueBytes": 15161,
+  "fullCatalogueTokens": 3791,
+  "maxBriefTokens": 551,
+  "profiles": [
+    {
+      "profile": "project-change-pr",
+      "facts": {
+        "place": "project",
+        "kind": "implement",
+        "delivery": "direct-pr"
+      },
+      "sections": [
+        "crew/project.md",
+        "crew/delivery.md",
+        "crew/voice.md"
+      ],
+      "ruleCount": 43,
+      "bytes": 2203,
+      "tokens": 551
+    },
+    {
+      "profile": "project-change-local",
+      "facts": {
+        "place": "project",
+        "kind": "implement",
+        "delivery": "local"
+      },
+      "sections": [
+        "crew/project.md",
+        "crew/voice.md"
+      ],
+      "ruleCount": 32,
+      "bytes": 1688,
+      "tokens": 422
+    },
+    {
+      "profile": "project-review",
+      "facts": {
+        "place": "project",
+        "kind": "review",
+        "delivery": "direct-pr"
+      },
+      "sections": [
+        "crew/review.md",
+        "crew/delivery.md",
+        "crew/voice.md"
+      ],
+      "ruleCount": 36,
+      "bytes": 1902,
+      "tokens": 476
+    },
+    {
+      "profile": "project-research",
+      "facts": {
+        "place": "project",
+        "kind": "research",
+        "delivery": "none"
+      },
+      "sections": [
+        "crew/voice.md"
+      ],
+      "ruleCount": 5,
+      "bytes": 229,
+      "tokens": 58
+    },
+    {
+      "profile": "personal-workspace",
+      "facts": {
+        "place": "personal",
+        "kind": "implement",
+        "delivery": "none"
+      },
+      "sections": [
+        "crew/voice.md"
+      ],
+      "ruleCount": 5,
+      "bytes": 229,
+      "tokens": 58
+    }
+  ]
+}
