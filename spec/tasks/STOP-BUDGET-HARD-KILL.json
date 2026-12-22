@@ -1,7 +1,7 @@
 {
   "id": "STOP-BUDGET-HARD-KILL",
   "title": "The Stop budget ends a tool that ignores the termination signal",
-  "milestone": "V2",
+  "milestone": "STOP",
   "role": "implementer",
   "why": "At the end of the 20 s budget the Stop stage sent its tool SIGTERM and waited until the tool exited. A tool that ignores SIGTERM kept the stage waiting past the 30 s the hosts allow the hook, so the host cut the hook off and ended the turn, and a failure another check had already found was lost. The stage now ends the tool with SIGKILL, which cannot be ignored. The next `cargo check` and `dotnet build` after a killed one work.",
   "spec_ids": [
