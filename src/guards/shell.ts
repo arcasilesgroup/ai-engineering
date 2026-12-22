@@ -9,6 +9,32 @@
 
 import { basename } from "node:path";
 
+/** Readings kept at once: a long script has a few hundred distinct pieces, and a host that
+ *  loads the chain into its own process never restarts to empty them. */
+const MAX_READINGS = 512;
+
+/** `read`, asked once per distinct text: ten guards read the same command, and without this
+ *  one `echo` is parsed 38 times. Only for a reading that depends on the text alone. */
+function readOnce<Reading extends object>(read: (text: string) => Reading): (text: string) => Reading {
+  const readings = new Map<string, Reading>();
+  return (text) => {
+    const known = readings.get(text);
+    if (known !== undefined) return known;
+    if (readings.size >= MAX_READINGS) readings.clear();
+    const reading = freezeReading(read(text));
+    readings.set(text, reading);
+    return reading;
+  };
+}
+
+/** Frozen with everything in it, because every guard now holds the same objects: one that
+ *  edited a segment would change what the next guard judges. The edit throws instead, and a
+ *  guard that throws denies. */
+function freezeReading<Reading extends object>(reading: Reading): Reading {
+  for (const part of Object.values(reading)) if (typeof part === "object" && part !== null) freezeReading(part);
+  return Object.freeze(reading);
+}
+
 /** A redirection operator starting at `lastIndex`. `>(` is process substitution, not a redirect. */
 const REDIRECT_OPERATOR = /(?:\{\w+\}|\d+)?(?:&>>?|>>?[|!&]?|<>|<&)(?!\()/y;
 const asOperator = (operator: string): string => {
@@ -200,13 +226,17 @@ export function shellSegmentsWithStructure(command: string): ShellSegmentsWithSt
   return { segments: read.segments, structure: read.structure };
 }
 
-/** One pass of the grammar: the segments, the whole command with only the operators the shell
- *  reads respelled, and the frame containment (null when the quoting cannot be read). */
-function readShell(command: string): {
+type ShellReading = {
   segments: ShellSegment[] | null;
   normalized: string | null;
   structure: ShellStructure | null;
-} {
+};
+
+const readShell = readOnce(parseShell);
+
+/** One pass of the grammar: the segments, the whole command with only the operators the shell
+ *  reads respelled, and the frame containment (null when the quoting cannot be read). */
+function parseShell(command: string): ShellReading {
   const segments: ShellSegment[] = [];
   const structureFrames: ShellFrame[] = [];
   const containers: Array<number | null> = [];
@@ -762,7 +792,9 @@ export function jsonToolOperands(words: readonly string[]): string[] | null {
   return operands;
 }
 
-export function shellWords(text: string): ShellWord[] {
+export const shellWords = readOnce(parseWords);
+
+function parseWords(text: string): ShellWord[] {
   const words: ShellWord[] = [];
   let value = "";
   let unquoted = "";
