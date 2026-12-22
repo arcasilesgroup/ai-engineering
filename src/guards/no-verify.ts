@@ -520,7 +520,7 @@ export function checkContent(content: string): GuardResult {
   };
 }
 
-function writtenChunks(input: Record<string, unknown>): string[] {
+export function writtenChunks(input: Record<string, unknown>): string[] {
   const chunks: string[] = [];
   // An empty new_string is the edit. content beside it is not a second write.
   const primary = typeof input["new_string"] === "string" ? input["new_string"] : input["content"];

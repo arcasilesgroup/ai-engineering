@@ -19,7 +19,7 @@ import { fileURLToPath } from "node:url";
 import type { Payload } from "../payload.ts";
 import { evaluateLocalRules, localRuleReason, responseText, type LocalRule } from "./local-rules.ts";
 import type { GuardResult } from "./result.ts";
-import { isNetworkPath } from "./self-protect.ts";
+import { isNetworkPath } from "./real-path.ts";
 import { inlineShellPrograms, printsFileContent, readCommands, readCommandsLenient } from "./shell.ts";
 
 

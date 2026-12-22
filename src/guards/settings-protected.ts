@@ -5,6 +5,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { basename, isAbsolute, relative, resolve } from "node:path";
 import { isolatedGit } from "../git/run.ts";
+import { realDestination } from "./real-path.ts";
 import type { Payload } from "../payload.ts";
 import type { GuardResult } from "./result.ts";
 
@@ -260,8 +261,11 @@ export function guardSettingsEdit(payload: Payload, repoRoot: string | null): Gu
   const payloadCwd = payload["cwd"];
   const cwd = typeof payloadCwd === "string" && payloadCwd.length > 0 ? payloadCwd : repoRoot;
   if (typeof target !== "string" || target.length === 0) return undefined;
-  const path = insideRoot(repoRoot, cwd, target);
-  if (path === null || kindFor(path) === undefined) return undefined;
+  // Both names count: a link called something else still edits the settings it points at, and
+  // a settings file that is itself a link to a file elsewhere stays protected by its name.
+  const landing = insideRoot(realDestination(repoRoot), realDestination(cwd), realDestination(resolve(cwd, target)));
+  const path = [landing, insideRoot(repoRoot, cwd, target)].find((name) => name !== null && kindFor(name) !== undefined);
+  if (path === undefined || path === null) return undefined;
   const before = readText(resolve(repoRoot, path));
   const after = nextContents(before, input);
   if (after === null) return undefined;

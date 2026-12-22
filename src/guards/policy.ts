@@ -17,10 +17,12 @@
 // heredoc form; the edit tools cover it here).
 
 import { readFileSync, realpathSync } from "node:fs";
-import { join, posix } from "node:path";
+import { join, posix, resolve } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import { commandIndex, expandedSegments, inlineShellPrograms, normalizeRedirects, quotedSpanEnd, readCommands, readCommandsLenient, shellWords, stripRedirectWords, SUBSTITUTION, type ShellCommand, type ShellSegment } from "./shell.ts";
 import { redact } from "../redact.ts";
+import { writesThroughLinks, type LinkedWrite } from "./command-writes.ts";
+import { realDestination } from "./real-path.ts";
 
 /** What every install and new project gets while config.toml says nothing. System read
  *  includes the paths this file calls sensitive (~/.ssh, .env, *.pem): this guard allows
@@ -682,6 +684,28 @@ function maskToMode(mask: number): string {
   return `${(mask >> 9) & 7}${(mask >> 6) & 7}${(mask >> 3) & 7}${mask & 7}`;
 }
 
+/** A landing spelled the way the path rules read it: inside the workspace under the name the
+ *  session knows it by, and macOS's `/private/etc` as the `/etc` it is. */
+function landingSpelling(lands: string, cwd: string): string {
+  const realCwd = realDestination(cwd);
+  if (lands === realCwd || lands.startsWith(`${realCwd}/`)) return `${cwd}${lands.slice(realCwd.length)}`;
+  return lands.replace(/^\/private(?=\/(?:etc|tmp|var)\/)/, "");
+}
+
+/** A write through a symbolic link costs what the file it lands on costs, on top of what
+ *  its spelling already asked: a link in the workspace never makes a system file local. */
+function addLinkLandings(mask: Mask, writes: readonly LinkedWrite[], cwd: string, typed: TypedLine): void {
+  for (const { spelled, lands } of writes) {
+    const spelling = landingSpelling(lands, cwd);
+    // macOS's own `/etc` and `/tmp` links lead back to the name the line already wrote.
+    if (spelling === resolve(cwd, spelled)) continue;
+    const landing = spelling.toLowerCase().replaceAll("\\", "/");
+    const before = mask.needs.length;
+    addPath(mask, landing, PERM_READ | PERM_WRITE, cwd.toLowerCase().replaceAll("\\", "/"), typed);
+    mask.needs.splice(before, Infinity, ...mask.needs.slice(before).map((need) => ({ bits: need.bits, cause: `\`${spelled}\` is a link that lands on ${need.cause}` })));
+  }
+}
+
 /** The mode this command needs, as four octal digits. An empty command needs
  *  nothing; a command with no recognised shape costs a workspace read (the
  *  floor every shell call pays). */
@@ -693,7 +717,10 @@ export function classifyRequiredMode(command: string, cwd: string): string {
  *  quotes the words as the person typed them. */
 function classify(command: string, cwd: string): { required: string; needs: Need[] } {
   if (command.length === 0) return { required: "0000", needs: [] };
-  const mask = scanScript(command.toLowerCase(), cwd.toLowerCase().replaceAll("\\", "/"), typedLine(command));
+  const typed = typedLine(command);
+  const mask = scanScript(command.toLowerCase(), cwd.toLowerCase().replaceAll("\\", "/"), typed);
+  // Links are followed from the line as typed: a lowercased name finds no file on Linux.
+  if (cwd.length > 0) addLinkLandings(mask, writesThroughLinks(command, cwd), cwd, typed);
   if (mask.value === 0) return { required: maskToMode(PERM_READ), needs: [{ bits: PERM_READ, cause: "every shell command reads the workspace" }] };
   return { required: maskToMode(mask.value), needs: mask.needs };
 }

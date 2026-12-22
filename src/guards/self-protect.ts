@@ -20,6 +20,12 @@ import { governedAncestors, home, machineBase, repoRoot as effectiveRepoRoot } f
 import surfacesJson from "../surfaces/surfaces.json";
 import { applySegmentAssignments, applySegmentMutations, COMMAND_PREFIXES, commandOf, createVariableScope, findRedirect, GLOB_CHARS, isWindowsPathWord, jsonToolOperands, normalizeRedirects, readCommands, readsOperandsOnly, resolveSubstitutions, substituteVariables, variablesForSegment, withWords, writesLongOutput, type ShellCommand } from "./shell.ts";
 import type { GuardResult } from "./result.ts";
+import { writesThroughLinks } from "./command-writes.ts";
+import { mainForcePushReason } from "./force-push.ts";
+import { isPolicyFile, policyFileReason, policyRoots } from "./policy-files.ts";
+import { isNetworkPath, realDestination } from "./real-path.ts";
+
+export { isNetworkPath };
 
 /** A command whose first word is one of these writes wherever its arguments point.
  *  `sed` joins them only with -i. The list may over-deny: that is a person told to
@@ -41,6 +47,9 @@ export type ProtectedPaths = {
    *  it. `rm -rf .ai-engineering` names it and nothing else; `.ai-engineering/research/…`
    *  inside it is the session's own material. */
   terminal: string[];
+  /** The person's policy files and folders: a command that acts on a folder above one is
+   *  refused like one that names it. */
+  policyRoots: string[];
   /** Governance files matched by name wherever they sit; narrower under a self-protect
    *  exception (see protectedPaths). Absent = the full list. */
   governanceFile?: RegExp;
@@ -292,21 +301,7 @@ function pathScanText(text: string): string {
   return isWindowsPathWord(text) ? text.replaceAll("\\", "/") : slashed(text);
 }
 
-/** On Windows `//host/share` — the tail of every URL, `https://example.com/i.sh` — resolves
- *  to a UNC path, and opening one connects to that host over SMB: seconds per name, and the
- *  machine's NTLM credentials offered to whoever answers. A network path is judged by its
- *  text alone; it is never resolved. A device path (`\\?\`, `\\.\`, `\??\`) is local only
- *  when it names a drive letter: `\\?\UNC\`, `\\?\GLOBALROOT\Device\Mup\` and the rest of
- *  the device namespace can reach a share, so they count as network and are never opened. */
-export function isNetworkPath(path: string, isWindows = sep === "\\"): boolean {
-  if (!isWindows) return false;
-  const native = path.replaceAll("/", "\\");
-  const device = /^(?:\\\\[?.]|\\\?\?)\\/.exec(native);
-  if (device !== null) return !/^[A-Za-z]:(?:\\|$)/.test(native.slice(device[0].length));
-  return native.startsWith("\\\\");
-}
-
-/** realpathSync for a local path; a network path throws, so callers keep its text form. */
+/** realDestination for a local path; a network path keeps its text and is never opened. */
 function localRealpath(path: string): string {
   if (isNetworkPath(path)) throw new Error(`${path} is a network path and is never opened`);
   return realpathSync(path);
@@ -369,7 +364,7 @@ function isAncestorOfProtected(paths: ProtectedPaths, candidate: string): boolea
   } catch {
     /* not there yet */
   }
-  const protectedRoots = [...paths.literals, ...paths.terminal.filter((path) => isAbsolute(path))];
+  const protectedRoots = [...paths.literals, ...paths.policyRoots, ...paths.terminal.filter((path) => isAbsolute(path))];
   return protectedRoots.some((root) => {
     let real = root;
     try {
@@ -987,7 +982,7 @@ export function protectedPaths(repoRoot: string | null, isUnderOverride = false)
     literals.push(join(base, carrier));
   }
   const governanceFile = isUnderOverride ? GOVERNANCE_FILE_UNDER_OVERRIDE : GOVERNANCE_FILE;
-  if (!repoRoot) return { literals: literals.filter((p) => p.length > 0), specPinned: false, terminal: [], governanceFile };
+  if (!repoRoot) return { literals: literals.filter((p) => p.length > 0), specPinned: false, terminal: [], policyRoots: policyRoots(base), governanceFile };
 
   // Prose contracts the user owns: editable by the governed agent ("AGENTS.md is not
   // sacred" / "you edit it"), so they are NOT literals.
@@ -1043,7 +1038,7 @@ export function protectedPaths(repoRoot: string | null, isUnderOverride = false)
   // Global canon and machine state: ~/.ai-engineering/** and the home mirrors. Both are
   // protected above, for the repo-less call as well.
   // Drop empties: the test is substring, and "" is a substring of every command.
-  return { literals: literals.filter((p) => p.length > 0), specPinned, terminal, governanceFile };
+  return { literals: literals.filter((p) => p.length > 0), specPinned, terminal, policyRoots: policyRoots(base), governanceFile };
 }
 
 function isWriterVerb(verb: string, args: readonly string[]): boolean {
@@ -1130,6 +1125,7 @@ const GOVERNANCE_FILE_UNDER_OVERRIDE = governanceFilePattern(String.raw`config\.
  *  `.Ai-Engineering/CONFIG.TOML` is the governed file there. On Linux the fold over-denies. */
 function offendingPath(paths: ProtectedPaths, rawText: string): string | null {
   const text = slashed(rawText).toLowerCase();
+  if (isPolicyFile(text)) return rawText;
   // The directory, as the last segment only. A child of it is the session's material, so
   // this cannot be a substring test: `.ai-engineering/research/x.html` contains the
   // directory and is not it.
@@ -1159,24 +1155,9 @@ function offendingTarget(paths: ProtectedPaths, target: string, bases: string[])
   const expanded = expandTilde(target);
   for (const base of bases) {
     const resolved = isAbsolute(expanded) ? resolve(expanded) : resolve(base, expanded);
-    // macOS: /var is a symlink of /private/var — canonicalize BEFORE the match, or
-    // the tmpdir alias of a governed path evades (same canon the command branch uses).
-    let canonical = resolved;
-    try {
-      canonical = localRealpath(resolved);
-    } catch {
-      // Not-yet-existing file: canonicalize the longest existing prefix.
-      let prefix = parse(resolved).root;
-      for (const part of resolved.slice(prefix.length).split(sep)) {
-        const next = join(prefix, part);
-        try {
-          prefix = localRealpath(next);
-        } catch {
-          prefix = next;
-        }
-      }
-      canonical = prefix;
-    }
+    // Followed from the path as written, not from `resolved`, which folds `link/..` away.
+    // This also canonicalises macOS's /var, a link to /private/var.
+    const canonical = realDestination(isAbsolute(expanded) ? expanded : `${base}/${expanded}`);
     const found = [canonical, resolved, expanded, target].map((form) => offendingPath(paths, form)).find((hit) => hit != null);
     if (found) return found;
   }
@@ -1184,6 +1165,7 @@ function offendingTarget(paths: ProtectedPaths, target: string, bases: string[])
 }
 
 function governedFileReason(target: string): string {
+  if (isPolicyFile(slashed(target))) return policyFileReason(target);
   return `${target} is part of what governs this session — it is how the rules reach you and how what happens here is recorded. Changing it from inside the session it governs is not a change a session gets to make. A person edits it, in a diff, in a pull request.`;
 }
 
@@ -1200,7 +1182,9 @@ export function runSelfProtect(payload: Payload, repoRoot: string | null, isUnde
   const targets = [args["file_path"] ?? args["path"], ...(Array.isArray(args["file_paths"]) ? args["file_paths"] : [])];
   for (const target of targets) {
     if (typeof target !== "string" || target.length === 0) continue;
-    if (offendingTarget(pathsOf(), target, bases)) return { deny: true, reason: governedFileReason(target) };
+    const found = offendingTarget(pathsOf(), target, bases);
+    // A link is refused under the name of the file it reaches.
+    if (found) return { deny: true, reason: governedFileReason(isPolicyFile(slashed(found)) ? found : target) };
   }
   const rawCommand = args["command"];
   if (typeof rawCommand === "string" && rawCommand.length > 0) {
@@ -1275,12 +1259,13 @@ export function runSelfProtect(payload: Payload, repoRoot: string | null, isUnde
       resolvedCanonicalPaths = {
         literals: paths.literals.map((p) => {
           try {
-            return realpathSync(p);
+            return realDestination(p);
           } catch {
             return p;
           }
         }),
         specPinned: paths.specPinned,
+        policyRoots: paths.policyRoots,
         ...(paths.governanceFile === undefined ? {} : { governanceFile: paths.governanceFile }),
         // The same canon as the literals: an absolute entry left in its raw form never
         // matches a command whose path tokens were rewritten above. The relative form is
@@ -1289,7 +1274,7 @@ export function runSelfProtect(payload: Payload, repoRoot: string | null, isUnde
         terminal: paths.terminal.map((p) => {
           if (!isAbsolute(p)) return p;
           try {
-            return realpathSync(p);
+            return realDestination(p);
           } catch {
             return p;
           }
@@ -1297,6 +1282,18 @@ export function runSelfProtect(payload: Payload, repoRoot: string | null, isUnde
       };
       return resolvedCanonicalPaths;
     };
+    const forcePush = mainForcePushReason(command, cwd ?? bases[0]!);
+    if (forcePush !== null) return { deny: true, reason: forcePush };
+    for (const { spelled, lands } of writesThroughLinks(command, cwd ?? bases[0]!)) {
+      const found = offendingTarget(canonicalPathsOf(), lands, bases);
+      if (found === null) continue;
+      return {
+        deny: true,
+        reason: isPolicyFile(slashed(lands))
+          ? policyFileReason(lands)
+          : `this command writes through ${spelled}, a link to ${lands}, which is part of what governs this session. A person changes that, in a reviewed diff — not the session it governs.`,
+      };
+    }
     const normalizedCommand = normalizeRedirects(command);
     for (const base of bases) {
       const expandedCommand = canon(normalizedCommand, base);
@@ -1316,7 +1313,7 @@ export function runSelfProtect(payload: Payload, repoRoot: string | null, isUnde
         if (found) {
           return {
             deny: true,
-            reason: `this command writes to ${found}, which is part of what governs this session. A person changes that, in a reviewed diff — not the session it governs.`,
+            reason: isPolicyFile(slashed(found)) ? policyFileReason(found) : `this command writes to ${found}, which is part of what governs this session. A person changes that, in a reviewed diff — not the session it governs.`,
           };
         }
       }
@@ -1325,7 +1322,9 @@ export function runSelfProtect(payload: Payload, repoRoot: string | null, isUnde
     if (unreadable !== null) {
       return {
         deny: true,
-        reason: `this command cannot run here: ${unreadable}. Write the command out plainly, and leave governance files to a person. This check reads the shell; it is not a sandbox.`,
+        reason: unreadable.includes("knowledge") || unreadable.includes("captain.md")
+          ? `this command cannot run here: ${unreadable}. Propose the change to your policy instead: show the person the new wording, and they apply it.`
+          : `this command cannot run here: ${unreadable}. Write the command out plainly, and leave governance files to a person. This check reads the shell; it is not a sandbox.`,
       };
     }
   }

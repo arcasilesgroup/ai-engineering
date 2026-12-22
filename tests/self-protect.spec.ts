@@ -231,6 +231,7 @@ describe("writesTo — one shell command, judged", () => {
   const paths: ProtectedPaths = {
     literals: ["/x/ai-eng.lock"],
     specPinned: false,
+    policyRoots: [],
     terminal: [".ai-engineering"],
   };
 
@@ -281,7 +282,7 @@ describe("writesTo — one shell command, judged", () => {
   });
 
   test("a bare literal (a basename with no directory) matches as a whole segment only", () => {
-    const bare: ProtectedPaths = { literals: ["ai-eng.lock"], specPinned: false, terminal: [] };
+    const bare: ProtectedPaths = { literals: ["ai-eng.lock"], specPinned: false, terminal: [], policyRoots: [] };
     expect(writesTo(bare, "rm x/ai-eng.lock")).toBe("ai-eng.lock");
     expect(writesTo(bare, "rm ai-eng.lock")).toBeNull(); // a bare word alone is not a path naming the file
     expect(writesTo(bare, "rm xai-eng.locky")).toBeNull(); // never a substring
