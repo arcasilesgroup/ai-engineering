@@ -6,7 +6,9 @@
   "why": "SECURITY.md gives only an email route, so a reporter who would rather use GitHub's private reporting has no pointer to it.",
   "spec_ids": [],
   "inputs": {
-    "sections": [],
+    "sections": [
+      "11.2"
+    ],
     "files": [
       "SECURITY.md"
     ],
