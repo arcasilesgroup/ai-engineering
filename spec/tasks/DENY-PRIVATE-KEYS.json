@@ -6,7 +6,7 @@
   "why": "An agent under these guards could print a private SSH or GnuPG key, or the values in a .env file, into its conversation.",
   "spec_ids": [],
   "inputs": {
-    "sections": [],
+    "sections": ["7.8", "11.2"],
     "files": ["src/guards/spoken-secret.ts", "src/guards/shell.ts", "src/guards/policy.ts"],
     "commands": []
   },
