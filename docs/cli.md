@@ -347,8 +347,19 @@ stack whose files the turn changed (`tsc`, `eslint`, `svelte-check`, `dotnet bui
 touched: dependency-cruiser, cargo-deny, or `dotnet test` on the ArchUnitNET test project after
 `dotnet build`. dependency-cruiser reads the JavaScript files the turn changed; when the turn
 changed its rules file, it reads the whole project, because code the turn never touched can
-break a new rule. Every tool shares one 20 s budget. A tool still running when the budget ends is
-killed, but programs it started may keep running: on Windows that includes the tool itself when a
+break a new rule.
+
+Last, it runs the tests of the changed packages, one command per stack. For JavaScript that is
+`<package manager> run test` in the nearest folder whose `package.json` declares a `test` script,
+with the package manager read from the lockfile at the root. For Rust it is `cargo test --offline`
+in the nearest folder with a `Cargo.toml`, and for .NET `dotnet test` at a root that holds a
+solution or a project. A test or a build that fails keeps the turn open; a runner that could not
+start (a dependency missing while offline, a command not found) is reported as not run. The tests
+use what the other checks left of the budget.
+
+Every tool shares one 20 s budget. A tool still running when the budget ends is
+killed. For a test run, the programs it started are killed with it, except on Windows. For the
+other tools they may keep running: on Windows that includes the tool itself when a
 `.cmd` file starts it. A missing tool or an expired budget is reported as not run,
 never as a pass. On Claude Code and Cursor the Stop hook may run for 30 s, so the host does not cut
 a slow check short and end the turn. Older installs allow 5 s on Claude Code and 10 s on Cursor
@@ -366,7 +377,7 @@ milliseconds and always runs.
 
 `--json` prints one `arcasiles.check-result/v1` record with `check` `stage.stop` and one of
 three outcomes: `pass` when no check failed and nothing was left not run; `fail` when a
-planted warning, a weakened setting or a layer-rule violation is open; `unverified` when a
+planted warning, a failing test, a weakened setting or a layer-rule violation is open; `unverified` when a
 check that had to run could not run and nothing failed. Findings carry the problems as errors
 and the not-run lines as warnings. Exit 0 means `pass`; exit 1 means `fail` or `unverified`;
 exit 2 means the stage name or the command is wrong. The human run prints the findings and one

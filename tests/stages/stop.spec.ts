@@ -99,6 +99,11 @@ function calls(log: string): string[][] {
     .map((line) => JSON.parse(line) as string[]);
 }
 
+/** The calls that build or lint, without the test runs of the same tool. */
+function warningRuns(log: string): string[][] {
+  return calls(log).filter((args) => args[0] !== "test");
+}
+
 function addGitShim(directory: string): boolean {
   const git = Bun.which("git");
   if (git === null) return false;
@@ -343,11 +348,11 @@ describe("the Stop stage runs only what changed", () => {
         writeFileSync(join(root, fixture.dirty), `${fixture.initial[fixture.dirty]}\n`);
         withPath(path.bin, () => {
           expect(runStopStage(root).outcome, fixture.name).toBe("pass");
-          expect(calls(log), fixture.name).toHaveLength(1);
+          expect(warningRuns(log), fixture.name).toHaveLength(1);
           writeFileSync(join(root, fixture.config), fixture.changed);
           expect(runStopStage(root).outcome, fixture.name).toBe("pass");
         });
-        expect(calls(log), fixture.name).toHaveLength(2);
+        expect(warningRuns(log), fixture.name).toHaveLength(2);
       } finally {
         path.cleanup();
         rmSync(root, { recursive: true, force: true });
@@ -759,6 +764,125 @@ function runSlowFailingStop(surface: string, hook: StopHook, failsAfterMs: numbe
     rmSync(root, { recursive: true, force: true });
   }
 }
+
+/** Intent: V2-04 of docs/v6/design.md (25.4), "the tests of the changed packages that 7.2
+ *  names belong here, one test command per stack". */
+describe("the Stop stage runs the tests of the changed packages", () => {
+  const testScript = '{ "name": "cart", "scripts": { "test": "bun test" } }\n';
+  const sumTest = (expected: number): string =>
+    `import { expect, test } from "bun:test";\nimport { total } from "./cart.js";\ntest("total adds the prices", () => expect(total([2, 3])).toBe(${expected}));\n`;
+
+  test("a failing test of the changed package cannot end the turn, and a passing one can", () => {
+    const root = gitRepo();
+    try {
+      writeTree(root, {
+        "bun.lock": "",
+        "packages/cart/package.json": testScript,
+        "packages/cart/cart.js": "export const total = (prices) => prices.reduce((sum, price) => sum + price, 0);\n",
+        "packages/cart/cart.test.js": sumTest(5),
+      });
+      commitTree(root);
+      writeFileSync(join(root, "packages/cart/cart.js"), "export const total = (prices) => prices[0];\n");
+      const planted = runStopStage(root);
+      expect(planted.outcome).toBe("fail");
+      expect(planted.problems).toHaveLength(1);
+      expect(planted.problems[0]).toStartWith("a failing test cannot end the turn: bun run test in packages/cart exited 1");
+      expect(planted.problems[0]).toContain("total adds the prices");
+      writeFileSync(join(root, "packages/cart/cart.js"), "export const total = (prices) => prices.reduce((a, b) => a + b, 0);\n");
+      expect(runStopStage(root)).toEqual({ outcome: "pass", problems: [], skipped: [] });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("only the changed package is tested, and the placeholder npm writes is not a test", () => {
+    const root = gitRepo();
+    const log = join(root, "npm-calls.log");
+    const path = isolatedPath({ npm: recordingTool(log, 1, 'Error: no test specified') });
+    try {
+      writeTree(root, {
+        "package.json": '{ "scripts": { "test": "echo \\"Error: no test specified\\" && exit 1" } }\n',
+        "packages/cart/package.json": testScript,
+        "packages/cart/cart.js": "export const cart = 0;\n",
+        "tools/seed.js": "export const seed = 0;\n",
+      });
+      commitTree(root);
+      writeFileSync(join(root, "tools/seed.js"), "export const seed = 1;\n");
+      withPath(path.bin, () => {
+        expect(runStopStage(root).outcome).toBe("pass");
+      });
+      expect(calls(log)).toEqual([]);
+    } finally {
+      path.cleanup();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  // Each output is the runner's own wording for that case.
+  test.each([
+    ["cargo", "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out", "fail"],
+    ["cargo", "error: no matching package named `serde` found", "unverified"],
+    ["dotnet", "Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1", "fail"],
+    ["dotnet", "error NU1301: Unable to load the service index for source", "unverified"],
+  ] as const)("a %s run that prints %p leaves the turn %s", (tool, output, outcome) => {
+    const root = gitRepo();
+    // The warning build passes and the test run exits as the real runner does on this output.
+    const script = [
+      'if (process.argv[2] !== "test") process.exit(0);',
+      `process.stderr.write(${JSON.stringify(`${output}\n`)});`,
+      "process.exit(1);",
+    ].join("\n");
+    const path = isolatedPath({ [tool]: script });
+    const [files, changed] = tool === "cargo"
+      ? [{ "Cargo.toml": CARGO_TOML, "src/lib.rs": "pub fn planted() {}\n" }, "src/lib.rs"]
+      : [{ "Shop.slnx": "<Solution />\n", "Shop.csproj": "<Project />\n", "Shop.cs": "public class Shop {}\n" }, "Shop.cs"];
+    try {
+      writeTree(root, files);
+      commitTree(root);
+      writeFileSync(join(root, changed), "// changed\n");
+      withPath(path.bin, () => {
+        expect(runStopStage(root).outcome).toBe(outcome);
+      });
+    } finally {
+      path.cleanup();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  // Process groups are how the budget reaches a runner's own children; Windows has none.
+  test.skipIf(process.platform === "win32")("a suite that outlives the budget leaves no process running", async () => {
+    const root = gitRepo();
+    const pidFile = join(root, "worker.pid");
+    try {
+      writeTree(root, {
+        "bun.lock": "",
+        "package.json": '{ "scripts": { "test": "sleep 30 & echo $! > worker.pid; wait" } }\n',
+        "cart.js": "export const cart = 0;\n",
+      });
+      commitTree(root);
+      writeFileSync(join(root, "cart.js"), "export const cart = 1;\n");
+      const result = runStopStage(root, 2_000);
+      expect(result.outcome).toBe("unverified");
+      expect(result.skipped).toEqual(["bun run test was not run: the Stop budget of 20 s ran out"]);
+      const worker = Number(readFileSync(pidFile, "utf8"));
+      // Signal 0 only asks whether the process exists; reaping it takes the system a moment.
+      const deadline = Date.now() + 3_000;
+      let isAlive = true;
+      while (isAlive && Date.now() < deadline) {
+        try {
+          process.kill(worker, 0);
+          await Bun.sleep(20);
+        } catch {
+          isAlive = false;
+        }
+      }
+      expect(isAlive).toBe(false);
+    } finally {
+      endLeftoverTool(pidFile);
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
 
 describe("[REQ-PERF-004] the hosts wait for the Stop stage", () => {
   // Claude Code ignores `onFailure` on Stop and Cursor answers a timed-out `failClosed` stop

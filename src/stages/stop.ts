@@ -1,7 +1,8 @@
 // The Stop stage (design 7.2 stage 2, 7.3): one place for the checks at the end of a
 // turn, called by the Stop hook and by `ai-eng check run --stage stop`. It compares
 // protected settings with HEAD, runs the warning check of each stack whose files the
-// turn changed, and runs the project's architecture tool, inside one 20 s budget.
+// turn changed, the project's architecture tool and then the tests of the changed
+// packages, inside one 20 s budget.
 //
 // A check that passed is remembered by its hash: SHA-256 of HEAD plus the bytes of every
 // changed file it reads and every configuration file that selects it, and the names of the
@@ -9,7 +10,7 @@
 // Failures, missing tools and timeouts are never remembered.
 
 import { createHash } from "node:crypto";
-import { spawnSync } from "node:child_process";
+import { spawnSync, type SpawnSyncOptionsWithStringEncoding } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { isolatedGit } from "../git/run.ts";
@@ -177,29 +178,44 @@ function collapseOutput(raw: string, root: string): string {
   return raw.replaceAll("\\", "/").replaceAll(rootPrefix, "").replace(/\s+/g, " ").trim();
 }
 
-function runLocal(binary: string, args: readonly string[], root: string, remaining: number) {
+function runLocal(binary: string, args: readonly string[], cwd: string, remaining: number, isTestRun: boolean) {
   // On Windows an npm-installed tool is a .cmd shim, which spawnSync cannot run without a shell.
   const shim = process.platform === "win32" && /\.(?:cmd|bat)$/i.test(binary);
-  return spawnSync(
-    shim ? [binary, ...args].map((part) => `"${part}"`).join(" ") : binary,
-    shim ? [] : args,
-    {
-      cwd: root,
-      encoding: "utf8",
-      timeout: remaining,
-      // spawnSync waits for the tool to exit after its timeout, and SIGTERM, its default, can
-      // be ignored: only SIGKILL ends the wait at the budget.
-      killSignal: "SIGKILL",
-      shell: shim,
-      env: {
-        ...process.env,
-        CARGO_NET_OFFLINE: "true",
-        DOTNET_CLI_TELEMETRY_OPTOUT: "1",
-        DOTNET_NOLOGO: "1",
-        CARGO_TERM_COLOR: "never",
-      },
+  // A test runner starts its own processes, and killing only the runner leaves them working
+  // past the budget: its own process group lets all of them be ended together.
+  const hasOwnGroup = isTestRun && process.platform !== "win32";
+  // The types list `detached` for spawn only; spawnSync honors it too.
+  const options: SpawnSyncOptionsWithStringEncoding & { detached: boolean } = {
+    cwd,
+    detached: hasOwnGroup,
+    encoding: "utf8",
+    maxBuffer: 16 * 1024 * 1024,
+    timeout: remaining,
+    // spawnSync waits for the tool to exit after its timeout, and SIGTERM, its default, can
+    // be ignored: only SIGKILL ends the wait at the budget.
+    killSignal: "SIGKILL",
+    shell: shim,
+    env: {
+      ...process.env,
+      CARGO_NET_OFFLINE: "true",
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1",
+      DOTNET_NOLOGO: "1",
+      CARGO_TERM_COLOR: "never",
+      // Without it a test runner may stay watching for changes until the budget ends.
+      ...(isTestRun ? { CI: "1" } : {}),
     },
-  );
+  };
+  const run = spawnSync(shim ? [binary, ...args].map((part) => `"${part}"`).join(" ") : binary, shim ? [] : args, options);
+  if (hasOwnGroup && run.error !== undefined && run.pid > 0) endProcessGroup(run.pid);
+  return run;
+}
+
+function endProcessGroup(leader: number): void {
+  try {
+    process.kill(-leader, "SIGKILL");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+  }
 }
 
 const isJsSource = (path: string): boolean => /\.(?:[cm]?[jt]sx?)$/.test(path) && !basename(path).startsWith(".");
@@ -268,11 +284,19 @@ function headCommit(root: string, deadline: number): string | null {
   return result.stdout.trim() || null;
 }
 
-function runTool(root: string, tool: string, args: readonly string[], remaining: number): ToolOutcome {
+type ToolRun = {
+  readonly tool: string;
+  readonly args: readonly string[];
+  /** The folder the tool runs in, when it is not the repository root. */
+  readonly folder?: string;
+  readonly isTestRun?: boolean;
+};
+
+function runTool(root: string, { tool, args, folder = "", isTestRun = false }: ToolRun, remaining: number): ToolOutcome {
   const binary = localTool(root, tool);
   if (binary === null) return { kind: "not_run", reason: `${tool} is not installed` };
   if (remaining <= 0) return { kind: "not_run", reason: STOP_BUDGET_MESSAGE };
-  const run = runLocal(binary, args, root, remaining);
+  const run = runLocal(binary, args, join(root, folder), remaining, isTestRun);
   if (run.error !== undefined || run.status === null) {
     const timedOut = (run.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT";
     return { kind: "not_run", reason: timedOut ? STOP_BUDGET_MESSAGE : (run.error?.message ?? "the command timed out") };
@@ -284,12 +308,12 @@ function runTool(root: string, tool: string, args: readonly string[], remaining:
 /** Run a check unless its hash already passed; remember a pass and forget everything else. */
 function runCheckedTool(
   root: string,
-  check: { readonly key: string; readonly hash: string | null; readonly tool: string; readonly args: readonly string[] },
+  check: ToolRun & { readonly key: string; readonly hash: string | null },
   deadline: number,
   cache: CacheState,
 ): ToolOutcome {
   if (cache.isFresh(check.key, check.hash)) return { kind: "cached" };
-  const outcome = runTool(root, check.tool, check.args, deadline - Date.now());
+  const outcome = runTool(root, check, deadline - Date.now());
   cache.remember(check.key, check.hash, outcome.kind === "pass");
   return outcome;
 }
@@ -502,6 +526,114 @@ function architectureAtStop(
   return emptyArchStop();
 }
 
+type TestCheck = {
+  readonly id: string;
+  readonly reads: (path: string) => boolean;
+  /** The package folder that holds a changed file, "" for the root, null when none has tests. */
+  readonly packageOf: (root: string, path: string) => string | null;
+  readonly command: (root: string) => { readonly tool: string; readonly args: readonly string[] };
+  /** Whether a non-zero exit is a test or a build that failed, not a runner that never started. */
+  readonly isFailure: (status: number, output: string) => boolean;
+};
+
+/** The nearest folder, from the file's own up to the root, that `holds` accepts. */
+function nearestFolder(path: string, holds: (folder: string) => boolean): string | null {
+  let folder = dirname(path);
+  while (folder !== ".") {
+    if (holds(folder)) return folder;
+    folder = dirname(folder);
+  }
+  return holds("") ? "" : null;
+}
+
+function declaresTests(manifest: string): boolean {
+  try {
+    const script = (JSON.parse(readText(manifest)) as { scripts?: { test?: unknown } }).scripts?.test;
+    // `npm init` writes a test script that only says there is none.
+    return typeof script === "string" && !script.includes("no test specified");
+  } catch {
+    return false;
+  }
+}
+
+/** The package manager whose lockfile the repository commits. */
+function packageManager(root: string): string {
+  if (existsSync(join(root, "bun.lock")) || existsSync(join(root, "bun.lockb"))) return "bun";
+  if (existsSync(join(root, "pnpm-lock.yaml"))) return "pnpm";
+  return existsSync(join(root, "yarn.lock")) ? "yarn" : "npm";
+}
+
+const hasDotnetEntry = (folder: string): boolean => readdirNames(folder).some((name) => /\.(?:sln|slnx|csproj)$/.test(name));
+
+/** One test command per stack (design 9.2). YAML and Bash have no test runner of their own. */
+const TEST_CHECKS: readonly TestCheck[] = [
+  {
+    id: "js",
+    reads: (path) => isJsSource(path) || path.endsWith(".svelte") || isPackageManifest(path),
+    packageOf: (root, path) => nearestFolder(path, (folder) => declaresTests(join(root, folder, "package.json"))),
+    command: (root) => ({ tool: packageManager(root), args: ["run", "test"] }),
+    // 127 is the shell's "command not found": the dependencies are not installed.
+    isFailure: (status) => status !== 127,
+  },
+  {
+    id: "cargo",
+    reads: isCargoFile,
+    packageOf: (root, path) => nearestFolder(path, (folder) => existsSync(join(root, folder, "Cargo.toml"))),
+    command: () => ({ tool: "cargo", args: ["test", "--quiet", "--offline"] }),
+    isFailure: (_status, output) => /test result: FAILED|error\[E\d+\]|could not compile/.test(output),
+  },
+  {
+    id: "dotnet",
+    reads: isDotnetFile,
+    // Tests live in projects beside the changed one, so the root's solution names them all.
+    packageOf: (root) => (hasDotnetEntry(root) ? "" : null),
+    command: () => ({ tool: "dotnet", args: ["test", "--nologo", "-v", "q"] }),
+    isFailure: (_status, output) => /Failed!|Test Run Failed|error (?:CS|FS|BC)\d+/.test(output),
+  },
+];
+
+/** The tests of the changed packages. They run last, on what the other checks left of the
+ *  budget, so a slow suite never keeps a warning or a layer rule from being checked. */
+function testsAtStop(
+  root: string,
+  dirty: readonly string[],
+  deleted: readonly string[],
+  deadline: number,
+  head: string | null,
+  cache: CacheState,
+): { problems: string[]; skipped: string[] } {
+  const problems: string[] = [];
+  const skipped: string[] = [];
+  for (const check of TEST_CHECKS) {
+    const changed = dirty.filter(check.reads);
+    const folders = new Set(changed.map((path) => check.packageOf(root, path)).filter((folder) => folder !== null));
+    for (const folder of folders) {
+      const { tool, args } = check.command(root);
+      const display = `${tool} ${args.join(" ")}${folder === "" ? "" : ` in ${folder}`}`;
+      const hash = head === null ? null : checkHash(root, head, changed, deleted.filter(check.reads));
+      const outcome = runCheckedTool(
+        root,
+        { key: `test:${check.id}:${folder}`, hash, tool, args, folder, isTestRun: true },
+        deadline,
+        cache,
+      );
+      if (outcome.kind === "cached" || outcome.kind === "pass") continue;
+      if (outcome.kind === "not_run") {
+        skipped.push(`${display} was not run: ${outcome.reason}`);
+        continue;
+      }
+      const detail = collapseOutput(outcome.output, root);
+      if (!check.isFailure(outcome.status, detail)) {
+        skipped.push(`${display} was not run: ${detail.slice(-200)}`);
+        continue;
+      }
+      // A test runner reports what failed at the end of its output, not at the start.
+      problems.push(`a failing test cannot end the turn: ${exitLine(display, outcome.status, detail.slice(-500))}`);
+    }
+  }
+  return { problems, skipped };
+}
+
 function namesChangedFile(detail: string, paths: readonly string[]): boolean {
   return paths.some((path) => {
     const literalPath = path.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
@@ -516,8 +648,8 @@ function exitLine(display: string, status: number | null, detail: string): strin
 }
 
 /** The Stop stage: the protected-settings comparison always runs; each stack check and the
- *  architecture tool run only when the turn changed one of their inputs and no pass is
- *  remembered for that hash. */
+ *  architecture tool and the tests run only when the turn changed one of their inputs and
+ *  no pass is remembered for that hash. */
 export function runStopStage(root: string, budgetMs: number = STOP_BUDGET_MS): StopStageResult {
   const deadline = Date.now() + budgetMs;
   const dirty = dirtyPaths(root, deadline);
@@ -538,8 +670,9 @@ export function runStopStage(root: string, budgetMs: number = STOP_BUDGET_MS): S
   const { cache, save } = openCache(root, head);
   const stacks = stackChecksAtStop(root, dirty, deleted, deadline, head, cache);
   const architecture = architectureAtStop(root, dirty, deleted, deadline, head, cache);
-  problems.push(...stacks.problems, ...architecture.problems);
-  skipped.push(...stacks.skipped, ...architecture.skipped);
+  const tests = testsAtStop(root, dirty, deleted, deadline, head, cache);
+  problems.push(...stacks.problems, ...architecture.problems, ...tests.problems);
+  skipped.push(...stacks.skipped, ...architecture.skipped, ...tests.skipped);
   save();
   return finalize(problems, skipped);
 }
