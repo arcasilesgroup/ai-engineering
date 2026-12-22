@@ -589,9 +589,9 @@ On Linux, `bun run bench --binary` also times Bun starting on an empty script, b
 
 ### Consequences
 
-- On 14 GitHub runners the shared reading took the median from 10.49 to 7.41 ms before any correction, and the slowest runner from 13.76 to 9.73 ms.
-- On 8 GitHub runners the finished gate put this chain between 5.9 and 8.0 ms at the reference speed. The same chain slowed down on purpose read between 12.2 and 17.8 ms and failed on all 8; on two of them it had read 10.21 and 10.96 ms uncorrected, which the old gate passed.
-- The correction halves the spread between runners and does not remove it: starting Bun follows a runner's speed closely, not exactly.
+- On 26 GitHub runners the shared reading took the median from 10.47 to 7.61 ms before any correction, and the slowest runner from 13.76 to 9.73 ms.
+- At the reference speed this chain read between 5.8 and 8.8 ms on all 26. The same chain slowed down on purpose read between 12.2 and 17.8 ms on the 12 runners that tried it, over the budget on every one; on two of them it had read 10.21 and 10.96 ms uncorrected, which the old gate passed.
+- The correction about halves the spread between runners and does not remove it: starting Bun follows a runner's speed closely, not exactly.
 - The reference belongs to the Bun version CI pins. A new Bun version can start faster or slower, so its start is measured again then.
 - A Mac starts Bun slower than the reference runner and still runs the chain faster, so its start does not say how fast the chain runs. Outside Linux the reading is judged as measured.
 - The 35 ms ceiling on the whole installed hook stays uncorrected in its non-required job: it is a promise about what a person's machine pays.
