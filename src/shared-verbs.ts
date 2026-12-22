@@ -98,11 +98,14 @@ export const HUMAN_VERBS: readonly VerbEntry[] = [
   },
   {
     verb: "rules",
-    description: "list the engineering rules, or print one record",
-    usage: "ai-eng rules [--json] | explain <id> [--json]",
-    subcommands: ["explain"],
-    flags: [{ flag: "--json", helps: "print the list, or the one record, as JSON" }],
-    note: "Reads the pinned @arcasiles/engineering-rules catalogue, which is bundled into the binary so the command works offline. An unknown id exits 2 and names the closest ids. <url> and <file> in a checked-by command stand for the project's own values.",
+    description: "list the engineering rules, explain one, or generate the Infinitary pack",
+    usage: "ai-eng rules [--json] | explain <id> [--json] | infinitary [--out <dir>] [--json]",
+    subcommands: ["explain", "infinitary"],
+    flags: [
+      { flag: "--json", helps: "print the list, the one record, or the Infinitary pack summary as JSON" },
+      { flag: "--out", helps: "on infinitary: write the generated runbook, themes and token budget into this folder" },
+    ],
+    note: "Reads the pinned @arcasiles/engineering-rules catalogue, which is bundled into the binary so the command works offline. An unknown id exits 2 and names the closest ids. <url> and <file> in a checked-by command stand for the project's own values. `infinitary` generates the selective Infinitary runbook, Arcasiles Light/Dark themes and brief token budget directly from the catalogue.",
   },
 ];
 

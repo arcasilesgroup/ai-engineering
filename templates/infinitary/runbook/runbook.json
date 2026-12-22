@@ -1,0 +1,65 @@
+{
+  "id": "arcasiles-engineering-rules",
+  "name": "Arcasiles Engineering Rules",
+  "description": "Cites the Arcasiles Engineering Rules that apply to each brief by rule id.",
+  "author": "Arcasiles Group",
+  "version": "1.0.0",
+  "firstmate": "firstmate.md",
+  "firstmateWhen": "When preparing a task brief or checking which Arcasiles Engineering Rules apply to a project.",
+  "crew": [
+    {
+      "file": "crew/project.md",
+      "when": {
+        "place": [
+          "project"
+        ],
+        "kind": [
+          "plan",
+          "reproduce",
+          "implement",
+          "fix",
+          "chore"
+        ]
+      }
+    },
+    {
+      "file": "crew/review.md",
+      "when": {
+        "place": [
+          "project"
+        ],
+        "kind": [
+          "review"
+        ]
+      }
+    },
+    {
+      "file": "crew/delivery.md",
+      "when": {
+        "place": [
+          "project"
+        ],
+        "delivery": [
+          "direct-pr",
+          "queue-pr"
+        ]
+      }
+    },
+    {
+      "file": "crew/voice.md",
+      "when": {
+        "kind": [
+          "plan",
+          "reproduce",
+          "implement",
+          "fix",
+          "chore",
+          "review",
+          "research",
+          "retrieval"
+        ]
+      }
+    }
+  ],
+  "skills": "skills"
+}

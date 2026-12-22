@@ -203,7 +203,11 @@ const verbMain: Record<string, () => number | Promise<number>> = {
       ...(typeof flags.stage === "string" ? { stage: flags.stage } : {}),
     }),
   detect: () => detectMain(flags._.slice(1).map(String), { json: flags.json === true }),
-  rules: () => rulesMain(flags._.slice(1).map(String), { json: flags.json === true }),
+  rules: () =>
+    rulesMain(flags._.slice(1).map(String), {
+      json: flags.json === true,
+      ...(typeof flags.out === "string" ? { out: flags.out } : {}),
+    }),
   contract: () => contractMain(flags._.slice(1).map(String)),
   uninstall: () => uninstallMain(),
 };

@@ -6,31 +6,18 @@
 import catalogue from "@arcasiles/engineering-rules" with { type: "json" };
 import { editDistance, verbUsage } from "../shared-verbs.ts";
 import { VERSION } from "../version.ts";
+import {
+  buildInfinitaryPack,
+  INFINITARY_OUTPUT_SCHEMA,
+  writeInfinitaryPack,
+  type Catalogue,
+  type CatalogueRule,
+} from "./rules-infinitary.ts";
 
 /** The version of the JSON document `ai-eng rules --json` prints. Bump it when a
  *  field is removed or changes meaning. `rules explain --json` prints the catalogue
  *  record itself, not this document. */
 export const RULES_JSON_SCHEMA = "urn:ai-eng:rules:1";
-
-type CatalogueRule = {
-  readonly id: string;
-  readonly statement: string;
-  readonly level: string;
-  readonly since: string;
-  readonly source: readonly string[];
-  readonly "applies-when": string;
-  readonly "checked-by": string | null;
-  readonly "fixes-by-itself": string | null;
-  readonly owner: string;
-  readonly "unchecked-because"?: string;
-  readonly "axe-rules"?: readonly string[];
-  readonly "ahead-of-legal-baseline"?: true;
-};
-
-type Catalogue = {
-  readonly version: string;
-  readonly rules: readonly CatalogueRule[];
-};
 
 const release = catalogue as Catalogue;
 
@@ -96,15 +83,56 @@ function refuseUnknown(id: string, ids: readonly string[]): number {
   return 2;
 }
 
+function writeInfinitarySummary(options: { readonly json: boolean; readonly out?: string }): number {
+  const pack = buildInfinitaryPack(release);
+  const written = options.out === undefined ? [] : writeInfinitaryPack(pack, options.out);
+  if (options.json) {
+    const document = {
+      schema: INFINITARY_OUTPUT_SCHEMA,
+      version: VERSION,
+      catalogue: release.version,
+      ...(options.out === undefined ? {} : { out: options.out }),
+      files: [...pack.files.keys()],
+      tokenBudget: pack.tokenBudget,
+      themes: pack.themes,
+    };
+    process.stdout.write(`${JSON.stringify(document, null, 2)}\n`);
+    return 0;
+  }
+  if (options.out !== undefined) {
+    process.stdout.write(`wrote ${written.length} files to ${options.out}\n`);
+  }
+  process.stdout.write(
+    `catalogue: ${release.version} (${pack.tokenBudget.totalRules} rules; full catalogue ~${pack.tokenBudget.fullCatalogueTokens} tokens)\n`,
+  );
+  for (const row of pack.tokenBudget.profiles) {
+    process.stdout.write(`  ${row.profile.padEnd(22)} ${String(row.ruleCount).padStart(2)} rules  ~${row.tokens} tokens\n`);
+  }
+  for (const theme of pack.themes) {
+    const status = theme.contrast.passesMinimums ? "pass" : "fail";
+    process.stdout.write(
+      `  theme ${theme.name.padEnd(16)} (${theme.base}) text ${theme.contrast.textOnWorstSurface}:1  on-accent ${theme.contrast.onAccentContrast}:1  ${status}\n`,
+    );
+  }
+  return 0;
+}
+
 /** Exit 0 when the catalogue answered. Exit 2 when the arguments do not fit or the
  *  id is not in the catalogue. */
-export function rulesMain(args: readonly string[], options: { readonly json: boolean }): number {
+export function rulesMain(args: readonly string[], options: { readonly json: boolean; readonly out?: string }): number {
   const rules = byId(release.rules);
   const [command, id, extra] = args;
   if (command === undefined) {
     if (options.json) writeListJson(rules);
     else writeList(rules);
     return 0;
+  }
+  if (command === "infinitary") {
+    if (id !== undefined) {
+      process.stderr.write(`${verbUsage("rules")}\n`);
+      return 2;
+    }
+    return writeInfinitarySummary(options);
   }
   if (command !== "explain" || id === undefined || extra !== undefined) {
     process.stderr.write(`${verbUsage("rules")}\n`);

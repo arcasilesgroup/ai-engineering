@@ -1,0 +1,47 @@
+{
+  "id": "YOUR-79-RULES-AND-YOUR-COLORS-INSIDE-INFINITARY",
+  "title": "Your 79 rules and your colors inside Infinitary",
+  "milestone": "PLAN",
+  "role": "implementer",
+  "why": "PLAN-0-6 declares only part of the change. This record declares every file it touches: the command, its registration, its documentation and its tests.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "0.8",
+      "21.3"
+    ],
+    "files": [
+      "spec/tasks/PLAN-0-6-YOUR-79-RULES-AND-YOUR.json"
+    ],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      ".changeset/infinitary-rules-pack.md",
+      "FILEMAP.md",
+      "docs/cli.md",
+      "scripts/filemap.ts",
+      "spec/contracts.json",
+      "spec/tasks/YOUR-79-RULES-AND-YOUR-COLORS-INSIDE-INFINITARY.json",
+      "src/cli.ts",
+      "src/commands/rules-infinitary.ts",
+      "src/commands/rules.ts",
+      "src/shared-verbs.ts",
+      "templates/infinitary/",
+      "tests/cli-identity.spec.ts",
+      "tests/rules-infinitary.spec.ts"
+    ],
+    "records": [
+      "task"
+    ]
+  },
+  "acceptance": [
+    "`ai-eng rules infinitary` generates the guide from the rule catalogue, and no brief cites all 79 rules",
+    "Arcasiles Light and Dark pass the minimum contrast",
+    "The tokens each kind of brief gains are written down"
+  ],
+  "depends_on": [
+    "PLAN-V6"
+  ],
+  "done_when": "bun test tests/rules-infinitary.spec.ts tests/cli-identity.spec.ts tests/filemap.spec.ts passes."
+}

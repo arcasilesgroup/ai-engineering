@@ -55,7 +55,8 @@
       "--json"
     ],
     "rules": [
-      "--json"
+      "--json",
+      "--out"
     ]
   },
   "schemas": [
