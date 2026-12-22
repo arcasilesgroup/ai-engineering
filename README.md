@@ -371,7 +371,7 @@ Once a day at most, and you can stop it. Commands you type ask the npm registry 
 <details>
 <summary><b>Which agents does it work with?</b></summary>
 
-Here is what works today. <!-- host line 8 -->Measured on 2026-11-23, it enforces and has verified Claude Code, Oh My Pi, OpenCode, Cursor, GitHub Copilot (CLI + VS Code) and Pi. It enforces Codex CLI, but we have not verified it on our machine yet. On Antigravity CLI and Zed it is advisory only.<!-- end of host line 8 --> Cursor means Cursor's own CLI: where `cursor-agent` is Grok Build, ai-eng's hooks do not run and nothing is enforced. The [capability matrix](docs/surface-capability-matrix.md) has the details and the date. `ai-eng doctor` tells you which of your agents are enforced.
+Here is what works today. <!-- host line 8 -->Measured on 2026-11-23, it enforces and has verified Claude Code, Oh My Pi, OpenCode, Cursor, GitHub Copilot (CLI + VS Code) and Pi. It enforces Codex CLI, but we have not verified it on our machine yet. On Antigravity CLI and Zed it is advisory only.<!-- end of host line 8 --> Cursor means Cursor's own CLI: where `cursor-agent` is Grok Build, that program skips ai-eng's hooks by default, so nothing is enforced there. The [capability matrix](docs/surface-capability-matrix.md) has the details and the date. `ai-eng doctor` tells you which of your agents are enforced.
 
 </details>
 
