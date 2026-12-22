@@ -35,6 +35,9 @@ function freezeReading<Reading extends object>(reading: Reading): Reading {
   return Object.freeze(reading);
 }
 
+const sharedShell = readOnce(readShell);
+const sharedWords = readOnce(shellWords);
+
 /** A redirection operator starting at `lastIndex`. `>(` is process substitution, not a redirect. */
 const REDIRECT_OPERATOR = /(?:\{\w+\}|\d+)?(?:&>>?|>>?[|!&]?|<>|<&)(?!\()/y;
 const asOperator = (operator: string): string => {
@@ -52,7 +55,7 @@ function redirectAt(text: string, at: number): string | null {
  *  command separators. Only where the shell reads an operator: a quoted or escaped `>` is
  *  a character, and spacing it out would turn `\>` into an escaped space and a redirect. */
 export function normalizeRedirects(command: string): string {
-  const read = readShell(command);
+  const read = sharedShell(command);
   if (read.normalized !== null) return read.normalized;
   // The quoting cannot be read, so the operators are found without it: a `>` inside a
   // quoted span, a `${…}` or after a backslash is a character, never a redirection.
@@ -215,29 +218,25 @@ export const SUBSTITUTION = "$__SUB__";
  *  keeps every word. Comments are skipped; an unquoted heredoc that expands is read too.
  *  A redirection operator is read whole, as written. */
 export function shellSegments(command: string): ShellSegment[] | null {
-  return readShell(command).segments;
+  return sharedShell(command).segments;
 }
 
 /** The segments together with the frame containment the parser already knows. A guard that
  *  asks whether a command is shown reads this instead of guessing containment from flat order. */
 export function shellSegmentsWithStructure(command: string): ShellSegmentsWithStructure | null {
-  const read = readShell(command);
+  const read = sharedShell(command);
   if (read.segments === null || read.structure === null) return null;
   // Freezing a Set does not stop `add` or `delete`, so each caller gets its own copy of this one.
   return { segments: read.segments, structure: { ...read.structure, heredocSegments: new Set(read.structure.heredocSegments) } };
 }
 
-type ShellReading = {
+/** One pass of the grammar: the segments, the whole command with only the operators the shell
+ *  reads respelled, and the frame containment (null when the quoting cannot be read). */
+function readShell(command: string): {
   segments: ShellSegment[] | null;
   normalized: string | null;
   structure: ShellStructure | null;
-};
-
-const readShell = readOnce(parseShell);
-
-/** One pass of the grammar: the segments, the whole command with only the operators the shell
- *  reads respelled, and the frame containment (null when the quoting cannot be read). */
-function parseShell(command: string): ShellReading {
+} {
   const segments: ShellSegment[] = [];
   const structureFrames: ShellFrame[] = [];
   const containers: Array<number | null> = [];
@@ -793,9 +792,7 @@ export function jsonToolOperands(words: readonly string[]): string[] | null {
   return operands;
 }
 
-export const shellWords = readOnce(parseWords);
-
-function parseWords(text: string): ShellWord[] {
+export function shellWords(text: string): ShellWord[] {
   const words: ShellWord[] = [];
   let value = "";
   let unquoted = "";
@@ -972,7 +969,7 @@ export type ShellCommand = {
 export function commandOf(segment: ShellSegment, text: string = segment.text): ShellCommand {
   // Nothing to respell: a segment with no redirection and no continued line reaches the
   // program exactly as the reader handed it over, so it is not parsed a second time.
-  const words = /[<>]/.test(text) || /\\\r?\n/.test(text) ? shellWords(normalizeRedirects(text)) : shellWords(text);
+  const words = /[<>]/.test(text) || /\\\r?\n/.test(text) ? sharedWords(normalizeRedirects(text)) : sharedWords(text);
   return withWords(segment, words);
 }
 
@@ -1045,7 +1042,7 @@ export function readCommandsLenient(text: string): ShellCommand[] {
 
 /** The argument words of one normalized segment, with redirections and their targets stripped. */
 export function argumentWords(text: string): ShellWord[] {
-  return stripRedirectWords(shellWords(text));
+  return stripRedirectWords(sharedWords(text));
 }
 
 /** The words an output redirect writes to as a file: not `2>&1` or `>&-`, which copy or
@@ -1066,13 +1063,13 @@ export function fileRedirectTargets(words: readonly ShellWord[]): ShellWord[] {
 /** The command with quoting and escapes removed, for pattern checks that must not be
  *  defeated by `--no-ver''ify` or `\-\-no-verify`. */
 export function unquoteShell(command: string): string {
-  return shellWords(command.replace(/\\\r?\n/g, "")).map((word) => word.value).join(" ");
+  return sharedWords(command.replace(/\\\r?\n/g, "")).map((word) => word.value).join(" ");
 }
 
 /** What `$(echo …)` or `$(printf …)` with literal words prints, or null when that cannot be
  *  known from the text. Lets `sort -o "$(printf .git/hooks/x)"` be judged by its real target. */
 function staticOutput(inner: string): string | null {
-  const words = shellWords(inner);
+  const words = sharedWords(inner);
   if (words.length === 0 || words.some((word) => word.isOperator || /[$`]/.test(word.value))) return null;
   const [verb, ...args] = words.map((word) => word.value);
   let output: string;
@@ -1223,7 +1220,7 @@ function assign(variables: VariableMap, name: string, raw: string, isAppend: boo
  *  stand in the text as one word drops the name. A segment that only runs when a condition
  *  holds cannot decide a name the rest of the command reads, so its names stay unknown. */
 export function applySegmentAssignments(text: string, variables: VariableMap, requireSafe: boolean, isConditional = false): void {
-  const words = shellWords(normalizeRedirects(text));
+  const words = sharedWords(normalizeRedirects(text));
   const prefix: Array<[string, string, boolean]> = [];
   let commandAt = -1;
   for (let index = 0; index < words.length; index++) {

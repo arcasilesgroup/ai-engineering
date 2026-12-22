@@ -8,7 +8,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-import { readCommands, shellSegments, shellSegmentsWithStructure, shellWords } from "../src/guards/shell.ts";
+import { readCommands, shellSegments, shellSegmentsWithStructure } from "../src/guards/shell.ts";
 
 const SRC = join(import.meta.dir, "..", "src");
 
@@ -81,7 +81,7 @@ describe("one shell reader", () => {
     const segments = shellSegments(command);
     expect(segments).not.toBeNull();
     expect(shellSegments(command)).toBe(segments);
-    expect(shellWords(command)).toBe(shellWords(command));
+    expect(readCommands(command)![1]!.words[0]).toBe(readCommands(command)![1]!.words[0]);
   });
 
   test("a guard that edits a reading throws, so it cannot change what the next guard judges", () => {
