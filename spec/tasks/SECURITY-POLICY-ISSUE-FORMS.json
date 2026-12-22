@@ -1,0 +1,35 @@
+{
+  "id": "SECURITY-POLICY-ISSUE-FORMS",
+  "title": "Support 5.x in SECURITY.md and add bug, proposal and question issue forms",
+  "milestone": "AIE",
+  "role": "implementer",
+  "why": "Users of ai-engineering 5.x cannot tell from SECURITY.md that their version is supported, and GitHub offers blank issues, so a security problem can land in a public issue.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [],
+    "files": [
+      "SECURITY.md"
+    ],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      ".github/ISSUE_TEMPLATE/bug_report.yml",
+      ".github/ISSUE_TEMPLATE/config.yml",
+      ".github/ISSUE_TEMPLATE/proposal.yml",
+      ".github/ISSUE_TEMPLATE/question.yml",
+      "SECURITY.md",
+      "spec/tasks/SECURITY-POLICY-ISSUE-FORMS.json"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "SECURITY.md lists 5.x as supported and 4.x and earlier as unsupported",
+    "SECURITY.md keeps the 72-hour acknowledgement and 7-day triage commitments",
+    ".github/ISSUE_TEMPLATE holds a bug report, a proposal and a question form, each parses as YAML and names its required fields",
+    "blank issues are disabled, and the chooser links security problems to SECURITY.md instead of a public issue",
+    "each form says that a security problem goes through SECURITY.md and not a public issue"
+  ],
+  "depends_on": [],
+  "done_when": "SECURITY.md declares 5.x supported, the three issue forms and their chooser config exist, and conformance.traceability maps branch inf/security-policy-issue-forms-6e68 to task SECURITY-POLICY-ISSUE-FORMS"
+}
