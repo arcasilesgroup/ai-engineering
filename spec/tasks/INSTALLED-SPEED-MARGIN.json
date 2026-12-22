@@ -1,7 +1,7 @@
 {
   "id": "INSTALLED-SPEED-MARGIN",
   "title": "The chain's speed gate answers for the change and not for the runner",
-  "milestone": "AIE",
+  "milestone": "INSTALLED",
   "role": "implementer",
   "why": "The 12 ms gate on what the chain adds over bare start failed changes that touched only documents. In 486 readings from past runs the runner's own speed decided the number: one commit read 8.6 ms on one runner and 14.2 ms on another, and 18 readings were at or over 12 ms.",
   "spec_ids": [],
