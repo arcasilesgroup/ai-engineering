@@ -1,0 +1,41 @@
+{
+  "id": "DENY-PRIVATE-KEYS",
+  "title": "Refuse agent reads of private SSH and GnuPG keys and of .env files with values",
+  "milestone": "SECURITY",
+  "role": "implementer",
+  "why": "An agent under these guards could print a private SSH or GnuPG key, or the values in a .env file, into its conversation.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [],
+    "files": ["src/guards/spoken-secret.ts", "src/guards/shell.ts", "src/guards/policy.ts"],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      ".changeset/deny-private-files.md",
+      "DECISIONS.md",
+      "FILEMAP.md",
+      "README.md",
+      "SECURITY.md",
+      "docs/configuration.md",
+      "docs/what-this-misses.md",
+      "scripts/filemap.ts",
+      "spec/tasks/DENY-PRIVATE-KEYS.json",
+      "src/guards/policy.ts",
+      "src/guards/private-files.ts",
+      "src/guards/shell.ts",
+      "src/guards/spoken-secret.ts",
+      "tests/private-file-guard.spec.ts"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "a private SSH or GnuPG key is refused through the read tool and the shell, also through a symbolic link",
+    "a .env file with values is refused, and an example without values stays readable",
+    "SSH configuration, known hosts, public keys and GnuPG configuration stay readable",
+    "ssh and git commands that only use a key are allowed",
+    "each refusal says what was denied and what to do instead"
+  ],
+  "depends_on": [],
+  "done_when": "tests/private-file-guard.spec.ts passes and conformance.traceability maps branch inf/deny-private-keys-000e to task DENY-PRIVATE-KEYS"
+}
