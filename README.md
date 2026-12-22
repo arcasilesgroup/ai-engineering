@@ -260,7 +260,7 @@ Want the figure for your repo? `ai-eng doctor` counts refusals per 1,000 real to
 <details>
 <summary>Text version of figure 4</summary>
 
-1. Enforced and verified, 7: `claude-code`, `oh-my-pi`, `opencode`, `cursor`, `copilot-cli`, `copilot-vscode` and `pi`. A denial blocks the call, seen by a live probe on the measuring machine. The two Copilot hosts fail open on a timeout or when `ai-eng` is not on `PATH`.
+1. Enforced and verified, 7: `claude-code`, `oh-my-pi`, `opencode`, `cursor`, `copilot-cli`, `copilot-vscode` and `pi`. A denial blocks the call, seen by a live probe on the measuring machine. The two Copilot hosts fail open on a timeout or when `ai-eng` is not on `PATH`. `cursor` was measured on Cursor's own CLI, and it is not enforced where `cursor-agent` is Grok Build.
 2. Enforced but unverified, 1: `codex`. It is wired to deny, but the CLI was not installed on the measuring machine. It fails open on a hook error.
 3. Advisory, 2: `agy` and `zed`. `zed` has no hook API. `agy` gets its hook file only from a hand-edited `[surfaces] enabled = ["agy"]` plus `ai-eng update`, and nothing of ours judges its calls yet. They offer skills and advice, never a refusal.
 4. The source of every count is `src/surfaces/surfaces.json`: `can.deny` and each host's `verified` date, 2026-11-23 on macOS arm64. `docs/surface-capability-matrix.md` holds the probes behind them.
@@ -270,6 +270,8 @@ Want the figure for your repo? `ai-eng doctor` counts refusals per 1,000 real to
 The guards stop an agent's mistakes. They are not a sandbox.
 
 The Copilot adapter (CLI and VS Code) shares one hook runner and one hook file set for both hosts. Its `preToolUse` command hook **fails closed** on a crash or non-zero exit, but **fails open** when `ai-eng` is not on `PATH` (the template exits 0 on purpose, so a machine without it is not locked out) and on a timeout. The prompt hook is advisory on Copilot: `userPromptSubmitted` command output is ignored.
+
+The command `cursor-agent` is sometimes Grok Build instead of Cursor's own CLI. Grok Build skips the hooks in `.cursor/hooks.json` by default, so **ai-eng blocks nothing there**. `ai-eng doctor` tells you which one you have, and the [capability matrix](docs/surface-capability-matrix.md#cursor-agent-that-is-grok-build) has the measurement.
 
 The Antigravity CLI (agy) is declared and **advisory**, and it cannot be enabled: `ai-eng init --surface agy` and `ai-eng config --add agy` are refused, because no hook of ours judges an agy call yet. Only a hand-edited `[surfaces] enabled = ["agy"]` followed by `ai-eng update` writes its hook file (`~/.gemini/config/hooks.json`), and that file fails soft rather than risk a lockout, because agy denies on any non-zero exit. What is measured, what is unverified (the Windows form has never been run) and what would make the surface enforceable are in the [capability matrix](docs/surface-capability-matrix.md).
 
@@ -369,7 +371,7 @@ Once a day at most, and you can stop it. Commands you type ask the npm registry 
 <details>
 <summary><b>Which agents does it work with?</b></summary>
 
-Here is what works today. <!-- host line 8 -->Measured on 2026-11-23, it enforces and has verified Claude Code, Oh My Pi, OpenCode, Cursor, GitHub Copilot (CLI + VS Code) and Pi. It enforces Codex CLI, but we have not verified it on our machine yet. On Antigravity CLI and Zed it is advisory only.<!-- end of host line 8 --> The [capability matrix](docs/surface-capability-matrix.md) has the details and the date. `ai-eng doctor` tells you which of your agents are enforced.
+Here is what works today. <!-- host line 8 -->Measured on 2026-11-23, it enforces and has verified Claude Code, Oh My Pi, OpenCode, Cursor, GitHub Copilot (CLI + VS Code) and Pi. It enforces Codex CLI, but we have not verified it on our machine yet. On Antigravity CLI and Zed it is advisory only.<!-- end of host line 8 --> Cursor means Cursor's own CLI: where `cursor-agent` is Grok Build, that program skips ai-eng's hooks by default, so nothing is enforced there. The [capability matrix](docs/surface-capability-matrix.md) has the details and the date. `ai-eng doctor` tells you which of your agents are enforced.
 
 </details>
 

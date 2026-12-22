@@ -1,0 +1,37 @@
+{
+  "id": "GROK-CLI-HOOK-ENFORCEMENT",
+  "title": "Say which cursor-agent is enforced",
+  "milestone": "GROK",
+  "role": "implementer",
+  "why": "The command `cursor-agent` can be Cursor's own CLI or Grok Build, and the two read `.cursor/hooks.json` by different rules. `ai-eng doctor` and the capability matrix gave one answer for both, so a person could read `enforced` about a program where it is not true.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "6.1"
+    ],
+    "files": [
+      "README.md",
+      "docs/configuration.md",
+      "docs/surface-capability-matrix.md",
+      "src/commands/doctor.ts"
+    ],
+    "commands": [
+      "bun test tests/doctor-command.spec.ts"
+    ]
+  },
+  "outputs": {
+    "files": [
+      ".changeset/doctor-names-cursor-agent.md",
+      "tests/doctor-command.spec.ts"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "when `cursor-agent --version` answers as Grok Build, the `surface cursor` row warns and ends with `NOT enforced on this cursor-agent`",
+    "when it answers as Cursor's own CLI, the row keeps its standing from the registry",
+    "a missing `.cursor/hooks.json` still fails the row on either program",
+    "the capability matrix has a row for each program, with the version and date each was measured on"
+  ],
+  "depends_on": [],
+  "done_when": "`ai-eng doctor` and docs/surface-capability-matrix.md both say that `cursor` is not enforced where `cursor-agent` is Grok Build"
+}
