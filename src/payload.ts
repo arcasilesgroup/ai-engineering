@@ -13,6 +13,8 @@ export type Payload = {
   hook_event_name?: string;
   model?: string;
   _event?: string;
+  /** Which loop window counts this call, when one session is judged by two hooks. */
+  _loop_book?: string;
   [key: string]: unknown;
 };
 
@@ -63,6 +65,9 @@ const TOOL_ALIASES_BY_SURFACE: Record<string, Record<string, string>> = {
   // anything else passes through untouched, so a new host tool can never be mangled.
   pi: LOWER_TOOLS,
   "oh-my-pi": LOWER_TOOLS,
+  // Infinitary names calls as Claude Code does; a Claude agent there also runs commands
+  // through `Monitor`.
+  infinitary: { Monitor: "Bash" },
   // OpenCode 2.2.5 (2026-11-10, live probe): the shell tool is `shell` and the file tools
   // are lowercase too. Without this map every matcher but the loop's missed the call, so
   // the carrier was installed and denied nothing.

@@ -90,6 +90,14 @@ export const HUMAN_VERBS: readonly VerbEntry[] = [
     note: "Reads this repo's receipts and prints at most 5 lines to add to AGENTS.md, each backed by the same refusal in at least 2 sessions and naming the receipts that show it. A suggestion prints no verbatim quote on purpose: a receipt holds the guard and the tool, never the command or the prompt, so the ledger stores no PII and no secrets — the receipt ids it names are the evidence. It writes nothing: adding a line is your edit.",
   },
   {
+    verb: "infinitary",
+    description: "guard Infinitary's agents, or stop guarding them",
+    usage: "ai-eng infinitary add | remove",
+    subcommands: ["add", "remove"],
+    flags: [],
+    note: "Writes two hooks into ~/.claude/settings.json and keeps everything else in it; remove takes out only those two. Infinitary runs them on every model once you turn them on in Settings, General, Hooks. add then runs the hook itself and reports the time per action. It does not cover Infinitary's first mate, the app's own actions, ungoverned folders or Windows.",
+  },
+  {
     verb: "uninstall",
     description: "remove ai-eng here; keep your files",
     usage: "ai-eng uninstall",

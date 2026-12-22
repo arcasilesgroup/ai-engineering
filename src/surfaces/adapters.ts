@@ -10,7 +10,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, unlinkSync } from "node:fs";
 import { basename, delimiter, dirname, join } from "node:path";
 import { buildStampPath } from "../../bin/ai-eng.js";
-import { machineBase } from "../env.ts";
+import { machineBase, INFINITARY_SURFACE } from "../env.ts";
 import { VERSION } from "../version.ts";
 import { AGY_FAIL_SOFT_POSIX, EXIT_STATUS_DEFAULT, KEEP_EXIT_STATUS, agyFailSoftWindows, portableHookText, sha256 } from "../install.ts";
 import {
@@ -303,6 +303,7 @@ export function carrierFiles(id: string, scope: Carrier["scope"] = "machine"): {
 
 /** What the chain must write when this surface denies. Default: claude. */
 export function surfaceDialect(id: string | undefined): Dialect {
+  if (id === INFINITARY_SURFACE) return "infinitary";
   return SURFACES.find((s) => s.id === id)?.dialect ?? "claude";
 }
 

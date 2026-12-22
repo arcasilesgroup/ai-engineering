@@ -25,6 +25,7 @@ src/                             The governor: the CLI, the chain of guards, the
     detect.ts                    `ai-eng detect`: the project profile, one fact per line with the file that proves it, or one JSON document
     doctor.ts                    `ai-eng doctor`: the check registry, a real adversarial payload and measured latency
     hygiene-check.ts             `hygiene.diff`: the added-line scan for suppression markers and home-directory paths, one finding line per hit
+    infinitary.ts                `ai-eng infinitary add | remove`: put the guard inside Infinitary or take it out, and time it
     init-shared.ts               The install entries for one surface set, shared by init and update so the two never disagree
     init.ts                      `ai-eng init`: install the governor in this repository, asking about the machine side first
     rules-infinitary.ts          `ai-eng rules infinitary`: the Infinitary runbook, themes and brief token budget built from the catalogue
@@ -84,6 +85,7 @@ src/                             The governor: the CLI, the chain of guards, the
     adapters.ts                  The surfaces registry and carrier table, read from surfaces.json
     canon-install.ts             Install the global canon once per machine and mirror it into the hosts' skill folders
     carriers-install.ts          Write and remove the carriers: the machine-side hook or plugin and the chain bundle beside it
+    infinitary.ts                The two hook entries Infinitary runs, written into and removed from the person's Claude Code settings
     machine-state.ts             Custody of machine.json, the machine-side record of what wrote each carrier
     surfaces.json                What each host can enforce, measured: the table doctor and the docs follow
   theme.ts                       GENERATED from brand/tokens.json by `bun scripts/brand.ts gen`; never edited by hand

@@ -376,6 +376,29 @@ function writeCarrierModule(path: string, content: string): boolean {
   }
 }
 
+export type MachineEdit = "written" | "unchanged" | "removed" | { refused: string };
+
+/** Change one settings file the person owns, with the same custody as a carrier. `edit` gets
+ *  its text, or null when there is no file, and answers the text to keep, null for no file,
+ *  or why it will not. */
+export function editMachineSettings(
+  absolute: string,
+  edit: (current: string | null) => { text: string | null } | { refused: string },
+): MachineEdit {
+  const snapshot = readableMachineSettings(absolute);
+  if (snapshot === null) return { refused: SETTINGS_UNREADABLE };
+  if (machineSettingsAliasMachineState(snapshot) !== false) return { refused: SETTINGS_MUTATION_REFUSED };
+  const current = snapshot.file?.content.toString("utf8") ?? null;
+  const next = edit(current);
+  if ("refused" in next) return next;
+  if (next.text === current) return "unchanged";
+  if (next.text === null) return unlinkMachineSettings(snapshot) ? "removed" : { refused: REMOVAL_REFUSED };
+  const written = current === null
+    ? createMachineSettings(snapshot, absolute, next.text)
+    : replaceMachineSettings(snapshot, absolute, next.text);
+  return written === null ? { refused: SETTINGS_MUTATION_REFUSED } : "written";
+}
+
 /** Take the machine carriers back out. Our entries out of a shared settings file by
  *  marker, our module and its bundle away whole — and nothing else: a name that merely
  *  looks like ours is not evidence, so a settings file we cannot rewrite is left alone

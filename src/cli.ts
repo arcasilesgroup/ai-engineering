@@ -20,6 +20,7 @@ import { worktreeMain } from "./commands/worktree.ts";
 import { workMain } from "./commands/work.ts";
 import { checkMain } from "./commands/check.ts";
 import { detectMain } from "./commands/detect.ts";
+import { infinitaryMain } from "./commands/infinitary.ts";
 import { rulesMain } from "./commands/rules.ts";
 import { contractMain } from "./commands/contract.ts";
 import { wrapMain } from "./wrap/index.ts";
@@ -209,6 +210,7 @@ const verbMain: Record<string, () => number | Promise<number>> = {
       ...(typeof flags.out === "string" ? { out: flags.out } : {}),
     }),
   contract: () => contractMain(flags._.slice(1).map(String)),
+  infinitary: () => infinitaryMain(flags._.slice(1).map(String)),
   uninstall: () => uninstallMain(),
 };
 const unhandledVerbs = ALL_VERBS.filter((name) => !(name in verbMain));

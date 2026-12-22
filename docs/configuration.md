@@ -61,6 +61,9 @@ The [capability matrix](surface-capability-matrix.md) is the measured truth for 
 each host can and cannot enforce; [Global carriers](global-carriers.md) explains how
 the carrier files are installed and removed.
 
+Infinitary is not a surface a repo declares: its guard is set up once per machine, with
+[`ai-eng infinitary add`](infinitary.md).
+
 ## Exceptions
 
 `.ai-engineering/overrides.toml` is the one way to turn a guard off, and only a person writes
