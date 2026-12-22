@@ -583,7 +583,7 @@ The chain also had time to give back. The guards each parsed the same command ag
 
 The budget stays 12.0 ms and the checks that assert it stay the same. Two things change.
 
-The shell reader in `src/guards/shell.ts` keeps up to 512 readings, so the guards that ask about one command share one parse instead of repeating it, and hands every guard the same frozen reading. Past 512 distinct texts it empties and reads again. A guard that tried to edit it throws, and a guard that throws denies.
+The shell reader in `src/guards/shell.ts` keeps up to 512 readings, so the guards that ask about one command share one parse instead of repeating it, and hands every guard the same frozen reading. Past 512 distinct texts it empties and reads again. The seven places in the guards that call the word splitter `shellWords` directly still split for themselves. A guard that tried to edit it throws, and a guard that throws denies.
 
 On Linux, `bun run bench --binary` also times Bun starting on an empty script, between the other two samples, and multiplies what the chain added by the reference start (5.0 ms, the median runner) over the start it measured. Bun's own start runs none of this repository's code, so a change cannot move it. The line prints the verdict's number and the uncorrected one beside it.
 
@@ -591,7 +591,7 @@ On Linux, `bun run bench --binary` also times Bun starting on an empty script, b
 
 - On 26 GitHub runners the shared reading took the median from 10.47 to 7.61 ms before any correction, and the slowest runner from 13.76 to 9.73 ms.
 - At the reference speed this chain read between 5.8 and 8.8 ms on all 26. The same chain slowed down on purpose read between 12.2 and 17.8 ms on the 12 runners that tried it, over the budget on every one; on two of them it had read 10.21 and 10.96 ms uncorrected, which the old gate passed.
-- Those runs used an earlier form of the sharing. The form that shipped cost 0.1 ms more at the median of 200 calls on a Mac: 20.30 ms against 20.20 ms, with 22.55 ms before either.
+- Those runs used an earlier form of the sharing. The form that shipped cost 0.1 ms more at the median of 200 calls on a Mac: 20.30 ms against 20.20 ms, with 22.55 ms before either. On CI it read between 7.5 and 8.7 ms at the reference speed in four readings.
 - The correction about halves the spread between runners and does not remove it: starting Bun follows a runner's speed closely, not exactly.
 - The reference belongs to the Bun version CI pins. A new Bun version can start faster or slower, so its start is measured again then.
 - A Mac starts Bun slower than the reference runner and still runs the chain faster, so its start does not say how fast the chain runs. Outside Linux the reading is judged as measured.
