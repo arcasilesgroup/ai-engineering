@@ -1,0 +1,29 @@
+{
+  "id": "PLAN-0-7-GIVE-THE-END-OF-TURN",
+  "title": "Give the end-of-turn check the time it needs",
+  "milestone": "PLAN",
+  "role": "implementer",
+  "plan_task": "0.7",
+  "why": "The check gets the 20 seconds it asks for. Today it is cut off at 5.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [],
+    "files": [
+      "src/stages/stop.ts"
+    ],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      "templates/settings.claude.json.tpl"
+    ],
+    "records": [
+      "task"
+    ]
+  },
+  "acceptance": [
+    "A test fails if the time the check asks for and the time it gets differ."
+  ],
+  "depends_on": [],
+  "done_when": "A test fails if the time the check asks for and the time it gets differ. The check that proves it runs in the gate and passes."
+}

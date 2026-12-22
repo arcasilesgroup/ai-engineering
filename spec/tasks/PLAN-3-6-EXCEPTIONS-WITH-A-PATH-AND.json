@@ -1,0 +1,31 @@
+{
+  "id": "PLAN-3-6-EXCEPTIONS-WITH-A-PATH-AND",
+  "title": "Exceptions with a path and a date, and the reason for each rule",
+  "milestone": "PLAN",
+  "role": "implementer",
+  "plan_task": "3.6",
+  "why": "An exception turns off a rule in one path, not in the whole repository.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      "src/guards/local-rules.ts",
+      "src/guards/arch-rules.ts",
+      ".ai-engineering/arch.rules.json"
+    ],
+    "records": [
+      "task"
+    ]
+  },
+  "acceptance": [
+    "An expired exception blocks again, and each rule prints its reason."
+  ],
+  "depends_on": [
+    "PLAN-0-4-BRING-YOUR-DECISION-AND-THIS"
+  ],
+  "done_when": "An expired exception blocks again, and each rule prints its reason. The check that proves it runs in the gate and passes."
+}

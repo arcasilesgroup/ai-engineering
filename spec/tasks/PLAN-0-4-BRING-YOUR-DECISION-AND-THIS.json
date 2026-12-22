@@ -1,0 +1,32 @@
+{
+  "id": "PLAN-0-4-BRING-YOUR-DECISION-AND-THIS",
+  "title": "Bring your decision and this plan into plan v6",
+  "milestone": "PLAN",
+  "role": "implementer",
+  "plan_task": "0.4",
+  "why": "On 2026-12-22 the captain's answers on the AIE-18 card (base, agents, name, icon, orchestrator role, rollout, look and merge rule) and the approved plan must be in the design and VISION.md, with no contradictions.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      "docs/v6/design.md",
+      "VISION.md",
+      "spec/design.lock"
+    ],
+    "records": [
+      "task"
+    ]
+  },
+  "acceptance": [
+    "VISION.md carries the two sentences approved on the card, and nothing else changes in it",
+    "section 0 of docs/v6/design.md records the AIE-18 decisions and says which of DV12, DV18, DV34 and DV43 each one replaces",
+    "section 21 lists seven stages and 60 tasks, and marks their days and dates as estimates",
+    "the ten contradictions of audit section 4.1 are each fixed, and section 0.9 names where"
+  ],
+  "depends_on": [],
+  "done_when": "bun test tests/design-lock.spec.ts tests/traceability.spec.ts tests/docs-lint.spec.ts passes, and spec/design.lock matches the SHA-256 of docs/v6/design.md"
+}

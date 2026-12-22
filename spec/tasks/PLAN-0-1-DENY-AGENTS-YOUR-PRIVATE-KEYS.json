@@ -1,0 +1,29 @@
+{
+  "id": "PLAN-0-1-DENY-AGENTS-YOUR-PRIVATE-KEYS",
+  "title": "Deny agents your private keys",
+  "milestone": "PLAN",
+  "role": "implementer",
+  "plan_task": "0.1",
+  "why": "An agent cannot read an SSH or GPG key or a `.env` file. It can still read their configuration.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      "src/guards/policy.ts",
+      "src/guards/spoken-secret.ts",
+      "tests/policy-private-keys.spec.ts"
+    ],
+    "records": [
+      "task"
+    ]
+  },
+  "acceptance": [
+    "Reading a key is denied, and `git push` over SSH still works."
+  ],
+  "depends_on": [],
+  "done_when": "Reading a key is denied, and `git push` over SSH still works. The check that proves it runs in the gate and passes."
+}

@@ -1,0 +1,31 @@
+{
+  "id": "PLAN-0-5-YOUR-GUARD-INSIDE-INFINITARY",
+  "title": "Your guard inside Infinitary",
+  "milestone": "PLAN",
+  "role": "implementer",
+  "plan_task": "0.5",
+  "why": "The guard stops any model in Infinitary, without changing Infinitary's code.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      "src/surfaces/adapters.ts",
+      "src/surfaces/surfaces.json",
+      "src/commands/init.ts"
+    ],
+    "records": [
+      "task"
+    ]
+  },
+  "acceptance": [
+    "With a Claude agent and a Codex agent, the guard denies what is forbidden. If the guard is missing, nothing runs unchecked."
+  ],
+  "depends_on": [
+    "PLAN-0-1-DENY-AGENTS-YOUR-PRIVATE-KEYS"
+  ],
+  "done_when": "With a Claude agent and a Codex agent, the guard denies what is forbidden. If the guard is missing, nothing runs unchecked. The check that proves it runs in the gate and passes."
+}
