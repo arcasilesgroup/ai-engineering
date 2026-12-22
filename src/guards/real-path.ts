@@ -36,10 +36,16 @@ function split(path: string): { root: string; names: string[] } {
   return { root, names: path.slice(root.length).split(sep === "\\" ? /[\\/]/ : "/") };
 }
 
+export type Landing = {
+  readonly lands: string;
+  /** False when no link was on the way, so `lands` only respells `path`. */
+  readonly isThroughLink: boolean;
+};
+
 /** The file a write to the absolute `path` lands on. `followsLast` is false for a verb that
  *  acts on a link itself, such as `rm` or `mv` of the link. */
-export function realDestination(path: string, links: PlannedLinks = new Map(), followsLast = true): string {
-  if (isNetworkPath(path)) return path;
+export function followLinks(path: string, links: PlannedLinks = new Map(), followsLast = true): Landing {
+  if (isNetworkPath(path)) return { lands: path, isThroughLink: false };
   const { root, names } = split(path);
   let current = root;
   let hops = 0;
@@ -63,5 +69,9 @@ export function realDestination(path: string, links: PlannedLinks = new Map(), f
     current = followed.root;
     names.unshift(...followed.names);
   }
-  return current;
+  return { lands: current, isThroughLink: hops > 0 };
+}
+
+export function realDestination(path: string, links: PlannedLinks = new Map(), followsLast = true): string {
+  return followLinks(path, links, followsLast).lands;
 }

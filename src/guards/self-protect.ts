@@ -20,9 +20,9 @@ import { governedAncestors, home, machineBase, repoRoot as effectiveRepoRoot } f
 import surfacesJson from "../surfaces/surfaces.json";
 import { applySegmentAssignments, applySegmentMutations, COMMAND_PREFIXES, commandOf, createVariableScope, findRedirect, GLOB_CHARS, isWindowsPathWord, jsonToolOperands, normalizeRedirects, readCommands, readsOperandsOnly, resolveSubstitutions, substituteVariables, variablesForSegment, withWords, writesLongOutput, type ShellCommand } from "./shell.ts";
 import type { GuardResult } from "./result.ts";
-import { writesThroughLinks } from "./command-writes.ts";
+import { removedPaths, writesThroughLinks } from "./command-writes.ts";
 import { mainForcePushReason } from "./force-push.ts";
-import { isPolicyFile, policyFileReason, policyRoots } from "./policy-files.ts";
+import { holdsPolicyFiles, isPolicyFile, policyFileReason } from "./policy-files.ts";
 import { isNetworkPath, realDestination } from "./real-path.ts";
 
 export { isNetworkPath };
@@ -47,9 +47,6 @@ export type ProtectedPaths = {
    *  it. `rm -rf .ai-engineering` names it and nothing else; `.ai-engineering/research/…`
    *  inside it is the session's own material. */
   terminal: string[];
-  /** The person's policy files and folders: a command that acts on a folder above one is
-   *  refused like one that names it. */
-  policyRoots: string[];
   /** Governance files matched by name wherever they sit; narrower under a self-protect
    *  exception (see protectedPaths). Absent = the full list. */
   governanceFile?: RegExp;
@@ -301,7 +298,7 @@ function pathScanText(text: string): string {
   return isWindowsPathWord(text) ? text.replaceAll("\\", "/") : slashed(text);
 }
 
-/** realDestination for a local path; a network path keeps its text and is never opened. */
+/** realpathSync for a local path; a network path throws, so callers keep its text form. */
 function localRealpath(path: string): string {
   if (isNetworkPath(path)) throw new Error(`${path} is a network path and is never opened`);
   return realpathSync(path);
@@ -364,7 +361,7 @@ function isAncestorOfProtected(paths: ProtectedPaths, candidate: string): boolea
   } catch {
     /* not there yet */
   }
-  const protectedRoots = [...paths.literals, ...paths.policyRoots, ...paths.terminal.filter((path) => isAbsolute(path))];
+  const protectedRoots = [...paths.literals, ...paths.terminal.filter((path) => isAbsolute(path))];
   return protectedRoots.some((root) => {
     let real = root;
     try {
@@ -982,7 +979,7 @@ export function protectedPaths(repoRoot: string | null, isUnderOverride = false)
     literals.push(join(base, carrier));
   }
   const governanceFile = isUnderOverride ? GOVERNANCE_FILE_UNDER_OVERRIDE : GOVERNANCE_FILE;
-  if (!repoRoot) return { literals: literals.filter((p) => p.length > 0), specPinned: false, terminal: [], policyRoots: policyRoots(base), governanceFile };
+  if (!repoRoot) return { literals: literals.filter((p) => p.length > 0), specPinned: false, terminal: [], governanceFile };
 
   // Prose contracts the user owns: editable by the governed agent ("AGENTS.md is not
   // sacred" / "you edit it"), so they are NOT literals.
@@ -1038,7 +1035,7 @@ export function protectedPaths(repoRoot: string | null, isUnderOverride = false)
   // Global canon and machine state: ~/.ai-engineering/** and the home mirrors. Both are
   // protected above, for the repo-less call as well.
   // Drop empties: the test is substring, and "" is a substring of every command.
-  return { literals: literals.filter((p) => p.length > 0), specPinned, terminal, policyRoots: policyRoots(base), governanceFile };
+  return { literals: literals.filter((p) => p.length > 0), specPinned, terminal, governanceFile };
 }
 
 function isWriterVerb(verb: string, args: readonly string[]): boolean {
@@ -1259,13 +1256,12 @@ export function runSelfProtect(payload: Payload, repoRoot: string | null, isUnde
       resolvedCanonicalPaths = {
         literals: paths.literals.map((p) => {
           try {
-            return realDestination(p);
+            return realpathSync(p);
           } catch {
             return p;
           }
         }),
         specPinned: paths.specPinned,
-        policyRoots: paths.policyRoots,
         ...(paths.governanceFile === undefined ? {} : { governanceFile: paths.governanceFile }),
         // The same canon as the literals: an absolute entry left in its raw form never
         // matches a command whose path tokens were rewritten above. The relative form is
@@ -1274,7 +1270,7 @@ export function runSelfProtect(payload: Payload, repoRoot: string | null, isUnde
         terminal: paths.terminal.map((p) => {
           if (!isAbsolute(p)) return p;
           try {
-            return realDestination(p);
+            return realpathSync(p);
           } catch {
             return p;
           }
@@ -1284,16 +1280,6 @@ export function runSelfProtect(payload: Payload, repoRoot: string | null, isUnde
     };
     const forcePush = mainForcePushReason(command, cwd ?? bases[0]!);
     if (forcePush !== null) return { deny: true, reason: forcePush };
-    for (const { spelled, lands } of writesThroughLinks(command, cwd ?? bases[0]!)) {
-      const found = offendingTarget(canonicalPathsOf(), lands, bases);
-      if (found === null) continue;
-      return {
-        deny: true,
-        reason: isPolicyFile(slashed(lands))
-          ? policyFileReason(lands)
-          : `this command writes through ${spelled}, a link to ${lands}, which is part of what governs this session. A person changes that, in a reviewed diff — not the session it governs.`,
-      };
-    }
     const normalizedCommand = normalizeRedirects(command);
     for (const base of bases) {
       const expandedCommand = canon(normalizedCommand, base);
@@ -1317,6 +1303,19 @@ export function runSelfProtect(payload: Payload, repoRoot: string | null, isUnde
           };
         }
       }
+    }
+    const removed = removedPaths(command, cwd ?? bases[0]!).find((path) => holdsPolicyFiles(path, machineBase()));
+    if (removed !== undefined) return { deny: true, reason: policyFileReason(removed) };
+    // After the spelled paths, so a write refused as typed keeps the reason that names it.
+    for (const { spelled, lands } of writesThroughLinks(command, cwd ?? bases[0]!)) {
+      const found = offendingTarget(canonicalPathsOf(), lands, bases);
+      if (found === null) continue;
+      return {
+        deny: true,
+        reason: isPolicyFile(slashed(lands))
+          ? policyFileReason(lands)
+          : `this command writes through ${spelled}, a link to ${lands}, which is part of what governs this session. A person changes that, in a reviewed diff — not the session it governs.`,
+      };
     }
     const unreadable = judgeShell(command, { pathsOf, bases, isPowerShell, repoRoot, parsed: { command, commands: parsedInitial } });
     if (unreadable !== null) {

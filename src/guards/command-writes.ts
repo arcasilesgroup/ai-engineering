@@ -5,7 +5,7 @@
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { statSync } from "node:fs";
 import { machineBase } from "../env.ts";
-import { realDestination } from "./real-path.ts";
+import { followLinks, realDestination } from "./real-path.ts";
 import { inlineShellPrograms, readCommands, type ShellCommand } from "./shell.ts";
 
 export type ShellStep = {
@@ -133,7 +133,17 @@ function isFolder(path: string): boolean {
   }
 }
 
-/** Every path the line writes that lands somewhere other than where it is spelled. */
+/** Where each path the line deletes or moves away really sits. */
+export function removedPaths(line: string, cwd: string): string[] {
+  return shellSteps(line, cwd).flatMap(({ command, name, args, folders }) => {
+    const isMove = name === "mv" || name === "move-item";
+    if (!isMove && !["rm", "rmdir", "unlink", "remove-item"].includes(name)) return [];
+    const operands = isMove ? sourcesAndDestination(args).sources : writeTargets({ command, name, args, folders }).map((target) => target.path);
+    return folders.flatMap((folder) => operands.map((path) => realDestination(absolute(folder, path), new Map(), path.endsWith("/"))));
+  });
+}
+
+/** Every path the line writes through a link to somewhere other than where it is spelled. */
 export function writesThroughLinks(line: string, cwd: string): LinkedWrite[] {
   const links = new Map<string, string>();
   const found: LinkedWrite[] = [];
@@ -141,9 +151,8 @@ export function writesThroughLinks(line: string, cwd: string): LinkedWrite[] {
     for (const { path, followsLast } of writeTargets(step)) {
       if (/[$`]/.test(expandHome(path))) continue;
       for (const folder of step.folders) {
-        const spelled = resolve(folder, expandHome(path));
-        const lands = realDestination(absolute(folder, path), links, followsLast);
-        if (lands !== spelled) found.push({ spelled: path, lands });
+        const { lands, isThroughLink } = followLinks(absolute(folder, path), links, followsLast);
+        if (isThroughLink && lands !== resolve(folder, expandHome(path))) found.push({ spelled: path, lands });
       }
     }
     const folder = step.folders.at(-1)!;

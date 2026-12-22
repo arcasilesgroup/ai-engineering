@@ -2,6 +2,7 @@
 // proposes changes; only the person writes them.
 
 import { join } from "node:path";
+import { realDestination } from "./real-path.ts";
 
 /** Infinitary keeps its policies in its `knowledge` folder; these are its places under the
  *  home folder on macOS, Linux and Windows. */
@@ -24,9 +25,11 @@ export function isPolicyFile(path: string): boolean {
   return POLICY_FILE.test(path);
 }
 
-/** What holds the policy files: removing or moving a folder above one removes it too. */
-export function policyRoots(home: string): string[] {
-  return [...INFINITARY_KNOWLEDGE, ".arcasiles/memory/captain.md"].map((place) => join(home, place));
+/** Whether removing or moving the landed `path` takes a policy file with it. */
+export function holdsPolicyFiles(path: string, home: string): boolean {
+  return [...INFINITARY_KNOWLEDGE, ".arcasiles/memory/captain.md"]
+    .map((place) => realDestination(join(home, place)))
+    .some((place) => place === path || place.startsWith(join(path, "/")));
 }
 
 export function policyFileReason(target: string): string {

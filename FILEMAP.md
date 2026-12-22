@@ -54,15 +54,20 @@ src/                             The governor: the CLI, the chain of guards, the
     worktree.ts                  The reads every worktree verb shares: location, registered list, cleanliness, in-progress operation
   guards/                        The guards, each a predicate over the payload or over the shared shell model
     arch-rules.ts                The one place that finds a project's layer rules: dependency-cruiser, import-linter, depguard, cargo-deny wrappers and ArchUnitNET
+    aws-key-write.ts             The edits and commands that write an AWS access key into a file
     checkpoint.ts                The workflow gate: checkpoint schema, lifecycle, gate order and Stop enforcement in the chain
+    command-writes.ts            The files a shell line writes, and where each lands once its links are followed
+    force-push.ts                Whether a shell line force pushes onto the main branch
     injection.ts                 Instruction-shaped text in whatever the agent is about to consume, judged by where it came from
     lease.ts                     One folder, one writer: a second session's write in a folder written in the last fifteen minutes
     local-rules.ts               The declarative local rules the injection guard matches against a scope of the input
     loop.ts                      The same call repeated, or the same failure retried with the arguments tweaked each time
     no-stash.ts                  Work never leaves its branch for the stash, which belongs to no branch and shows on no board
     no-verify.ts                 Anything that skips .git/hooks, and every comment that silences a linter or type checker
+    policy-files.ts              Which files hold the person's policies, which an agent proposes changes to and never writes
     policy.ts                    Command-scope policy: the classification core of bash-guard, ported and verified against the original
     private-files.ts             Which paths hold private keys or environment values, as written and as the file a link lands on
+    real-path.ts                 Where a path really lands, following links that exist or are about to
     result.ts                    The verdict union every guard answers with, declared once so a new member lands in all of them
     self-protect.ts              Writes against the things that govern the agent, and nothing else
     settings-protected.ts        The settings guard: one table of protected line patterns, and the end-of-turn comparison with HEAD
