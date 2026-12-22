@@ -1,0 +1,31 @@
+{
+  "id": "FLOOR-STEP-FREE-PORT",
+  "title": "The suite's result does not depend on a busy port or the runner's terminal",
+  "milestone": "FLOOR",
+  "role": "implementer",
+  "why": "The floor-step tests served on a fixed port, so a second test run or a local server on it changed their result. The spinner test switched the runner's terminal to raw mode, which stops a run that is not in the terminal's foreground, with no output.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "17.1"
+    ],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      "spec/tasks/FLOOR-STEP-FREE-PORT.json",
+      "tests/ci-template-pins.spec.ts",
+      "tests/config-command.spec.ts",
+      "tests/fixtures/a11y-floor-step.ts"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "the floor-step tests give the same result while another process holds the port the templates name",
+    "tests/config-command.spec.ts finishes when it runs on a terminal it does not hold in the foreground",
+    "the spinner test still fails when the spinner draws nothing"
+  ],
+  "depends_on": [],
+  "done_when": "the check job passes this change on GitHub and the branch maps to task FLOOR-STEP-FREE-PORT"
+}

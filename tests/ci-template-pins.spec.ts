@@ -4,6 +4,7 @@ import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import {
+  freePort,
   gateOf,
   parsedJobs,
   runDependenciesStep,
@@ -413,23 +414,23 @@ describe("the generated floor step runs something, or fails naming the gap", () 
       );
       const run = runFloorStep(provider, root);
       expect(run.status, run.stderr).toBe(0);
-      expect(run.bunx).toBe(`--bun ${ENGINE_PIN} --base http://127.0.0.1:4399/\n`);
+      expect(run.bunx).toBe(`--bun ${ENGINE_PIN} --base http://127.0.0.1:${run.port}/\n`);
       expect(run.served).toContain("served by start");
     });
 
     test(`${provider}: a server-rendered app is served by its start script, measured, and stopped`, () => {
       const run = runFloorStep(provider, webProject({ scripts: { start: "bun server.ts" } }, SERVED_APP));
       expect(run.status, run.stderr).toBe(0);
-      expect(run.bunx).toBe(`--bun ${ENGINE_PIN} --base http://127.0.0.1:4399/\n`);
+      expect(run.bunx).toBe(`--bun ${ENGINE_PIN} --base http://127.0.0.1:${run.port}/\n`);
       expect(run.served).toContain("served by start");
-      expect(spawnSync("curl", ["-s", "-o", "/dev/null", "http://127.0.0.1:4399/"]).status).not.toBe(0);
+      expect(spawnSync("curl", ["-s", "-o", "/dev/null", `http://127.0.0.1:${run.port}/`]).status).not.toBe(0);
     });
 
     test(`${provider}: an app with a start script is served, not measured from the assets in public`, () => {
       const files = { ...SERVED_APP, "public/google1234abcd.html": "google-site-verification: google1234abcd.html" };
       const run = runFloorStep(provider, tracked(webProject({ scripts: { build: "echo built", start: "bun server.ts" } }, files)));
       expect(run.status, run.stderr).toBe(0);
-      expect(run.bunx).toBe(`--bun ${ENGINE_PIN} --base http://127.0.0.1:4399/\n`);
+      expect(run.bunx).toBe(`--bun ${ENGINE_PIN} --base http://127.0.0.1:${run.port}/\n`);
       expect(run.served).toContain("served by start");
     });
 
@@ -471,11 +472,12 @@ describe("the generated floor step runs something, or fails naming the gap", () 
 
     test(`${provider}: a config whose base is a local server is served by the start script first`, () => {
       const root = webProject({ scripts: { start: "bun server.ts" } }, SERVED_APP);
-      writeFileSync(join(root, "web-floor.config.json"), JSON.stringify({ base: "http://127.0.0.1:4398/", routes: ["/"] }));
+      const configBase = `http://127.0.0.1:${freePort()}/`;
+      writeFileSync(join(root, "web-floor.config.json"), JSON.stringify({ base: configBase, routes: ["/"] }));
       const run = runFloorStep(provider, root);
       expect(run.status, run.stderr).toBe(0);
       expect(run.bunx).toBe(`--bun ${ENGINE_PIN}\n`);
-      expect(run.stdout).toContain("http://127.0.0.1:4398/");
+      expect(run.stdout).toContain(configBase);
     });
 
     test(`${provider}: a plain static site is measured from a copy of the folder of its index.html`, () => {
