@@ -10,7 +10,10 @@ import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { checkMain } from "../../src/commands/check.ts";
 import { CHECK_RESULT_SCHEMA, type CheckResultRecord } from "../../src/commands/check-result.ts";
+import { embeddedTemplate } from "../../src/embed.ts";
 import { STOP_BUDGET_MS, runStopStage } from "../../src/stages/stop.ts";
+
+const CLI = join(import.meta.dir, "..", "..", "src", "cli.ts");
 const TSCONFIG = '{\n  "compilerOptions": {\n    "strict": true\n  }\n}\n';
 const ESLINT_CONFIG = "export default [];\n";
 const CARGO_TOML = '[package]\nname = "planted"\nversion = "0.1.0"\n';
@@ -651,4 +654,56 @@ describe("[REQ-PERF-004] the Stop stage fits its 20 s budget", () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+});
+
+/** The Stop line `ai-eng init` writes for Claude Code: the arguments it passes and the seconds the host allows. */
+function claudeStopHook(): { args: string[]; timeoutMs: number } {
+  const settings = JSON.parse(embeddedTemplate("settings.claude.json.tpl")) as {
+    hooks: { Stop: Array<{ hooks: Array<{ command: string; timeout: number }> }> };
+  };
+  const hook = settings.hooks.Stop[0]!.hooks[0]!;
+  return { args: hook.command.split(" ").slice(1), timeoutMs: hook.timeout * 1000 };
+}
+
+describe("[REQ-PERF-004] Claude Code waits for the Stop stage", () => {
+  // Claude Code ends the turn when it kills a Stop hook, and it ignores `onFailure` on Stop,
+  // so a timeout shorter than the budget lets every slow failing check through.
+  test("[REQ-PERF-004] the hook timeout outlasts the whole budget and the work around it", () => {
+    const outsideBudgetMs = 5_000;
+    expect(claudeStopHook().timeoutMs).toBeGreaterThanOrEqual(STOP_BUDGET_MS + outsideBudgetMs);
+  });
+
+  test("[REQ-PERF-004] a check that fails after more than 5 s still blocks the turn", () => {
+    const root = gitRepo();
+    const machineHome = scratch("stop-home-");
+    const slowFailure = [
+      "await new Promise((resolve) => setTimeout(resolve, 5_500));",
+      "process.stdout.write(\"planted.ts(1,14): error TS6133: 'planted' is never read.\\n\");",
+      "process.exit(2);",
+    ].join("\n");
+    const path = isolatedPath({ tsc: slowFailure });
+    try {
+      writeTree(root, {
+        ".ai-engineering/config.toml": '[surfaces]\nenabled = ["claude-code"]\n',
+        "tsconfig.json": TSCONFIG,
+        "planted.ts": "export const planted = 0;\n",
+      });
+      commitTree(root);
+      writeFileSync(join(root, "planted.ts"), "export const planted = 1;\n");
+      const hook = claudeStopHook();
+      const run = withPath(path.bin, () => spawnSync(process.execPath, [CLI, ...hook.args], {
+        cwd: root,
+        encoding: "utf8",
+        env: { ...process.env, AI_ENG_HOME: machineHome },
+        input: JSON.stringify({ hook_event_name: "Stop", session_id: "slow-stop", stop_hook_active: false, cwd: root }),
+        timeout: hook.timeoutMs,
+      }));
+      expect(run.status).toBe(2);
+      expect(run.stderr).toContain("planted.ts(1,14)");
+    } finally {
+      path.cleanup();
+      rmSync(machineHome, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 40_000);
 });
