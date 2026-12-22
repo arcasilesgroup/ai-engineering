@@ -27,9 +27,9 @@ function readOnce<Reading extends object>(read: (text: string) => Reading): (tex
   };
 }
 
-/** Frozen with everything in it, because every guard now holds the same objects: one that
- *  edited a segment would change what the next guard judges. The edit throws instead, and a
- *  guard that throws denies. */
+/** Frozen with every object and list in it, because every guard now holds the same ones: one
+ *  that edited a segment would change what the next guard judges. The edit throws instead, and
+ *  a guard that throws denies. */
 function freezeReading<Reading extends object>(reading: Reading): Reading {
   for (const part of Object.values(reading)) if (typeof part === "object" && part !== null) freezeReading(part);
   return Object.freeze(reading);
@@ -223,7 +223,8 @@ export function shellSegments(command: string): ShellSegment[] | null {
 export function shellSegmentsWithStructure(command: string): ShellSegmentsWithStructure | null {
   const read = readShell(command);
   if (read.segments === null || read.structure === null) return null;
-  return { segments: read.segments, structure: read.structure };
+  // Freezing a Set does not stop `add` or `delete`, so each caller gets its own copy of this one.
+  return { segments: read.segments, structure: { ...read.structure, heredocSegments: new Set(read.structure.heredocSegments) } };
 }
 
 type ShellReading = {

@@ -8,7 +8,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-import { readCommands, shellSegments, shellWords } from "../src/guards/shell.ts";
+import { readCommands, shellSegments, shellSegmentsWithStructure, shellWords } from "../src/guards/shell.ts";
 
 const SRC = join(import.meta.dir, "..", "src");
 
@@ -78,7 +78,9 @@ describe("one shell reader", () => {
   // them was a third of what the chain added to a tool call.
   test("the same text is read once, however many guards ask", () => {
     const command = "cd /srv/app && git commit -m 'one reading' | tee build.log";
-    expect(shellSegments(command)).toBe(shellSegments(command));
+    const segments = shellSegments(command);
+    expect(segments).not.toBeNull();
+    expect(shellSegments(command)).toBe(segments);
     expect(shellWords(command)).toBe(shellWords(command));
   });
 
@@ -89,6 +91,14 @@ describe("one shell reader", () => {
     }).toThrow(TypeError);
     expect(() => push!.substitutions.push("echo harmless")).toThrow(TypeError);
     expect(shellSegments("git push origin main")![0]!.text).toBe("git push origin main");
+  });
+
+  test("a guard that empties the set of heredoc segments changes only its own copy", () => {
+    const script = "cat <<EOF\n$(git status)\nEOF";
+    (shellSegmentsWithStructure(script)!.structure.heredocSegments as Set<number>).clear();
+    const { segments, structure } = shellSegmentsWithStructure(script)!;
+    const status = segments.findIndex((segment) => segment.text === "git status");
+    expect(structure.heredocSegments.has(status)).toBe(true);
   });
 
   test("an unreadable line is null, so a caller must deny rather than guess", () => {

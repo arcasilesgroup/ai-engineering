@@ -35,7 +35,8 @@ function runBench(args: string[], env: Record<string, string | undefined> = proc
 /** A stand-in for the installed hook binary, so the binary shape is exercised without
  *  building a 90 MB executable: it answers `chain <event>` with `exitCode`. With `delayMs` it
  *  burns that much CPU on the `chain` path first — the planted regression the gate has to
- *  catch. A busy loop, not a sleep: the gate reads the child's CPU, and a sleep spends none. */
+ *  catch. It loops on its own CPU clock: the gate reads the child's CPU, a sleep spends none,
+ *  and on a busy machine a loop on the wall clock spends less than it was asked to. */
 function standInBinary(
   prefix: string,
   { delayMs = 0, bareDelayMs = 0, exitCode = 0 }: { delayMs?: number; bareDelayMs?: number; exitCode?: number } = {},
@@ -47,9 +48,9 @@ function standInBinary(
     path,
     [
       "#!/usr/bin/env perl",
-      "use Time::HiRes qw(time);",
+      "use Time::HiRes qw(clock);",
       `my $total = ${bareDelayMs / 1000} + (($ARGV[0] // "") eq "chain" ? ${delayMs / 1000} : 0);`,
-      "if ($total > 0) { my $until = time + $total; 1 while time < $until; }",
+      "if ($total > 0) { my $until = clock() + $total; 1 while clock() < $until; }",
       `exit ${exitCode};`,
       "",
     ].join("\n"),

@@ -583,7 +583,7 @@ The chain also had time to give back. The guards each parsed the same command ag
 
 The budget stays 12.0 ms and the checks that assert it stay the same. Two things change.
 
-The shell reader in `src/guards/shell.ts` parses each distinct text once per process and hands every guard the same frozen reading. A guard that tried to edit it throws, and a guard that throws denies.
+The shell reader in `src/guards/shell.ts` keeps up to 512 readings, so the guards that ask about one command share one parse instead of repeating it, and hands every guard the same frozen reading. Past 512 distinct texts it empties and reads again. A guard that tried to edit it throws, and a guard that throws denies.
 
 On Linux, `bun run bench --binary` also times Bun starting on an empty script, between the other two samples, and multiplies what the chain added by the reference start (5.0 ms, the median runner) over the start it measured. Bun's own start runs none of this repository's code, so a change cannot move it. The line prints the verdict's number and the uncorrected one beside it.
 
