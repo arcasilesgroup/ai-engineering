@@ -27,6 +27,7 @@ src/                             The governor: the CLI, the chain of guards, the
     hygiene-check.ts             `hygiene.diff`: the added-line scan for suppression markers and home-directory paths, one finding line per hit
     init-shared.ts               The install entries for one surface set, shared by init and update so the two never disagree
     init.ts                      `ai-eng init`: install the governor in this repository, asking about the machine side first
+    rules-infinitary.ts          `ai-eng rules infinitary`: the Infinitary runbook, themes and brief token budget built from the catalogue
     rules.ts                     `ai-eng rules`: the pinned Engineering Rules catalogue, one line per rule or one record
     skills-lint.ts               `skills.lint`: SKILL.md frontmatter, name and description limits, body token budget and licence-header sweep
     traceability-gate.ts         The seven refusals of conformance.traceability, the design-lock hash check and the conformance report it builds
