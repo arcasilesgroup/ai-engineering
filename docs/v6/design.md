@@ -1,8 +1,87 @@
 # Arcasiles Agent Platform v6: design and roadmap
 
-**Status:** approved on 2026-12-14.
+**Status:** approved on 2026-12-14; amended on 2026-12-22 by AIE-18 (section 0).
 
 This is the one current version of the design. Every fact is written as it stands on the approval date.
+
+## 0. What AIE-18 decided on 2026-12-22
+
+This section governs the document. Where the rest of the document says something else, this section holds.
+The rest of the document describes the command-line design of 2026-12-14. Its text stays as the record of that design. Its decisions stay in force unless the table in section 22 marks them replaced.
+
+### 0.1 The base: Infinitary's code, in a private copy
+
+1. We build a desktop app, Arcasiles Agent Orchestrator, from a private copy of Infinitary's code (version 0.8.20).
+2. The copy keeps our code in one folder. We never change Infinitary itself. What helps every user, we propose to its authors.
+3. Infinitary is MIT-licensed. Each copied file keeps its notice.
+4. This replaces DV12 (the language split for the orchestrator and the client) and DV18 (a fixed first interface). The app keeps the languages of the code it copies.
+5. Why: the audit measured both bases. Building from Infinitary's code is estimated at 53 days, and a new app on our own orchestrator at 82. Measured in a private test copy: it builds with no account and no signing. A small change of ours touched 10 files, 58 lines, and 5 of the files were Infinitary's. The upstream history merged 835 changes with one conflict. A large change does not hold: 97% of 231 open upstream changes conflict after two weeks. So our changes stay small and in their own folder.
+
+### 0.2 Agents and editors: any that speak ACP
+
+1. The app works with any coding agent or editor that speaks the Agent Client Protocol (ACP). This replaces DV43, which promised Claude Code and Pi only.
+2. The app says, for each agent, what it can stop before an action runs. Three levels:
+   - Measured, seven agents: Claude Code, Cursor, Copilot CLI, Copilot in VS Code, OpenCode, omp and Pi. We tested that each one stops a forbidden action before it runs.
+   - Documented by its vendor, not measured, seven agents: Codex, Gemini CLI, Kiro, Junie, Devin, Grok and Antigravity. The vendor says it can stop an action. We have not tested it.
+   - Any other agent: only git and the continuous integration (CI) can stop a change.
+3. A change to this list needs a measurement first. Until then, an agent stays at its level.
+
+### 0.3 The main screen is the work
+
+1. The app opens on Work. Work shows each project's tasks, what waits for you, what depends on what, and what was verified.
+2. Work orders projects and tasks in one order: the one you set. The list, the map and the summary read that order.
+3. Alcachofil stays small on Work. He sits beside what the orchestrator tells you, so nobody takes his words for an agent's. In the orbit view, tasks 1.13 to 1.15 draw him in wireframe, with every movement.
+4. A request travels along the list (task 1.16). Sparks go down to each task it touches, and answers fly back up. The orbit view keeps the same movement, and nothing moves on Work without a task changing.
+
+### 0.4 Name, icon and the orchestrator
+
+1. The name is Arcasiles Agent Orchestrator. Task 1.2 keeps the name in one table.
+2. The icon is the A from the Arcasiles wordmark. It stays readable at 16 pixels. The brand file allows that mark only at 32 pixels and smaller today, so task 1.6 widens that rule.
+3. agent-orchestrator (`aorc`) retires. The app does its work: it routes agents, keeps secrets, sends notifications and guides the first run.
+4. Task 6.4 ports aorc's verified tool installer and its test fixtures into the app. Task 6.5 covers Windows without an administrator, behind a proxy, and offline.
+5. This retires the daily command `aorc` of DV1, and the one-orchestrator-per-home rules of DV9 and DV15. DV14 (one agent per task) still holds.
+
+### 0.5 Look
+
+1. The app keeps the Arcasiles brand: its colors, type and drawings, taken from the brand project (task 1.6).
+2. The open part of ai-engineering keeps its current green. This is the choice the captain made on the card. It is separate from the app's look.
+
+### 0.6 Rollout
+
+1. The app replaces Infinitary after stage 1, and after fifteen working days with both apps running side by side (task 3.8).
+2. The dates are estimates (section 21).
+
+### 0.7 Merging without a person: the merge rule
+
+1. A pull request merges on its own when all of these hold. Its risk is low or medium. Its required checks pass. Its branch is up to date with main.
+2. A change people see on a website always asks, whatever its risk. Its merge card names the change, and the captain reviews it.
+3. A change of high or critical risk asks first. When unsure between medium and high, treat it as high.
+4. A pull request written by anyone outside the captain's own crew always asks, whatever its risk.
+5. The rule covers merging only. A choice of design, product or money still asks. A host rule, such as a required review, is never bypassed.
+6. In ai-engineering, main needs no approval, and only the captain's account may merge (the rule answered on AIE-15). Main's protection does not change.
+7. Risk is judged on what could go wrong for people, data, money, security or a release. The pull request names the fact behind its risk.
+8. This replaces DV34, which merged only low-risk changes with no web check. It replaces the default in DV6 that a person merges. DV6's rule still holds: the permission is set by you, never deduced.
+
+### 0.8 Decisions and the plan
+
+1. The decisions DV53 to DV61 are in section 22. They record each answer above.
+2. The plan has seven stages and 60 tasks (section 21). Its days and dates are estimates.
+3. Each task of ai-engineering has a spec in `spec/tasks/PLAN-*.json`. Tasks in the app and in other repositories are listed in section 21.2 and are not specs in this repository. The approved plan's queue starts each one when its prerequisites clear.
+
+### 0.9 The ten contradictions of the audit, and where each is fixed
+
+| No. | Contradiction | Fixed in this document | Owner of the file change, if any |
+|---:|---|---|---|
+| 1 | Instruction size given as 3,000 tokens and as 9,000 words | Section 2.2, step 4: one figure, 3,000 tokens, counted by the existing test. Guides are counted apart | none |
+| 2 | The task list is said to be rebuilt from the event log | Section 17.3: the task list is reconciled with the event log at startup, not rebuilt | none |
+| 3 | A brief lives with the task and also in `spec/tasks/` | Section 7.8, step 4, and section 25: a customer's brief stays outside the repository. A task record of our own repositories goes in `spec/tasks/` | none |
+| 4 | "A single major version after V2", yet 5.0.0 has shipped | Section 7.9: the V2 removals ship as 6.0.0 | none |
+| 5 | The plan says 24 hours; `SECURITY.md` says 72 and covers 3.x only | Section 11.6: 24 hours, version 5.x, and a named person who reads the address every day | task 0.3 (AIE-70) |
+| 6 | `README.md` announces 7 of 10 agent hosts; DV43 promised two | Section 0.2 and decision DV54: seven measured, seven documented, the rest git and CI only. The README count matches | none |
+| 7 | The Stop stage asks for 20 seconds; the hook cuts it at 5 | Section 7.3: the hook entry carries the stage's number, and a test compares them | task 0.7 (AIE-28) |
+| 8 | `ai-geo-seo` exists but is not in the list of skills | Section 7.8: it moves out of the engine's list, to Web Quality or its own package, as the other four moving skills do | none |
+| 9 | DV31 to DV33 are "unverified", with no command that checks them | Section 22: the checks are V2-17 and V2-18, which stay open. They are not in section 21 | task AIE-12 and AIE-3 |
+| 10 | The plan describes version 4.0.0 and 21,850 lines; today they are 5.1.0 and 28,517 | Section 1.2 and section 7.7: the figures are dated, and re-measured before V2-08 | task AIE-12 |
 
 ## Summary
 
@@ -150,7 +229,7 @@ None of these names exists on this Mac (`command -v` found nothing). Checks: `ht
 | `hc` | herdr-core (adopted) | the terminal runtime. The Herdr app shows it | the orchestrator; you use the Herdr app |
 | no command | Engineering Rules, `platform-contracts`, Arcasiles Brand | data: the rules, the JSON Schemas, the brand tokens and its MCP server. Compliance Profiles adds one command, `compliance-profiles export --law <law> --pack <folder>`, which turns AI Engineering's evidence pack into an auditor's dossier (7.8) | other products load them |
 
-The order in which you meet these is in 2.5. Every binary answers `--version` with its full name and `--help --json` with its whole command tree, which the documentation site renders (section 20). Today `ai-eng --version` prints `ai-eng 4.0.0`; the full product name is what the design adds.
+The order in which you meet these is in 2.5. Every binary answers `--version` with its full name and `--help --json` with its whole command tree, which the documentation site renders (section 20). On 2026-12-13 `ai-eng --version` printed `ai-eng 4.0.0`; on 2026-12-22 it prints 5.1.0 (section 7.7); the full product name is what the design adds.
 
 **Why Web Quality and the Rules are separate repositories.** Both are used without AI Engineering: Web Quality by any team's CI, the Rules by any tool that wants to cite them. A separate repository gives each its own release pace, issue tracker and audience. AI Engineering depends on both by pinned version.
 
@@ -290,7 +369,7 @@ You do, once, at `aorc setup` (question 2 of 3). You can change it at any time w
 
    Every answer can be changed later with one command, `aorc config set` (section 2.6). Running `aorc setup` again asks the three questions again, with your current answers as the defaults.
 3. **Setup never writes into a project.** Installing AI Engineering in a project is a change to that project, so rule `platform.never-write-to-a-project` forbids setup from doing it. Instead, setup queues one task per registered project, "Install Arcasiles AI Engineering", and each is delivered as a pull request that you merge. That is the first work you see.
-4. **`aorc` opens a conversation.** It opens, or re-attaches to, a herdr-core workspace "orchestrator" with one tab running your coding agent, in `~/.arcasiles/orchestrator/`. The release wrote the agent's instruction file there: `AGENTS.md`, plus `CLAUDE.md` importing it for Claude Code. The files come from the installed release, so every machine runs the same version. The instructions the orchestrator loads in every session are at most 9,000 words. The first message is the orchestrator's:
+4. **`aorc` opens a conversation.** It opens, or re-attaches to, a herdr-core workspace "orchestrator" with one tab running your coding agent, in `~/.arcasiles/orchestrator/`. The release wrote the agent's instruction file there: `AGENTS.md`, plus `CLAUDE.md` importing it for Claude Code. The files come from the installed release, so every machine runs the same version. The instructions the orchestrator loads in every session are at most 3,000 tokens, counted by the existing test. Guides are read when used and counted apart. The first message is the orchestrator's:
 
 ```text
 <Name>, setup is done. Three projects are registered: arcasiles.com, ai-engineering and web-quality.
@@ -1342,7 +1421,7 @@ Codex documents the same blocking model (learn.chatgpt.com/docs/hooks): `Stop` p
 
 **Outcome.** Every command, module, guard, skill, agent and template of today's repository has one v6 verdict, and each verdict names the v6 section or decision that justifies it. A verdict is one of: **keep**, **change** (same job, new shape), **merge into** another item, **move to** another product, or **delete**.
 
-**How it was read.** Read-only, at `63febbda` (2026-12-13): 519 tracked files, `src/` 21,850 lines, `tests/` 49,895. Every path:line below comes from that read.
+**How it was read.** Read-only, at `63febbda` (2026-12-13): 519 tracked files, `src/` 21,850 lines, `tests/` 49,895. Every path:line below comes from that read. On 2026-12-22 the repository is at version 5.1.0, and `src/` holds 28,517 lines of TypeScript (`find src -name '*.ts'`). The counts in this section are from 2026-12-13 and are measured again before V2-08 (AIE-12).
 
 **Three findings decide most verdicts.**
 1. **AI Engineering is two products in one today.** Beside the engine (hooks, guards, the git floor, the CI template), it ships a second orchestrator: a planning workflow (brainstorm, PRD, checkpoint plan, builder, adversarial loop, pull request) and a lane manager (`ai-eng work`, `ai-eng worktree`). v6 gives both jobs to the Agent Orchestrator (sections 5 and 17.4), and 17.4 already says that two orchestrators in one lane would fight.
@@ -1515,7 +1594,7 @@ AI Engineering ships no agents in v6. An agent is a role of the orchestrator (17
 1. **The brief.** For each task, `aorc-intake` writes one short brief: your words verbatim, the spec it derives from them, the constraints, and a done-when that a command can check. The done-when becomes the acceptance list; nobody retypes it. When a project is added, intake drafts `VISION.md` at the root, 40 to 70 lines, with the pinned MIT skill `kunchenguid/vision` (commit `acf4d656`, DV45). The draft uses history. You answer ten changes on an Artifacts page and approve it. When finished work contradicts the page, or a decision came up the page could not predict, the orchestrator proposes one changed sentence of `VISION.md` in that work's pull request, which you always approve. No calendar, score or history file. The writing agent reads it first. Without it, work continues as today. English only. A reload loses recorded cards. No new command, schema or service.
 2. **Questions only when needed.** The orchestrator asks one question at a time, only for a decision it cannot take from your words, the code or a safe default.
 3. **A page only when a decision needs one.** When you must choose, the orchestrator publishes a page in Arcasiles Artifacts in the shape the choice needs: a comparison, a board, a prototype. There is no fixed template, which was the complaint ("muy encasquetados a presentar siempre lo mismo de la misma manera").
-4. **The brief lives with the task**, not in the repository, so three tasks in one project never collide (DV14). Its final version goes into the evidence pack, and the pull request's Intent links it.
+4. **The brief has one home per kind.** A customer's brief stays outside the repository, so three tasks in one project never collide (DV14). For our own repositories, the task record is `spec/tasks/<ID>.json` (section 25). Its final version goes into the evidence pack, and the pull request's Intent links it.
 
 **Six design rules.**
 1. **Deterministic only.** The same tree gives the same answer; stage 5, the only one that asks a model, runs in the orchestrator.
@@ -1600,7 +1679,7 @@ The layers in `.ai-engineering/arch.rules.json`: `cli` may use every module and 
 | V3 | — | — | **receives** `aorc-architect`, `aorc-triage` with its scripts and tests, and `aorc-recap`; **writes** `aorc-intake` (the task brief, 7.8), `aorc-lane-contract` and `aorc-voice`; `aorc config` and `aorc project` (2.6); the run modes and deny rules of 6.4 |
 | V4 | `pr prepare` | — | stages 5 and 6 (DV31) |
 
-**One major release.** The removals change a published command set, so they need a major version. A pending changeset already makes the next release 5.0.0 (`.changeset/subject-length-floor.md` declares `"ai-engineering": major`). Release 5.0.0 once, after V2, so users meet one breaking change, not two.
+**One major release.** The removals change a published command set, so they need a major version. Version 5.0.0 has shipped. The V2 removals ship as 6.0.0, so users meet one breaking change, not two.
 
 **Effect on the roadmap.** These removals grow V2 from 21 to 26 human days and V3 from 15 to 17. The speed budget (7.3), the factory's metrics and the kept takes (15.14) then add V2 +4 and V3 +2, so V2 is 32 and V3 19 (section 21.1), and, with the other additions of 21.1, the build totals 166 human days. In the agentic estimate (21.7), V2 becomes 6-9 days and V3 4-8, and the cutover decision lands between 2027-02-05 and 2027-02-23.
 
@@ -2281,7 +2360,7 @@ The EU AI Act (11.4) sits beside this list: its dates are 2 Feb 2025, 2 Aug 2025
 **Arcasiles' own products are in scope.** The out-of-scope list in 11.2 applies to the customer's repositories. For the products Arcasiles ships (AI Engineering, Web Quality, the orchestrator, Arcasiles Artifacts, Compliance Profiles), Arcasiles is the manufacturer, so those duties are ours. The platform dossier is a workstream with an owner, VP in the roadmap (section 21):
 - our own SBOM and CBOM;
 - the CRA technical file (Annex VII) and a declared support period;
-- a PSIRT intake that answers within 24 hours, which the CRA Art. 14 reporting clock needs;
+- a PSIRT intake that answers within 24 hours, read every day by a named person, which the CRA Art. 14 reporting clock needs. The published policy covers version 5.x;
 - a customer-facing supplier pack mapped to DORA Arts. 28-30 and NIS2 Art. 21(2)(d).
 
 Arcasiles Compliance Profiles (private, section 1) turns the open-core evidence into the dossier an auditor reads: AI Act Annex IV technical documentation, the CRA technical file, the EN 301 549 conformance report, and DORA register-of-information entries.
@@ -3374,7 +3453,7 @@ Records v6 adds that firstmate has none of: `check-result`, `pipeline-run`, `art
   arch.rules.json                  declared layers and allowed dependencies (exists today)
 ```
 
-Every snapshot under `orchestrator/` can be rebuilt from the event log. A replay test in V3 proves it.
+Every snapshot under `orchestrator/` except the task list can be rebuilt from the event log. The task list lives in tasks-axi and is reconciled with the event log at startup. A replay test in V3 proves the rebuild.
 
 **One event envelope.** The field names follow CloudEvents 1.0.2 (https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/spec.md), so any CloudEvents consumer can read the log without a translator. CloudEvents allows extension attributes only of type String, Integer, Boolean, URI, URI-reference or Timestamp, so the structured target and the evidence paths do not become attributes: `subject` is the lane or task id as a string, and `data` carries the structured triple and the evidence paths.
 
@@ -3878,169 +3957,109 @@ Not used: reCAPTCHA, hCaptcha, Turnstile or any check that loads a third-party s
 
 **Done when:** a submission from a clean browser creates one unconfirmed `lead` row; the confirmation email arrives; the click sets `confirmed_at`; a left-unticked marketing box creates no marketing consent record; the browser's network log on `/contact` shows requests only to `platform.arcasiles.com`; unconfirmed rows vanish after 48 hours; the admin deletion removes a lead and its consent records together; and `web-quality measure https://platform.arcasiles.com/contact` reports no findings at 320, 390, 820 and 1440 px.
 
-## 21. Roadmap
+## 21. Roadmap: seven stages and 60 tasks
 
-**Outcome:** 166 working days of build plus 15 of shadow, 20 of them after the cutover, with DV31-DV36 decided and DV22 revised. DV31-DV33 added 7 days (V2 +5, V3 +2). The speed budget (7.3), the factory's metrics and its merge rule (4.4, DV34), the kept takes (15.14) and phone access over the tailnet (5.6) add 11: V0 +1, V2 +4, V3 +2, V4 +1, V5 +1, and V6 +2 after the cutover. DV35 B adds nothing: requirements keep entering through your conversation. Native Windows as a first-class platform (5.4, DV22 revised) adds 7: V1 +2, V2 +2, V8 +3. With two people the cutover decision lands on 2027-04-16; with one, in early July 2027. The roadmap plans on the agentic estimate (21.7): between 2027-02-05 and 2027-02-23.
+This replaces the milestones V0 to V9 of 2026-12-14, with their 166 build days and cutover dates. They stay in git history at commit `f840aa2f`.
 
-### 21.1 Milestones
+**Every day and date below is an estimate.** The numbers come from the plan's data file, which the plan's document and the decision card both read. Days are person-days for one person working with agents. Dates start on 2026-12-21, count working days only, and skip the holidays in the schedule. The first real measurement comes at the end of stage 1.
 
-Working days, counted from Monday 2026-12-14, with the Christmas week off.
+### 21.1 Stages, in order
 
-| Milestone | What | Days | Owner |
-|---|---|---|---|
-| V0 | Web Quality in its own public repository, published; accessibility switched on by detection in arcasiles.com and one non-Arcasiles web repository; the two baseline findings fixed (gitleaks fixture list; SC2337 at `.github/workflows/check.yml:228`); brand tone lint repaired; speed first steps (7.3): the npm package carries the release binary and every hook carrier calls it directly (37 ms to 12 ms per call), the two false refusals of 7.3 fixed, a governed repository nested in another resolves its own root, and the Windows serial suite split across four runners on pull requests | 6 | second person |
-| V0.5 | herdr-core live spike | 2 (spent, passed) | — |
-| V1 | final names and binaries; `platform-contracts` v1 with TS and Rust types; Rules v1 (`rules list`, `rules explain`, the policy layers of 10.11); `ai-eng detect` v1; setup and doctor, with the native Windows installer from PowerShell (`winget`, MSI, per-user); `toolchain.lock` and the full verified installer | 12 | critical path |
-| V2 | Guardrails (warnings as errors, architecture rules, settings protected, Stop-hook stage) for every stack incl. the Rust row, with the Windows native hook launcher and no shell in the hot path, and .NET Framework/MSBuild detected as a stack; full support (9.2) for wave 1: TypeScript/JavaScript, React, Svelte, .NET, Rust, YAML, Bash; coverage packs for back end/APIs and BFF (OpenAPI lint), data, documentation; infrastructure as code (Terraform/OpenTofu, Bicep, CloudFormation/SAM, Dockerfile, Kubernetes, Helm, Kustomize) and the `iac.*`, `cloud.*`, `project.has-bff` facts (9.7); the suppression guard for every stack and the commit and CI scans for suppressions and machine paths (10.10); AI Engineering's v6 shape (7.9): the planning workflow, the lane manager and the review loop removed, `ai-review-lens` written, `ai-verify` rewritten, four skills moved to Web Quality, templates cut to 18, `git` folded into `check run --stage`; the speed budget (7.3): the background set started at each commit, results cached by tree hash, Stop limited to affected checks, the session-start notices moved to the background, durations in every `check-result`, the CPU gate on the hook and the `speed.budget` check in CI; takes 1, 2, 3, 4, 6 and the `ai-note` half of 9 (15.14) | 32 | second person |
-| V3 | orchestrator core in Rust: tasks, lanes, watcher, brief, voice (address by name, `message-lint`), per-project grouping, capacity and request merging, Claude Code and Pi (DV43); `aorc secrets set`; no replacement of a live service; the vision page (DV45); ado-axi forge contract test; the secrets port with the OS-keyring adapter and injection at launch (section 5.8); end-to-end command test; `aorc config` and `aorc project` (2.6); the full-permission launch lines and the per-role deny rules (6.4); the orchestrator's six `aorc-*` skills, with the task brief (7.8); the factory's metrics from the event log: lead time, first-pass yield, your minutes per merged pull request (4.4); the `reason_class` of a failed task (15.14, take 9) | 19 | critical path |
-| V4 | The eight-stage pipeline: stages 5-6 in the orchestrator as a herdr-core child terminal (DV31), `ai-eng pr prepare` and the generated pull request; merge on green with no person when the computed risk is low and no web surface needs review, with automatic revert on a red `main` (DV34). Stage 5 cites the project's vision page (DV45) | 13 | critical path |
-| V5 | Arcasiles Artifacts: Rust server, Svelte 5 client, versions, compare, pick, annotate, agent side panel, events; reachable from your phone over the tailnet when Tailscale is configured, with the tailnet link first, and the setup and `doctor` checks (5.6) | 13 | critical path |
-| V6 | overlays C, D, E; hybrid-TLS classical fallback; design-system adoption B and C; browser pool with chrome-headless-shell, benchmarked. After the cutover: full support for wave 2 (Go, Python, Java, Kotlin/Android, Swift/iOS), per-cloud-service checks, local smoke runs, CDK and Pulumi (9.7); the composition lint and the add-a-page prototype mode (15.14, takes 5 and 11) | 11 + 10 after cutover | second person |
-| VD | `platform.arcasiles.com/docs`, generated | 4, after cutover | second person |
-| VP | platform dossier (our own duties) | 5 | second person |
-| V7 | model roles with their skills and tools (17.4), `model-router`, quota, cost; `kunchenguid/backpass` for a project's own instructions (DV46, 17.4); the one-day Enola spike against CodeGraph (15.13) | 7 | second person |
-| V8 | hosts and Windows (the native run first: `hc`, treehouse and the orchestrator, the Credential Manager, long paths and CRLF parity, service registration; WSL2 where it fits), other agents stay not tested (DV43); remote server: the `age-tpm` secrets adapter with its recovery key (section 5.8), phone channel, login-expiry check, Linux end to end. After the cutover: the Rust Azure DevOps adapter in `forge`, with ado-axi as the test oracle (15.12) | 14 + 6 after cutover | second person |
-| VC | commercial readiness: licences and headers, name check, the three packages written, support terms, trust page, platform.arcasiles.com storytelling site, first case study from V9 numbers | 10 | second person |
-| V9 | shadow, then cutover; one-time firstmate import | 2 + 15 shadow | critical path |
+| Stage | Name | What it achieves | Days (estimate) | Ends (estimate) |
+|---|---|---|---:|---|
+| 0 | Your rules, now | Your rules stop agents inside Infinitary, as it is today. | 8 | Dec 23 – Jan 5 |
+| 1 | Your app | Your app does everything Infinitary does, under your name. One screen shows the work of each project. | 28 | Jan 12–25 |
+| 2 | Any agent | You use the agent or editor you want, and none of them leaves its sandbox. | 8 | Jan 14–29 |
+| 3 | Trusted delivery | Low-risk work is reviewed and delivered without you. | 15 | Feb 2–15 |
+| 4 | Your services | What Infinitary does with its servers, your app does with yours, phone included. | 15 | Feb 5–24 |
+| 5 | Production-ready | The app is signed, keeps your data safe, is accessible and audited, and has a path for every failure. | 16 | Feb 10 – Mar 8 |
+| 6 | Ready for others | Someone else installs it and uses it without you. | 8 | Feb 12 – Mar 12 |
 
-The first v6 serves one person and ends at the merge. V2-12 to V2-16, publishing with watch and undo, teams, and the anonymous count wait until after the switch and add no day (DV44), so the totals stay. Totals: 6+2+12+32+19+13+13+21+4+5+7+20+10+2 = **166 working days** of build, plus 15 of shadow. 20 of them come after the cutover: wave 2 of the stacks with the per-cloud checks (8), two Web Quality additions (2), the Rust Azure DevOps adapter (6) and the generated docs (4). None of them is needed to replace firstmate: ado-axi stays as the Azure DevOps stopgap, the docs serve buyers rather than the fleet, and wave-2 stacks keep today's checks until they reach full support. A project in a wave-2 stack that needs full support before V6 (for example a Swift app) is the reason to pull its pack forward.
+Stage 1 ends when the app does everything Infinitary does. Task 3.8 then adds fifteen working days with both apps.
 
-- **Two people.** Critical path V0.5 → V1 → V3 → V4 → V5 → V9 = 2+12+19+13+13+17 = 76 days; V0.5 is spent, so 74 remain.
-- **The second person** carries, before the cutover, V0, V2, V6, VP, V7, V8, VC = 6+32+11+5+7+14+10 = 85 days, nine more than the critical path, so the second person sets the date: in human days the cutover decision lands on 2027-04-16. The roadmap plans on the agentic estimate in 21.7 (between 2027-02-05 and 2027-02-23). After the cutover the second person carries the 20 deferred days.
-- **One person.** 144 days remain before the cutover (164 in all), so early July 2027 (2027-07-08).
-- The 30-day firstmate read-only tail (DV10) comes after either date.
-- **First slice that ships value in days:** V0, 6 days.
+### 21.2 What proves each stage
 
-### 21.2 What changes against v5's M0-M10
-
-v5's roadmap started on paper on 2026-12-01, but nothing of it has landed: from 2026-11-29 (`e76ecff2`, web-quality #864) to 2026-12-13 the ai-engineering default branch gained one commit, a dependency fix (`63febbda`, #867). v6 therefore re-sequences without sunk cost. Three changes:
-
-1. The **compliance floor comes first** (V0, V2), because it ships value to every repository in days and needs no orchestrator.
-2. The **orchestrator runs on herdr-core** instead of a supervisor process per lane.
-3. **Arcasiles Artifacts replaces Lavish** instead of being an optional page.
-
-v5's parity suite P1-P16, its gate catalogue and its shadow-then-cutover rule are kept. The suite grows to P24 with seven tests for the failure cases of stages 5-6 (7.2) and the step-parity test (7.2).
-
-### 21.3 Dependencies
-
-```
-V0 ──► V2 ──► V6
- │      └──► VP
-V0.5 ─┐
-V1 ───┴► V3 ──► V4 ──► V5
- │        ├──► V7
- │        └──► V8
- └──► VD
-all ───────────────────► V9
-VC: its case study waits for V9's shadow numbers; everything else in VC runs in parallel
-```
-
-V4 also needs V2 (the release floor feeds the evidence the pipeline attests). V0's external prerequisite, owner you, by day 1: the public repository for `web-quality` and its first npm publish, then its trusted publisher within two days and `mfa=publish`. `@arcasiles` already exists, and the brand token input is met (`@arcasilesgroup/brand-tokens` 5.3.0, 2026-11-30, brand tag `v5.3.0`).
-
-### 21.4 Risks
-
-| Risk | Likelihood | Effect | Mitigation |
-|---|---|---|---|
-| The second person has no slack: 85 days against the 74 that remain on the critical path, so the second person sets the cutover date | high | any slip in V2, V6 or V8 delays V9, or V3 and V4 wait for packs they need | V0 and V2 first; V6 and V8 are the movable work; say so at each milestone review |
-| The orchestrator is private, so the first client gets access through the engagement | certain | no self-service install before onboarding | a private tap or registry token issued at onboarding; the install steps in section 2 name it |
-| herdr-core's API changes (protocol generation 1, six weeks old) | medium | the orchestrator's watcher breaks | pinned minimum, schema contract test in CI, one adapter file |
-| Our model review finds less than no-mistakes (model review is 88% of its attributed fixes) | medium | escaped defects | V4 acceptance needs recall at least the baseline before cutover; no-mistakes stays until then |
-| Single-maintainer dependencies (gh-axi, ado-axi, chrome-devtools-axi, treehouse, quota-axi, herdr-core) | high | a stalled fix | pin, SBOM, adapter boundaries, contract tests, a fork trigger for ado-axi; Lavish is replaced by V5 |
-| Compliance creep turns the floor into a wall | medium | your main fear | hard blocks only on the fixed list (section 7); every new control must name the fix it performs before it ships |
-| Legal readings change (Omnibus, OJEU citation of EN 301 549 v4.1.1, CRA standards) | high | mapping drift | `compliance-map.json` is data, versioned and reviewed; gates do not change when an article number does |
-| IR 8547 scope misread | low | wrong post-quantum message | confirm against the NIST PDF before public claims |
-| Herdr app telemetry on by default | certain | enterprise objection | `aorc doctor` checks and reports it on the regulated profile |
-| Windows unproven | medium | enterprise desktops | native Windows first, because a company may switch WSL off by policy and the regulated profile needs the Credential Manager; herdr-core 0.1.23 and treehouse 3.1.8 ship Windows builds (5.4); V8 proves native and WSL2 |
-| Lane isolation costs more than V3's 17 days | medium | V3 slips | the single-user profile ships first; the regulated profile waits for isolation |
-| A prompt-injection path is missed | medium | a credential-holding agent acts on hostile text | the tool-mediation corpus in CI; two-step approval on every outbound or destructive action |
-| The Artifacts name fails the V1 name check | low | a rename in V1, before the code exists | the check runs first in V1; the slug rule makes a rename one find-and-replace |
-| Pooled browser contexts are not as fast as hoped | low | slower measurement | no millisecond figure is published; V6 benchmarks it and keeps the fallback of one browser per page |
-| Background runs compete for the machine: four lanes, each starting a full suite at every commit (297 s of CPU-heavy work here) | high | the agents' own tool calls slow down, which is the slowness the budget forbids | one background run per lane, the newest commit cancels the older run, runs start at low priority, and lane capacity (4.4) counts a running background set as load; the per-call ceiling is measured while the background sets run |
-| A ceiling holds on the reference machine and fails on a slower laptop | medium | a person's commits or pushes feel slow | the ceilings are gated on CI runners and on the reference machine; `ai-eng doctor` prints the local p95 per class, so a slow machine is visible |
-| A low-risk change merges with no person and is bad (DV34) | low | a defect on `main` with no person having looked | only when the computed risk (7.4) is low and no web surface needs review; the merge-on-green safeguards apply: a red `main` reverts the merge automatically, the merge appears in your digest, never on the regulated profile |
-
-### 21.5 The first slice: V0 in 6 days
-
-It ships in days because the code exists: web-quality is built and tested (#864), the CI template already generates the `a11y` job when a config is present, a current version of `@arcasilesgroup/brand-tokens` exists (last published 2026-07-16), and the control IDs only name what the gates already do. The speed day is small for the same reason: `scripts/build.ts` already compiles the release binary with `--bytecode`, so the change is to ship it in the npm package and point the hook carriers at it. What can move V0 is external: the public repository and the first npm publish of `web-quality`, before a trusted publisher can be attached. The token package is already published.
-
-### 21.6 Acceptance per milestone
-
-Every acceptance is a command whose output decides it.
-
-| Milestone | Done when |
+| Stage | Proof that the stage is done |
 |---|---|
-| V0 | `npm audit signatures` passes for `@arcasiles/web-quality` and its provenance predicate names this repository, `.github/workflows/release.yml` and the tarball's digest; a planted raw hex and an unlabeled button fail commit, push and CI in arcasiles.com and in one non-Arcasiles web repository, with no config file; the gitleaks fixture list and `.github/workflows/check.yml:228` (SC2337) produce no findings; `brand_check` on the brand brief's rejected example returns `FAIL`; the in-process chain CPU gate is under 10 ms p95 over 200 calls, the chain-over-bare-start gate is under 12 ms p95, the installed hook path is under its amended 35 ms CPU p95 ceiling (measured 26.8–31.1 ms p95, bare start 15.9 ms p95), and the bench gate fails on a planted 20 ms delay; a read-only `json.load` of `~/.claude/settings.json` passes `self-protect`, and a `grep` for the hook-skipping flag's name passes `no-verify`; a commit in a governed repository cloned inside another succeeds; a pull request's `platforms` verdict arrives in under 10 minutes |
-| V0.5 | spent and passed: a written result per question, each backed by a command transcript, with four conditions that V3's contract test keeps checking |
-| V1 | on a clean machine (a fresh container or VM), `aorc setup --dry-run` prints the plan, then `aorc setup` asks exactly three questions; every tool in `toolchain.lock` passes its SHA-256 check; a tampered download is refused; `aorc doctor` ends all green, lists each product by its full name, and names a newer signed release and the update command for the way it was installed when one exists; `ai-eng rules explain web.contrast-minimum` prints the source, level and checking command; the TypeScript and Rust types of `platform-contracts` v1 compile from the same schemas; the installation on the 8 fleet repositories asks nothing |
-| V2 | a planted warning and a planted layer violation cannot end the turn, in TypeScript and in Rust; each wave-1 stack (TypeScript/JavaScript, React, Svelte, .NET, Rust, YAML, Bash) and each infrastructure kind (Terraform/OpenTofu, Bicep, CloudFormation/SAM, Dockerfile, Kubernetes, Helm, Kustomize) fails on a planted defect; a planted suppression marker of every stack and a planted home-directory path fail the commit; each coverage pack fails on one planted defect (an unsafe migration for data, an OpenAPI lint error for back end, a failing `terraform validate` for infrastructure, a broken link for documentation); at the V2 tag `git ls-files` matches the v6 counts of 7.7 (12 skills, no agents, 18 templates) and `ai-eng --help --json` lists exactly the commands of 7.8; the speed done-when of 7.3 holds on ai-engineering and one small consumer; the conformance suite of 26 refuses a planted untested requirement, a planted decision breach and a planted drift, and passes on the seeded set. After you decide that a guard was wrong three times in one day in one project, that guard warns there instead of refusing; the agent that was refused never decides it; guards of secrets and deletion never relax (DV47). A small project declares its personal data (DV50) |
-| V3 | the ten-command test passes on GitHub and Azure DevOps; replaying the event log rebuilds every snapshot; every message in a recorded session starts with the configured name and passes `message-lint`; with a per-project cap of 3, a fourth task in one project is queued, not refused; a request on the same feature as an open task is added to that task and the message says so; `aorc --host pi` and `aorc config set host` change the host without losing tasks, and a second identical `aorc config set` prints `unchanged`; with full permissions on, the planted calls of 6.4 are each denied with `guardrail.denied`; `aorc status --json` reports lead time, first-pass yield and your minutes per merged pull request, computed from the event log alone. A fake `ANTHROPIC_API_KEY`, a fake `XAI_API_KEY` and one named key: the agent sees only the named key (DV42). Section 3's four good samples pass and the bad sample fails: no full link, a message that asks for a decision without its exact replies, a decision record with an unpriced option or two recommendations. The sentence "The commit hook fails on Windows" passes. The state names in 7.2 must match its published list: `idle`, `working`, `blocked`, `needs_input`, `finished`, `closed`. A commit that exists only in the agent's copy is not `finished`. Cleanup stopped halfway finishes once on the next start. A missing key produces one message with the name and the steps; after `aorc secrets set` the agent continues, and the value is in no event, log or shell history. With five agents installed, setup offers Claude Code and Pi and names the other three as not supported yet (DV43). An investigation closes only with `--decisions none` or a known decision; an unknown one is refused. Newer saved data is left unchanged, and one sentence names the fix. A lock whose process number belongs to another program is free. Starting another version of `aorc` while a task runs leaves that task running. Intake drafts the vision page (DV45). With one pull request merged, one ready and two other open decisions since the last message, `aorc brief` names both pull requests, asks one question, and shows the next question only after you answer the first (DV52). |
-| V4 | recall on the frozen corpus (the 10 replayed fleet pull requests plus at least 200 planted defects, models and prompts pinned) at least the no-mistakes baseline, reported with a 95% Wilson interval whose lower bound of the difference is not below −5 points; a stage 5-6 run longer than the agent's tool timeout still ends with a `pipeline.finished` event; P17 to P23, the failure cases of stages 5-6 (7.2), pass; reviewers answer the 10-question form from the generated pull request body; no file under AI Engineering's `src/` imports a forge client or a model SDK; a pull request whose computed risk is low and that changes no web surface merges on green with no person, while a planted high-risk change and a planted UI change each wait for you, a medium-risk change waits unless that project allowed it (DV6), an urgent change runs every check with security first and drops none (DV48), and a planted red `main` after such a merge reverts it (DV34); `conformance.decisions` reports zero violations over the decisions that ship, with the review rows named. When tests fail, only the failed files rerun three times. A planted test that fails one time in four is reported as unstable and uses no agent turn. A test that always fails goes back to the agent. The reviewer cites the project's vision sentence, and that finding never blocks alone (DV45). |
-| V5 | an agent publishes three versions; you compare v2 and v3, annotate one element, send one message in the side panel and pick v3; the event log holds one `artifact.feedback`, one `artifact.replied` and one `artifact.version_picked` with the version hash; the session opens in under 100 ms; the client bundle is under 100 KB compressed; the page passes Web Quality; the WebAuthn-signed answer is recorded; with Tailscale configured, the done-when of 5.6 passes. A decision page never hides content without showing that there is more. The button that accepts comes after the evidence. An error is explained in plain words, never shown raw |
-| V6 | three fixture repositories (an LLM app, a regulated service, a TLS service) each produce their artefacts with zero manual steps, and `compliance-profiles export --law ai-act` and `--law dora`, run on each repository's evidence pack, list them; the gate fails when `ai-system.yaml` carries a risk class without a signed decision; arcasiles.com and a Primer-based site report the three design-system shares with no configuration; the browser-pool benchmark is written down: time per measurement with a fresh context against one browser per page |
-| VD | every command and every rule has its generated page; the site builds with no hand-written reference page; it passes Web Quality |
-| VP | `compliance-profiles export --law cra --self` lists every Annex I and VII item with an artefact; a test report to the vulnerability-disclosure address gets an acknowledgement within 24 h |
-| V7 | cost per lane at most 0.75 of firstmate's; at least 90% cache reads per role; cost lines within ±5% of transcript sums. With recorded sessions, the same mistake in two sessions gives one proposal quoting both, and in one session gives none, except a grave failure (lost data or an exposed secret), proposed after one session. A lesson two projects repeat is proposed in all, as the instruction only. A rejected proposal does not return. No file changes before you accept (DV46). When the first model has no quota, the next allowed model runs and the message names it (DV7) |
-| V8 | every host row is measured or marked unproven; the orchestrator runs natively on Windows (and under WSL2 where it fits); on a Linux server you reach it with `ssh server` then `aorc`, a task runs to a pull request, a decision arrives on the phone channel you chose in setup, the server reboots and the fleet starts with its secrets unsealed by the TPM, with no person present, and an expired agent login is reported by `doctor` through `quota-reader`; one remote lane run is measured before DV9's remote lanes are enabled. An audited, pinned `kunchenguid/headless`, or our own steps in the same order if the audit rejects it. Each step can run twice. The agent never sees the administrator password. The last step reads every setting back, restarts the machine and checks that it returns. Automatic sign-in is not used (5.8) |
-| VC | `ai-engineering` check lists no repository without a licence file and header; the name check result is recorded for every product; the packages page names three packages with scope and no price; `/trust` lists the SBOM of the public parts; `web-quality measure https://platform.arcasiles.com` is clean; the case study cites V9 numbers |
-| V9 | all P1-P24 green; cost per accepted lane at most 0.75 (Claude) and 0.80 (nan) of firstmate's; recall at least no-mistakes on the frozen corpus; escaped defects not higher; zero lost work; the one-time import of firstmate's backlog completes; over the shadow, the factory's lead time from requirement to verified pull request is no longer than firstmate's (spawn to pull request, median 1.1 h, 21.7), your minutes per merged pull request are reported, the conformance suite of 26 has stayed green for the whole shadow, and one weekly audit has been triaged, and the CI speed gate stays green |
+| 0 | Two agents from two vendors try something forbidden, and the guard denies both. |
+| 1 | A real request ends in a delivered change with Infinitary closed, and the parity ledger has no unmapped rows. |
+| 2 | Four agents from four vendors pass the same eight tests. |
+| 3 | Fifteen working days with both apps, and no work lost. |
+| 4 | A day of use with the network watched: zero calls to Infinitary's domains and no feature lost. |
+| 5 | Every check on the task 5.9 list passes, and you say yes. |
+| 6 | A new person reaches their first request in eight clicks or fewer. |
 
-### 21.7 The agentic estimate: how long this fleet takes
+### 21.3 Tasks, with their repository, days and needs
 
-Section 21.1 counts the working days of one or two human engineers. This fleet is not a person, so the time is different. This section measures how fast the fleet really delivers, says per milestone what it compresses and what it cannot, and gives the calendar the roadmap now plans on.
+Each task names its repository, its days and the tasks it needs first. A task of ai-engineering has a spec in `spec/tasks/PLAN-*.json`. The other tasks are proposed here. The approved plan's queue starts each one when its needs are done.
 
-**Calibration, from this home's own records** (window 2026-11-22 to 2026-12-12; 172 merged pull requests, 83 scouts, 211 no-mistakes runs):
+| Task | Title | Repository | Days | Needs |
+|---|---|---|---:|---|
+| 0.1 | Deny agents your private keys | ai-engineering | 1 | none |
+| 0.2 | Follow links on edits, and protect your policy files | ai-engineering | 1 | 0.1 |
+| 0.3 | State which version is supported, and how to report a defect | ai-engineering | 1 | none |
+| 0.4 | Bring your decision and this plan into plan v6 | ai-engineering | 2 | none |
+| 0.5 | Your guard inside Infinitary | ai-engineering | 1 | 0.1 |
+| 0.6 | Your 79 rules and your colors inside Infinitary | ai-engineering | 1 | 0.4 |
+| 0.7 | Give the end-of-turn check the time it needs | ai-engineering | 1 | none |
+| 1.1 | Copy Infinitary, with our code kept apart | app | 2 | 0.4 |
+| 1.2 | Your identity in one table: name, data, ports and keychain | app | 2 | 1.1 |
+| 1.3 | Nothing goes through Infinitary's servers, and nothing is lost | app | 2 | 1.1 |
+| 1.4 | Upstream sync in one command | app | 2 | 1.1 |
+| 1.5 | Your words in all 13 languages, with no text outside the catalog | app | 2 | 1.1 |
+| 1.6 | Arcasiles colors, type and icons | app | 1 | 1.1 |
+| 1.7 | Work: the main screen, by project | app | 2 | 1.6 |
+| 1.8 | Each task's line: what is verified and what is missing | app | 2 | 1.7 |
+| 1.9 | Your guard, built in, ahead of the reviewer model | app | 1 | 1.1, 0.2, 0.5 |
+| 1.10 | Bring in your tasks, policy files and projects | app | 2 | 1.2 |
+| 1.11 | Signed on your Mac, with a backup before each release | app | 1 | 1.3, 1.4 |
+| 1.12 | The parity ledger: every Infinitary feature with its test | app | 2 | 1.1 |
+| 1.13 | Alcachofil in wireframe: his design, with a preview of every movement | app | 2 | 1.6 |
+| 1.14 | Alcachofil in the orbit view, with his states and transitions | app | 2 | 1.13 |
+| 1.15 | Every emote, reply and fidget for Alcachofil | app | 1 | 1.14 |
+| 1.16 | Work shows each request travel to its tasks and back | app | 2 | 1.7, 1.13 |
+| 2.1 | Connect any agent that speaks ACP | app | 2 | 1.1 |
+| 2.2 | Who writes, who reviews and who takes over | app | 1 | 2.1 |
+| 2.3 | An operating-system sandbox around each agent | app | 2 | 2.1 |
+| 2.4 | Ask for work from your editor | app | 2 | 2.1 |
+| 2.5 | Eight tests for four agents | app | 1 | 2.2, 2.3 |
+| 3.1 | A change description built from facts, including what was not done | ai-engineering | 2 | 0.4 |
+| 3.2 | A model from another family reviews | app | 2 | 2.2, 3.1 |
+| 3.3 | A program computes the risk | app | 2 | 3.2 |
+| 3.4 | Revert only when the main branch breaks | app | 1 | 3.3 |
+| 3.5 | Previews, measured and compared | app | 2 | 1.6 |
+| 3.6 | Exceptions with a path and a date, and the reason for each rule | ai-engineering | 1 | 0.4 |
+| 3.7 | The map: what blocks what, across projects | app | 2 | 1.7 |
+| 3.8 | Fifteen working days with both apps | app | 1 | 1.4, 1.5, 1.8, 1.9, 1.10, 1.11 |
+| 3.9 | Five Infinitary checks that ai-engineering lacks | ai-engineering | 2 | 0.4 |
+| 4.1 | Signed updates from your own site | app | 2 | 1.11 |
+| 4.2 | Sign in to Google, Slack and other services with apps of yours | app | 2 | 1.3 |
+| 4.3 | Share cards from your server | app | 2 | 4.1 |
+| 4.4 | Phone notifications through your relay | app | 2 | 1.2 |
+| 4.5 | iPhone, iPad and Android apps under your name | app | 2 | 4.4, 1.6 |
+| 4.6 | Publish on the App Store and Google Play | app | 1 | 4.5, 4.9 |
+| 4.7 | Your own diagnostics, or none | app | 1 | 1.3 |
+| 4.8 | Review the outside services Infinitary uses | app | 1 | 1.3 |
+| 4.9 | Your help site, in English and Spanish | app | 2 | 1.5, 4.1 |
+| 5.1 | Sign and notarize on Mac, Windows and Linux | app | 2 | 1.11, 4.1 |
+| 5.2 | Your data safe in every release | app | 2 | 1.11 |
+| 5.3 | Crash reports and a memory ceiling | app | 2 | 5.2 |
+| 5.4 | Dependencies with a minimum age, an audit and a bill of materials | app | 2 | 1.1 |
+| 5.5 | Measured accessibility: WCAG 2.2 AA | app | 2 | 1.7, 1.8 |
+| 5.6 | Your CI: machines, guards and cost | app | 2 | 1.1 |
+| 5.7 | Licenses, data and European law | app | 2 | 1.1, 1.3, 4.8 |
+| 5.8 | Security defects, incidents and a rehearsed rollback | app | 1 | 0.3, 5.2 |
+| 5.9 | The production gate | app | 1 | 3.8, 5.1, 5.2, 5.3, 5.4, 5.5, 5.6, 5.7, 5.8 |
+| 6.1 | First run, with your rules already in place | app | 1 | 2.2, 5.9, 6.4 |
+| 6.2 | Windows and Linux, tested on clean machines | app | 2 | 5.1, 5.9, 6.5 |
+| 6.3 | Support: where to ask for help, and how fast you get an answer | app | 1 | 5.8 |
+| 6.4 | The app installs your tools and verifies each one | app | 2 | 5.4 |
+| 6.5 | Tool installs on Windows without an administrator, behind a proxy or offline | app | 2 | 6.4 |
 
-| Measure | Median | p25 to p75 | Source |
-|---|---|---|---|
-| Spawn to pull request opened (n=155) | 1.1 h | 0.56 to 3.5 h | birth time of `data/<task>/dispatch-resolution.json` (spawn), PR `createdAt` from the GitHub API |
-| Spawn to merge (n=153) | 1.8 h | 0.8 to 5.7 h | same, PR `mergedAt` |
-| Pull request ready to merged (n=110) | 2 min | 1 to 5 min | no-mistakes `ci_ready_at` to `mergedAt`: green work is merged at once |
-| Review rounds per no-mistakes run (n=186) | 3 | 2 to 5 (max 33) | `~/.no-mistakes/state.sqlite`, read-only copy |
-| Captain answer to a needs-decision (n=7) | 0.8 h | 0.02 to 7.5 h (overnight) | the 7 status logs still on disk |
-| Lanes running at once | 2.9 mean, 4 typical peak | capacity 4 | `config/lane-capacity`; overlap of task intervals |
-| Merged pull requests per active day (14 days) | 6 | mean 12, max 34 | GitHub API |
-| Pull request size (n=153) | 620 changed lines | 233 to 1,745 | GitHub API |
-
-Two facts shape the estimate. First, time barely grows with size (r = 0.34): a ten-times-larger pull request takes about three times longer, so work converts by task count, not by lines. Second, six of the 21 days had no merges, and they coincide with usage limits and scout-heavy days, so the calendar is lumpy. The full calculation and the 172-row task list are kept with the report's working files.
-
-**What an agent fleet compresses, and what it cannot.**
-- It compresses implementation: writing code, tests and docs, the pipeline's review and fix rounds, and opening the pull request. A task a person spends a day on is one pull request of a few hundred lines here, merged in about two hours.
-- It cannot compress your decisions and reviews (one person reviews, so reviews queue), live verification on real hardware and real services (a Linux server with a TPM2 reboot, a Windows machine, the phone channel, GitHub and Azure DevOps), the 15-day shadow (calendar time by design), and external waits (the trademark search, legal review of the licences, terms and the GDPR form, a vendor's reply).
-
-**Per milestone**, assuming one human day of 21.1 is one pull-request-sized task:
-
-| Milestone | Human days (21.1) | Agentic working days | What cannot be compressed |
-|---|---|---|---|
-| V0 | 6 | 1-2 | publishing Web Quality with provenance; your look at the first findings |
-| V1 | 12 | 3-4 | your review of names and contracts; a rename if the name check forces one; a real locked-down Windows machine for the installer |
-| V2 | 32 | 6-9 | the planted-defect fixtures, run live on every wave-1 stack, with the Windows hook launcher and its process-tree assertion; 20 consecutive green runs of the CI speed gate (7.3); the AI Engineering removals of 7.9 are mostly deletions, a few pull requests |
-| V3 | 19 | 4-8 | the herdr-core contract test and the ten-command test on real GitHub and Azure DevOps; the Claude Code and Pi launch lines under full permissions (6.4); your review |
-| V4 | 13 | 2-4 | the recall benchmark against no-mistakes on the frozen corpus; review rounds (median 3, up to 33) |
-| V5 | 13 | 2-4 | you using the review page, on the Mac and on your phone over the tailnet, and the answer signed with your security key |
-| V6 | 11 | 2-4 | the browser-pool benchmark |
-| VP | 5 | 1-2 | the 24-hour acknowledgement test of the disclosure address |
-| V7 | 7 | 1-2 | the cost figures need real traffic, so they are measured during the shadow |
-| V8 | 14 | 5-9 | a real Linux server with a TPM2 reboot, a Windows machine (native first, plus WSL2), the phone channel, an expired login |
-| VC | 10 | 2-3, plus external waits | the trademark search and legal review: weeks, unknown; they do not gate the cutover |
-| V9 | 2 + 15 shadow | 1 + 15 shadow | the shadow is calendar time |
-| After the cutover | 20 | 5-7 | none beyond the usual reviews |
-
-**The calendar.** Two streams run at once, as with two people: V1, V3, V4 and V5 in a row (11 to 20 agentic days), and V0, V2, V6, VP, V7 and V8 beside them (16 to 28). VC runs beside both and does not gate the cutover. The bottleneck is you, as the one reviewer: the build phase is the longer stream plus up to three days of review queue, 19 to 31 working days. Add one day for the firstmate import and the 15-day shadow: **35 to 47 working days from Monday 2026-12-14, so the cutover decision lands between 2027-02-05 and 2027-02-23**. The human plan in 21.1 puts it on 2027-04-16.
-
-**Speed shortens this calendar too.** The fleet's own loop pays the gates on every task. Today an agent pays about 37 ms per tool call and 135 ms per commit, and a pull request waits 8-13 minutes for its verdict. V0 cuts the per-call cost to 12 ms and the verdict to under 10 minutes; at roughly 1,000 tool calls per task (an estimate), that is about 25 s less hook time per task, and up to 3 minutes less wait per pull request round. These are not counted in the range above, which stays cautious.
-
-Assumptions behind the range:
-1. About three lanes at once (the measured mean is 2.9; capacity is 4).
-2. You answer within about an hour on working days (measured median 0.8 h); an overnight wait costs a day.
-3. One human day of 21.1 equals one pull-request-sized task. The fleet's median pull request is 620 changed lines, more than a person writes in a day, so this assumption is cautious.
-4. The high end allows for usage-limit days like the six without merges in the window.
-5. The shadow stays at 15 working days (DV10).
-
-**Which estimate the roadmap uses.** The roadmap now plans on the agentic estimate: the cutover decision between 2027-02-05 and 2027-02-23. The human-day figures in 21.1 stay as the size of the work, as the fallback if the fleet is unavailable, and as what a client's own team would need. Each milestone records its real agentic days, so V3's actual figure updates this range.
 
 ## 22. Decisions
 
-**No decision is open on DV1 to DV52, DS1 and DS2.** On 2026-12-19 you decided DV41 to DV46, and the vision approved that day added DV47 to DV52. The audit opened three, DV37 to DV39, and on 2026-12-14 you decided all three with option A, as recommended. On 2026-12-12 you decided DV1 to DV30: "DV1 sí con aorc, resto A", that is DV1 yes with `aorc`, and option A for DV3 to DV30. DV2 was absorbed into DV1. On 2026-12-13 you decided DS2 (full permissions), and, after the measured audit of section 7.7, option A for DV31, DV32 and DV33. Later that day, after the speed and factory pass, you decided DV34 with your own option and DV35 B. DV32 replaces DV27 and DV28.
+**No decision is open on DV1 to DV52, DS1 and DS2.** On 2026-12-22 AIE-18 added DV53 to DV61 (section 0). On 2026-12-19 you decided DV41 to DV46, and the vision approved that day added DV47 to DV52. The audit opened three, DV37 to DV39, and on 2026-12-14 you decided all three with option A, as recommended. On 2026-12-12 you decided DV1 to DV30: "DV1 sí con aorc, resto A", that is DV1 yes with `aorc`, and option A for DV3 to DV30. DV2 was absorbed into DV1. On 2026-12-13 you decided DS2 (full permissions), and, after the measured audit of section 7.7, option A for DV31, DV32 and DV33. Later that day, after the speed and factory pass, you decided DV34 with your own option and DV35 B. DV32 replaces DV27 and DV28.
 
 **Your words, 2026-12-13** (verbatim, from your steering message):
 1. Permissions: "prefiero siempre todos los permisos para que siempre puedan hacer cosas, ya tenemos hooks, git hooks, scripts, clis, etc... que les hacemos guiar bajo nuestro guardarailes duros para complir todo lo que enunciamos en la v6."
@@ -4069,13 +4088,13 @@ Option A for DV31-DV33 added 7 human days to the roadmap (V2 +5, V3 +2; section 
 | DV9 | Where does the orchestrator run? A: one orchestrator per home, each home on one machine at a time, local or a Linux server (the server as the main machine, as the cloud hosting study recommends), clients over SSH; remote lanes only after V8 measures them | you, 2026-12-12 | gates V8 |
 | DV10 | What happens to firstmate after cutover? A: the orchestrator runs the fleet; firstmate read-only for 30 days as the fallback | you, 2026-12-12 | gates V9 |
 | DV11 | What is public, and under which licence? A: open core under Apache-2.0 (AI Engineering, Web Quality, Rules, contracts); orchestrator, Artifacts and Compliance Profiles proprietary by contract with assisted delivery, with source access or escrow for clients | you, 2026-12-12 | gates VC |
-| DV12 | Which languages? A: Rust for the orchestrator and the Artifacts server; TypeScript for AI Engineering, Web Quality and the Artifacts client (Svelte 5); JSON Schema contracts | you, 2026-12-12 | gates V3, V5 |
+| DV12 | ~~Which languages? A: Rust for the orchestrator and the Artifacts server; TypeScript for AI Engineering, Web Quality and the Artifacts client (Svelte 5); JSON Schema contracts~~ **Replaced by DV53** on 2026-12-22 by AIE-18. | you, 2026-12-12 | gates V3, V5 |
 | DV13 | How does the orchestrator address you? A: your name, set at setup ("<Name>, …"), at the start of every message | you, 2026-12-12 | gates V3 |
 | DV14 | One agent per project or per task? A: one agent and isolated copy per task, grouped per project (one workspace per project, per-project cap 3, request merging) | you, 2026-12-12 | gates V3 |
 | DV15 | Several orchestrators: how are they organised? A: independent homes: each its own lock, queue, projects, secrets and coding agent; a second window in the same home joins the running conversation; one zero-token view across homes; a request moves to another home only when you confirm | you, 2026-12-12 | section 4.5 · gates V3, V8 |
 | DV16 | How does a project pick its customer profile? A: declared: `customer = "<id>"` in the project config, or the home's default | you, 2026-12-12 | section 1.6 · gates V1 |
 | DV17 | How do visitors book a meeting? A: they pick three time windows in the form; we reply with a slot and a calendar file | you, 2026-12-12 | section 20.6 · gates VC |
-| DV18 | What do we build for interfaces beyond Artifacts? A: the core contract and a read-only local API now, a fixed first UI, a declarative catalogue later for non-regulated surfaces | you, 2026-12-12 | section 17.7 · gates V3, later |
+| DV18 | ~~What do we build for interfaces beyond Artifacts? A: the core contract and a read-only local API now, a fixed first UI, a declarative catalogue later for non-regulated surfaces~~ **Replaced by DV53** on 2026-12-22 by AIE-18. | you, 2026-12-12 | section 17.7 · gates V3, later |
 | DV19 | When do all stacks reach full support? A: wave 1 in V2 (TypeScript/JavaScript, React, Svelte, .NET, Rust, YAML, Bash, infrastructure as code); wave 2 (Go, Python, Java, Kotlin/Android, Swift/iOS) in V6, after the cutover | you, 2026-12-12 | section 9.2 · gates V2, V6 |
 | DV20 | Which defaults for infrastructure as code and API lint? A: `terraform` by default, `tofu` when the repository pins it; Spectral for OpenAPI | you, 2026-12-12 | section 9.7 · gates V2 |
 | DV21 | Runtime CSS-in-JS (styled-components, Emotion) has no source-level token check. What then? A: no runtime CSS-in-JS in new projects; existing ones keep the rendered-page check | you, 2026-12-12 | section 13.3 · gates V0 |
@@ -4091,7 +4110,7 @@ Option A for DV31-DV33 added 7 human days to the roadmap (V2 +5, V3 +2; section 
 | DV31 | Who runs stage 5 (model review) and stage 6 (open the pull request)? A: the orchestrator, as a herdr-core child terminal of the lane; AI Engineering keeps `pr prepare` and the `ai-review-lens` rubric, and asks no model | you, 2026-12-13 ("sí, A en las tres") | 7.2, 7.8 · gates V4 |
 | DV32 | The planning workflow (`ai-orchestrator`, `ai-brainstorm`, `brainstorm.html`, `PRD.html`, the `checkpoint` guard and planner). A: delete it from AI Engineering; the orchestrator's intake writes one short task brief per task, and a page in Artifacts appears only when a decision needs one. Replaces DV27 and DV28 | you, 2026-12-13 ("sí, A en las tres") | 7.7, 7.8 · gates V2, V3 |
 | DV33 | `ai-eng work`, `ai-eng worktree` and the lane code in `src/git/`. A: delete them in V2; treehouse owns worktrees (DV25) and the orchestrator owns lanes; `no-stash` and `lease` stay | you, 2026-12-13 ("sí, A en las tres") | 7.7, 7.9 · gates V2 |
-| DV34 | Which work may merge with no person? Your option, which replaces the per-project class charter that A proposed: a pull request merges on green with no person when the risk its body computes (7.4: no high-risk item, blast radius, rollback) is low and the web checks find no UI change to review. The safeguards every merge on green already carries still apply: a red `main` reverts it, it appears in your digest, and never on the regulated profile. It extends DV6; high risk still waits | you, 2026-12-13 ("DV34 -> del risk assessment cuando es low y no tiene nada de web a revisar.") | 1, 4.4, 7.4 · gates V4 |
+| DV34 | ~~Which work may merge with no person? Your option, which replaces the per-project class charter that A proposed: a pull request merges on green with no person when the risk its body computes (7.4: no high-risk item, blast radius, rollback) is low and the web checks find no UI change to review. The safeguards every merge on green already carries still apply: a red `main` reverts it, it appears in your digest, and never on the regulated profile. It extends DV6; high risk still waits~~ **Replaced by DV61** on 2026-12-22 by AIE-18. | you, 2026-12-13 ("DV34 -> del risk assessment cuando es low y no tiene nada de web a revisar.") | 1, 4.4, 7.4 · gates V4 |
 | DV35 | Where does a requirement enter the factory? B: only from your conversation. No label-driven intake from issues or work items is built | you, 2026-12-13 ("DV35 -> B solo conversación") | 1, 4.4 · gates V3 |
 | DV36 | How does a company put its own way of working on top of ours? A: one organisation pack in the company's own signed repository, registered once — skills, docs the agent must read, approved NuGet/npm/Maven feeds, project templates, conventions and "use X instead of Y" entries — loaded at task start, with `deps.approved-source` and `imports.allowed` enforcing what a command can; rule tightening, a recorded 30-day relaxation and parameter replacement stay the small case, and the regulated profile refuses a named list | you, 2026-12-13 ("DV36. ¿Cómo pone una empresa su forma de trabajar encima de la nuestra? -> A") | 10.11 · after the switch (DV44) |
 | DV37 | Over months of unattended building, how is "the code still conforms to this design" enforced? **A** (decided 2026-12-14): requirement IDs in `spec/requirements.json`, tests that cite them, and one gate (`conformance.traceability`) that refuses a merge on an untested requirement, an orphan test, an uncovered file or an undeclared command, beside `conformance.decisions` and `conformance.drift`. **B**: a written checklist a person reviews at each milestone. **C**: rely on the weekly model audit alone, with no gate. A: B costs a person's week per milestone and misses a deleted test; C is the only layer that can argue, and a gate cannot. DV41 changes this only for a new record: when main has no record, the gate reads the record from the change | you, 2026-12-14 (all A, as recommended) | 26.2, 26.3 · gates V1, V2 |
@@ -4100,7 +4119,7 @@ Option A for DV31-DV33 added 7 human days to the roadmap (V2 +5, V3 +2; section 
 | DV40 | Which npm scope do the public packages use? B: `@arcasiles` on npmjs.com for public packages (`web-quality`, `engineering-rules`), an existing user scope with nothing to create; private packages stay on GitHub Packages under `@arcasilesgroup`; the public `claudeline`, `copilotline` and `ai-shell` move to `@arcasiles` and the old names are deprecated (dispatched separately); `ai-engineering` stays unscoped | you, 2026-12-14 ("Espera igual tiene más sentido la 2? Si podemos moverlo?" — "Mover lo que ya tenemos publicado") | 1.2, 17.1, 21.5 · gates V0, V1 |
 | DV41 | A task record may arrive with its code. For a new record, when main has none, the gate reads it from the change and still refuses a file no record lists | you, 2026-12-19 ("sí a las cuatro") | 26.3 · gates V1, V4 |
 | DV42 | An agent receives its keys as variables, only those its task names, from an empty environment (5.8) | you, 2026-12-19 ("sí a las cuatro") | 5.8 · gates V3 |
-| DV43 | v6 promises Claude Code and Pi. Pi runs most of v6's work today. V3 builds those two; the other rows are not tested | you, 2026-12-19 ("sí a las cuatro") | section 6 · gates V3 |
+| DV43 | ~~v6 promises Claude Code and Pi. Pi runs most of v6's work today. V3 builds those two; the other rows are not tested~~ **Replaced by DV54** on 2026-12-22 by AIE-18. | you, 2026-12-19 ("sí a las cuatro") | section 6 · gates V3 |
 | DV44 | The organisation pack (V2-16), tasks V2-12 to V2-15, publishing with watch and undo, teams, and the anonymous count wait until after the switch to v6. They keep their text and add no day, so V2 stays 32 days and the build stays 166 | you, 2026-12-19 ("sí a las cuatro"), vision approved on 2026-12-19 | 10.11, 25.6 · after the switch |
 | DV45 | Does every project carry a page that says what it is for? Yes. The page is `VISION.md` at the root: what the project is for, what it refuses, and when a change fits. Intake writes it once, and use improves it (7.8) | you, 2026-12-19 ("si y que tengamos en v6 que esto también se vaya definiendo e iterando para ir mejorando en todos los proyectos.") | 7.8 · gates V3, V4 |
 | DV46 | Do a project's instructions improve from its own sessions? Yes. The orchestrator adopts `kunchenguid/backpass`, with an exact quote always and two distinct sessions or one after a grave failure (lost data or an exposed secret); you accept or reject each proposed edit (17.4) | you, 2026-12-19 ("https://github.com/kunchenguid/backpass -> y esto sobre todo, queremos tener esta funcionalidad en v6 también.") | 17.4 · gates V7 |
@@ -4110,6 +4129,15 @@ Option A for DV31-DV33 added 7 human days to the roadmap (V2 +5, V3 +2; section 
 | DV50 | Every project declares its personal data, a small one included | you, vision approved on 2026-12-19 | 6.4 · gates V2 |
 | DV51 | The same error is repaired in every place it appears, in one change | you, vision approved on 2026-12-19 | 7.5 · gates V2 |
 | DV52 | `aorc brief` also runs when you ask, for example "catch me up", not at every message. Its digest lists what happened since you last wrote, ready pull requests and blocked work included, as facts; then it asks one open decision, the most important, and the next only after you answer. Merging a ready pull request is one of those decisions | you, vision approved on 2026-12-19 | 2.2 · gates V3 |
+| DV53 | Which base does the app start from? A: Infinitary's code, in a private copy. We change only the folders we own, and we keep the list of the files we edit. Replaces DV12 and DV18 | you, card AIE-18 (approved 2026-12-22) | section 0.1 · gates 1.1 |
+| DV54 | Which agents and editors does the app support? A: any agent that speaks ACP. Each one is listed as measured, documented by its vendor, or untested, with what it can stop. Replaces DV43 | you, card AIE-18 (approved 2026-12-22) | section 0.2 · gates 2.1, 2.5 |
+| DV55 | How is work ordered, and what is the main screen? A: by project, in one order that the list, the map and the summary share. The main screen is the work. Alcachofil stays small on Work | you, card AIE-18 (approved 2026-12-22) | section 0.3 · gates 1.7 |
+| DV56 | What is the app called, and what is its icon? A: Arcasiles Agent Orchestrator, with the A from the Arcasiles wordmark | you, card AIE-18 (approved 2026-12-22) | section 0.4 · gates 1.2, 1.6 |
+| DV57 | What happens to agent-orchestrator? A: it retires, and its verified tool installer moves into the app. Retires the daily command `aorc` of DV1, and the one-orchestrator-per-home rules of DV9 and DV15 | you, card AIE-18 (approved 2026-12-22) | section 0.4 · gates 6.4, 6.5 |
+| DV58 | How does Work show a request travelling? A: along the list. Sparks go down to each task, and answers fly back up | you, card AIE-18 (approved 2026-12-22) | section 0.3 · gates 1.16 |
+| DV59 | When does the app replace Infinitary? A: after stage 1 and fifteen working days with both apps running | you, card AIE-18 (approved 2026-12-22) | section 0.6 · gates 3.8 |
+| DV60 | Which look does each part have? A: the app keeps the Arcasiles brand. The open part of ai-engineering keeps its current green | you, card AIE-18 (approved 2026-12-22) | section 0.5 · gates 1.6 |
+| DV61 | Which changes merge without a person? A: low and medium risk, once the required checks pass and the branch is current. A change people see on a website always asks, and so does high or critical risk. A pull request by anyone outside the crew always asks. Replaces DV34 and the default in DV6 | you, card AIE-18 and the captain's merge rule (2026-12-22) | section 0.7 · gates 3.3 |
 
 ## 23. Independent review, evidence and limits
 
@@ -4354,7 +4382,7 @@ Sections 24 to 26 answer the last question of the review: if N agents work on th
 
 ### 25.1 The task record
 
-Every task is one file, `spec/tasks/<ID>.json`, committed to the product's repository. The file is the whole brief: an agent reads it, and `aorc lane start` reads the same file.
+Every task of our own repositories is one file, `spec/tasks/<ID>.json`, committed to that repository. A customer's brief is not stored here (section 7.8). The file is the whole brief: an agent reads it, and `aorc lane start` reads the same file.
 
 ```json
 {
@@ -4580,13 +4608,13 @@ A decision that cannot be checked is a preference. Every decision has a check in
 | DV9 | one home writes from one machine at a time; a second writer is refused, not queued | `tests/homes/lock.spec.ts` | deterministic |
 | DV10 | the firstmate tail is read-only: the flag exists and the read-only path performs no write | `tests/homes/read-only.spec.ts` | deterministic |
 | DV11 | every repository has a licence file and header, and no private repository has a public publish job | `conformance.licences` | deterministic |
-| DV12 | no TypeScript in the orchestrator's server, no Rust in AI Engineering | `tests/arch/languages.spec.ts` | deterministic |
+| DV12 | ~~no TypeScript in the orchestrator's server, no Rust in AI Engineering~~ **Replaced by DV53** on 2026-12-22 by AIE-18. | `tests/arch/languages.spec.ts` | deterministic |
 | DV13 | every message to you starts with your name and passes `message-lint` | `message-lint` plus the V3 session fixture | deterministic |
 | DV14 | a fourth task in one project queues; a same-feature request merges into the open task | P10 and `tests/tasks/capacity.spec.ts` | deterministic |
 | DV15 | no home reads another home's state, and a request moves only on your confirmation | `tests/homes/isolation.spec.ts` | deterministic |
 | DV16 | a project with no `customer` key gets no customer profile, and the owner name never selects one | `tests/profile/declared.spec.ts` | deterministic |
 | DV17 | the contact form stores three windows, and a booking reply carries a calendar file | `tests/form/booking.spec.ts` | deterministic |
-| DV18 | no A2UI, json-render or AG-UI dependency is in any lockfile before a second UI exists | `deps.allowed` against the lockfiles | deterministic |
+| DV18 | ~~no A2UI, json-render or AG-UI dependency is in any lockfile before a second UI exists~~ **Replaced by DV53** on 2026-12-22 by AIE-18. | `deps.allowed` against the lockfiles | deterministic |
 | DV19 | a stack is `full` only when its fixture is green; the matrix is data, not prose | `conformance.stacks` | deterministic |
 | DV20 | `tofu` is chosen only when the repository pins it, and OpenAPI lint is Spectral | `tests/detect/tofu.spec.ts` | deterministic |
 | DV21 | a new project with runtime CSS-in-JS is flagged, and an existing one is checked in the rendered page | `web.design-tokens-source` plus the review lens | deterministic and review |
@@ -4601,7 +4629,7 @@ A decision that cannot be checked is a preference. Every decision has a check in
 | DV31 | no file under AI Engineering's `src/` imports a forge client or a model SDK | `tests/arch/no-forge-or-model.spec.ts` | deterministic |
 | DV32 | the `checkpoint` guard, the planner and the two HTML artefacts are absent from AI Engineering | DV27's check, extended | deterministic |
 | DV33 | `ai-eng work`, `ai-eng worktree` and `src/git/lanes.ts` are absent, and `no-stash` and `lease` remain | `--help --json` plus the file list | deterministic |
-| DV34 | a low-risk change with no web surface merges on green, never on the `regulated` profile, and a red `main` reverts it; high risk still waits (DV6) | V4's acceptance fixture (21.6): a low-risk merge, a planted high-risk change, a planted UI change and a red-main revert | deterministic |
+| DV34 | ~~a low-risk change with no web surface merges on green, never on the `regulated` profile, and a red `main` reverts it; high risk still waits (DV6)~~ **Replaced by DV61** on 2026-12-22 by AIE-18. | V4's acceptance fixture (21.6): a low-risk merge, a planted high-risk change, a planted UI change and a red-main revert | deterministic |
 | DV35 | no issue, label or work-item intake path exists; tasks enter from a conversation only | `tests/tasks/intake-only-conversation.spec.ts` | deterministic |
 | DV36 | the pack is signed and pinned, loads at task start, and precedence is project over organisation over baseline; a relaxation older than 30 days is refused | 10.11's done-when plus `tests/policy/precedence.spec.ts` | deterministic |
 | DV6 (regulated) | an approver who is the author is refused on the `regulated` profile | `tests/merge/author-approver.spec.ts` | deterministic |

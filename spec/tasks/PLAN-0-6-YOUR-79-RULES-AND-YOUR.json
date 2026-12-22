@@ -1,0 +1,32 @@
+{
+  "id": "PLAN-0-6-YOUR-79-RULES-AND-YOUR",
+  "title": "Your 79 rules and your colors inside Infinitary",
+  "milestone": "PLAN",
+  "role": "implementer",
+  "why": "Each brief cites the rules that apply to it, and a theme applies your colors.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "0.8",
+      "21.3"
+    ],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      "src/commands/rules.ts",
+      "templates/infinitary/"
+    ],
+    "records": [
+      "task"
+    ]
+  },
+  "acceptance": [
+    "A new brief cites its rules by name, and the theme passes the minimum contrast."
+  ],
+  "depends_on": [
+    "PLAN-V6"
+  ],
+  "done_when": "A new brief cites its rules by name, and the theme passes the minimum contrast. The check that proves it runs in the gate and passes."
+}

@@ -1,0 +1,34 @@
+{
+  "id": "PLAN-3-9-FIVE-INFINITARY-CHECKS-THAT-AI",
+  "title": "Five Infinitary checks that ai-engineering lacks",
+  "milestone": "PLAN",
+  "role": "implementer",
+  "why": "A maximum file size, paths that exist, a note for each change, secrets hidden in receipts and every failure reported at once.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "0.8",
+      "21.3"
+    ],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      "src/commands/check.ts",
+      "src/commands/hygiene-check.ts",
+      "src/redact.ts",
+      "src/commands/doctor.ts"
+    ],
+    "records": [
+      "task"
+    ]
+  },
+  "acceptance": [
+    "A 2,001-line file, a broken path and a change without a note all show up in the same run."
+  ],
+  "depends_on": [
+    "PLAN-V6"
+  ],
+  "done_when": "A 2,001-line file, a broken path and a change without a note all show up in the same run. The check that proves it runs in the gate and passes."
+}

@@ -67,13 +67,13 @@ When a decision contradicts this page, v6 proposes the missing sentence and the 
 It runs on the person's machine and sends nothing out without permission.
 It asks once whether it may send an anonymous count of the rules that stop work, never code or names.
 It never spends money on its own.
-v6 promises only the agents it tests: today, Claude Code and Pi.
+v6 is for every coding agent and IDE. It promises only those it has tested, and it names what each one can stop.
 AI Engineering is public, works alone and calls no model.
 The orchestrator, Artifacts and the compliance profiles are private.
 
 ## Scope
 
-v6 is not an editor, not another coding agent, not a desktop application, not a project manager and not a compliance department.
+v6 is not an editor, not another coding agent, not a project manager and not a compliance department. Its desktop app is where the person asks, decides and sees the work.
 What has not been verified is called "not verified".
 Studies and plans under review stay outside the repository.
 v6 is built under its own rules.

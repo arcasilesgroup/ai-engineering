@@ -1,0 +1,34 @@
+{
+  "id": "PLAN-3-1-A-CHANGE-DESCRIPTION-BUILT-FROM",
+  "title": "A change description built from facts, including what was not done",
+  "milestone": "PLAN",
+  "role": "implementer",
+  "why": "A deterministic program writes what changes, with which proof, and what is left out.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "0.8",
+      "21.3"
+    ],
+    "files": [
+      "src/commands/traceability.ts",
+      "spec/requirements.json"
+    ],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      "src/commands/pr-prepare.ts"
+    ],
+    "records": [
+      "task"
+    ]
+  },
+  "acceptance": [
+    "A requirement without proof always appears under “Not done”."
+  ],
+  "depends_on": [
+    "PLAN-V6"
+  ],
+  "done_when": "A requirement without proof always appears under “Not done”. The check that proves it runs in the gate and passes."
+}

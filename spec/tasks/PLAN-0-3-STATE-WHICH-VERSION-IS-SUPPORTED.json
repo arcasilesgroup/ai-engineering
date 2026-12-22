@@ -1,0 +1,30 @@
+{
+  "id": "PLAN-0-3-STATE-WHICH-VERSION-IS-SUPPORTED",
+  "title": "State which version is supported, and how to report a defect",
+  "milestone": "PLAN",
+  "role": "implementer",
+  "why": "Version 5 has declared support, and the repository has three issue forms.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "0.8",
+      "21.3"
+    ],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      "SECURITY.md",
+      ".github/ISSUE_TEMPLATE/"
+    ],
+    "records": [
+      "task"
+    ]
+  },
+  "acceptance": [
+    "A security defect goes through the repository's private channel."
+  ],
+  "depends_on": [],
+  "done_when": "A security defect goes through the repository's private channel. The check that proves it runs in the gate and passes."
+}

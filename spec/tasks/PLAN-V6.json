@@ -1,0 +1,43 @@
+{
+  "id": "PLAN-V6",
+  "title": "Bring your decision and this plan into plan v6",
+  "milestone": "PLAN",
+  "role": "implementer",
+  "why": "On 2026-12-22 the captain's answers on the AIE-18 card (base, agents, name, icon, orchestrator role, rollout, look and merge rule) and the approved plan must be in the design and VISION.md, with no contradictions.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "0.8",
+      "21.3"
+    ],
+    "files": [],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      "docs/v6/design.md",
+      "VISION.md",
+      "spec/design.lock",
+      "spec/tasks/PLAN-0-1-DENY-AGENTS-YOUR-PRIVATE-KEYS.json",
+      "spec/tasks/PLAN-0-2-FOLLOW-LINKS-ON-EDITS-AND.json",
+      "spec/tasks/PLAN-0-3-STATE-WHICH-VERSION-IS-SUPPORTED.json",
+      "spec/tasks/PLAN-0-5-YOUR-GUARD-INSIDE-INFINITARY.json",
+      "spec/tasks/PLAN-0-6-YOUR-79-RULES-AND-YOUR.json",
+      "spec/tasks/PLAN-0-7-GIVE-THE-END-OF-TURN.json",
+      "spec/tasks/PLAN-3-1-A-CHANGE-DESCRIPTION-BUILT-FROM.json",
+      "spec/tasks/PLAN-3-6-EXCEPTIONS-WITH-A-PATH-AND.json",
+      "spec/tasks/PLAN-3-9-FIVE-INFINITARY-CHECKS-THAT-AI.json"
+    ],
+    "records": [
+      "task"
+    ]
+  },
+  "acceptance": [
+    "VISION.md carries the two sentences approved on the card, and nothing else changes in it",
+    "section 0 of docs/v6/design.md records the AIE-18 decisions and says which of DV12, DV18, DV34 and DV43 each one replaces",
+    "section 21 lists seven stages and 60 tasks, and marks their days and dates as estimates",
+    "the ten contradictions of audit section 4.1 are each fixed, and section 0.9 names where"
+  ],
+  "depends_on": [],
+  "done_when": "bun test tests/design-lock.spec.ts tests/traceability.spec.ts tests/docs-lint.spec.ts passes, and spec/design.lock matches the SHA-256 of docs/v6/design.md"
+}
