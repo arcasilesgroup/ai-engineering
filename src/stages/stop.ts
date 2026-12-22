@@ -187,6 +187,9 @@ function runLocal(binary: string, args: readonly string[], root: string, remaini
       cwd: root,
       encoding: "utf8",
       timeout: remaining,
+      // spawnSync waits for the tool to exit after its timeout, and SIGTERM, its default, can
+      // be ignored: only SIGKILL ends the wait at the budget.
+      killSignal: "SIGKILL",
       shell: shim,
       env: {
         ...process.env,
@@ -515,8 +518,8 @@ function exitLine(display: string, status: number | null, detail: string): strin
 /** The Stop stage: the protected-settings comparison always runs; each stack check and the
  *  architecture tool run only when the turn changed one of their inputs and no pass is
  *  remembered for that hash. */
-export function runStopStage(root: string): StopStageResult {
-  const deadline = Date.now() + STOP_BUDGET_MS;
+export function runStopStage(root: string, budgetMs: number = STOP_BUDGET_MS): StopStageResult {
+  const deadline = Date.now() + budgetMs;
   const dirty = dirtyPaths(root, deadline);
   if (dirty === null) {
     return {
