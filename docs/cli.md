@@ -338,10 +338,11 @@ stack whose files the turn changed (`tsc`, `eslint`, `svelte-check`, `dotnet bui
 touched: dependency-cruiser, cargo-deny, or `dotnet test` on the ArchUnitNET test project after
 `dotnet build`. dependency-cruiser reads the JavaScript files the turn changed; when the turn
 changed its rules file, it reads the whole project, because code the turn never touched can
-break a new rule. Every tool shares one 20 s budget, and a missing tool or an expired budget is
-reported as not run, never as a pass. On Claude Code and Cursor the Stop hook may run for 30 s,
-so the host does not cut a slow check short and end the turn. Older installs allow 5 s on Claude
-Code and 10 s on Cursor until `ai-eng update` refreshes them.
+break a new rule. Every tool shares one 20 s budget. A tool still running when the budget ends is
+killed, and a missing tool or an expired budget is reported as not run, never as a pass. On Claude
+Code and Cursor the Stop hook may run for 30 s, so the host does not cut a slow check short and end
+the turn. Older installs allow 5 s on Claude Code and 10 s on Cursor until `ai-eng update`
+refreshes them.
 
 A passing check is remembered in `.ai-engineering/cache/stop.json` by the SHA-256 of HEAD plus
 the bytes of every changed file the check reads and every configuration file that selects it,

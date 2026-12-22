@@ -80,6 +80,17 @@ function recordingTool(log: string, status: number, output = ""): string {
   ].join("\n");
 }
 
+/** Killing a Windows .cmd shim leaves the tool it started alive, and a live process keeps its
+ *  working directory from being deleted. */
+function endLeftoverTool(pidFile: string): void {
+  if (!existsSync(pidFile)) return;
+  try {
+    process.kill(Number(readFileSync(pidFile, "utf8")), "SIGKILL");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+  }
+}
+
 function calls(log: string): string[][] {
   if (!existsSync(log)) return [];
   return readFileSync(log, "utf8")
@@ -654,6 +665,45 @@ describe("[REQ-PERF-004] the Stop stage fits its 20 s budget", () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  test("[REQ-PERF-004] a tool that ignores the termination signal is ended at the budget, and the failure found before it still counts", () => {
+    // Room for two tools to start on a slow runner: a tool cut off before it installs its
+    // signal handler proves nothing, which the pid file below checks.
+    const budgetMs = 8_000;
+    const outsideBudgetMs = 5_000;
+    const root = gitRepo();
+    const pidFile = join(root, "eslint.pid");
+    const path = isolatedPath({
+      tsc: recordingTool(join(root, "tsc-calls.log"), 2, "planted.ts(1,14): error TS6133: 'planted' is never read."),
+      eslint: [
+        'import { writeFileSync } from "node:fs";',
+        'process.on("SIGTERM", () => {});',
+        `writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));`,
+        `await new Promise((resolve) => setTimeout(resolve, ${budgetMs * 3}));`,
+      ].join("\n"),
+    });
+    try {
+      writeTree(root, {
+        "tsconfig.json": TSCONFIG,
+        "package.json": '{ "devDependencies": { "eslint": "9.0.0" } }\n',
+        "planted.ts": "export const planted = 0;\n",
+      });
+      commitTree(root);
+      writeFileSync(join(root, "planted.ts"), "export const planted = 1;\n");
+      const started = performance.now();
+      const result = withPath(path.bin, () => runStopStage(root, budgetMs));
+      const elapsedMs = performance.now() - started;
+      expect(existsSync(pidFile)).toBe(true);
+      expect(elapsedMs).toBeLessThan(budgetMs + outsideBudgetMs);
+      expect(result.outcome).toBe("fail");
+      expect(result.problems.join("\n")).toContain("planted.ts(1,14)");
+      expect(result.skipped.join("\n")).toContain("eslint --max-warnings 0 . was not run: the Stop budget");
+    } finally {
+      endLeftoverTool(pidFile);
+      path.cleanup();
+      rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    }
+  }, 40_000);
 });
 
 type StopHook = { args: string[]; timeoutMs: number };
