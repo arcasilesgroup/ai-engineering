@@ -537,7 +537,8 @@ function renderFirstmateGuide(
   for (const [scope, items] of conditionalByScope) {
     const blockingCount = items.filter((rule) => rule.level === "blocking").length;
     const blockingNote = blockingCount > 0 ? `, ${blockingCount} blocking` : "";
-    lines.push(`- \`${scope}\`: ${items.length} rules${blockingNote}`);
+    const noun = items.length === 1 ? "rule" : "rules";
+    lines.push(`- \`${scope}\`: ${items.length} ${noun}${blockingNote}`);
   }
   lines.push("", "Run `ai-eng rules explain <id>` to inspect a single rule record.", "");
   return lines.join("\n");

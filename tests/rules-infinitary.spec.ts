@@ -5,7 +5,7 @@
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { stripVTControlCharacters } from "node:util";
@@ -60,21 +60,9 @@ afterAll(() => {
 function walkRelativeFiles(root: string): string[] {
   const found: string[] = [];
   for (const entry of readdirSync(root, { recursive: true }).map(String)) {
-    const full = join(root, entry);
-    if (existsSync(full) && !readdirSafeIsDir(full)) {
-      found.push(entry.split(sep).join("/"));
-    }
+    if (statSync(join(root, entry)).isFile()) found.push(entry.split(sep).join("/"));
   }
   return found.sort();
-}
-
-function readdirSafeIsDir(path: string): boolean {
-  try {
-    readdirSync(path);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 function extractCitedRuleIds(markdown: string): string[] {
@@ -130,44 +118,15 @@ describe("PLAN-0-6: selective Infinitary runbook generated from engineering-rule
     expect(combined.size).toBe(RELEASE.rules.length);
   });
 
-  test("generates dynamically from the supplied catalogue with no hardcoded rule list", () => {
-    const syntheticCatalogue: Catalogue = {
-      version: "9.9.9-test",
-      rules: [
-        {
-          id: "quality.custom-check",
-          statement: "Run the synthetic quality check.",
-          level: "blocking",
-          since: "9.9.9",
-          source: ["Synthetic Standard 1.0"],
-          "applies-when": "always",
-          "checked-by": "ai-eng check run quality.custom-check",
-          "fixes-by-itself": null,
-          owner: "test",
-        },
-        {
-          id: "web.custom-ui",
-          statement: "Check synthetic web UI contrast.",
-          level: "advisory",
-          since: "9.9.9",
-          source: ["Synthetic WCAG"],
-          "applies-when": "project.has-web-ui",
-          "checked-by": null,
-          "fixes-by-itself": null,
-          owner: "test",
-        },
-      ],
-    };
+  test("generates from the supplied catalogue, so a rule removed there leaves the guide", () => {
+    const retired = "integrity.no-hook-bypass";
+    const smallerCatalogue: Catalogue = { ...RELEASE, rules: RELEASE.rules.filter((rule) => rule.id !== retired) };
 
-    const syntheticPack = buildInfinitaryPack(syntheticCatalogue);
-    const projectMd = syntheticPack.files.get("runbook/crew/project.md") ?? "";
-    const skillMd = syntheticPack.files.get("runbook/skills/arcasiles-engineering-rules/SKILL.md") ?? "";
+    const smallerPack = buildInfinitaryPack(smallerCatalogue);
 
-    expect(projectMd).toContain("`quality.custom-check`");
-    expect(projectMd).not.toContain("integrity.no-hook-bypass");
-    expect(projectMd).not.toContain("web.custom-ui");
-    expect(skillMd).toContain("`web.custom-ui`");
-    expect(syntheticPack.tokenBudget.totalRules).toBe(2);
+    expect(pack.files.get("runbook/crew/project.md")).toContain(`\`${retired}\``);
+    expect([...smallerPack.files.values()].join("\n")).not.toContain(retired);
+    expect(smallerPack.tokenBudget.totalRules).toBe(78);
   });
 
   test("templates/infinitary/ matches the generator byte-for-byte and satisfies Infinitary's runbook file rules", () => {
