@@ -50,6 +50,17 @@ export function runDependenciesStep(provider: Provider, root: string, scratch: s
   return existsSync(log) ? readFileSync(log, "utf8") : "";
 }
 
+const DEFAULT_SERVE_CALL = 'serve_and_measure 4399 --base "http://127.0.0.1:4399/"';
+
+/** Ask the OS for an unused loopback port so parallel test runs and local servers cannot collide. */
+export function freePort(): number {
+  const probe = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
+  const { port } = probe;
+  void probe.stop(true);
+  if (port === undefined) throw new Error("failed to allocate a free loopback port");
+  return port;
+}
+
 export type FloorStepRun = {
   status: number | null;
   stdout: string;
@@ -60,6 +71,8 @@ export type FloorStepRun = {
   pages: string[];
   /** What the engine's `--base` URL answered while the engine ran. */
   served: string;
+  /** The free loopback port substituted for the template's default 4399 in this run. */
+  port: number;
 };
 
 /** Run the floor step of the gate this tree gets, with a stand-in for `bunx` so a registry
@@ -86,9 +99,18 @@ export function runFloorStep(provider: Provider, root: string, scratch: string[]
     ].join("\n"),
   );
   chmodSync(join(stub, "bunx"), 0o755);
+  const port = freePort();
+  const stepCommand = a11yStepCommand(gateOf(provider, root), "web floor");
+  if (!stepCommand.includes(DEFAULT_SERVE_CALL)) {
+    throw new Error(`the floor step no longer declares ${DEFAULT_SERVE_CALL}`);
+  }
+  const isolatedCommand = stepCommand.replace(
+    DEFAULT_SERVE_CALL,
+    `serve_and_measure ${port} --base "http://127.0.0.1:${port}/"`,
+  );
   const staging = join(stub, "staging");
   mkdirSync(staging);
-  const result = spawnSync("bash", ["-c", a11yStepCommand(gateOf(provider, root), "web floor")], {
+  const result = spawnSync("bash", ["-c", isolatedCommand], {
     cwd: root,
     encoding: "utf8",
     env: {
@@ -105,6 +127,7 @@ export function runFloorStep(provider: Provider, root: string, scratch: string[]
     bunx: read(log).replace(/--dir \/\S+/g, "--dir <copy>"),
     pages: read(pagesLog).split("\n").filter(Boolean),
     served: read(servedLog),
+    port,
   };
 }
 

@@ -594,24 +594,26 @@ describe("ui · the frame layer", () => {
     expect(spoken.out).toContain("◆  installed");
   });
 
-  test("the spinner on a TTY is clack's, cursor codes and all", async () => {
-    const descriptor = Object.getOwnPropertyDescriptor(process.stdout, "isTTY");
-    Object.defineProperty(process.stdout, "isTTY", { value: true, configurable: true });
-    try {
-      const { raw } = await capture(() => {
-        const spin = spinner();
-        spin.start("installing");
-        spin.stop("installed");
-        return 0;
-      });
+  // A child with no stdin: clack's spinner reads the process's own stdin and switches it to
+  // raw mode. On a terminal where the run is not in the foreground, that stops the whole
+  // test process (SIGTTOU), and it waits there with no output until it is killed.
+  test("the spinner on a TTY is clack's, cursor codes and all", () => {
+    const ui = JSON.stringify(join(import.meta.dir, "..", "src", "ui.ts"));
+    const script = `
+      import { spinner } from ${ui};
+      Object.defineProperty(process.stdout, "isTTY", { value: true, configurable: true });
+      const spin = spinner();
+      spin.start("installing");
+      spin.stop("installed");
+    `;
 
-      expect(raw).toContain("\u001b[?25l");
-      expect(raw).toContain("\u001b[?25h");
-      expect(plain(raw)).toContain("installed");
-    } finally {
-      if (descriptor) Object.defineProperty(process.stdout, "isTTY", descriptor);
-      else delete (process.stdout as unknown as Record<string, unknown>)["isTTY"];
-    }
+    const child = Bun.spawnSync([process.execPath, "-e", script], { stdin: "ignore", timeout: 4000 });
+    const raw = child.stdout.toString();
+
+    expect(child.exitCode, child.stderr.toString()).toBe(0);
+    expect(raw).toContain("\u001b[?25l");
+    expect(raw).toContain("\u001b[?25h");
+    expect(plain(raw)).toContain("installed");
   });
 
   test("scriptedInput replays a piped chunk as one keypress per key", async () => {
