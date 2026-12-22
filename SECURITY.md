@@ -7,6 +7,8 @@ agents, so attacks on those guardrails are vulnerabilities of the product.
 
 Email: **security@arcasiles.group** (PGP key on the group site).
 
+You can also report privately through GitHub: open the repository's Security tab and choose Report a vulnerability.
+
 Do **not** open a public issue for exploitable findings.
 
 - Acknowledgement within 72 hours; triage verdict within 7 days.

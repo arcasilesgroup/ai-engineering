@@ -1,0 +1,29 @@
+{
+  "id": "SECURITY-GITHUB-REPORT-ROUTE",
+  "title": "Point SECURITY.md to GitHub private vulnerability reporting",
+  "milestone": "SECURITY",
+  "role": "implementer",
+  "why": "SECURITY.md gives only an email route, so a reporter who would rather use GitHub's private reporting has no pointer to it.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [],
+    "files": [
+      "SECURITY.md"
+    ],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      "SECURITY.md",
+      "spec/tasks/SECURITY-GITHUB-REPORT-ROUTE.json"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "SECURITY.md names GitHub private reporting as a second route, beside the email route",
+    "the GitHub route tells the reporter to open the repository's Security tab and choose Report a vulnerability",
+    "the email route and the issue forms are unchanged"
+  ],
+  "depends_on": [],
+  "done_when": "SECURITY.md carries the GitHub route line under Reporting a vulnerability, after the email line, and conformance.traceability maps branch inf/security-github-report-route to task SECURITY-GITHUB-REPORT-ROUTE"
+}
