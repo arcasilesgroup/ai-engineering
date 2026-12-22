@@ -1,7 +1,7 @@
 {
   "id": "FLOOR-STEP-FREE-PORT",
   "title": "The suite's result does not depend on a busy port or the runner's terminal",
-  "milestone": "AIE",
+  "milestone": "FLOOR",
   "role": "implementer",
   "why": "The floor-step tests served on a fixed port, so a second test run or a local server on it changed their result. The spinner test switched the runner's terminal to raw mode, which stops a run that is not in the terminal's foreground, with no output.",
   "spec_ids": [],
