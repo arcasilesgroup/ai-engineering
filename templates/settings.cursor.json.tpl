@@ -15,7 +15,7 @@
       {
         "type": "command",
         "command": "ai-eng chain Stop --surface cursor",
-        "timeout": 10,
+        "timeout": 30,
         "failClosed": true,
         "comment": "Cursor sends followup_message as the next user message to continue the checkpoint loop."
       }
