@@ -17,8 +17,9 @@ import { archRules, isDependencyCruiserConfig } from "../guards/arch-rules.ts";
 import { isTsconfig, settingsAtStop } from "../guards/settings-protected.ts";
 
 /** The ceiling of design 7.3 for every check the Stop stage runs, shared as one budget.
- *  Claude Code ends the turn when it kills a Stop hook, so the `timeout` of the Stop line in
- *  templates/settings.claude.json.tpl must stay above it. */
+ *  Claude Code and Cursor end the turn when they kill a Stop hook, so the `timeout` of the
+ *  Stop line in templates/settings.claude.json.tpl and templates/settings.cursor.json.tpl
+ *  must stay above it. */
 export const STOP_BUDGET_MS = 20_000;
 const STOP_BUDGET_MESSAGE = "the Stop budget of 20 s ran out";
 const CACHE_PATH = join(".ai-engineering", "cache", "stop.json");

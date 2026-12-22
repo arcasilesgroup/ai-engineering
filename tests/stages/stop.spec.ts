@@ -656,54 +656,82 @@ describe("[REQ-PERF-004] the Stop stage fits its 20 s budget", () => {
   });
 });
 
-/** The Stop line `ai-eng init` writes for Claude Code: the arguments it passes and the seconds the host allows. */
-function claudeStopHook(): { args: string[]; timeoutMs: number } {
+type StopHook = { args: string[]; timeoutMs: number };
+
+/** The arguments a carrier's Stop line passes to ai-eng and the time its host allows. */
+function stopHook(line: { command: string; timeout: number }): StopHook {
+  return { args: line.command.split(" ").slice(1), timeoutMs: line.timeout * 1000 };
+}
+
+function claudeStopHook(): StopHook {
   const settings = JSON.parse(embeddedTemplate("settings.claude.json.tpl")) as {
     hooks: { Stop: Array<{ hooks: Array<{ command: string; timeout: number }> }> };
   };
-  const hook = settings.hooks.Stop[0]!.hooks[0]!;
-  return { args: hook.command.split(" ").slice(1), timeoutMs: hook.timeout * 1000 };
+  return stopHook(settings.hooks.Stop[0]!.hooks[0]!);
 }
 
-describe("[REQ-PERF-004] Claude Code waits for the Stop stage", () => {
-  // Claude Code ends the turn when it kills a Stop hook, and it ignores `onFailure` on Stop,
-  // so a timeout shorter than the budget lets every slow failing check through.
-  test("[REQ-PERF-004] the hook timeout outlasts the whole budget and the work around it", () => {
+function cursorStopHook(): StopHook {
+  const settings = JSON.parse(embeddedTemplate("settings.cursor.json.tpl")) as {
+    hooks: { stop: Array<{ command: string; timeout: number }> };
+  };
+  return stopHook(settings.hooks.stop[0]!);
+}
+
+/** Runs a Stop line as its host does, against a type check that fails after `failsAfterMs`,
+ *  and kills it at the time the carrier allows. */
+function runSlowFailingStop(surface: string, hook: StopHook, failsAfterMs: number, hostPayload: Record<string, unknown>) {
+  const root = gitRepo();
+  const machineHome = scratch("stop-home-");
+  const slowFailure = [
+    `await new Promise((resolve) => setTimeout(resolve, ${failsAfterMs}));`,
+    "process.stdout.write(\"planted.ts(1,14): error TS6133: 'planted' is never read.\\n\");",
+    "process.exit(2);",
+  ].join("\n");
+  const path = isolatedPath({ tsc: slowFailure });
+  try {
+    writeTree(root, {
+      ".ai-engineering/config.toml": `[surfaces]\nenabled = ["${surface}"]\n`,
+      "tsconfig.json": TSCONFIG,
+      "planted.ts": "export const planted = 0;\n",
+    });
+    commitTree(root);
+    writeFileSync(join(root, "planted.ts"), "export const planted = 1;\n");
+    return withPath(path.bin, () => spawnSync(process.execPath, [CLI, ...hook.args], {
+      cwd: root,
+      encoding: "utf8",
+      env: { ...process.env, AI_ENG_HOME: machineHome },
+      input: JSON.stringify({ session_id: "slow-stop", cwd: root, ...hostPayload }),
+      timeout: hook.timeoutMs,
+    }));
+  } finally {
+    path.cleanup();
+    rmSync(machineHome, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+describe("[REQ-PERF-004] the hosts wait for the Stop stage", () => {
+  // Claude Code ignores `onFailure` on Stop and Cursor answers a timed-out `failClosed` stop
+  // hook with an empty reply. Both end the turn when they kill the hook, so a timeout shorter
+  // than the budget lets every slow failing check through.
+  test.each([
+    ["Claude Code", claudeStopHook],
+    ["Cursor", cursorStopHook],
+  ])("[REQ-PERF-004] the %s hook timeout outlasts the whole budget and the work around it", (_host, readHook) => {
     const outsideBudgetMs = 5_000;
-    expect(claudeStopHook().timeoutMs).toBeGreaterThanOrEqual(STOP_BUDGET_MS + outsideBudgetMs);
+    expect(readHook().timeoutMs).toBeGreaterThanOrEqual(STOP_BUDGET_MS + outsideBudgetMs);
   });
 
-  test("[REQ-PERF-004] a check that fails after more than 5 s still blocks the turn", () => {
-    const root = gitRepo();
-    const machineHome = scratch("stop-home-");
-    const slowFailure = [
-      "await new Promise((resolve) => setTimeout(resolve, 5_500));",
-      "process.stdout.write(\"planted.ts(1,14): error TS6133: 'planted' is never read.\\n\");",
-      "process.exit(2);",
-    ].join("\n");
-    const path = isolatedPath({ tsc: slowFailure });
-    try {
-      writeTree(root, {
-        ".ai-engineering/config.toml": '[surfaces]\nenabled = ["claude-code"]\n',
-        "tsconfig.json": TSCONFIG,
-        "planted.ts": "export const planted = 0;\n",
-      });
-      commitTree(root);
-      writeFileSync(join(root, "planted.ts"), "export const planted = 1;\n");
-      const hook = claudeStopHook();
-      const run = withPath(path.bin, () => spawnSync(process.execPath, [CLI, ...hook.args], {
-        cwd: root,
-        encoding: "utf8",
-        env: { ...process.env, AI_ENG_HOME: machineHome },
-        input: JSON.stringify({ hook_event_name: "Stop", session_id: "slow-stop", stop_hook_active: false, cwd: root }),
-        timeout: hook.timeoutMs,
-      }));
-      expect(run.status).toBe(2);
-      expect(run.stderr).toContain("planted.ts(1,14)");
-    } finally {
-      path.cleanup();
-      rmSync(machineHome, { recursive: true, force: true });
-      rmSync(root, { recursive: true, force: true });
-    }
+  test("[REQ-PERF-004] a check that fails after more than 5 s still blocks the turn on Claude Code", () => {
+    const run = runSlowFailingStop("claude-code", claudeStopHook(), 5_500, { hook_event_name: "Stop", stop_hook_active: false });
+    expect(run.status).toBe(2);
+    expect(run.stderr).toContain("planted.ts(1,14)");
+  }, 40_000);
+
+  test("[REQ-PERF-004] a check that fails after more than 10 s still sends its follow-up message on Cursor", () => {
+    const run = runSlowFailingStop("cursor", cursorStopHook(), 10_500, { hook_event_name: "stop", status: "completed", loop_count: 0 });
+    expect(run.status).toBe(0);
+    const reply = JSON.parse(run.stdout) as { followup_message?: string };
+    expect(reply.followup_message).toContain("planted.ts(1,14)");
   }, 40_000);
 });

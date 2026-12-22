@@ -1,0 +1,40 @@
+{
+  "id": "CURSOR-STOP-HOOK-TIMEOUT",
+  "title": "Cursor waits for the whole Stop stage",
+  "milestone": "CURSOR",
+  "role": "implementer",
+  "why": "The Cursor carrier gave `ai-eng chain Stop` 10 s while the Stop stage may use 20 s. Cursor kills a hook at its timeout, and on `stop` it answers a failed `failClosed` hook with an empty reply, so every check that failed after 10 s was let through without its follow-up message. The `stop` line now allows 30 s, like the Claude Code carrier: the 20 s budget plus room for the process start and the checkpoint reads around it.",
+  "spec_ids": [
+    "REQ-PERF-004"
+  ],
+  "inputs": {
+    "sections": [
+      "7.2",
+      "7.3"
+    ],
+    "files": [
+      "docs/cli.md",
+      "docs/surface-capability-matrix.md",
+      "src/stages/stop.ts",
+      "templates/settings.cursor.json.tpl"
+    ],
+    "commands": [
+      "bun test tests/stages/stop.spec.ts"
+    ]
+  },
+  "outputs": {
+    "files": [
+      ".changeset/cursor-stop-hook-timeout.md",
+      "tests/stages/stop.spec.ts"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "the `stop` line of the Cursor carrier allows more time than the Stop stage's budget and the work around it",
+    "a Stop check that fails after more than 10 s still answers with its follow-up message inside the time the carrier allows"
+  ],
+  "depends_on": [
+    "V2-03"
+  ],
+  "done_when": "a Stop check that runs longer than 10 s and fails sends its follow-up message on Cursor"
+}
