@@ -18,6 +18,8 @@
 //   (3.12+ validators, cursor.com/docs/hooks).
 // - copilot: stdout {"permissionDecision":"deny","permissionDecisionReason"}, exit 0;
 //   exit 2 also denies, but the JSON is the contract that carries the reason.
+// - infinitary: Claude Code's protocol, except it never replaces a tool's output, so a
+//   redaction must not be claimed there.
 // - throw (OpenCode/Oh My Pi) is not here: those two hosts run the chain in-process
 //   and their templates turn the outcome into throw/block themselves.
 
@@ -25,7 +27,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { REDACTED_FILE_NOTE } from "../guards/spoken-secret.ts";
 
-export type Dialect = "claude" | "codex" | "cursor" | "copilot";
+export type Dialect = "claude" | "codex" | "cursor" | "copilot" | "infinitary";
 
 function writeJsonAndExit(decision: unknown, status: number): never {
   try {

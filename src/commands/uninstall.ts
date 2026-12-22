@@ -12,6 +12,7 @@ import { existsSync, readFileSync, unlinkSync, readdirSync, rmSync, lstatSync, r
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { MOVED_REPO_CARRIERS, removeMachineArtifacts, removeMachineCarriers } from "../surfaces/carriers-install.ts";
 import { SURFACES, repoCarrier } from "../surfaces/adapters.ts";
+import { infinitarySettingsPath, removeInfinitaryHooks } from "../surfaces/infinitary.ts";
 import { machineStateUnavailable, readMachineState } from "../surfaces/machine-state.ts";
 import { restoreTemplateDir } from "../floor/template.ts";
 import { repoRoot, home, enabledSurfaces, isGoverned, CI_PROVIDERS, ciProvider } from "../env.ts";
@@ -438,6 +439,10 @@ async function removeEverything(root: string, input: unknown, declared: string[]
     // inside the canon home, so removing the canon would leave them behind pointing at a
     // chain that no longer exists — orphans with a marker.
     const carriers = removeMachineCarriers(declared);
+    // Not a surface of any repo, so the declaration above never names it.
+    const infinitary = removeInfinitaryHooks();
+    if (typeof infinitary === "object") carriers.refused.push({ path: infinitarySettingsPath(), reason: infinitary.refused });
+    else if (infinitary !== "unchanged") carriers.lines.push(`${infinitarySettingsPath()}: Infinitary hooks removed`);
     // The git floor first: the recorded state lives inside the canon home this scope is
     // about to delete, so reading it afterwards would restore nothing.
     const floor = restoreRecordedTemplateDir();

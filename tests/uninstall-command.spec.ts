@@ -27,6 +27,7 @@ import { contractEntries, planEntries } from "../src/commands/init-shared.ts";
 import { buildLock, install, lockText, sha256 } from "../src/install.ts";
 import { installCanon } from "../src/surfaces/canon-install.ts";
 import { installMachineCarriers } from "../src/surfaces/carriers-install.ts";
+import { addInfinitaryHooks } from "../src/surfaces/infinitary.ts";
 import { machineStateFile, machineStateLockFile, machineStateLockScope, readMachineState } from "../src/surfaces/machine-state.ts";
 import { VERSION } from "../src/version.ts";
 import { restoreSandboxEnv, snapshotSandboxEnv } from "./fixtures/sandbox-env.ts";
@@ -874,6 +875,25 @@ describe("uninstall · the machine side (Everything scope)", () => {
     expect(JSON.parse(readFileSync(copilotSettings, "utf8"))).toEqual({ user: "owned", version: 1 });
     expect(existsSync(machine)).toBe(true);
     expect(existsSync(join(cwd, ".ai-engineering", "config.toml"))).toBe(true); // "no" kept the project's files
+  });
+
+  // Intent: one command removes the Infinitary guard, and removing everything leaves no hook
+  // that would stop every Infinitary action once the program is gone.
+  test("Everything takes the Infinitary hooks out, though no repo declares that surface", async () => {
+    const { cwd, machine } = sandboxed();
+    gitInit(cwd);
+    initShaped(["claude-code"]);
+    const settings = join(machine, ".claude", "settings.json");
+    mkdirSync(dirname(settings), { recursive: true });
+    writeFileSync(settings, `${JSON.stringify({ user: "owned" }, null, 2)}\n`);
+    expect(addInfinitaryHooks()).toBe("written");
+
+    const { result, out } = await uninstall(everythingScope("n", "y"));
+
+    expect(result).toBe(0);
+    expect(out).toContain("Infinitary hooks removed");
+    expect(readFileSync(settings, "utf8")).not.toContain("--surface infinitary");
+    expect(JSON.parse(readFileSync(settings, "utf8"))).toMatchObject({ user: "owned" });
   });
 
   // Windows has no unreadable mode: chmod 0o000 only clears the write bit, so the file stays readable.

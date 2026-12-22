@@ -1,0 +1,5 @@
+---
+"ai-engineering": minor
+---
+
+`ai-eng infinitary add` puts the guard inside Infinitary, on every model it serves, and `ai-eng infinitary remove` takes it out. Once you turn the two hooks on in Infinitary, forbidden actions are denied with their reason, and no action runs while the guard is missing or broken. It does not cover Infinitary's first mate, the app's own actions or Windows.

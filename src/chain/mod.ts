@@ -7,7 +7,7 @@
 import { mkdirSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
-import { repoRoot, isGoverned, governedRoots, adoptSession, sessionId, receiptsDir, loadLocalRules, home } from "../env.ts";
+import { repoRoot, isGoverned, governedRoots, adoptSession, sessionId, receiptsDir, loadLocalRules, home, INFINITARY_SURFACE } from "../env.ts";
 import { normalise, deduplicable, fingerprint, loopExact } from "../payload.ts";
 import { readNoFollowFile, writeNoFollowFile } from "../shared-project-fs.ts";
 import type { Payload } from "../payload.ts";
@@ -216,6 +216,9 @@ export function runChain(rawPayload: Record<string, unknown>, event: string, opt
   }
   adoptSession(payload.session_id);
   payload._event = event;
+  // Infinitary sends no call id, so where Claude Code runs both its hook and Infinitary's,
+  // one loop book would count every call twice.
+  payload._loop_book = options.surface === INFINITARY_SURFACE ? INFINITARY_SURFACE : "";
   if (typeof payload["cwd"] !== "string" || payload["cwd"].length === 0) payload["cwd"] = callCwd;
   const tool = payload.tool_name;
   if (event === "PreToolUse" && (typeof tool !== "string" || tool.trim().length === 0)) {
