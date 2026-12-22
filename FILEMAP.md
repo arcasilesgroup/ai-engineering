@@ -60,6 +60,7 @@ src/                             The governor: the CLI, the chain of guards, the
     no-stash.ts                  Work never leaves its branch for the stash, which belongs to no branch and shows on no board
     no-verify.ts                 Anything that skips .git/hooks, and every comment that silences a linter or type checker
     policy.ts                    Command-scope policy: the classification core of bash-guard, ported and verified against the original
+    private-files.ts             Which paths hold private keys or environment values, as written and as the file a link lands on
     result.ts                    The verdict union every guard answers with, declared once so a new member lands in all of them
     self-protect.ts              Writes against the things that govern the agent, and nothing else
     settings-protected.ts        The settings guard: one table of protected line patterns, and the end-of-turn comparison with HEAD

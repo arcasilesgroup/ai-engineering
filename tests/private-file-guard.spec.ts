@@ -1,0 +1,307 @@
+// Intent (the maintainer's request): an agent cannot read a private key in ~/.ssh or ~/.gnupg,
+// or a .env file with values, through the read tool or the shell, symbolic links included, and
+// can still read their configuration. git and ssh keep using keys. The guard stays under 15 ms.
+
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { runSpokenSecret } from "../src/guards/spoken-secret.ts";
+
+/** design 7.3, `per-tool-call`; docs/cli.md prints the same ceiling. */
+const PER_TOOL_CALL_CEILING_MS = 15;
+
+const CLI = join(import.meta.dir, "..", "src", "cli.ts");
+
+let home: string;
+let repo: string;
+
+const FILES: Record<string, string> = {
+  "home/.ssh/id_ed25519": "-----BEGIN OPENSSH PRIVATE KEY-----\n",
+  "home/.ssh/deploy_prod": "-----BEGIN OPENSSH PRIVATE KEY-----\n",
+  "home/.ssh/id_ed25519.pub": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 dev\n",
+  "home/.ssh/config": "Host github.com\n  IdentityFile ~/.ssh/id_ed25519\n",
+  "home/.ssh/config.d/work": "Host work\n",
+  "home/.ssh/known_hosts": "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5\n",
+  "home/.gnupg/secring.gpg": "binary\n",
+  "home/.gnupg/private-keys-v1.d/ABCDEF.key": "binary\n",
+  "home/.gnupg/openpgp-revocs.d/ABCDEF.rev": "revocation\n",
+  "home/.gnupg/gpg.conf": "use-agent\n",
+  "home/.gnupg/pubring.kbx": "binary\n",
+  "repo/.env": "PORT=3000\nDB_PASSWORD=hunter2\n",
+  "repo/.env.local": "NODE_ENV=development\n",
+  "repo/production.env": "export API_URL='https://api.internal.invalid'\n",
+  "repo/.env.example": "# copy to .env\nPORT=3000\nDB_PASSWORD=\nAPI_KEY=your-api-key\nDATABASE_URL=postgres://user:password@localhost:5432/app\n",
+  "repo/.env.sample": "API_KEY=\"k3Jp9xQ2vB7mN4tR8wZ1\"\n",
+  "repo/empty/.env": "# nothing yet\nAPI_KEY=\nDB_PASSWORD=<your password>\nTOKEN=\"\"  # set me\n",
+  "repo/sub/.env": "DB_PASSWORD=hunter2\n",
+  "repo/.ai-engineering/config.toml": '[surfaces]\nenabled = ["claude-code"]\n',
+};
+
+const LINKS: ReadonlyArray<readonly [link: string, target: string]> = [
+  ["repo/notes.txt", "home/.ssh/id_ed25519"],
+  ["repo/keys", "home/.ssh"],
+  ["repo/settings.txt", "repo/.env"],
+  ["repo/linked/.env.example", "repo/.env"],
+  ["home/.ssh/alias.pub", "home/.ssh/id_ed25519"],
+  ["home/.ssh/config.d/shared", "repo/.ai-engineering/config.toml"],
+];
+
+beforeAll(() => {
+  const root = mkdtempSync(join(tmpdir(), "ai-eng-private-files-"));
+  home = join(root, "home");
+  repo = join(root, "repo");
+  for (const [path, content] of Object.entries(FILES)) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), content);
+  }
+  for (const [link, target] of LINKS) {
+    mkdirSync(dirname(join(root, link)), { recursive: true });
+    symlinkSync(join(root, target), join(root, link));
+  }
+});
+
+afterAll(() => {
+  if (home) rmSync(dirname(home), { recursive: true, force: true });
+});
+
+type Verdict = { readonly isDenied: boolean; readonly reason: string };
+
+/** The real hook in a process of its own: a home folder is fixed when a process starts. */
+function hook(tool: string, input: Record<string, unknown>): Verdict {
+  const payload = { tool_name: tool, tool_input: input, cwd: repo, session_id: `private-files-${randomUUID()}`, tool_use_id: randomUUID() };
+  const run = Bun.spawnSync([process.execPath, CLI, "chain", "PreToolUse"], {
+    cwd: repo,
+    // No AI_ENG_HOME, so the machine folder lands inside the scratch home.
+    env: { ...process.env, HOME: home, USERPROFILE: home, AI_ENG_HOME: undefined },
+    stdin: Buffer.from(JSON.stringify(payload)),
+  });
+  return { isDenied: run.exitCode === 2, reason: run.stderr.toString() };
+}
+const shell = (command: string): Verdict => hook("Bash", { command });
+const read = (path: string): Verdict => hook("Read", { file_path: path });
+
+function expectDenied(verdict: Verdict, label: string): string {
+  expect(verdict.isDenied, label).toBe(true);
+  expect(verdict.reason, label).toContain("[ai-eng] spoken-secret: ");
+  return verdict.reason;
+}
+
+function expectAllowed(verdict: Verdict, label: string): void {
+  expect(verdict.isDenied, `${label}: ${verdict.reason}`).toBe(false);
+}
+
+describe("private keys", () => {
+  const paths = [
+    "~/.ssh/id_ed25519",
+    "~/.ssh/deploy_prod",
+    "~/.SSH/ID_ED25519",
+    "~/.gnupg/secring.gpg",
+    "~/.gnupg/private-keys-v1.d/ABCDEF.key",
+    "~/.gnupg/openpgp-revocs.d/ABCDEF.rev",
+  ];
+  for (const path of paths) {
+    test(`refuses ${path} from the read tool and the shell`, () => {
+      expectDenied(read(path.replace("~", home)), `read ${path}`);
+      expectDenied(shell(`cat ${path}`), `cat ${path}`);
+    });
+  }
+
+  test("refuses the shell spellings that still print the key", () => {
+    for (const command of [
+      "cat $HOME/.ssh/id_ed25519",
+      "head -n 3 ~/.ssh/id_ed25519",
+      "cat ~/.ssh/id_*",
+      "cat ~/.ssh/*",
+      "grep -r KEY ~/.ssh",
+      "grep KEY ~/.ssh/id_ed25519 README.md",
+      "base64 < ~/.ssh/id_ed25519",
+      'echo "$(<~/.ssh/id_ed25519)"',
+      "cat ~/.ssh/id_ed25519 | head -n 3",
+      "cat ~/.ssh/id_ed25519 | grep -v BEGIN | xargs",
+      "cd ~/.ssh && cat id_ed25519",
+      "cd ~ && cd .gnupg && cat secring.gpg",
+      "bash -c 'cat ~/.ssh/id_ed25519'",
+      "openssl pkey -in ~/.ssh/id_ed25519 -text",
+      "dd if=~/.ssh/id_ed25519",
+      "gpg --armor --export-secret-keys",
+      "gpg --export-secret-subkeys -o - ABCDEF",
+    ]) {
+      expectDenied(shell(command), command);
+    }
+  });
+});
+
+describe("option spellings and pipe shapes (review findings)", () => {
+  test("refuses a private file however the reader, the pipe or the export is spelled", () => {
+    for (const command of [
+      "grep -eKEY ~/.ssh/id_ed25519",
+      "grep -ie KEY ~/.ssh/id_ed25519",
+      "grep -- -----BEGIN ~/.ssh/id_ed25519",
+      "grep -ecl ~/.ssh/id_ed25519",
+      "rg -L KEY .env",
+      "Select-String -Path ~/.gnupg/secring.gpg KEY",
+      "(cat ~/.ssh/id_ed25519) | head -n 3",
+      "{ cat ~/.ssh/id_ed25519; } | cat",
+      'echo "$(cat ~/.ssh/id_ed25519)" | head -n 3',
+      "bash -c 'cat ~/.ssh/id_ed25519' | head -n 3",
+      "fold < ~/.ssh/id_ed25519",
+      "cat ~/.ssh/id_ed25519 | rev",
+      "openssl base64 < ~/.ssh/id_ed25519",
+      "cat ~/.ssh/id_ed25519 | openssl pkey -text",
+      "cat keys/id_*",
+      "cat keys/*",
+      "gpg --export-secret-keys -o /dev/stdout",
+      "gpg --export-secret-keys --output=/dev/tty",
+      "gpg --export-secret-keys -ao -",
+    ]) {
+      expectDenied(shell(command), command);
+    }
+  });
+
+  test("allows the neighbours that print no private file", () => {
+    for (const command of [
+      "rg -t ts '.env' README.md",
+      "grep -A 3 '.env' README.md",
+      "jq --indent 2 .env package.json",
+      "cat keys/*.pub",
+      "gpg --export-secret-keys --output=backup.gpg",
+      "bash -c 'cat ~/.ssh/id_ed25519' | ssh-add -",
+    ]) {
+      expectAllowed(shell(command), command);
+    }
+  });
+});
+
+describe("symbolic links", () => {
+  for (const link of ["notes.txt", "keys/id_ed25519", "settings.txt", "linked/.env.example"]) {
+    test(`refuses ${link} from the read tool and the shell`, () => {
+      expectDenied(read(join(repo, link)), `read ${link}`);
+      expectDenied(shell(`cat ${link}`), `cat ${link}`);
+    });
+  }
+
+  test("a public name linked to a private key is refused", () => {
+    expectDenied(shell("cat ~/.ssh/alias.pub"), "alias.pub");
+  });
+});
+
+describe("configuration stays readable", () => {
+  const paths = [
+    "~/.ssh/config",
+    "~/.ssh/config.d/work",
+    "~/.ssh/config.d/shared",
+    "~/.ssh/known_hosts",
+    "~/.ssh/id_ed25519.pub",
+    "~/.gnupg/gpg.conf",
+    "~/.gnupg/pubring.kbx",
+  ];
+  for (const path of paths) {
+    test(`allows ${path} from the read tool and the shell`, () => {
+      expectAllowed(read(path.replace("~", home)), `read ${path}`);
+      expectAllowed(shell(`cat ${path}`), `cat ${path}`);
+    });
+  }
+
+  test("allows public keys by glob, listings and a key passed on without being shown", () => {
+    for (const command of [
+      "cat ~/.ssh/*.pub",
+      "ls -la ~/.ssh ~/.gnupg",
+      "cat ~/.ssh/id_ed25519 | ssh-add -",
+      "gpg --export-secret-keys -o backup.gpg ABCDEF",
+      "gpg --list-secret-keys",
+    ]) {
+      expectAllowed(shell(command), command);
+    }
+  });
+});
+
+describe(".env files", () => {
+  for (const file of [".env", ".env.local", "production.env", ".env.sample"]) {
+    test(`refuses ${file}, which holds values`, () => {
+      expectDenied(read(join(repo, file)), `read ${file}`);
+      expectDenied(shell(`cat ${file}`), `cat ${file}`);
+    });
+  }
+
+  for (const file of [".env.example", "empty/.env"]) {
+    test(`allows ${file}, which holds none`, () => {
+      expectAllowed(read(join(repo, file)), `read ${file}`);
+      expectAllowed(shell(`cat ${file}`), `cat ${file}`);
+    });
+  }
+
+  test("follows cd, pipes and globs to the values", () => {
+    for (const command of ["cd sub && cat .env", "cat .env | grep DB", "echo $(cat .env)", "cat .env*", "grep PASSWORD .env", 'cd "$(pwd)" && cat gone/.env']) {
+      expectDenied(shell(command), command);
+    }
+  });
+
+  test("allows uses that print no value", () => {
+    for (const command of [
+      "grep -q '^DB_PASSWORD=' .env",
+      "grep -rn process.env src",
+      "grep -rn '.env' README.md",
+      "jq .env package.json",
+      "echo .env >> .gitignore",
+      "cp .env.example .env.new",
+      "export $(cat .env | xargs)",
+      "cat .env | docker secret create app -",
+      "cat missing/.env",
+      "docker run --env-file .env app",
+    ]) {
+      expectAllowed(shell(command), command);
+    }
+  });
+});
+
+describe("git and ssh keep using the key", () => {
+  for (const command of [
+    "git push origin HEAD",
+    "git commit -S -m 'signed'",
+    "ssh -T git@github.com",
+    "ssh -i ~/.ssh/id_ed25519 deploy@host uptime",
+    "scp -i ~/.ssh/id_ed25519 README.md host:/tmp/",
+    "ssh-add ~/.ssh/id_ed25519",
+    "ssh-keygen -y -f ~/.ssh/id_ed25519",
+    "GIT_SSH_COMMAND='ssh -i ~/.ssh/id_ed25519' git fetch",
+  ]) {
+    test(`spoken-secret allows ${command}`, () => {
+      // The scope policy has its own say about network commands; this guard must not.
+      expect(shell(command).reason).not.toContain("spoken-secret");
+    });
+  }
+});
+
+describe("the refusal says what was refused and what to do instead", () => {
+  const cases: ReadonlyArray<readonly [command: string, what: string, instead: string]> = [
+    ["cat ~/.ssh/id_ed25519", "Reading ~/.ssh/id_ed25519 would print a private SSH key", "Let ssh and git use the key"],
+    ["cat ~/.gnupg/secring.gpg", "Reading ~/.gnupg/secring.gpg would print private GnuPG key material", "gpg --list-secret-keys"],
+    ["cat .env", "Reading .env would print its environment values", "read `.env.example` for the names"],
+    ["cat .env.sample", "Reading .env.sample would print a real secret", "rotate the secret"],
+    ["gpg --export-secret-keys", "would print a private GnuPG key", "Let git and gpg use the key"],
+  ];
+  for (const [command, what, instead] of cases) {
+    test(command, () => {
+      // In process: the hook's stderr joins the two lines into one.
+      const verdict = runSpokenSecret({ _event: "PreToolUse", tool_name: "Bash", tool_input: { command }, cwd: repo });
+      const reason = verdict !== undefined && "reason" in verdict ? verdict.reason : "";
+      expect(reason.split("\n")).toHaveLength(2);
+      expect(reason).toContain(what);
+      expect(reason).toContain(instead);
+      expect(reason).not.toContain("hunter2");
+    });
+  }
+});
+
+describe("latency", () => {
+  test(`the guard's median stays under ${PER_TOOL_CALL_CEILING_MS} ms on its heaviest path, a linked .env`, () => {
+    const elapsed = Array.from({ length: 101 }, () => {
+      const startedAt = performance.now();
+      runSpokenSecret({ _event: "PreToolUse", tool_name: "Bash", tool_input: { command: "cd sub && cd .. && cat settings.txt linked/.env.example" }, cwd: repo });
+      return performance.now() - startedAt;
+    }).sort((left, right) => left - right);
+    expect(elapsed[50]).toBeLessThan(PER_TOOL_CALL_CEILING_MS);
+  });
+});

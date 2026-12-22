@@ -714,7 +714,7 @@ export function isWindowsPathWord(word: string): boolean {
  *  reaches the model. Every guard that asks "what does this command read" asks here. */
 const FILE_CONTENT_READERS = new Set([
   "cat", "bat", "tac", "nl", "head", "tail", "less", "more", "strings", "xxd", "od", "hexdump",
-  "base64", "base32", "basenc",
+  "base64", "base32", "basenc", "paste", "rev", "fold",
   "sed", "awk", "grep", "egrep", "fgrep", "rg", "ag", "zgrep", "zcat", "sort", "uniq", "cut", "tr", "column",
   "diff", "jq", "yq",
   // PowerShell readers (lowercased program names)
@@ -728,7 +728,7 @@ const OPERAND_READERS = new Set([
   "cat", "less", "more", "head", "tail", "grep", "egrep", "fgrep", "rg", "ag", "wc", "diff", "cmp", "ls", "stat",
   "file", "sha256sum", "sha1sum", "sha512sum", "shasum", "md5", "md5sum", "cksum", "test", "[", "[[", "echo",
   "printf", "realpath", "readlink", "basename", "dirname", "jq", "nl", "od", "hexdump", "strings", "du", "bat",
-  "tree", "cd", "pushd", "popd",
+  "tree", "cd", "pushd", "popd", "paste", "rev", "fold",
   // PowerShell readers (case-insensitive: names are compared lowercased)
   "get-content", "gc", "type", "select-string", "sls", "test-path", "get-item", "gi", "get-childitem", "gci",
   "dir", "resolve-path", "write-output", "write-host",

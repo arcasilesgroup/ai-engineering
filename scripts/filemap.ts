@@ -69,6 +69,7 @@ const TREE_DESCRIPTIONS: Record<string, string> = {
   "src/guards/no-stash.ts": "Work never leaves its branch for the stash, which belongs to no branch and shows on no board",
   "src/guards/no-verify.ts": "Anything that skips .git/hooks, and every comment that silences a linter or type checker",
   "src/guards/policy.ts": "Command-scope policy: the classification core of bash-guard, ported and verified against the original",
+  "src/guards/private-files.ts": "Which paths hold private keys or environment values, as written and as the file a link lands on",
   "src/guards/result.ts": "The verdict union every guard answers with, declared once so a new member lands in all of them",
   "src/guards/self-protect.ts": "Writes against the things that govern the agent, and nothing else",
   "src/guards/settings-protected.ts": "The settings guard: one table of protected line patterns, and the end-of-turn comparison with HEAD",
