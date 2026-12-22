@@ -1,0 +1,21 @@
+name: Question
+description: Ask how something works or how to use it
+title: "question: "
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Found a security problem? Do not use this form.
+        Report it privately, as [SECURITY.md](https://github.com/arcasilesgroup/ai-engineering/blob/main/SECURITY.md) describes.
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: What are you trying to do?
+      description: Optional. Tell us the task, so the answer fits it.

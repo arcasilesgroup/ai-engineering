@@ -1,0 +1,23 @@
+name: Proposal
+description: Suggest a change or a new feature
+title: "proposal: "
+labels: ["enhancement", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Found a security problem? Do not use this form.
+        Report it privately, as [SECURITY.md](https://github.com/arcasilesgroup/ai-engineering/blob/main/SECURITY.md) describes.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: Describe what you try to do and where it gets in the way.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like ai-engineering to do?
+    validations:
+      required: true

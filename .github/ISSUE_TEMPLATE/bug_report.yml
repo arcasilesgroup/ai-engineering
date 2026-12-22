@@ -1,0 +1,54 @@
+name: Bug report
+description: Something in ai-engineering does not work as it should
+title: "bug: "
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Found a security problem, such as a way past a guard? Do not use this form.
+        Report it privately, as [SECURITY.md](https://github.com/arcasilesgroup/ai-engineering/blob/main/SECURITY.md) describes.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the problem in a few sentences.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The commands or actions that trigger the problem, in order.
+      placeholder: |
+        1. Run `ai-eng init`
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: ai-engineering version
+      description: Output of `ai-eng --version`.
+      placeholder: 5.1.0
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Operating system and AI coding agent
+      description: For example, macOS 15 with Claude Code.
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `ai-eng doctor`
+      description: Optional. Remove file paths or names that identify you before you paste it.
+      render: text

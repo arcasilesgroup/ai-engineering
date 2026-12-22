@@ -18,11 +18,11 @@ Do **not** open a public issue for exploitable findings.
 
 | Version | Supported |
 |---|---|
-| 3.x | yes |
-| 2.x | no |
+| 5.x | yes |
+| 4.x and earlier | no |
 
-Only the current major line receives security fixes; older lines are archived
-and unsupported.
+Only the current major line receives security fixes. Older lines are archived
+and unsupported: upgrade to 5.x to get fixes.
 
 ## Scope
 
