@@ -130,6 +130,10 @@ function sandbox(config: string | null = GOVERNED): { home: string; root: string
 const agentsMd = (rules: number, lines: number): string =>
   Array.from({ length: lines }, (_, index) => (index < rules ? `${index + 1}. rule ${index + 1}` : `prose line ${index}`)).join("\n");
 
+/** What each program answers to `cursor-agent --version`, as measured on macOS. */
+const CURSOR_OWN_CLI = "2026.11.22-e9042b2";
+const GROK_BUILD_CLI = "grok 2.0.13 (c886b8920efa, public 1.0.104) [unified]";
+
 const FLOOR_HOOKS = ["pre-commit", "commit-msg", "pre-push"];
 
 function writeFloor(root: string): void {
@@ -141,6 +145,13 @@ function gitleaks(status: number): void {
   const dir = tempDir("ai-eng-doc-bin-");
   writeFakeCommand(dir, "gitleaks", { exitCode: status });
   process.env.PATH = `${dir}${delimiter}${ORIGINAL.path}`;
+}
+
+/** A `cursor-agent` the test owns, first on PATH: the cursor row asks it which program it is. */
+function cursorAgent(version: string): void {
+  const dir = tempDir("ai-eng-doc-cursor-bin-");
+  writeFakeCommand(dir, "cursor-agent", { exitCode: 0, stdout: version, whenFirstArg: "--version" });
+  process.env.PATH = `${dir}${delimiter}${process.env.PATH ?? ""}`;
 }
 
 /** An `ai-eng` the test owns, first on PATH, so the kill test talks to a stand-in instead of
@@ -1432,6 +1443,7 @@ describe("doctor · surface carriers", () => {
 
   test("a repo carrier is required for cursor, a warning for copilot with two carriers, and absent for zed", async () => {
     const { root } = sandbox('[surfaces]\nenabled = ["cursor", "copilot-cli", "zed"]\n');
+    cursorAgent(CURSOR_OWN_CLI);
     let run = await doctor();
     expect(row(run, "surface cursor")).toContain("✗");
     expect(detail(run, "surface cursor")).toContain("repo carrier .cursor/hooks.json missing → ai-eng update");
@@ -1454,7 +1466,28 @@ describe("doctor · surface carriers", () => {
     writeFileSync(join(root, ".cursor", "hooks.json"), "{}");
     run = await doctor();
     expect(row(run, "surface cursor")).toContain("✓");
-    expect(detail(run, "surface cursor")).toContain("repo carrier .cursor/hooks.json present");
+    expect(detail(run, "surface cursor")).toBe("repo carrier .cursor/hooks.json present · enforced");
+  });
+
+  test("a cursor-agent that is Grok Build makes the cursor row say it is not enforced", async () => {
+    const { root } = sandbox('[surfaces]\nenabled = ["cursor"]\n');
+    cursorAgent(GROK_BUILD_CLI);
+    mkdirSync(join(root, ".cursor"), { recursive: true });
+    writeFileSync(join(root, ".cursor", "hooks.json"), carrierFiles("cursor", "repo")!.main);
+
+    const run = await doctor();
+    expect(row(run, "surface cursor")).toContain("▲");
+    expect(detail(run, "surface cursor")).toBe(
+      "repo carrier .cursor/hooks.json present · cursor-agent on PATH is Grok Build 2.0.13, which skips these hooks: no guard judges its tool calls and no Stop check runs. With [features] cursor_hook_entries = true in ~/.grok/config.toml, shell commands are judged and nothing else is · NOT enforced on this cursor-agent",
+    );
+  });
+
+  test("a missing repo carrier still fails the cursor row when cursor-agent is Grok Build", async () => {
+    sandbox('[surfaces]\nenabled = ["cursor"]\n');
+    cursorAgent(GROK_BUILD_CLI);
+    const run = await doctor();
+    expect(row(run, "surface cursor")).toContain("✗");
+    expect(detail(run, "surface cursor").endsWith("NOT enforced on this cursor-agent")).toBe(true);
   });
 });
 

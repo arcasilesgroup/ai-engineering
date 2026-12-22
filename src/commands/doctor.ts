@@ -537,6 +537,16 @@ function isCarrierRequired(surface: Surface): boolean {
   return surfaceStanding(surface) === "enforced, verified" && surface.carriers.length === 1;
 }
 
+/** The Grok Build version `cursor-agent` answers with, or null for Cursor's own CLI and for
+ *  no CLI. Grok Build installs itself under Cursor's command name but reads hooks by its own
+ *  rules, so the file alone cannot tell whether a denial will land. Cursor's CLI answers with
+ *  a date (`2026.11.22-e9042b2`), Grok Build with `grok 2.0.13 (…)`. */
+function grokBuildAsCursorAgent(): string | null {
+  // On Windows the CLI is a `.cmd` shim, which spawnSync cannot execute without a shell.
+  const probe = spawnSync("cursor-agent", ["--version"], { encoding: "utf8", timeout: 5000, shell: process.platform === "win32" });
+  return /^grok (\d+\.\d+\.\d+)/.exec((probe.stdout ?? "").trim())?.[1] ?? null;
+}
+
 function checkSurfaces(root: string | null, surfaces: string[], isVerbose: boolean): CheckResult[] {
   // 11. surfaces: two questions that must never share one line.
   //     (a) the MACHINE carrier — is it where that host actually reads, and is it the
@@ -616,6 +626,13 @@ function checkSurfaces(root: string | null, surfaces: string[], isVerbose: boole
       parts.push(present ? `repo carrier ${repo.path} present` : `repo carrier ${repo.path} missing → ai-eng update`);
     }
     if (parts.length === 0) parts.push("no carrier: guard wiring is not implemented for this host");
+    const grokBuild = id === "cursor" ? grokBuildAsCursorAgent() : null;
+    if (grokBuild !== null) {
+      if (status === "ok") status = "warn";
+      parts.push(
+        `cursor-agent on PATH is Grok Build ${grokBuild}, which skips these hooks: no guard judges its tool calls and no Stop check runs. With [features] cursor_hook_entries = true in ~/.grok/config.toml, shell commands are judged and nothing else is`,
+      );
+    }
     // The row's own caveat, from one place: the surface's measured `note` field, not a
     // substring guess by the row printer. It runs to a paragraph with sources, so it
     // waits behind --verbose: a status row stays one line.
@@ -624,7 +641,7 @@ function checkSurfaces(root: string | null, surfaces: string[], isVerbose: boole
     // the verdict, and the same column the capability matrix
     // (docs/surface-capability-matrix.md) records. A surface that only observes — or only
     // denies through the host's own permissions — is advisory, not enforced.
-    parts.push(surfaceEnforcement(surface) === "enforced" ? "enforced" : "advisory");
+    parts.push(grokBuild !== null ? "NOT enforced on this cursor-agent" : surfaceEnforcement(surface));
     rows.push({ name: `surface ${id}`, status, detail: parts.join(" · ") });
   }
   return rows;

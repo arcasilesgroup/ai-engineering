@@ -29,7 +29,8 @@ follow from it.
 | `claude-code` | claude 2.1.330 | sync pre-tool (`PreToolUse`) in `.claude/settings.json` | exit 2 + stderr | yes (verified in `tests/surfaces.spec.ts`) | fail closed: a throwing guard exits 2, and the `PreToolUse` line sets `onFailure: "block"`, so a crash, a start failure or a timeout blocks the call too (Claude Code 2.1.295+; older hosts fail open there). The other event lines carry no flag, so a broken binary cannot block a session's start or end; Claude Code ignores the flag on `Stop` and ends the turn when that hook times out, so the `Stop` line allows 30 s, more than the 20 s its checks share; `ai-eng doctor` kills the `PreToolUse` hook to show it, and its warning names the recovery that works without the binary: `npx ai-engineering@latest update`, or removing the ai-eng hook entries from `~/.claude/settings.json`. On Windows the rendered line sets `$LASTEXITCODE` to 2 before the call, so a shim that cannot start answers non-zero instead of answering nothing — 2 under PowerShell, 127 in Git Bash, and `onFailure: block` refuses the call on either; the kill itself is proven on POSIX hosts only, so there the doctor row reads the flag and that default (a live Windows kill test is a follow-up), and it reports `ok` only when `claude --version` is 2.1.295 or later — an older or unreadable host warns | `UserPromptSubmit` blocks via exit 2 | **enforced** |
 | `oh-my-pi` | omp 19.1.0 | in-process module (`.omp/agent/hooks/pre/ai-eng.ts`) | throw in-process | yes | fail closed (throw) | none (no prompt-submit event) | **enforced** |
 | `opencode` | opencode v2.2.7 | in-process plugin (`.config/opencode/plugins/ai-eng.ts`) | throw in-process | yes | fail closed (throw) | none | **enforced** |
-| `cursor` | cursor-agent 2026.11.22 | sync pre-tool (`preToolUse`) in `.cursor/hooks.json` | stdout JSON `permission: deny`, exit 0 | yes | fail closed (`failClosed: true`). On `stop` the flag blocks nothing: Cursor answers a timed-out hook with an empty reply and ends the turn, so the `stop` line allows 30 s, more than the 20 s its checks share | `beforeSubmitPrompt` not wired | **enforced** |
+| `cursor` | Cursor's own cursor-agent 2026.11.22 | sync pre-tool (`preToolUse`) in `.cursor/hooks.json` | stdout JSON `permission: deny`, exit 0 | yes | fail closed (`failClosed: true`). On `stop` the flag blocks nothing: Cursor answers a timed-out hook with an empty reply and ends the turn, so the `stop` line allows 30 s, more than the 20 s its checks share | `beforeSubmitPrompt` not wired | **enforced** |
+| `cursor`, when `cursor-agent` is Grok Build | grok 2.0.13, measured 2026-12-22 | none of ours runs by default: it reports each entry of `.cursor/hooks.json` as a hook that won't run | — | **no**: the denied call ran (see [below](#cursor-agent-that-is-grok-build)) | no guard runs | none of ours runs | **not enforced** |
 | `codex` | **not installed** | sync pre-tool (`PreToolUse`) in `.codex/hooks.json` | stdout JSON `hookSpecificOutput.permissionDecision: deny` | not verified here (CLI absent) | fail open on hook error ("hook fails, tool proceeds") | `UserPromptSubmit` blocks: the same hook command runs `ai-eng chain UserPromptSubmit --surface codex` | **enforced** (unverified) |
 | `copilot-cli` | copilot 1.0.115-7 | sync pre-tool (`preToolUse`) in `.github/hooks/ai-eng.json` + `~/.copilot/hooks/ai-eng.json` | stdout JSON `permissionDecision: deny`, exit 0 | yes | fail **closed** on crash/non-zero exit; fail **open** on timeout and when `ai-eng` missing | `userPromptSubmitted` output ignored → advisory | **enforced** (tool calls) |
 | `copilot-vscode` | VS Code Copilot harness (shared) | same harness and hook files as the CLI | same as above | yes | same as above | same advisory prompt hook | **enforced** (tool calls) |
@@ -143,6 +144,32 @@ when the carrier is written** — next to the launcher rewrite, never chosen at 
   argument keys (only `run_command` / `CommandLine` were ever probed) and a payload that
   carries the repository the call belongs to. Until then the chain has nothing to judge,
   whatever the carrier does.
+
+## cursor-agent that is Grok Build
+
+The command `cursor-agent` can be one of two programs. Cursor's own CLI answers `--version`
+with a date, such as `2026.11.22-e9042b2`. Grok Build answers `grok 2.0.13 (…)`. Only the
+first one is enforced.
+
+PROBE (2026-12-22, grok 2.0.13, macOS arm64, headless `cursor-agent --trust -p … --yolo`
+with a local stand-in model and no sign-in). The model asked for one command that
+`no-verify` denies, `git commit --no-verify`, in a governed repo that had the shipped
+`.cursor/hooks.json`:
+
+| Setup | ai-eng hook runs | The denied command |
+|---|---|---|
+| As installed | none | **ran** |
+| `GROK_CURSOR_HOOK_ENTRIES=1`, the variable for `[features] cursor_hook_entries` | `PreToolUse` | blocked, with the `no-verify` reason |
+| Control: a deny hook in Grok's own `.grok/hooks/` | none | blocked, so the probe can see a denial |
+
+- **The setting is not enforcement.** It is off by default. Turned on, `cursor-agent inspect` still
+  reports the `postToolUse` and `stop` entries as hooks that won't run, and Grok's hook guide
+  says a `preToolUse` entry runs for the shell tool only. Edits, file reads and the end of a
+  turn stay unchecked. The project folder must also be trusted.
+- **`ai-eng doctor` says so.** It asks `cursor-agent --version`. When the answer is Grok
+  Build, the `surface cursor` row warns and ends with `NOT enforced on this cursor-agent`.
+- **Not measured:** a signed-in session, the Grok Build and Cursor desktop apps, and Cursor
+  cloud agents.
 
 ## What the matrix does not claim
 
