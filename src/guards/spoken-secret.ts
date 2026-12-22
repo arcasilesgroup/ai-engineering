@@ -763,23 +763,79 @@ function privateFileDenial(rawPath: string, bases: Bases): SecretDumpDenial | un
   return undefined;
 }
 
-const PATTERN_FLAGS = /^(?:-e|-f|--regexp|--file|-pattern)$/i;
+type OptionSyntax = {
+  /** Short options that take a value, attached or as the next word. */
+  readonly valueLetters: string;
+  /** The ones among them that supply the pattern or script. */
+  readonly patternLetters: string;
+};
 
-/** The words a reader opens as files: all of them, or for a search or script program the
- *  ones after its pattern. */
-function fileOperands(verb: string, args: readonly string[]): readonly string[] {
-  if (!takesPatternOrScript(verb)) return args;
-  const operands: string[] = [];
-  let hasPatternFlag = false;
-  for (let at = 0; at < args.length; at += 1) {
+const GREP_OPTIONS: OptionSyntax = { valueLetters: "efABCmdD", patternLetters: "ef" };
+const OPTION_SYNTAX: Readonly<Record<string, OptionSyntax>> = {
+  grep: GREP_OPTIONS,
+  egrep: GREP_OPTIONS,
+  fgrep: GREP_OPTIONS,
+  zgrep: GREP_OPTIONS,
+  rg: { valueLetters: "efABCmtTgEMj", patternLetters: "ef" },
+  ag: { valueLetters: "ABCmG", patternLetters: "" },
+  sed: { valueLetters: "ef", patternLetters: "ef" },
+  awk: { valueLetters: "fFv", patternLetters: "f" },
+  jq: { valueLetters: "f", patternLetters: "f" },
+};
+/** Long options whose value is the next word, with how many words it takes. */
+const LONG_VALUE_WORDS: Readonly<Record<string, number>> = {
+  "--regexp": 1, "--file": 1, "--type": 1, "--type-not": 1, "--glob": 1, "--max-count": 1, "--max-depth": 1,
+  "--context": 1, "--after-context": 1, "--before-context": 1, "--encoding": 1, "--indent": 1,
+  "--arg": 2, "--argjson": 2,
+};
+const POWERSHELL_PATH_OPTION = /^-(?:path|literalpath)$/;
+const POWERSHELL_VALUE_OPTION = /^-(?:pattern|context|encoding|include|exclude)$/;
+
+type ReaderArguments = { readonly files: readonly string[]; readonly options: readonly string[] };
+
+/** The words a reader opens as files and the options it was given. A search or script program
+ *  takes its pattern first, unless an option already supplied it. */
+function readerArguments(verb: string, args: readonly string[]): ReaderArguments {
+  if (!takesPatternOrScript(verb)) return { files: args, options: [] };
+  const isPowerShell = verb === "select-string" || verb === "sls";
+  const syntax = OPTION_SYNTAX[verb] ?? { valueLetters: "", patternLetters: "" };
+  const positionals: string[] = [];
+  const namedFiles: string[] = [];
+  const options: string[] = [];
+  let hasPatternOption = false;
+  let at = 0;
+  for (; at < args.length && args[at] !== "--"; at += 1) {
     const arg = args[at]!;
-    if (PATTERN_FLAGS.test(arg)) {
-      hasPatternFlag = true;
-      at += 1;
-    } else if (/^--(?:regexp|file)=/.test(arg)) hasPatternFlag = true;
-    else if (!arg.startsWith("-") || arg === "-") operands.push(arg);
+    if (!arg.startsWith("-") || arg === "-") {
+      positionals.push(arg);
+    } else if (isPowerShell) {
+      const name = arg.toLowerCase();
+      options.push(name);
+      if (POWERSHELL_PATH_OPTION.test(name)) {
+        at += 1;
+        namedFiles.push(args[at] ?? "");
+      } else if (POWERSHELL_VALUE_OPTION.test(name)) {
+        hasPatternOption ||= name === "-pattern";
+        at += 1;
+      }
+    } else if (arg.startsWith("--")) {
+      const [name = "", attached] = arg.split("=", 2);
+      options.push(name);
+      hasPatternOption ||= name === "--regexp" || name === "--file";
+      if (attached === undefined) at += LONG_VALUE_WORDS[name] ?? 0;
+    } else {
+      for (let letterAt = 1; letterAt < arg.length; letterAt += 1) {
+        const letter = arg[letterAt]!;
+        options.push(`-${letter}`);
+        if (!syntax.valueLetters.includes(letter)) continue;
+        hasPatternOption ||= syntax.patternLetters.includes(letter);
+        if (letterAt === arg.length - 1) at += 1;
+        break;
+      }
+    }
   }
-  return hasPatternFlag ? operands : operands.slice(1);
+  positionals.push(...args.slice(at + 1));
+  return { files: [...(hasPatternOption ? positionals : positionals.slice(1)), ...namedFiles], options };
 }
 
 function readTargets(verb: string, args: readonly string[], reads: readonly string[]): readonly string[] {
@@ -787,7 +843,7 @@ function readTargets(verb: string, args: readonly string[], reads: readonly stri
     // `$(<file)` has no program: the shell itself prints the file.
     return verb === "tee" || verb === "" ? reads : [];
   }
-  return [...fileOperands(verb, args), ...reads];
+  return [...readerArguments(verb, args).files, ...reads];
 }
 
 function credentialFileDenial(
@@ -806,20 +862,25 @@ function credentialFileDenial(
 
 const SEARCH_VERBS = new Set(["grep", "egrep", "fgrep", "rg", "ag", "zgrep"]);
 /** A search that answers with a status, a count or a file name prints none of the file. */
-const SILENT_SEARCH_FLAG = /^(?:-[A-Za-z]*[qclL][A-Za-z]*|--quiet|--silent|--count|--files-with(?:out)?-match(?:es)?)$/;
+const SILENT_SEARCH_OPTION = /^(?:-[qcl]|--quiet|--silent|--count|--files-with(?:out)?-match(?:es)?)$/;
 
 function isSilentSearch(verb: string, args: readonly string[]): boolean {
-  return SEARCH_VERBS.has(verb) && args.some((arg) => SILENT_SEARCH_FLAG.test(arg));
+  if (!SEARCH_VERBS.has(verb)) return false;
+  // `-L` lists file names everywhere but in rg, where it follows links and still prints.
+  return readerArguments(verb, args).options.some((option) => SILENT_SEARCH_OPTION.test(option) || (option === "-L" && verb !== "rg"));
 }
 
-/** Programs that also print a file they are given, watched for private files only. */
-function extraPrivateTargets(verb: string, args: readonly string[]): readonly string[] {
-  if (verb === "paste" || verb === "rev" || verb === "fold") return args;
-  if (verb === "openssl") return args.filter((_, at) => args[at - 1] === "-in");
-  if (verb === "dd" && !args.some((arg) => arg.startsWith("of="))) {
-    return args.filter((arg) => arg.startsWith("if=")).map((arg) => arg.slice(3));
-  }
-  return [];
+/** Programs that also print what they are given, watched for private files only. */
+function isPrivatePrinter(verb: string, args: readonly string[]): boolean {
+  return verb === "openssl" || (verb === "dd" && !args.some((arg) => arg.startsWith("of=")));
+}
+
+function privatePrinterTargets(verb: string, args: readonly string[], reads: readonly string[]): readonly string[] {
+  if (!isPrivatePrinter(verb, args)) return [];
+  const named = verb === "openssl"
+    ? args.filter((_, at) => args[at - 1] === "-in")
+    : args.filter((arg) => arg.startsWith("if=")).map((arg) => arg.slice(3));
+  return [...named, ...reads];
 }
 
 function privateTargetsDenial(
@@ -829,7 +890,7 @@ function privateTargetsDenial(
   bases: Bases,
 ): SecretDumpDenial | undefined {
   if (isSilentSearch(verb, args)) return undefined;
-  for (const target of [...readTargets(verb, args, reads), ...extraPrivateTargets(verb, args)]) {
+  for (const target of [...readTargets(verb, args, reads), ...privatePrinterTargets(verb, args, reads)]) {
     const denial = privateFileDenial(target, bases);
     if (denial !== undefined) return denial;
   }
@@ -841,10 +902,22 @@ const GPG_EXPORT_DENIAL: SecretDumpDenial = {
   safe: "Let git and gpg use the key themselves; `gpg --list-secret-keys` shows which keys exist.",
 };
 
+/** `-o file`, `-ofile`, `-ao file`, `--output file` and `--output=file`; `-r` and `-u` take
+ *  the rest of their group as a value, so an `o` after them is not the output option. */
+function gpgOutput(args: readonly string[]): string | undefined {
+  for (const [at, arg] of args.entries()) {
+    const attached = /^(?:--output=|-[^-ruo]*o)(.*)$/.exec(arg)?.[1];
+    if (arg === "--output" || attached !== undefined) return attached || args[at + 1];
+  }
+  return undefined;
+}
+
+const TRANSCRIPT_OUTPUTS = new Set(["-", "/dev/stdout", "/dev/stderr", "/dev/tty", "/dev/fd/1", "/dev/fd/2"]);
+
 function isSecretKeyExport(verb: string, args: readonly string[]): boolean {
   if (verb !== "gpg" && verb !== "gpg2") return false;
-  const outputAt = args.findIndex((arg) => arg === "-o" || arg === "--output");
-  const isWrittenToFile = outputAt !== -1 && args[outputAt + 1] !== "-";
+  const output = gpgOutput(args);
+  const isWrittenToFile = output !== undefined && !TRANSCRIPT_OUTPUTS.has(output);
   return !isWrittenToFile && args.some((arg) => arg.startsWith("--export-secret-"));
 }
 
@@ -900,28 +973,46 @@ function substitutionPrinted(
   structure: ShellStructure,
   ownerIndex: number,
   ordinal: number,
+  isShownByFilters: boolean,
 ): boolean {
   const owner = commands[ownerIndex]!;
+  const isOwnerShown = (): boolean => isCommandShown(commands, structure, ownerIndex, isShownByFilters);
   const wordIndex = placeholderWordIndex(owner, ordinal);
-  if (wordIndex === null) return isCommandShown(commands, structure, ownerIndex);
+  if (wordIndex === null) return isOwnerShown();
   if (wordIndex < owner.verbIndex) return false;
-  if (wordIndex === owner.verbIndex) return isCommandShown(commands, structure, ownerIndex);
+  if (wordIndex === owner.verbIndex) return isOwnerShown();
   const verb = programName(owner.plain[owner.verbIndex]?.value ?? "");
   if (ASSIGNMENT_VERBS.has(verb)) return false;
   if (!DISPLAY_VERBS.has(verb)) return false;
-  return isCommandShown(commands, structure, ownerIndex);
+  return isOwnerShown();
 }
 
-function isCommandShown(commands: readonly ShellCommand[], structure: ShellStructure, index: number): boolean {
+/** A program that puts what it is piped back on its own output. */
+function isFilter(command: ShellCommand): boolean {
+  const words = command.plain.map((word) => word.value);
+  const verb = programName(words[command.verbIndex] ?? "");
+  const args = command.args.map((word) => word.value);
+  // `xargs` with no program echoes what it reads.
+  if (verb === "") return words.map(programName).includes("xargs");
+  if (isSilentSearch(verb, args)) return false;
+  return DISPLAY_VERBS.has(verb) || printsFileContent(verb, args) || isPrivatePrinter(verb, args);
+}
+
+/** Whether the command's output reaches the transcript. `isShownByFilters` marks a secret that
+ *  stays one through a pipe that only shows or filters it. */
+function isCommandShown(commands: readonly ShellCommand[], structure: ShellStructure, index: number, isShownByFilters: boolean): boolean {
   if (structure.heredocSegments.has(index)) return false;
   const { stdout } = streamEnds(commands, structure, index);
-  if (stdout === "hidden") return false;
+  if (stdout === "hidden") {
+    const next = isShownByFilters ? pipeTarget(commands, structure, index) : undefined;
+    return next !== undefined && isFilter(commands[next]!) && isCommandShown(commands, structure, next, isShownByFilters);
+  }
   // Copied onto stderr, the output skips the pipe or substitution around the command.
-  return stdout === "stderr" || isContainerShown(commands, structure, index);
+  return stdout === "stderr" || isContainerShown(commands, structure, index, isShownByFilters);
 }
 
 /** Whether what the command leaves on its surrounding stdout reaches the transcript. */
-function isContainerShown(commands: readonly ShellCommand[], structure: ShellStructure, index: number): boolean {
+function isContainerShown(commands: readonly ShellCommand[], structure: ShellStructure, index: number, isShownByFilters: boolean): boolean {
   const container = structure.containers[index] ?? null;
   if (container === null) return true;
   const frame = structure.frames[container];
@@ -929,9 +1020,9 @@ function isContainerShown(commands: readonly ShellCommand[], structure: ShellStr
   const outerIndex = frame.outerSegment;
   if (outerIndex === null) return true;
   if (frame.kind === "substitution") {
-    return substitutionPrinted(commands, structure, outerIndex, frame.placeholderOrdinal ?? 0);
+    return substitutionPrinted(commands, structure, outerIndex, frame.placeholderOrdinal ?? 0, isShownByFilters);
   }
-  return isCommandShown(commands, structure, outerIndex);
+  return isCommandShown(commands, structure, outerIndex, isShownByFilters);
 }
 
 type StreamEnd = "stdout" | "stderr" | "hidden";
@@ -958,24 +1049,8 @@ function streamEnds(commands: readonly ShellCommand[], structure: ShellStructure
 function isStderrShown(commands: readonly ShellCommand[], structure: ShellStructure, index: number): boolean {
   if (structure.heredocSegments.has(index)) return false;
   const { stderr } = streamEnds(commands, structure, index);
-  if (stderr === "stdout") return isContainerShown(commands, structure, index);
+  if (stderr === "stdout") return isContainerShown(commands, structure, index, false);
   return stderr === "stderr";
-}
-
-/** A program that puts what it is piped back on its own output. */
-function isFilter(command: ShellCommand): boolean {
-  const words = command.plain.map((word) => word.value);
-  const verb = programName(words[command.verbIndex] ?? "");
-  const args = command.args.map((word) => word.value);
-  // `xargs` with no program echoes what it reads.
-  if (verb === "") return words.map(programName).includes("xargs");
-  return !isSilentSearch(verb, args) && (DISPLAY_VERBS.has(verb) || printsFileContent(verb, args));
-}
-
-function isShownThroughFilters(commands: readonly ShellCommand[], structure: ShellStructure, index: number): boolean {
-  if (isCommandShown(commands, structure, index)) return true;
-  const next = pipeTarget(commands, structure, index);
-  return next !== undefined && isFilter(commands[next]!) && isShownThroughFilters(commands, structure, next);
 }
 
 /** The folder a `cd` or `pushd` names, `~` for a bare `cd`, undefined for any other command. */
@@ -985,26 +1060,43 @@ function cdTarget(command: ShellCommand): string | undefined {
   return nonOptionOperands(command.args.map((word) => word.value))[0] ?? "~";
 }
 
-function scanCommandLine(command: string, cwd: string, isPowerShell: boolean, depth: number, startBases: Bases): SecretDumpDenial | undefined {
+type LineContext = {
+  readonly cwd: string;
+  readonly isPowerShell: boolean;
+  readonly depth: number;
+  readonly bases: Bases;
+  /** The line's output is piped on, so only a secret that filters still show counts. */
+  readonly isFilteredOnly: boolean;
+};
+
+function scanCommandLine(command: string, context: LineContext): SecretDumpDenial | undefined {
+  const { cwd, isPowerShell, depth, isFilteredOnly } = context;
   const text = normaliseCommandText(command, isPowerShell);
   const { commands, structure } = commandsOf(text);
-  let bases = startBases;
+  let { bases } = context;
   for (const [index, command_] of commands.entries()) {
     const folder = cdTarget(command_);
     if (folder !== undefined) bases = basesAfterCd(bases, folder);
     const secret = commandSecret(command_, cwd, bases);
     if (secret === undefined) continue;
-    const isShown = secret.isShownByFilters === true ? isShownThroughFilters : isCommandShown;
-    if (secret.isOnStdout && isShown(commands, structure, index)) return secret.denial;
+    const isShownByFilters = secret.isShownByFilters === true;
+    if (isFilteredOnly && !isShownByFilters) continue;
+    if (secret.isOnStdout && isCommandShown(commands, structure, index, isShownByFilters)) return secret.denial;
     if (secret.isOnStderr && isStderrShown(commands, structure, index)) return secret.denial;
   }
   if (depth >= 3) return undefined;
   for (const [index, command_] of commands.entries()) {
-    if (!isCommandShown(commands, structure, index)) continue;
+    if (!isCommandShown(commands, structure, index, true)) continue;
     const rawVerb = programName(command_.plain[command_.verbIndex]?.value ?? "");
     const programIsPowerShell = isPowerShell || rawVerb === "pwsh" || rawVerb === "powershell";
     for (const program of inlineShellPrograms(command_.segment.text)) {
-      const nested = scanCommandLine(program, cwd, programIsPowerShell, depth + 1, bases);
+      const nested = scanCommandLine(program, {
+        cwd,
+        isPowerShell: programIsPowerShell,
+        depth: depth + 1,
+        bases,
+        isFilteredOnly: isFilteredOnly || !isCommandShown(commands, structure, index, false),
+      });
       if (nested !== undefined) return nested;
     }
   }
@@ -1016,7 +1108,13 @@ function preToolSecretDenial(payload: Payload): SecretDumpDenial | undefined {
   if (SHELL_TOOLS.test(payload.tool_name)) {
     const command = payload.tool_input["command"];
     if (typeof command !== "string" || command.length === 0) return undefined;
-    return scanCommandLine(command, cwd, payload.tool_name === "PowerShell", 0, { folders: [cwd], hasUnknownFolder: false });
+    return scanCommandLine(command, {
+      cwd,
+      isPowerShell: payload.tool_name === "PowerShell",
+      depth: 0,
+      bases: { folders: [cwd], hasUnknownFolder: false },
+      isFilteredOnly: false,
+    });
   }
   if (payload.tool_name === "Read" || payload.tool_name === "ReadFile") {
     const target = payload.tool_input["file_path"] ?? payload.tool_input["path"];

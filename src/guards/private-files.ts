@@ -6,7 +6,7 @@
 
 import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 export type PrivateFileKind = "ssh-key" | "gnupg-key" | "env-file" | "env-example";
 
@@ -39,12 +39,14 @@ function comparable(path: string): string {
   return path.replaceAll("\\", "/").toLowerCase();
 }
 
-/** The file a path lands on, or the path itself when nothing is there to follow. */
+/** The file a path lands on. A missing file or a glob still follows the links of the folders
+ *  above it, so `link/id_*` is judged inside the folder the link leads to. */
 export function landingPath(path: string): string {
   try {
     return realpathSync(path);
   } catch {
-    return path;
+    const parent = dirname(path);
+    return parent === path ? path : join(landingPath(parent), basename(path));
   }
 }
 

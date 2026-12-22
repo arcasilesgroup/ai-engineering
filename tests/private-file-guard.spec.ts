@@ -133,6 +133,47 @@ describe("private keys", () => {
   });
 });
 
+describe("option spellings and pipe shapes (review findings)", () => {
+  test("refuses a private file however the reader, the pipe or the export is spelled", () => {
+    for (const command of [
+      "grep -eKEY ~/.ssh/id_ed25519",
+      "grep -ie KEY ~/.ssh/id_ed25519",
+      "grep -- -----BEGIN ~/.ssh/id_ed25519",
+      "grep -ecl ~/.ssh/id_ed25519",
+      "rg -L KEY .env",
+      "Select-String -Path ~/.gnupg/secring.gpg KEY",
+      "(cat ~/.ssh/id_ed25519) | head -n 3",
+      "{ cat ~/.ssh/id_ed25519; } | cat",
+      'echo "$(cat ~/.ssh/id_ed25519)" | head -n 3',
+      "bash -c 'cat ~/.ssh/id_ed25519' | head -n 3",
+      "fold < ~/.ssh/id_ed25519",
+      "cat ~/.ssh/id_ed25519 | rev",
+      "openssl base64 < ~/.ssh/id_ed25519",
+      "cat ~/.ssh/id_ed25519 | openssl pkey -text",
+      "cat keys/id_*",
+      "cat keys/*",
+      "gpg --export-secret-keys -o /dev/stdout",
+      "gpg --export-secret-keys --output=/dev/tty",
+      "gpg --export-secret-keys -ao -",
+    ]) {
+      expectDenied(shell(command), command);
+    }
+  });
+
+  test("allows the neighbours that print no private file", () => {
+    for (const command of [
+      "rg -t ts '.env' README.md",
+      "grep -A 3 '.env' README.md",
+      "jq --indent 2 .env package.json",
+      "cat keys/*.pub",
+      "gpg --export-secret-keys --output=backup.gpg",
+      "bash -c 'cat ~/.ssh/id_ed25519' | ssh-add -",
+    ]) {
+      expectAllowed(shell(command), command);
+    }
+  });
+});
+
 describe("symbolic links", () => {
   for (const link of ["notes.txt", "keys/id_ed25519", "settings.txt", "linked/.env.example"]) {
     test(`refuses ${link} from the read tool and the shell`, () => {
@@ -243,7 +284,9 @@ describe("the refusal says what was refused and what to do instead", () => {
   ];
   for (const [command, what, instead] of cases) {
     test(command, () => {
-      const reason = expectDenied(shell(command), command);
+      // In process: the hook's stderr joins the two lines into one.
+      const verdict = runSpokenSecret({ _event: "PreToolUse", tool_name: "Bash", tool_input: { command }, cwd: repo });
+      const reason = verdict !== undefined && "reason" in verdict ? verdict.reason : "";
       expect(reason.split("\n")).toHaveLength(2);
       expect(reason).toContain(what);
       expect(reason).toContain(instead);
