@@ -26,7 +26,7 @@
     "A new brief cites its rules by name, and the theme passes the minimum contrast."
   ],
   "depends_on": [
-    "PLAN-0-4-BRING-YOUR-DECISION-AND-THIS"
+    "PLAN-V6"
   ],
   "done_when": "A new brief cites its rules by name, and the theme passes the minimum contrast. The check that proves it runs in the gate and passes."
 }

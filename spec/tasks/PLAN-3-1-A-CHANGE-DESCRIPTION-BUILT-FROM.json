@@ -28,7 +28,7 @@
     "A requirement without proof always appears under “Not done”."
   ],
   "depends_on": [
-    "PLAN-0-4-BRING-YOUR-DECISION-AND-THIS"
+    "PLAN-V6"
   ],
   "done_when": "A requirement without proof always appears under “Not done”. The check that proves it runs in the gate and passes."
 }
