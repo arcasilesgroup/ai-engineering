@@ -1,12 +1,14 @@
 {
   "id": "SECURITY-POLICY-ISSUE-FORMS",
   "title": "Support 5.x in SECURITY.md and add bug, proposal and question issue forms",
-  "milestone": "AIE",
+  "milestone": "SECURITY",
   "role": "implementer",
   "why": "Users of ai-engineering 5.x cannot tell from SECURITY.md that their version is supported, and GitHub offers blank issues, so a security problem can land in a public issue.",
   "spec_ids": [],
   "inputs": {
-    "sections": [],
+    "sections": [
+      "11.2"
+    ],
     "files": [
       "SECURITY.md"
     ],
