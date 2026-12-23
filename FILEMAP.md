@@ -58,6 +58,7 @@ src/                             The governor: the CLI, the chain of guards, the
     checkpoint.ts                The workflow gate: checkpoint schema, lifecycle, gate order and Stop enforcement in the chain
     command-writes.ts            The files a shell line writes, and where each lands once its links are followed
     force-push.ts                Whether a shell line force pushes onto the main or master branch
+    indirect-readers.ts          What find -exec, tar, git, interpreters and the search tool would print without naming the file as a reader does
     injection.ts                 Instruction-shaped text in whatever the agent is about to consume, judged by where it came from
     lease.ts                     One folder, one writer: a second session's write in a folder written in the last fifteen minutes
     local-rules.ts               The declarative local rules the injection guard matches against a scope of the input

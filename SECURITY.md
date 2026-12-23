@@ -31,8 +31,8 @@ and unsupported: upgrade to 5.x to get fixes.
 - **Bypass of a protection guard** — critical. The five protection guards are
   `self-protect`, `no-verify`, `policy`, `injection` and `loop`. The separate
   `wrap` rewrite filters test output to reduce context use; it is not a
-  protection guard. The `spoken-secret` guard refuses, before a shell command or a
-  file read, a short list of credential-printing commands, environment dumps,
+  protection guard. The `spoken-secret` guard refuses, before a shell command, a
+  file read or a content search, a short list of credential-printing commands, environment dumps,
   credential-only files, private SSH and GnuPG keys and `.env` files that hold values,
   refuses a write of an AWS access key into a file, and denies likely credential
   disclosures in a prompt on surfaces that support prompt hooks.

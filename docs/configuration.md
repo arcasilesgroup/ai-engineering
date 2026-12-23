@@ -85,7 +85,7 @@ until  = "2026-12-20"
 | `policy` | a command outside the command-scope policy |
 | `injection` | a read the injection scan refuses |
 | `loop` | a repeated call, or a tool failing again |
-| `spoken-secret` | a prompt that carries a credential, or a shell command or file read whose single purpose is to show a secret, private keys and `.env` values included, or a write of an AWS access key into a file |
+| `spoken-secret` | a prompt that carries a credential, or a shell command, file read or content search whose purpose is to show a secret, private keys and `.env` values included, or a write of an AWS access key into a file |
 | `checkpoint` | a checkpoint gate: a plan write, a stop with work open, or a stop with a planted warning, a layer-rule violation or a weakened protected setting |
 | `lease` | a write in a folder another session holds |
 

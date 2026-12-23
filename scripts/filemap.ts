@@ -71,6 +71,7 @@ const TREE_DESCRIPTIONS: Record<string, string> = {
   "src/guards/lease.ts": "One folder, one writer: a second session's write in a folder written in the last fifteen minutes",
   "src/guards/local-rules.ts": "The declarative local rules the injection guard matches against a scope of the input",
   "src/guards/loop.ts": "The same call repeated, or the same failure retried with the arguments tweaked each time",
+  "src/guards/indirect-readers.ts": "What find -exec, tar, git, interpreters and the search tool would print without naming the file as a reader does",
   "src/guards/no-stash.ts": "Work never leaves its branch for the stash, which belongs to no branch and shows on no board",
   "src/guards/no-verify.ts": "Anything that skips .git/hooks, and every comment that silences a linter or type checker",
   "src/guards/policy-files.ts": "Which files hold the person's policies, which an agent proposes changes to and never writes",

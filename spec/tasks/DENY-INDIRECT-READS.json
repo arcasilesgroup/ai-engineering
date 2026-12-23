@@ -1,0 +1,41 @@
+{
+  "id": "DENY-INDIRECT-READS",
+  "title": "Refuse private keys and .env values printed by search tools and indirect commands",
+  "milestone": "DENY",
+  "role": "implementer",
+  "why": "The read tool and the listed shell readers refused private files, while Grep, find -exec, tar, git and interpreters still printed them.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": ["7.8", "11.2"],
+    "files": ["src/guards/spoken-secret.ts", "src/guards/private-files.ts"],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      ".changeset/deny-indirect-reads.md",
+      "DECISIONS.md",
+      "FILEMAP.md",
+      "README.md",
+      "SECURITY.md",
+      "docs/configuration.md",
+      "docs/what-this-misses.md",
+      "scripts/filemap.ts",
+      "spec/tasks/DENY-INDIRECT-READS.json",
+      "src/chain/mod.ts",
+      "src/guards/indirect-readers.ts",
+      "src/guards/private-files.ts",
+      "src/guards/spoken-secret.ts",
+      "templates/settings.claude.json.tpl",
+      "tests/private-file-guard.spec.ts"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "the search tool is refused when it would print lines of a private key or a .env file with values",
+    "find -exec, tar, git show and git diff, and one-line interpreter programs are refused when they would print one",
+    "the neighbouring commands that print no private file stay allowed",
+    "the Claude Code template sends Grep to the hook"
+  ],
+  "depends_on": [],
+  "done_when": "tests/private-file-guard.spec.ts passes and conformance.traceability maps branch inf/deny-indirect-key-reads-78a1 to task DENY-INDIRECT-READS"
+}

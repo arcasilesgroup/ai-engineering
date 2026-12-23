@@ -4,7 +4,7 @@
 // named here are readable, because a private key can have any file name. A path is judged
 // both as written and as the file it lands on, so a symbolic link hides neither.
 
-import { realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
@@ -72,4 +72,25 @@ function envKind(path: string): PrivateFileKind | undefined {
 /** What kind of private file one spelling of a path names, or undefined for any other file. */
 export function privateFileKind(path: string): PrivateFileKind | undefined {
   return keyFolderKind(path) ?? envKind(path);
+}
+
+/** The kind a name alone gives away, for a file read from history or an archive: an
+ *  environment file, or anything private under a key folder. Example files are judged on
+ *  disk, where their content is. */
+export function namedFileKind(path: string): PrivateFileKind | undefined {
+  const target = comparable(path);
+  for (const folder of KEY_FOLDERS) {
+    const inside = new RegExp(`(?:^|/)\\${folder.name}(?:/(.*))?$`).exec(target);
+    if (inside !== null && !folder.readable.test(inside[1] ?? "")) return folder.kind;
+  }
+  const kind = envKind(path);
+  return kind === "env-file" ? kind : undefined;
+}
+
+/** The key folders a whole-tree search or archive of `path` would reach. */
+export function keyFoldersUnder(path: string): ReadonlyArray<{ readonly kind: PrivateFileKind; readonly path: string }> {
+  const root = `${comparable(path).replace(/\/+$/, "")}/`;
+  return KEY_FOLDERS.map((folder) => ({ kind: folder.kind, path: join(homedir(), folder.name) })).filter(
+    (folder) => comparable(folder.path).startsWith(root) && existsSync(folder.path),
+  );
 }
