@@ -1,5 +1,5 @@
 {
-  "id": "DENY-INDIRECT-READS",
+  "id": "DENY-INDIRECT-KEY-READS",
   "title": "Refuse private keys and .env values printed by search tools and indirect commands",
   "milestone": "DENY",
   "role": "implementer",
@@ -20,7 +20,7 @@
       "docs/configuration.md",
       "docs/what-this-misses.md",
       "scripts/filemap.ts",
-      "spec/tasks/DENY-INDIRECT-READS.json",
+      "spec/tasks/DENY-INDIRECT-KEY-READS.json",
       "src/chain/mod.ts",
       "src/guards/indirect-readers.ts",
       "src/guards/private-files.ts",
@@ -37,5 +37,5 @@
     "the Claude Code template sends Grep to the hook"
   ],
   "depends_on": [],
-  "done_when": "tests/private-file-guard.spec.ts passes and conformance.traceability maps branch inf/deny-indirect-key-reads-78a1 to task DENY-INDIRECT-READS"
+  "done_when": "tests/private-file-guard.spec.ts passes and conformance.traceability maps branch inf/deny-indirect-key-reads-78a1 to task DENY-INDIRECT-KEY-READS"
 }
