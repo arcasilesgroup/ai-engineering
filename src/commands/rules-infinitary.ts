@@ -448,59 +448,46 @@ function formatConditionalIndex(conditionalByScope: ReadonlyMap<string, readonly
   return entries.join(", ");
 }
 
-function renderProjectSection(
-  projectRules: readonly CatalogueRule[],
+type RuleSectionWording = {
+  readonly title: string;
+  readonly intro: string;
+  readonly advisoryLabel: string;
+  readonly conditionalLead: string;
+};
+
+function renderRuleSection(
+  wording: RuleSectionWording,
+  rules: readonly CatalogueRule[],
   conditionalByScope: ReadonlyMap<string, readonly CatalogueRule[]>,
 ): string {
-  const blocking = projectRules.filter((rule) => rule.level === "blocking");
-  const advisory = projectRules.filter((rule) => rule.level !== "blocking");
-  const lines = [
-    "# Arcasiles Engineering Rules — project work",
-    "",
-    `Read any rule's full statement, source, and check in ${RULE_TEXT_POINTER}.`,
-    "",
-  ];
+  const blocking = rules.filter((rule) => rule.level === "blocking");
+  const advisory = rules.filter((rule) => rule.level !== "blocking");
+  const lines = [wording.title, "", wording.intro, ""];
   if (blocking.length > 0) {
     lines.push("Blocking:", ...formatBlockingLines(blocking), "");
   }
   if (advisory.length > 0) {
-    lines.push("Advisory:", ...formatRuleGroups(advisory), "");
+    lines.push(wording.advisoryLabel, ...formatRuleGroups(advisory), "");
   }
   if (conditionalByScope.size > 0) {
-    lines.push(
-      `Conditional scopes (open skill \`arcasiles-engineering-rules\` only when this brief touches one): ${formatConditionalIndex(conditionalByScope)}.`,
-      "",
-    );
+    lines.push(`${wording.conditionalLead}: ${formatConditionalIndex(conditionalByScope)}.`, "");
   }
   return lines.join("\n");
 }
 
-function renderReviewSection(
-  reviewRules: readonly CatalogueRule[],
-  conditionalByScope: ReadonlyMap<string, readonly CatalogueRule[]>,
-): string {
-  const blocking = reviewRules.filter((rule) => rule.level === "blocking");
-  const advisory = reviewRules.filter((rule) => rule.level !== "blocking");
-  const lines = [
-    "# Arcasiles Engineering Rules — review",
-    "",
-    `Cite violations by rule id; each rule's full text is in ${RULE_TEXT_POINTER}.`,
-    "",
-  ];
-  if (blocking.length > 0) {
-    lines.push("Blocking:", ...formatBlockingLines(blocking), "");
-  }
-  if (advisory.length > 0) {
-    lines.push("Review checks:", ...formatRuleGroups(advisory), "");
-  }
-  if (conditionalByScope.size > 0) {
-    lines.push(
-      `If the diff touches a conditional scope, open skill \`arcasiles-engineering-rules\`: ${formatConditionalIndex(conditionalByScope)}.`,
-      "",
-    );
-  }
-  return lines.join("\n");
-}
+const PROJECT_WORDING: RuleSectionWording = {
+  title: "# Arcasiles Engineering Rules — project work",
+  intro: `Read any rule's full statement, source, and check in ${RULE_TEXT_POINTER}.`,
+  advisoryLabel: "Advisory:",
+  conditionalLead: "Conditional scopes (open skill `arcasiles-engineering-rules` only when this brief touches one)",
+};
+
+const REVIEW_WORDING: RuleSectionWording = {
+  title: "# Arcasiles Engineering Rules — review",
+  intro: `Cite violations by rule id; each rule's full text is in ${RULE_TEXT_POINTER}.`,
+  advisoryLabel: "Review checks:",
+  conditionalLead: "If the diff touches a conditional scope, open skill `arcasiles-engineering-rules`",
+};
 
 function renderDeliverySection(deliveryRules: readonly CatalogueRule[]): string {
   const lines = [
@@ -692,14 +679,14 @@ export function buildInfinitaryPack(catalogue: Catalogue): GeneratedInfinitaryPa
       file: "crew/project.md",
       when: { place: ["project"], kind: ["plan", "reproduce", "implement", "fix", "chore"] },
     });
-    runbookFiles.set("crew/project.md", renderProjectSection(projectRules, conditionalByScope));
+    runbookFiles.set("crew/project.md", renderRuleSection(PROJECT_WORDING, projectRules, conditionalByScope));
   }
   if (reviewRules.length > 0) {
     crewSections.push({
       file: "crew/review.md",
       when: { place: ["project"], kind: ["review"] },
     });
-    runbookFiles.set("crew/review.md", renderReviewSection(reviewRules, conditionalByScope));
+    runbookFiles.set("crew/review.md", renderRuleSection(REVIEW_WORDING, reviewRules, conditionalByScope));
   }
   if (deliveryRules.length > 0) {
     crewSections.push({
