@@ -93,7 +93,7 @@ these checks.
 
 | Stack | Runs when | Commands in the gate | Tests at Stop |
 |---|---|---|---|
-| TypeScript, JavaScript | `package.json` at the root | install from the Bun, npm, pnpm or yarn lockfile; the declared `typecheck`, `lint`, `test` and `arch` scripts; `tsc --noEmit` with a `tsconfig.json`; `eslint --max-warnings 0 .` when ESLint is declared | `<package manager> run test` |
+| TypeScript, JavaScript | `package.json` at the root | install from the Bun, npm, pnpm or yarn lockfile; the declared `typecheck`, `lint`, `test` and `arch` scripts; `tsc --noEmit` when `typescript` is declared and there is a `tsconfig.json`; `eslint --max-warnings 0 .` when ESLint is declared; a declared tool that is not installed fails | `<package manager> run test` |
 | React | ESLint declared | the same `eslint` line, with the rules the project's own config loads | the same |
 | Svelte | `svelte` declared | `svelte-check --fail-on-warnings`; a project that declares Svelte without `svelte-check` fails | the same |
 | .NET | a tracked solution or project | `dotnet build -warnaserror`, then `dotnet test` | `dotnet test` |
@@ -101,7 +101,7 @@ these checks.
 | YAML | a tracked GitHub workflow | actionlint 1.7.12, checked against its sha256 | none: there is no test runner |
 | Bash | a tracked `*.sh` or `*.bash` | `shellcheck` | none: there is no test runner |
 
-A React project is only as covered as its ESLint config: `ai-eng` installs no plugin. Coverage
+A Yarn project runs these tools through `yarn run`. A React project is only as covered as its ESLint config: `ai-eng` installs no plugin. Coverage
 reports, the release SBOM, `zizmor`, `shfmt` and the Azure Pipelines schema check from design
 9.2 are not part of these steps yet.
 

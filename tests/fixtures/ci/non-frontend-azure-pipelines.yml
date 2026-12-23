@@ -82,7 +82,7 @@ jobs:
           elif [ -f package-lock.json ]; then npm ci
           elif [ -f pnpm-lock.yaml ]; then corepack pnpm install --frozen-lockfile
           elif [ -f yarn.lock ]; then
-            if [ "$(head -n 1 yarn.lock)" = "# yarn lockfile v1" ]; then corepack yarn install --frozen-lockfile
+            if grep -q '^# yarn lockfile v1' yarn.lock; then corepack yarn install --frozen-lockfile
             else corepack yarn install --immutable; fi
           elif [ -f package.json ]; then echo "package.json without a lockfile — commit one, so the gate can install from it"
           else echo "no package.json — the project brings its own runtime"; fi
@@ -107,9 +107,14 @@ jobs:
           set -euo pipefail
           if [ ! -f package.json ]; then echo "no package.json — no JavaScript stack"; exit 0; fi
           declares() { PACKAGE="$1" bun -e 'const manifest = require("./package.json"); process.exit(["dependencies", "devDependencies"].some((field) => manifest[field]?.[process.env.PACKAGE]) ? 0 : 1)'; }
-          if [ -f tsconfig.json ] && [ -x node_modules/.bin/tsc ]; then node_modules/.bin/tsc --noEmit --pretty false; fi
-          if declares eslint; then node_modules/.bin/eslint --max-warnings 0 .; fi
-          if declares svelte; then node_modules/.bin/svelte-check --fail-on-warnings; fi
+          # A Yarn install may write no node_modules, so Yarn runs its own tools.
+          run() {
+            if [ -f yarn.lock ] && [ ! -f bun.lock ] && [ ! -f bun.lockb ] && [ ! -f package-lock.json ] && [ ! -f pnpm-lock.yaml ]; then corepack yarn run "$@"
+            else "node_modules/.bin/$1" "${@:2}"; fi
+          }
+          if [ -f tsconfig.json ] && declares typescript; then run tsc --noEmit --pretty false; fi
+          if declares eslint; then run eslint --max-warnings 0 .; fi
+          if declares svelte; then run svelte-check --fail-on-warnings; fi
         displayName: JavaScript pack (React, Svelte) — warnings are errors
 
       - bash: |

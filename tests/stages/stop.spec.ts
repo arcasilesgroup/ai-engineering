@@ -821,8 +821,10 @@ describe("the Stop stage runs the tests of the changed packages", () => {
   // Each output is the runner's own wording for that case.
   test.each([
     ["cargo", "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out", "fail"],
+    ["cargo", "error: test failed, to rerun pass `--lib`", "fail"],
     ["cargo", "error: no matching package named `serde` found", "unverified"],
     ["dotnet", "Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1", "fail"],
+    ["dotnet", "The active test run was aborted. Reason: Test host process crashed", "fail"],
     ["dotnet", "error NU1301: Unable to load the service index for source", "unverified"],
   ] as const)("a %s run that prints %p leaves the turn %s", (tool, output, outcome) => {
     const root = gitRepo();
@@ -843,6 +845,51 @@ describe("the Stop stage runs the tests of the changed packages", () => {
       withPath(path.bin, () => {
         expect(runStopStage(root).outcome).toBe(outcome);
       });
+    } finally {
+      path.cleanup();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test.each([
+    ["only the solution changed", "Shop.slnx", "Shop.slnx", "dotnet test --nologo -v q"],
+    ["the solution sits below the root", "backend/Shop.slnx", "backend/src/Shop/Shop.cs", "dotnet test --nologo -v q in backend"],
+    ["there is only a nested project", "backend/Shop.csproj", "backend/Shop.cs", "dotnet test --nologo -v q in backend"],
+  ])("the .NET tests run when %s", (_case, entry, changed, command) => {
+    const root = gitRepo();
+    const failing = [
+      'if (process.argv[2] !== "test") process.exit(0);',
+      'process.stderr.write("Failed!  - Failed: 1\\n");',
+      "process.exit(1);",
+    ].join("\n");
+    const path = isolatedPath({ dotnet: failing });
+    try {
+      writeTree(root, { [entry]: "<Solution />\n", [changed]: "<Solution />\n" });
+      commitTree(root);
+      writeFileSync(join(root, changed), "<!-- changed -->\n");
+      withPath(path.bin, () => {
+        expect(runStopStage(root).problems.join("\n")).toContain(`a failing test cannot end the turn: ${command} exited 1`);
+      });
+    } finally {
+      path.cleanup();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("a changed lockfile runs the remembered tests again", () => {
+    const root = gitRepo();
+    const log = join(root, "bun-calls.log");
+    const path = isolatedPath({ bun: recordingTool(log, 0, "") });
+    try {
+      writeTree(root, { "bun.lock": "", "package.json": testScript, "cart.js": "export const cart = 0;\n" });
+      commitTree(root);
+      writeFileSync(join(root, "cart.js"), "export const cart = 1;\n");
+      withPath(path.bin, () => {
+        runStopStage(root);
+        writeFileSync(join(root, "bun.lock"), "changed\n");
+        runStopStage(root);
+      });
+      expect(calls(log)).toHaveLength(2);
     } finally {
       path.cleanup();
       rmSync(root, { recursive: true, force: true });

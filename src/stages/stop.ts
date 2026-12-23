@@ -563,13 +563,26 @@ function packageManager(root: string): string {
   return existsSync(join(root, "yarn.lock")) ? "yarn" : "npm";
 }
 
-const hasDotnetEntry = (folder: string): boolean => readdirNames(folder).some((name) => /\.(?:sln|slnx|csproj)$/.test(name));
+const isSolutionFile = (name: string): boolean => /\.slnx?$/.test(name);
+
+const holdsFile = (folder: string, accept: (name: string) => boolean): boolean => readdirNames(folder).some(accept);
+
+/** The root when it names a solution or project; else the solution above the changed file,
+ *  which also names the sibling test projects; else the changed file's own project. */
+function dotnetPackage(root: string, path: string): string | null {
+  const isProject = (name: string): boolean => name.endsWith(".csproj");
+  if (holdsFile(root, (name) => isSolutionFile(name) || isProject(name))) return "";
+  return nearestFolder(path, (folder) => holdsFile(join(root, folder), isSolutionFile))
+    ?? nearestFolder(path, (folder) => holdsFile(join(root, folder), isProject));
+}
+
+const isJsLockfile = (path: string): boolean => /^(?:bun\.lockb?|package-lock\.json|pnpm-lock\.yaml|yarn\.lock)$/.test(basename(path));
 
 /** One test command per stack (design 9.2). YAML and Bash have no test runner of their own. */
 const TEST_CHECKS: readonly TestCheck[] = [
   {
     id: "js",
-    reads: (path) => isJsSource(path) || path.endsWith(".svelte") || isPackageManifest(path),
+    reads: (path) => isJsSource(path) || path.endsWith(".svelte") || isPackageManifest(path) || isJsLockfile(path),
     packageOf: (root, path) => nearestFolder(path, (folder) => declaresTests(join(root, folder, "package.json"))),
     command: (root) => ({ tool: packageManager(root), args: ["run", "test"] }),
     // 127 is the shell's "command not found": the dependencies are not installed.
@@ -580,15 +593,14 @@ const TEST_CHECKS: readonly TestCheck[] = [
     reads: isCargoFile,
     packageOf: (root, path) => nearestFolder(path, (folder) => existsSync(join(root, folder, "Cargo.toml"))),
     command: () => ({ tool: "cargo", args: ["test", "--quiet", "--offline"] }),
-    isFailure: (_status, output) => /test result: FAILED|error\[E\d+\]|could not compile/.test(output),
+    isFailure: (_status, output) => /test result: FAILED|error: test failed|error\[E\d+\]|could not compile/.test(output),
   },
   {
     id: "dotnet",
-    reads: isDotnetFile,
-    // Tests live in projects beside the changed one, so the root's solution names them all.
-    packageOf: (root) => (hasDotnetEntry(root) ? "" : null),
+    reads: (path) => isDotnetFile(path) || isSolutionFile(path),
+    packageOf: dotnetPackage,
     command: () => ({ tool: "dotnet", args: ["test", "--nologo", "-v", "q"] }),
-    isFailure: (_status, output) => /Failed!|Test Run Failed|error (?:CS|FS|BC)\d+/.test(output),
+    isFailure: (_status, output) => /Failed!|Test Run (?:Failed|Aborted)|test run was aborted|Test host process crashed|error (?:CS|FS|BC)\d+/.test(output),
   },
 ];
 

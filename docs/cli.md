@@ -349,11 +349,12 @@ touched: dependency-cruiser, cargo-deny, or `dotnet test` on the ArchUnitNET tes
 changed its rules file, it reads the whole project, because code the turn never touched can
 break a new rule.
 
-Last, it runs the tests of the changed packages, one command per stack. For JavaScript that is
+Last, it runs the tests of the changed packages, one command per changed package. For JavaScript that is
 `<package manager> run test` in the nearest folder whose `package.json` declares a `test` script,
 with the package manager read from the lockfile at the root. For Rust it is `cargo test --offline`
 in the nearest folder with a `Cargo.toml`, and for .NET `dotnet test` at a root that holds a
-solution or a project. A test or a build that fails keeps the turn open; a runner that could not
+solution or a project, or else in the folder of the nearest solution above the changed file, or
+else of its own project. A test or a build that fails keeps the turn open; a runner that could not
 start (a dependency missing while offline, a command not found) is reported as not run. The tests
 use what the other checks left of the budget.
 
