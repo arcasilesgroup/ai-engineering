@@ -1,0 +1,62 @@
+{
+  "id": "PLAN-0-5-YOUR-GUARD-INSIDE-INFINITARY-COMMAND",
+  "title": "Add and remove the guard in Infinitary with one command",
+  "milestone": "PLAN",
+  "role": "implementer",
+  "why": "Infinitary starts its agents without Claude Code's settings, so the guard never reached them.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "0.8",
+      "21.3"
+    ],
+    "files": [
+      "src/chain/mod.ts",
+      "src/surfaces/adapters.ts",
+      "src/surfaces/carriers-install.ts"
+    ],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      ".changeset/infinitary-guard.md",
+      "FILEMAP.md",
+      "docs/cli.md",
+      "docs/configuration.md",
+      "docs/infinitary.md",
+      "scripts/filemap.ts",
+      "spec/contracts.json",
+      "spec/tasks/PLAN-0-5-YOUR-GUARD-INSIDE-INFINITARY-COMMAND.json",
+      "src/chain/dialect.ts",
+      "src/chain/mod.ts",
+      "src/cli.ts",
+      "src/commands/infinitary.ts",
+      "src/commands/uninstall.ts",
+      "src/env.ts",
+      "src/guards/loop.ts",
+      "src/install.ts",
+      "src/payload.ts",
+      "src/shared-verbs.ts",
+      "src/surfaces/adapters.ts",
+      "src/surfaces/carriers-install.ts",
+      "src/surfaces/infinitary.ts",
+      "tests/cli-identity.spec.ts",
+      "tests/infinitary.spec.ts",
+      "tests/uninstall-command.spec.ts"
+    ],
+    "records": [
+      "task"
+    ]
+  },
+  "acceptance": [
+    "one command writes the guard's hooks for Infinitary and another removes them, and both say what they write and where",
+    "a forbidden action is denied with its reason, and normal work passes",
+    "when the guard is missing or crashes, no action runs unchecked and the refusal says how to fix it",
+    "the time per action is measured, with the first action apart",
+    "the documentation says what is not covered, the first mate and the app's own actions included"
+  ],
+  "depends_on": [
+    "PLAN-0-5-YOUR-GUARD-INSIDE-INFINITARY"
+  ],
+  "done_when": "tests/infinitary.spec.ts passes and conformance.traceability maps branch inf/plan-0-5-your-guard-inside-infinitary-command-e392 to task PLAN-0-5-YOUR-GUARD-INSIDE-INFINITARY-COMMAND"
+}
