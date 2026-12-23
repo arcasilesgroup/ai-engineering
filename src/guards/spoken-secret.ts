@@ -39,7 +39,8 @@ import { MAX_BYTES } from "./injection.ts";
 import { ENV_SECRET_NAMES, JWT_THREE_PART, PEM_BEGIN, PEM_END, RAW_TOKEN_PATTERNS, URL_CREDS, URL_TRAILING_PUNCTUATION, URL_WITH_CREDS } from "../redact.ts";
 import { awsKeyWriteDenial } from "./aws-key-write.ts";
 import { resolveParentSegments } from "./policy.ts";
-import { landingPath, privateFileKind, type PrivateFileKind } from "./private-files.ts";
+import { keyFoldersUnder, landingPath, namedFileKind, privateFileKind, type PrivateFileKind } from "./private-files.ts";
+import { indirectRead, isInterpreter, searchToolRead, type IndirectRead, type InnerCommand } from "./indirect-readers.ts";
 import {
   COMMAND_PREFIXES,
   GLOB_CHARS,
@@ -884,6 +885,80 @@ function privatePrinterTargets(verb: string, args: readonly string[], reads: rea
   return [...named, ...reads];
 }
 
+function isRegularFile(path: string): boolean {
+  return statSync(path, { throwIfNoEntry: false })?.isFile() === true;
+}
+
+/** A file read from history or an archive: the disk cannot say what it holds. */
+function namedFileDenial(rawPath: string, bases: Bases): SecretDumpDenial | undefined {
+  // A name that gives nothing away is still judged on disk, where the key folder and example rules apply.
+  const kind = namedFileKind(rawPath);
+  return kind === undefined ? privateFileDenial(rawPath, bases) : PRIVATE_FILE_DENIALS[kind](rawPath);
+}
+
+type Tree = NonNullable<IndirectRead["tree"]>;
+
+/** A key folder inside a searched tree. `*.md` under the home folder asks for no key; no
+ *  filter, `id_*` and `id_rsa` do. */
+function reachedKeysDenial(root: string, path: string, names: readonly string[]): SecretDumpDenial | undefined {
+  const keys = keyFoldersUnder(path).find(
+    (folder) => names.length === 0 || names.some((name) => !name.startsWith("*") && privateFileKind(`${folder.path}/${name}`) !== undefined),
+  );
+  return keys === undefined ? undefined : PRIVATE_FILE_DENIALS[keys.kind](root);
+}
+
+function rootDenial(root: string, names: readonly string[], bases: Bases): SecretDumpDenial | undefined {
+  const path = absolutePath(root, bases.folders[0]!);
+  if (path === "") return undefined;
+  // A file named where a folder is expected is read whatever the name filter says.
+  const file = isRegularFile(path) ? privateFileDenial(root, bases) : undefined;
+  const reached = file ?? reachedKeysDenial(root, path, names);
+  if (reached !== undefined) return reached;
+  if (names.length === 0) return privateFileDenial(root, bases);
+  const folder = root.endsWith("/") ? root : `${root}/`;
+  for (const name of names) {
+    const denial = namedFileDenial(`${folder}${name}`, bases);
+    if (denial !== undefined) return denial;
+  }
+  return undefined;
+}
+
+/** A search or an archive of whole folders. Without a name filter the folders themselves are
+ *  judged; with one, only the files it can match. */
+function treeDenial({ roots, names }: Tree, bases: Bases): SecretDumpDenial | undefined {
+  for (const root of roots) {
+    for (const folder of bases.folders) {
+      const denial = rootDenial(root, names, { ...bases, folders: [folder] });
+      if (denial !== undefined) return denial;
+    }
+  }
+  return undefined;
+}
+
+function indirectDenial(read: IndirectRead, bases: Bases): SecretDumpDenial | undefined {
+  const here = read.folder === undefined ? bases : basesAfterCd(bases, read.folder);
+  for (const file of read.files) {
+    const denial = privateFileDenial(file, here);
+    if (denial !== undefined) return denial;
+  }
+  for (const file of read.named) {
+    const denial = namedFileDenial(file, here);
+    if (denial !== undefined) return denial;
+  }
+  for (const command of read.inner ?? []) {
+    const denial = privateTargetsDenial(programName(command.verb), command.args, [], here);
+    if (denial !== undefined) return denial;
+  }
+  return read.tree === undefined ? undefined : treeDenial(read.tree, here);
+}
+
+/** Whether a program `find` runs puts the files it is handed on the output. */
+function isContentPrinter({ verb, args }: InnerCommand): boolean {
+  const name = programName(verb);
+  if (isSilentSearch(name, args)) return false;
+  return printsFileContent(name, args) || isPrivatePrinter(name, args) || isInterpreter(name) || /^(?:ba|z|da)?sh$/.test(name);
+}
+
 function privateTargetsDenial(
   verb: string,
   args: readonly string[],
@@ -895,7 +970,14 @@ function privateTargetsDenial(
     const denial = privateFileDenial(target, bases);
     if (denial !== undefined) return denial;
   }
-  return undefined;
+  return indirectDenial(indirectRead(verb, args, isContentPrinter), bases);
+}
+
+/** The host's own search tool prints matching lines, so it is judged like a search program. */
+function searchToolDenial(input: Record<string, unknown>, cwd: string): SecretDumpDenial | undefined {
+  const denial = indirectDenial(searchToolRead(input), { folders: [cwd], hasUnknownFolder: false });
+  if (denial === undefined) return undefined;
+  return { ...denial, safe: `${denial.safe} A search with output_mode "files_with_matches" or "count" stays allowed.` };
 }
 
 const GPG_EXPORT_DENIAL: SecretDumpDenial = {
@@ -1122,6 +1204,7 @@ function preToolSecretDenial(payload: Payload): SecretDumpDenial | undefined {
     if (typeof target !== "string" || target.length === 0) return undefined;
     return credentialFileRule(target, cwd) ?? privateFileDenial(target, { folders: [cwd], hasUnknownFolder: false });
   }
+  if (payload.tool_name === "Grep") return searchToolDenial(payload.tool_input, cwd);
   return undefined;
 }
 

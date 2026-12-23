@@ -58,7 +58,7 @@ export const TABLE: Record<string, GuardRow[]> = {
     { name: "loop", matcher: /^.*$/ },
     { name: "checkpoint", matcher: /^(Write|Edit|MultiEdit|NotebookEdit|Task|Agent|Bash|PowerShell|shell|command)$/ },
     { name: "lease", matcher: /^(Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|shell|command)$/ },
-    { name: "spoken-secret", matcher: /^(Bash|PowerShell|shell|command|Read|ReadFile|Edit|Write|MultiEdit|NotebookEdit)$/ },
+    { name: "spoken-secret", matcher: /^(Bash|PowerShell|shell|command|Read|ReadFile|Grep|Edit|Write|MultiEdit|NotebookEdit)$/ },
     { name: "wrap", matcher: /^(Bash|PowerShell|shell|command)$/ },
   ],
   Stop: [{ name: "checkpoint", matcher: /^$/ }],

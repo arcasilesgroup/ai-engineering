@@ -28,8 +28,12 @@ Known limits of the secret-dump guard, each left open by design:
 - `env -S` runs a split command string the guard does not parse.
 - A program given on standard input (`bash <<EOF`, or program text piped to `bash`) is not scanned.
 - `declare -p` and `typeset -p` are not refused.
-- A private key or `.env` file read by a program the guard does not list passes: an interpreter (`python3 -c`), `find -exec`, `tar`, `git show` or `git diff`, and the host's own search tool (`Grep`), which the hook is not asked about.
-- A recursive search that starts above the private folder, such as `grep -r KEY ~` or `rg KEY .` over a tree that holds a `.env`, passes.
+- A private key or `.env` file read by a program the guard does not list passes, for example `xargs cat` fed by `find` or `ls`, or a script that already exists.
+- An interpreter is judged by the file names written in its one-line program. A name built at run time (`os.path.join`), a shell command run from inside the program, and a program on standard input or in a heredoc pass.
+- `git show HEAD`, `git diff` or `git stash show -p` with no path passes, even when the output includes a tracked `.env` file.
+- `tar -xOf` with no member names passes, and so does packing a folder such as `.` that holds a `.env` file.
+- On a host that installed the Claude Code hooks before this change, `Grep` is asked about only after `ai-eng init` runs again.
+- A recursive search that starts above the private folder, such as `grep -r KEY ~`, `rg KEY .` or a `Grep` of the project folder over a tree that holds a `.env`, passes. A `find` or `Grep` name filter that hides the name, such as `*env*`, passes too.
 - A copy read later (`cp ~/.ssh/id_ed25519 /tmp/k`, then `cat /tmp/k`) passes, and so does a hard link.
 - A relative private path after a `cd` to a folder computed at run time passes, unless it names a `.env` file that is not there.
 - `.envrc` is not read as a `.env` file.

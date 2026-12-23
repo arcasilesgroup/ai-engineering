@@ -73,3 +73,32 @@ function envKind(path: string): PrivateFileKind | undefined {
 export function privateFileKind(path: string): PrivateFileKind | undefined {
   return keyFolderKind(path) ?? envKind(path);
 }
+
+/** The path inside a key folder that `target` names, wherever that folder is. */
+function pathInside(folder: KeyFolder, target: string): string | undefined {
+  const segments = target.split("/");
+  const at = segments.lastIndexOf(folder.name);
+  return at === -1 ? undefined : segments.slice(at + 1).join("/");
+}
+
+/** The kind a name alone gives away, for a file read from history or an archive: an
+ *  environment file, or anything private under a key folder. Example files are judged on
+ *  disk, where their content is. */
+export function namedFileKind(path: string): PrivateFileKind | undefined {
+  const target = comparable(path);
+  for (const folder of KEY_FOLDERS) {
+    const inside = pathInside(folder, target);
+    if (inside !== undefined && !folder.readable.test(inside)) return folder.kind;
+  }
+  const kind = envKind(path);
+  return kind === "env-file" ? kind : undefined;
+}
+
+/** The key folders a whole-tree search or archive of `path` would reach. */
+export function keyFoldersUnder(path: string): ReadonlyArray<{ readonly kind: PrivateFileKind; readonly path: string }> {
+  const target = comparable(path);
+  const root = target.endsWith("/") ? target : `${target}/`;
+  return KEY_FOLDERS.map((folder) => ({ kind: folder.kind, path: join(homedir(), folder.name) })).filter((folder) =>
+    comparable(folder.path).startsWith(root),
+  );
+}
