@@ -174,7 +174,14 @@ describe("option spellings and pipe shapes (review findings)", () => {
   });
 });
 
-const grep = (input: Record<string, unknown>): Verdict => hook("Grep", { pattern: "KEY", ...input });
+/** The guard in this process, so coverage sees it. `~` is then the real home folder, which
+ *  the cases below only name: no file in it is read. */
+function judge(tool: string, input: Record<string, unknown>): Verdict {
+  const verdict = runSpokenSecret({ _event: "PreToolUse", tool_name: tool, tool_input: input, cwd: repo });
+  return verdict !== undefined && "reason" in verdict ? { isDenied: true, reason: `[ai-eng] ${verdict.reason}` } : { isDenied: false, reason: "" };
+}
+const judgeShell = (command: string): Verdict => judge("Bash", { command });
+const grep = (input: Record<string, unknown>): Verdict => judge("Grep", { pattern: "KEY", ...input });
 
 describe("the host's search tool", () => {
   test("refuses a search that would print lines of a private file", () => {
@@ -191,8 +198,7 @@ describe("the host's search tool", () => {
       { include: ".env*" },
       { path: ".env", glob: "*.ts", output_mode: "content" },
     ]) {
-      const path = typeof input.path === "string" ? input.path.replace("~", home) : undefined;
-      expectDenied(grep(path === undefined ? input : { ...input, path }), JSON.stringify(input));
+      expectDenied(grep(input), JSON.stringify(input));
     }
   });
 
@@ -207,8 +213,7 @@ describe("the host's search tool", () => {
       { path: "~/.ssh", glob: "*.pub", output_mode: "content" },
       { path: "~/.ssh/config", output_mode: "content" },
     ]) {
-      const path = typeof input.path === "string" ? input.path.replace("~", home) : undefined;
-      expectAllowed(grep(path === undefined ? input : { ...input, path }), JSON.stringify(input));
+      expectAllowed(grep(input), JSON.stringify(input));
     }
   });
 });
@@ -221,6 +226,7 @@ describe("find, tar, git and interpreters", () => {
       "find . -path '*/.env' -exec cat {} +",
       "find .env -exec cat {} +",
       "find sub -name '.env*' -execdir base64 {} \\;",
+      "find -L . -name .env -exec cat {} +",
       "find . -maxdepth 1 -exec cat ~/.ssh/id_ed25519 \\;",
       "find ~/.gnupg -name '*.key' -exec base64 {} \\; | head",
     ],
@@ -230,6 +236,8 @@ describe("find, tar, git and interpreters", () => {
       "tar -C ~/.ssh -cf - id_ed25519",
       "tar -czf - ~/.ssh | base64",
       "tar --create --file=- .env",
+      "tar --create --directory sub .env",
+      "tar cfC - sub .env",
       "tar -xOf backup.tar -C sub .env",
       "tar --extract --to-stdout -f backup.tar -C sub home/dev/.ssh/id_ed25519",
     ],
@@ -239,6 +247,8 @@ describe("find, tar, git and interpreters", () => {
       "git -C sub diff .env",
       "git --no-pager diff --no-index /dev/null ~/.ssh/id_ed25519",
       "git log -p -- .env",
+      "git log -L1,5:.env",
+      "git grep -e PASSWORD -- .env",
       "git cat-file -p main:.env",
       "git cat-file blob HEAD:.ssh/id_ed25519",
       "git blame production.env",
@@ -254,13 +264,14 @@ describe("find, tar, git and interpreters", () => {
       "ruby -e 'puts File.read(\".env\")'",
       "perl -pe '' ~/.ssh/id_ed25519",
       "perl -ne 'print' .env",
+      "perl -e 'open(F, \"<.env\"); print <F>'",
       "php -r 'echo file_get_contents(\".env\");'",
       "python3 -m base64 .env",
     ],
   };
   for (const [family, commands] of Object.entries(refused)) {
     test(`refuses ${family} printing a private file`, () => {
-      for (const command of commands) expectDenied(shell(command), command);
+      for (const command of commands) expectDenied(judgeShell(command), command);
     });
   }
 
@@ -274,6 +285,7 @@ describe("find, tar, git and interpreters", () => {
       "find . -name .env -exec grep -l PASSWORD {} +",
       "tar -czf backup.tar.gz .env",
       "tar -tf backup.tar",
+      "tar --list --file backup.tar",
       "tar -xf backup.tar -C sub .env",
       "tar -xOf backup.tar -C sub package.json",
       "tar -cf - sub/.env | ssh host 'cat > env.tar'",
@@ -291,7 +303,16 @@ describe("find, tar, git and interpreters", () => {
       "python3 -c \"print(open('.env.example').read())\"",
       "python3 script.py .env",
     ]) {
-      expectAllowed(shell(command), command);
+      expectAllowed(judgeShell(command), command);
+    }
+  });
+});
+
+describe("the chain asks the guard about indirect reads", () => {
+  test("refuses one of each through the real hook", () => {
+    expectDenied(hook("Grep", { pattern: "DB", path: ".env", output_mode: "content" }), "Grep");
+    for (const command of ["find sub -name .env -exec cat {} +", "tar -cf - sub/.env", "git show HEAD:.env", "python3 -c \"print(open('.env').read())\""]) {
+      expectDenied(shell(command), command);
     }
   });
 });

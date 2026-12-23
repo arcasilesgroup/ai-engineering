@@ -896,28 +896,40 @@ function namedFileDenial(rawPath: string, bases: Bases): SecretDumpDenial | unde
   return kind === undefined ? privateFileDenial(rawPath, bases) : PRIVATE_FILE_DENIALS[kind](rawPath);
 }
 
+type Tree = NonNullable<IndirectRead["tree"]>;
+
+/** A key folder inside a searched tree. `*.md` under the home folder asks for no key; no
+ *  filter, `id_*` and `id_rsa` do. */
+function reachedKeysDenial(root: string, path: string, names: readonly string[]): SecretDumpDenial | undefined {
+  const keys = keyFoldersUnder(path).find(
+    (folder) => names.length === 0 || names.some((name) => !name.startsWith("*") && privateFileKind(`${folder.path}/${name}`) !== undefined),
+  );
+  return keys === undefined ? undefined : PRIVATE_FILE_DENIALS[keys.kind](root);
+}
+
+function rootDenial(root: string, names: readonly string[], bases: Bases): SecretDumpDenial | undefined {
+  const path = absolutePath(root, bases.folders[0]!);
+  if (path === "") return undefined;
+  // A file named where a folder is expected is read whatever the name filter says.
+  const file = isRegularFile(path) ? privateFileDenial(root, bases) : undefined;
+  const reached = file ?? reachedKeysDenial(root, path, names);
+  if (reached !== undefined) return reached;
+  if (names.length === 0) return privateFileDenial(root, bases);
+  const folder = root.endsWith("/") ? root : `${root}/`;
+  for (const name of names) {
+    const denial = namedFileDenial(`${folder}${name}`, bases);
+    if (denial !== undefined) return denial;
+  }
+  return undefined;
+}
+
 /** A search or an archive of whole folders. Without a name filter the folders themselves are
  *  judged; with one, only the files it can match. */
-function treeDenial({ roots, names }: NonNullable<IndirectRead["tree"]>, bases: Bases): SecretDumpDenial | undefined {
+function treeDenial({ roots, names }: Tree, bases: Bases): SecretDumpDenial | undefined {
   for (const root of roots) {
     for (const folder of bases.folders) {
-      const path = absolutePath(root, folder);
-      if (path === "") continue;
-      // A file named where a folder is expected is read whatever the name filter says.
-      const file = isRegularFile(path) ? privateFileDenial(root, { ...bases, folders: [folder] }) : undefined;
-      if (file !== undefined) return file;
-      for (const keys of keyFoldersUnder(path)) {
-        // `*.md` under the home folder asks for no key; `id_*` and `id_rsa` do.
-        const reached = names.filter((name) => !name.startsWith("*"));
-        const isReached = names.length === 0 || reached.some((name) => privateFileKind(`${keys.path}/${name}`) !== undefined);
-        if (isReached) return PRIVATE_FILE_DENIALS[keys.kind](root);
-      }
-      const targets = names.length === 0 ? [root] : names.map((name) => `${root.replace(/\/+$/, "")}/${name}`);
-      for (const target of targets) {
-        const judge = names.length === 0 ? privateFileDenial : namedFileDenial;
-        const denial = judge(target, { ...bases, folders: [folder] });
-        if (denial !== undefined) return denial;
-      }
+      const denial = rootDenial(root, names, { ...bases, folders: [folder] });
+      if (denial !== undefined) return denial;
     }
   }
   return undefined;
