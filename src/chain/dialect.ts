@@ -135,6 +135,10 @@ export function reviewReplacing(
     process.stdout.write(`${JSON.stringify(envelope)}\n`);
     return;
   }
+  if (dialect === "infinitary") {
+    process.stdout.write(`${JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: text } })}\n`);
+    return;
+  }
   if (dialect === "copilot") {
     process.stdout.write(`${JSON.stringify({
       additionalContext: text,

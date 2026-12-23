@@ -40,16 +40,17 @@ function add(platform: NodeJS.Platform): number {
     ui.end("Nothing changed.");
     return 2;
   }
+  // Before writing: Claude Code reads the same file, so a line that cannot decide would stop it too.
+  const probe = probeGuard();
+  if (probe === null) {
+    ui.fail("The hook line did not deny a forbidden action. Check that `ai-eng` on PATH is this release.");
+    ui.end("Nothing changed.");
+    return 1;
+  }
   const path = infinitarySettingsPath();
   const result = addInfinitaryHooks();
   if (typeof result === "object") return leftAlone(path, result.refused);
   ui.file(result === "written" ? "updated" : "unchanged", path, "two hooks: before each action and after it");
-  const probe = probeGuard();
-  if (probe === null) {
-    ui.fail("The installed hook line did not deny a forbidden action. Check that `ai-eng` on PATH is this release.");
-    ui.end("Turn nothing on until this passes.");
-    return 1;
-  }
   ui.section("Checked here", [
     { mark: "ok", text: "a forbidden action is denied" },
     { mark: "info", text: `first action ${probe.firstMs} ms, then ${probe.typicalMs} ms each (median of ${probe.samples})` },
@@ -64,7 +65,7 @@ function remove(): number {
   const result = removeInfinitaryHooks();
   if (typeof result === "object") return leftAlone(path, result.refused);
   if (result === "unchanged") ui.file("unchanged", path, "it held no Infinitary hooks");
-  else ui.file(result === "removed" ? "removed" : "updated", path, "Infinitary hooks removed, yours kept");
+  else ui.file("updated", path, "Infinitary hooks removed, yours kept");
   ui.end("Infinitary keeps the copy you turned on: in Settings, General, Hooks, turn off both ai-eng hooks.");
   return 0;
 }
@@ -79,7 +80,7 @@ export type Probe = { firstMs: number; typicalMs: number; samples: number };
 
 const SAMPLES = 9;
 
-/** Runs the installed line as Infinitary would, in a throwaway governed folder: one denial,
+/** Runs the hook line as Infinitary would, in a throwaway governed folder: one denial,
  *  then ordinary calls, each timed. Null when the denial did not happen. The first call is
  *  apart because it pays for a cold program. */
 export function probeGuard(): Probe | null {

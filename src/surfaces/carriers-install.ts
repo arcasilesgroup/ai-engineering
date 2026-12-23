@@ -376,14 +376,13 @@ function writeCarrierModule(path: string, content: string): boolean {
   }
 }
 
-export type MachineEdit = "written" | "unchanged" | "removed" | { refused: string };
+export type MachineEdit = "written" | "unchanged" | { refused: string };
 
 /** Change one settings file the person owns, with the same custody as a carrier. `edit` gets
- *  its text, or null when there is no file, and answers the text to keep, null for no file,
- *  or why it will not. */
+ *  its text, or null when there is no file, and answers the text to keep or why it will not. */
 export function editMachineSettings(
   absolute: string,
-  edit: (current: string | null) => { text: string | null } | { refused: string },
+  edit: (current: string | null) => { text: string } | { refused: string },
 ): MachineEdit {
   const snapshot = readableMachineSettings(absolute);
   if (snapshot === null) return { refused: SETTINGS_UNREADABLE };
@@ -392,7 +391,6 @@ export function editMachineSettings(
   const next = edit(current);
   if ("refused" in next) return next;
   if (next.text === current) return "unchanged";
-  if (next.text === null) return unlinkMachineSettings(snapshot) ? "removed" : { refused: REMOVAL_REFUSED };
   const written = current === null
     ? createMachineSettings(snapshot, absolute, next.text)
     : replaceMachineSettings(snapshot, absolute, next.text);

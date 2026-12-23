@@ -3,7 +3,7 @@
 // model it serves, speaking Claude Code's protocol. So the guard is two entries in that same
 // settings file, told apart from Claude Code's own by `--surface infinitary`.
 
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { machineBase, INFINITARY_SURFACE } from "../env.ts";
 import { editSharedJson } from "../install.ts";
@@ -35,7 +35,7 @@ const HOOKS = {
   // Every call: an empty matcher is what makes a missing guard stop all of them.
   PreToolUse: { matcher: "", command: PRE_TOOL_COMMAND },
   PostToolUse: {
-    matcher: "Bash|PowerShell|Monitor|Edit|Write|MultiEdit|Read|NotebookRead|WebFetch|WebSearch|mcp__.*",
+    matcher: "Bash|PowerShell|Monitor|Edit|Write|MultiEdit|NotebookEdit|Read|NotebookRead|WebFetch|WebSearch|mcp__.*",
     command: POST_TOOL_COMMAND,
   },
 } as const;
@@ -92,11 +92,11 @@ export function addInfinitaryHooks(): MachineEdit {
     current === null ? { text: `${JSON.stringify(withOurs({}), null, 2)}\n` } : editSharedJson(current, withOurs));
 }
 
+/** The file stays, even emptied: nothing records whether the person had it before. */
 export function removeInfinitaryHooks(): MachineEdit {
-  return editMachineSettings(infinitarySettingsPath(), (current) => {
-    if (current === null) return { text: null };
-    const edited = editSharedJson(current, withoutOurs);
-    if ("refused" in edited || edited.text === current) return edited;
-    return Object.keys(JSON.parse(edited.text) as Json).length === 0 ? { text: null } : edited;
-  });
+  const path = infinitarySettingsPath();
+  // Without its folder the file cannot be opened for custody, which would read as a refusal.
+  if (!existsSync(path)) return "unchanged";
+  return editMachineSettings(path, (current) =>
+    current === null ? { refused: "settings-unreadable" } : editSharedJson(current, withoutOurs));
 }

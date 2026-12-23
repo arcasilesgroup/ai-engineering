@@ -5,7 +5,7 @@ not reach them on its own. It does run the hooks you turn on, on every model it 
 command puts the guard there, another takes it out.
 
 ```bash
-ai-eng infinitary add      # write the two hooks, then check them
+ai-eng infinitary add      # check the guard, then write the two hooks
 ai-eng infinitary remove   # take out those two and nothing else
 ```
 
@@ -28,18 +28,20 @@ does not change; each action starts one more process beside the one you already 
 
 ## If the guard is missing or breaks
 
-The hook before an action answers "stop" whenever `ai-eng` cannot decide: not installed, not on
-the path, or crashed. Every agent action is then refused, in every project, with these words:
+The hook before an action answers "stop" whenever `ai-eng` cannot decide. If it is not installed,
+not on the path, or ends without an answer, every agent action is refused, in every project, with
+these words:
 
 > ai-engineering could not check this action, so it did not run. Fix: install the guard with
 > `npm i -g ai-engineering`, or turn this hook off in Infinitary under Settings, General, Hooks.
 
-Infinitary also refuses a call whose hook runs past its 10 second limit.
+A guard that fails inside `ai-eng` refuses the call too, and names the guard that could not
+decide. Infinitary also refuses a call whose hook runs past its 10 second limit.
 
 ## Time per action
 
-`ai-eng infinitary add` runs the installed line in a throwaway folder and prints the time of
-the first action and the median of the next nine. Infinitary adds its own time to start the hook.
+Before writing anything, `ai-eng infinitary add` runs the hook line in a throwaway folder and
+prints the time of the first action and the median of the next nine. Infinitary adds its own time to start the hook.
 
 ## What it does not cover
 

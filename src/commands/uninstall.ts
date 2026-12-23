@@ -442,7 +442,7 @@ async function removeEverything(root: string, input: unknown, declared: string[]
     // Not a surface of any repo, so the declaration above never names it.
     const infinitary = removeInfinitaryHooks();
     if (typeof infinitary === "object") carriers.refused.push({ path: infinitarySettingsPath(), reason: infinitary.refused });
-    else if (infinitary !== "unchanged") carriers.lines.push(`${infinitarySettingsPath()}: Infinitary hooks removed`);
+    else if (infinitary === "written") carriers.lines.push(`${infinitarySettingsPath()}: Infinitary hooks removed`);
     // The git floor first: the recorded state lives inside the canon home this scope is
     // about to delete, so reading it afterwards would restore nothing.
     const floor = restoreRecordedTemplateDir();

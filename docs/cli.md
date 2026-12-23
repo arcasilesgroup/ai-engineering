@@ -20,7 +20,7 @@ ai-eng doctor      # run every check, plus one real attack payload
 ai-eng config      # change the surfaces or the CI provider
 ai-eng update      # install a newer version if you agree, then sync this repo
 ai-eng work        # list the lanes; tidy, park or drop one
-ai-eng infinitary add    # guard Infinitary's agents; remove undoes it ([details](infinitary.md))
+ai-eng infinitary add    # guard Infinitary's agents; after remove, turn them off there too ([details](infinitary.md))
 ai-eng contract suggest  # AGENTS.md lines the repeated refusals argue for; prints, never writes
 ai-eng uninstall   # remove everything it installed, keep your files
 ai-eng rules       # list the engineering rules, or explain one record

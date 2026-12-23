@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { infinitaryMain } from "../src/commands/infinitary.ts";
 import { PRE_TOOL_COMMAND, POST_TOOL_COMMAND, addInfinitaryHooks, removeInfinitaryHooks } from "../src/surfaces/infinitary.ts";
 import { carrierFiles } from "../src/surfaces/adapters.ts";
@@ -132,6 +132,7 @@ describe.skipIf(process.platform === "win32")("the installed hook line", () => {
     expect(run.stderr).toContain("spoken-secret");
     expect(run.stderr).not.toContain("redacted");
     expect(run.stdout + run.stderr).not.toContain("A1b2C3d4E5f6G7h8");
+    expect(run.stdout).not.toContain("updatedToolOutput");
   });
 });
 
@@ -165,12 +166,18 @@ describe("adding and removing", () => {
     expect(commandsIn("PreToolUse")).toHaveLength(1);
   });
 
-  test("creates the file when there is none and deletes it when only its hooks were in it", () => {
-    rmSync(settings, { force: true });
-    expect(addInfinitaryHooks()).toBe("written");
-    expect(removeInfinitaryHooks()).toBe("removed");
-    expect(existsSync(settings)).toBe(false);
+  test("never deletes the settings file, which may have been the person's before", () => {
+    writeFileSync(settings, "{}\n");
+    addInfinitaryHooks();
+    expect(removeInfinitaryHooks()).toBe("written");
+    expect(JSON.parse(readFileSync(settings, "utf8"))).toEqual({});
+  });
+
+  test("has nothing to remove where there is no settings folder", () => {
+    rmSync(dirname(settings), { recursive: true, force: true });
     expect(removeInfinitaryHooks()).toBe("unchanged");
+    expect(existsSync(dirname(settings))).toBe(false);
+    mkdirSync(dirname(settings));
   });
 
   test("leaves a file it cannot rewrite exactly as it was", () => {
@@ -203,14 +210,15 @@ describe.skipIf(process.platform === "win32")("ai-eng infinitary", () => {
     expect(said).toMatch(/first action \d+ ms, then \d+ ms each/);
     expect(said).toContain("first mate");
     expect(eng(["remove"], sourcePath).status).toBe(0);
-    expect(existsSync(settings)).toBe(false);
+    expect(readFileSync(settings, "utf8")).not.toContain("--surface infinitary");
   });
 
-  test("add fails when the program on PATH does not deny", () => {
+  test("add writes nothing when the program on PATH does not deny", () => {
+    rmSync(settings, { force: true });
     const run = eng(["add"], pathWith("permissive", "exit 0"));
     expect(run.status).toBe(1);
     expect(run.stdout + run.stderr).toContain("did not deny");
-    rmSync(settings, { force: true });
+    expect(existsSync(settings)).toBe(false);
   });
 
   test("prints its usage for anything but add and remove", () => {
