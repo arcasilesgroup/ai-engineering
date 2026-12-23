@@ -37,6 +37,7 @@ import type { GuardResult } from "./result.ts";
 import { responseText } from "./local-rules.ts";
 import { MAX_BYTES } from "./injection.ts";
 import { ENV_SECRET_NAMES, JWT_THREE_PART, PEM_BEGIN, PEM_END, RAW_TOKEN_PATTERNS, URL_CREDS, URL_TRAILING_PUNCTUATION, URL_WITH_CREDS } from "../redact.ts";
+import { awsKeyWriteDenial } from "./aws-key-write.ts";
 import { resolveParentSegments } from "./policy.ts";
 import { landingPath, privateFileKind, type PrivateFileKind } from "./private-files.ts";
 import {
@@ -1132,6 +1133,9 @@ function preToolSecretDenial(payload: Payload): SecretDumpDenial | undefined {
 export function runSpokenSecret(payload: Payload): GuardResult {
   const event = payload._event;
   if (event === "PreToolUse" || (event === undefined && typeof payload["prompt"] !== "string")) {
+    const cwd = typeof payload["cwd"] === "string" && payload["cwd"].length > 0 ? payload["cwd"] : process.cwd();
+    const written = awsKeyWriteDenial(payload, cwd);
+    if (written !== undefined) return { deny: true, reason: written };
     const denial = preToolSecretDenial(payload);
     return denial === undefined ? undefined : secretDumpResult(denial);
   }

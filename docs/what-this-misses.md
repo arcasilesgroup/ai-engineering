@@ -35,6 +35,17 @@ Known limits of the secret-dump guard, each left open by design:
 - An option that takes a separate value before the table words, such as `doctl --context production auth token`, passes.
 - An unusual spelling of an option passes.
 
+Known limits of the write guards, each left open by design:
+
+- A link made by a program the guard does not read (`python3 -c`, `tar`, `git checkout` of a tracked link) is followed only once it exists, so creating and writing through it in one command passes.
+- A hard link to a protected file passes.
+- A path computed at run time (`> "$TARGET"`, `$(...)`) is not followed.
+- A link that leads to a network share is judged by its own name, not by what it reaches.
+- A copy of a policy file made with `cp` or a similar command is refused, although it only reads it.
+- The force-push guard reads `git push` as written. A git alias, a script, a push through the forge's API, `git push origin :main` (deleting the branch), a bare `git push --force` from a branch whose configured upstream is `main` under another name, or a `git switch` that fails before the push runs anyway passes. Protect `main` on the forge too.
+- The AWS rule knows access key IDs (`AKIA` and `ASIA`) only, and a command that holds a real key and also writes any file is refused even when the file does not receive it.
+- Policy files are the two places listed in the README. A policy kept elsewhere is an ordinary file.
+
 ## By design
 
 | id | The way past | What covers it instead | Evidence |

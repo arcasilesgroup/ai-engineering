@@ -1,0 +1,60 @@
+{
+  "id": "FOLLOW-SYMBOLIC-LINKS",
+  "title": "Follow symbolic links on edits and refuse policy, key and force-push writes",
+  "milestone": "FOLLOW",
+  "role": "implementer",
+  "why": "An agent could get past the guards through a symbolic link, rewrite the person's policy files, write an AWS access key into a file or force push the main branch.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "7.8",
+      "11.2"
+    ],
+    "files": [
+      "src/guards/self-protect.ts",
+      "src/guards/policy.ts",
+      "src/guards/shell.ts"
+    ],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      ".changeset/follow-links-and-protect-policy.md",
+      "DECISIONS.md",
+      "FILEMAP.md",
+      "README.md",
+      "SECURITY.md",
+      "docs/configuration.md",
+      "docs/what-this-misses.md",
+      "scripts/filemap.ts",
+      "spec/tasks/FOLLOW-SYMBOLIC-LINKS.json",
+      "spec/tasks/PLAN-0-1-DENY-AGENTS-YOUR-PRIVATE-KEYS.json",
+      "src/chain/mod.ts",
+      "src/guards/aws-key-write.ts",
+      "src/guards/command-writes.ts",
+      "src/guards/force-push.ts",
+      "src/guards/injection.ts",
+      "src/guards/no-verify.ts",
+      "src/guards/policy-files.ts",
+      "src/guards/policy.ts",
+      "src/guards/real-path.ts",
+      "src/guards/self-protect.ts",
+      "src/guards/settings-protected.ts",
+      "src/guards/spoken-secret.ts",
+      "tests/linked-write-guard.spec.ts",
+      "tests/readme-assets.spec.ts"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "a write through a symbolic link is judged by the file it lands on, also a link the same command creates",
+    "a write to a policy file is refused and the refusal says to propose the change",
+    "a write of an AWS access key into a file is refused",
+    "a force push to main or master is refused and other pushes stay allowed",
+    "writes that were allowed and touch none of these stay allowed"
+  ],
+  "depends_on": [
+    "DENY-PRIVATE-KEYS"
+  ],
+  "done_when": "tests/linked-write-guard.spec.ts passes and conformance.traceability maps branch inf/follow-symbolic-links-on-edits-and-protect-257a to task FOLLOW-SYMBOLIC-LINKS"
+}

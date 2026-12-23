@@ -17,7 +17,7 @@
     "files": [
       "src/guards/policy.ts",
       "src/guards/spoken-secret.ts",
-      "tests/policy-private-keys.spec.ts"
+      "tests/private-file-guard.spec.ts"
     ],
     "records": [
       "task"

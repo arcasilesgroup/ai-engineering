@@ -13,13 +13,19 @@
 // use to unpin, unhook or re-date itself.
 
 import { basename, dirname, isAbsolute, join, parse, resolve, sep } from "node:path";
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import type { Payload } from "../payload.ts";
 import { embeddedPatchPaths } from "../payload.ts";
 import { governedAncestors, home, machineBase, repoRoot as effectiveRepoRoot } from "../env.ts";
 import surfacesJson from "../surfaces/surfaces.json";
 import { applySegmentAssignments, applySegmentMutations, COMMAND_PREFIXES, commandOf, createVariableScope, findRedirect, GLOB_CHARS, isWindowsPathWord, jsonToolOperands, normalizeRedirects, readCommands, readsOperandsOnly, resolveSubstitutions, substituteVariables, variablesForSegment, withWords, writesLongOutput, type ShellCommand } from "./shell.ts";
 import type { GuardResult } from "./result.ts";
+import { removedPaths, writesThroughLinks } from "./command-writes.ts";
+import { mainForcePushReason } from "./force-push.ts";
+import { holdsPolicyFiles, isPolicyFile, policyFileReason } from "./policy-files.ts";
+import { askingEachPathOnce, existingRealpath, isNetworkPath, realDestination } from "./real-path.ts";
+
+export { isNetworkPath };
 
 /** A command whose first word is one of these writes wherever its arguments point.
  *  `sed` joins them only with -i. The list may over-deny: that is a person told to
@@ -292,24 +298,9 @@ function pathScanText(text: string): string {
   return isWindowsPathWord(text) ? text.replaceAll("\\", "/") : slashed(text);
 }
 
-/** On Windows `//host/share` — the tail of every URL, `https://example.com/i.sh` — resolves
- *  to a UNC path, and opening one connects to that host over SMB: seconds per name, and the
- *  machine's NTLM credentials offered to whoever answers. A network path is judged by its
- *  text alone; it is never resolved. A device path (`\\?\`, `\\.\`, `\??\`) is local only
- *  when it names a drive letter: `\\?\UNC\`, `\\?\GLOBALROOT\Device\Mup\` and the rest of
- *  the device namespace can reach a share, so they count as network and are never opened. */
-export function isNetworkPath(path: string, isWindows = sep === "\\"): boolean {
-  if (!isWindows) return false;
-  const native = path.replaceAll("/", "\\");
-  const device = /^(?:\\\\[?.]|\\\?\?)\\/.exec(native);
-  if (device !== null) return !/^[A-Za-z]:(?:\\|$)/.test(native.slice(device[0].length));
-  return native.startsWith("\\\\");
-}
-
-/** realpathSync for a local path; a network path throws, so callers keep its text form. */
+/** The real path of a local file, or the text as written: a network path is never opened. */
 function localRealpath(path: string): string {
-  if (isNetworkPath(path)) throw new Error(`${path} is a network path and is never opened`);
-  return realpathSync(path);
+  return isNetworkPath(path) ? path : (existingRealpath(path) ?? path);
 }
 
 function expandBraces(pattern: string, found: string[] = []): string[] {
@@ -363,20 +354,10 @@ function pathCandidates(word: string, bases: string[], isLiteral = false): strin
 }
 
 function isAncestorOfProtected(paths: ProtectedPaths, candidate: string): boolean {
-  let canonical = candidate;
-  try {
-    canonical = localRealpath(candidate);
-  } catch {
-    /* not there yet */
-  }
+  const canonical = localRealpath(candidate);
   const protectedRoots = [...paths.literals, ...paths.terminal.filter((path) => isAbsolute(path))];
   return protectedRoots.some((root) => {
-    let real = root;
-    try {
-      real = realpathSync(root);
-    } catch {
-      /* keep */
-    }
+    const real = existingRealpath(root) ?? root;
     // A string prefix, not only a parent directory: `split -a1 x .ai-engineering/config.tom`
     // writes `config.toml` as its twelfth chunk.
     return [root, real].some((form) => [candidate, canonical].some((path) => form.toLowerCase().startsWith(path.toLowerCase())));
@@ -1130,6 +1111,7 @@ const GOVERNANCE_FILE_UNDER_OVERRIDE = governanceFilePattern(String.raw`config\.
  *  `.Ai-Engineering/CONFIG.TOML` is the governed file there. On Linux the fold over-denies. */
 function offendingPath(paths: ProtectedPaths, rawText: string): string | null {
   const text = slashed(rawText).toLowerCase();
+  if (isPolicyFile(text)) return rawText;
   // The directory, as the last segment only. A child of it is the session's material, so
   // this cannot be a substring test: `.ai-engineering/research/x.html` contains the
   // directory and is not it.
@@ -1159,24 +1141,9 @@ function offendingTarget(paths: ProtectedPaths, target: string, bases: string[])
   const expanded = expandTilde(target);
   for (const base of bases) {
     const resolved = isAbsolute(expanded) ? resolve(expanded) : resolve(base, expanded);
-    // macOS: /var is a symlink of /private/var — canonicalize BEFORE the match, or
-    // the tmpdir alias of a governed path evades (same canon the command branch uses).
-    let canonical = resolved;
-    try {
-      canonical = localRealpath(resolved);
-    } catch {
-      // Not-yet-existing file: canonicalize the longest existing prefix.
-      let prefix = parse(resolved).root;
-      for (const part of resolved.slice(prefix.length).split(sep)) {
-        const next = join(prefix, part);
-        try {
-          prefix = localRealpath(next);
-        } catch {
-          prefix = next;
-        }
-      }
-      canonical = prefix;
-    }
+    // Followed from the path as written, not from `resolved`, which folds `link/..` away.
+    // This also canonicalises macOS's /var, a link to /private/var.
+    const canonical = realDestination(isAbsolute(expanded) ? expanded : `${base}/${expanded}`);
     const found = [canonical, resolved, expanded, target].map((form) => offendingPath(paths, form)).find((hit) => hit != null);
     if (found) return found;
   }
@@ -1184,10 +1151,15 @@ function offendingTarget(paths: ProtectedPaths, target: string, bases: string[])
 }
 
 function governedFileReason(target: string): string {
+  if (isPolicyFile(slashed(target))) return policyFileReason(target);
   return `${target} is part of what governs this session — it is how the rules reach you and how what happens here is recorded. Changing it from inside the session it governs is not a change a session gets to make. A person edits it, in a diff, in a pull request.`;
 }
 
 export function runSelfProtect(payload: Payload, repoRoot: string | null, isUnderOverride = false): GuardResult {
+  return askingEachPathOnce(() => judgeCall(payload, repoRoot, isUnderOverride));
+}
+
+function judgeCall(payload: Payload, repoRoot: string | null, isUnderOverride: boolean): GuardResult {
   let resolvedPaths: ProtectedPaths | null = null;
   const pathsOf = (): ProtectedPaths => (resolvedPaths ??= protectedPaths(repoRoot, isUnderOverride));
   const args = payload.tool_input;
@@ -1200,7 +1172,9 @@ export function runSelfProtect(payload: Payload, repoRoot: string | null, isUnde
   const targets = [args["file_path"] ?? args["path"], ...(Array.isArray(args["file_paths"]) ? args["file_paths"] : [])];
   for (const target of targets) {
     if (typeof target !== "string" || target.length === 0) continue;
-    if (offendingTarget(pathsOf(), target, bases)) return { deny: true, reason: governedFileReason(target) };
+    const found = offendingTarget(pathsOf(), target, bases);
+    // A link is refused under the name of the file it reaches.
+    if (found) return { deny: true, reason: governedFileReason(isPolicyFile(slashed(found)) ? found : target) };
   }
   const rawCommand = args["command"];
   if (typeof rawCommand === "string" && rawCommand.length > 0) {
@@ -1241,19 +1215,11 @@ export function runSelfProtect(payload: Payload, repoRoot: string | null, isUnde
         if (part === "" || part === ".") continue;
         if (part === "..") {
           current = join(current, "..");
-          try {
-            current = realpathSync(current);
-          } catch {
-            /* keep */
-          }
+          current = existingRealpath(current) ?? current;
           continue;
         }
         const next = join(current, part);
-        try {
-          current = realpathSync(next);
-        } catch {
-          current = next;
-        }
+        current = existingRealpath(next) ?? next;
       }
       return current;
     };
@@ -1273,30 +1239,19 @@ export function runSelfProtect(payload: Payload, repoRoot: string | null, isUnde
       if (resolvedCanonicalPaths !== null) return resolvedCanonicalPaths;
       const paths = pathsOf();
       resolvedCanonicalPaths = {
-        literals: paths.literals.map((p) => {
-          try {
-            return realpathSync(p);
-          } catch {
-            return p;
-          }
-        }),
+        literals: paths.literals.map((p) => existingRealpath(p) ?? p),
         specPinned: paths.specPinned,
         ...(paths.governanceFile === undefined ? {} : { governanceFile: paths.governanceFile }),
         // The same canon as the literals: an absolute entry left in its raw form never
         // matches a command whose path tokens were rewritten above. The relative form is
         // left alone on purpose — realpathSync would resolve it against the process cwd,
         // not against the repo being judged.
-        terminal: paths.terminal.map((p) => {
-          if (!isAbsolute(p)) return p;
-          try {
-            return realpathSync(p);
-          } catch {
-            return p;
-          }
-        }),
+        terminal: paths.terminal.map((p) => (isAbsolute(p) ? (existingRealpath(p) ?? p) : p)),
       };
       return resolvedCanonicalPaths;
     };
+    const forcePush = mainForcePushReason(command, cwd ?? bases[0]!);
+    if (forcePush !== null) return { deny: true, reason: forcePush };
     const normalizedCommand = normalizeRedirects(command);
     for (const base of bases) {
       const expandedCommand = canon(normalizedCommand, base);
@@ -1316,16 +1271,31 @@ export function runSelfProtect(payload: Payload, repoRoot: string | null, isUnde
         if (found) {
           return {
             deny: true,
-            reason: `this command writes to ${found}, which is part of what governs this session. A person changes that, in a reviewed diff — not the session it governs.`,
+            reason: isPolicyFile(slashed(found)) ? policyFileReason(found) : `this command writes to ${found}, which is part of what governs this session. A person changes that, in a reviewed diff — not the session it governs.`,
           };
         }
       }
+    }
+    const removed = removedPaths(command, cwd ?? bases[0]!).find((path) => holdsPolicyFiles(path, machineBase()));
+    if (removed !== undefined) return { deny: true, reason: policyFileReason(removed) };
+    // After the spelled paths, so a write refused as typed keeps the reason that names it.
+    for (const { spelled, lands } of writesThroughLinks(command, cwd ?? bases[0]!)) {
+      const found = offendingTarget(canonicalPathsOf(), lands, bases);
+      if (found === null) continue;
+      return {
+        deny: true,
+        reason: isPolicyFile(slashed(lands))
+          ? policyFileReason(lands)
+          : `this command writes through ${spelled}, a link to ${lands}, which is part of what governs this session. A person changes that, in a reviewed diff — not the session it governs.`,
+      };
     }
     const unreadable = judgeShell(command, { pathsOf, bases, isPowerShell, repoRoot, parsed: { command, commands: parsedInitial } });
     if (unreadable !== null) {
       return {
         deny: true,
-        reason: `this command cannot run here: ${unreadable}. Write the command out plainly, and leave governance files to a person. This check reads the shell; it is not a sandbox.`,
+        reason: unreadable.includes("knowledge") || unreadable.includes("captain.md")
+          ? `this command cannot run here: ${unreadable}. Propose the change to your policy instead: show the person the new wording, and they apply it.`
+          : `this command cannot run here: ${unreadable}. Write the command out plainly, and leave governance files to a person. This check reads the shell; it is not a sandbox.`,
       };
     }
   }

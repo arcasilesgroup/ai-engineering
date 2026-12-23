@@ -33,7 +33,8 @@ and unsupported: upgrade to 5.x to get fixes.
   `wrap` rewrite filters test output to reduce context use; it is not a
   protection guard. The `spoken-secret` guard refuses, before a shell command or a
   file read, a short list of credential-printing commands, environment dumps,
-  credential-only files, private SSH and GnuPG keys and `.env` files that hold values, and denies likely credential
+  credential-only files, private SSH and GnuPG keys and `.env` files that hold values,
+  refuses a write of an AWS access key into a file, and denies likely credential
   disclosures in a prompt on surfaces that support prompt hooks.
 - **Checkpoint-gate bypass** that permits a workflow action before its required
   approval or gate — high.

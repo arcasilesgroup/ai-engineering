@@ -85,6 +85,7 @@ The spoken-secret guard blocks a prompt that carries a low-entropy credential, w
 - Corrected 2026-12-17: the guard now refuses only high-confidence shapes — a provider token with a known format, a URL/DSN with an inline non-placeholder password, or a standalone unquoted `.env` assignment whose uppercase key ends in an exact secret name (public-by-design keys stay allowed). Those three shapes are refused in any context; spoken phrases, ordinary prose, quoted or embedded assignment examples with benign values, fixtures, partial keys and short or placeholder values stay allowed by design: guessing at ambiguous shapes caused false refusals as costly as the misses it tried to close.
 - Corrected 2026-12-19: the guard also reads a tool result on PostToolUse, annotating it and redacting it where the host's hook may replace the tool output. `README.md` owns the behaviour and `docs/surface-capability-matrix.md` owns the hosts.
 - Corrected 2026-12-19: the guard gained a pre-tool arm. Before a shell command or file read it refuses only a command, an environment dump or a credential-only file whose single purpose is to show a secret, with a message that names what would be shown and the safe form; a quoted mention and a value passed on without being shown stay allowed. That arm runs on every host whose `PreToolUse` can deny, so only the prompt arm depends on a prompt-submit hook: `docs/surface-capability-matrix.md` owns which host carries which, and `docs/what-this-misses.md` (rows M-22 and M-23) owns what the arm deliberately does not cover.
+- Corrected 2026-12-22: the pre-tool arm also refuses a write of an AWS access key into a file, through an edit tool or the shell. AWS's documentation keys and a key the edit only keeps are allowed, and so is searching for a key, which is how a leak is tracked down.
 - Corrected 2026-12-22: the pre-tool arm also refuses private files: anything in `~/.ssh` or `~/.gnupg` other than named configuration and public files, a gpg secret-key export, and a `.env` file that holds values, through symbolic links and through pipes that only show or filter. The key folders are closed by default because a private key can have any name; an example `.env` file is refused only when it holds a secret, so defaults such as a port stay readable. The scope policy is unchanged and still allows system reads.
 
 ### Alternatives considered
@@ -604,3 +605,26 @@ On Linux, `bun run bench --binary` also times Bun starting on an empty script, b
 - **More samples:** they narrow the noise within one runner, and the spread is between runners. Rejected.
 - **The binary's own bare start as the measure of speed:** it follows the runner more closely, and it is this repository's code: a change that slowed the start would loosen the chain's gate. Rejected.
 - **Build the base commit too and compare the two:** each change could add a little and pass, and no single number would hold the total. Rejected.
+
+## D-026: A write is judged by the file it lands on, and two things are never the agent's to do
+
+Status: Accepted · Date: 2026-12-22
+
+### Context
+
+The guards judged a path by its spelling. A link with an ordinary name led a write into a git hook, the governance folder or a system file, also when the same command made the link first. The files where a person says how their agents must work were ordinary files, and nothing stopped a force push to the main branch.
+
+### Decision
+
+Before deciding, the guards resolve where a path really lands, following links that exist and links the command creates before it writes. The walk is our own: `realpath` fails on a link to a file that is not there yet and folds `link/..` before following the link. `self-protect` also refuses a write to the person's policy files (Infinitary's `knowledge` folder and `~/.arcasiles/**/memory/captain.md`) and a force push to `main` or `master`. Both checks sit in `self-protect` rather than in a new guard, so no exception in `overrides.toml` reaches them.
+
+### Consequences
+
+- An agent proposes a policy change and a person applies it.
+- A force push to any other branch stays allowed: a rebase needs it.
+- The guards read the command text, so the limits in `docs/what-this-misses.md` remain.
+
+### Alternatives considered
+
+- **`realpath` alone:** it cannot see a link to a missing file or a link the command has not created yet. Rejected.
+- **A new guard for the force push:** it would be one more guard to register on every host for one refusal. Rejected.
