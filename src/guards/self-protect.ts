@@ -870,6 +870,9 @@ const REPO_CARRIER_PATHS: readonly string[] = registryCarriers("repo").map((carr
 const MACHINE_CARRIER_PATHS: readonly string[] = registryCarriers("machine")
   .flatMap((carrier) => [carrier.path, ...(carrier.chain === undefined ? [] : [carrier.chain])]);
 
+/** Grok Build skips every hook this file names, so one line here turns the guards off. */
+const GROK_DISABLED_HOOKS = ".grok/disabled-hooks";
+
 /** The folders a host scans for its plugins: a file of ours (`ai-eng*`) sits inside one, and
  *  the host loads every file there, so a stray file in it disables the host and the whole
  *  folder is machinery — not just our entry. A host that files its hooks by event
@@ -964,7 +967,7 @@ export function protectedPaths(repoRoot: string | null, isUnderOverride = false)
     join(base, ".gemini", "config", "skills"),
     globalHome,
   );
-  for (const carrier of [...MACHINE_CARRIER_PATHS, ...MACHINE_SCAN_DIRS, "machine.json", ".gitconfig", ".config/git/config"]) {
+  for (const carrier of [...MACHINE_CARRIER_PATHS, ...MACHINE_SCAN_DIRS, GROK_DISABLED_HOOKS, "machine.json", ".gitconfig", ".config/git/config"]) {
     literals.push(join(base, carrier));
   }
   const governanceFile = isUnderOverride ? GOVERNANCE_FILE_UNDER_OVERRIDE : GOVERNANCE_FILE;
@@ -1101,7 +1104,7 @@ const governanceFilePattern = (chainFiles: string): RegExp => new RegExp([
   String.raw`(?:^|/)\.github/copilot/settings(?:\.local)?\.json$`,
   String.raw`(?:^|/)\.claude/settings\.local\.json$`,
   String.raw`(?:^|/)\.(?:opencode/plugins|agents/hooks)/ai-eng[^/]*$`,
-  ...MACHINE_CARRIER_PATHS.map(carrierFilePattern),
+  ...[...MACHINE_CARRIER_PATHS, GROK_DISABLED_HOOKS].map(carrierFilePattern),
   ...REPO_CARRIER_PATHS.map(carrierFilePattern),
 ].join("|"), "i");
 const GOVERNANCE_FILE = governanceFilePattern(String.raw`config\.toml|overrides\.toml|ai-eng\.lock|arch\.rules\.json`);

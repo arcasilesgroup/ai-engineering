@@ -8,7 +8,7 @@ import { mkdirSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { repoRoot, isGoverned, governedRoots, adoptSession, sessionId, receiptsDir, loadLocalRules, home, INFINITARY_SURFACE } from "../env.ts";
-import { normalise, deduplicable, fingerprint, loopExact } from "../payload.ts";
+import { GROK_SURFACE, isGrokPayload, normalise, deduplicable, fingerprint, loopExact } from "../payload.ts";
 import { readNoFollowFile, writeNoFollowFile } from "../shared-project-fs.ts";
 import type { Payload } from "../payload.ts";
 import { deny, allow, allowRewrite, review, reviewReplacing, readRootOverrides, overrideActive, overrideProblem, type Dialect, type Override, type RootOverrides } from "./dialect.ts";
@@ -216,9 +216,10 @@ export function runChain(rawPayload: Record<string, unknown>, event: string, opt
   }
   adoptSession(payload.session_id);
   payload._event = event;
-  // Infinitary sends no call id, so where Claude Code runs both its hook and Infinitary's,
-  // one loop book would count every call twice.
-  payload._loop_book = options.surface === INFINITARY_SURFACE ? `${INFINITARY_SURFACE}\0` : "";
+  // Where a second hook of ours also judges the call (Claude Code's beside Infinitary's,
+  // Cursor's beside Grok Build's once a person switches its entries on), one loop book would
+  // count every call twice.
+  payload._loop_book = options.surface === INFINITARY_SURFACE || options.surface === GROK_SURFACE ? `${options.surface}\0` : "";
   if (typeof payload["cwd"] !== "string" || payload["cwd"].length === 0) payload["cwd"] = callCwd;
   const tool = payload.tool_name;
   if (event === "PreToolUse" && (typeof tool !== "string" || tool.trim().length === 0)) {
@@ -689,6 +690,7 @@ export function chainMain(event: string, raw: string, options: ChainOptions = {}
     }
     deny("chain", UNREADABLE_PAYLOAD, options.dialect ?? "claude", event);
   }
+  if (isGrokPayload(body)) options = { ...options, surface: GROK_SURFACE, dialect: "claude" };
   const outcome = runChain(body, event, options);
   // An allow is a verdict too, and one host reads an empty answer as a refusal. A review
   // rides the annotation channel, which names the guard that spoke instead of assuming

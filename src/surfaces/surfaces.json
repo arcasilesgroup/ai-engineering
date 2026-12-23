@@ -127,9 +127,18 @@
           "path": ".cursor/hooks.json",
           "source": "research/003 · cursor.com/docs/cloud-agent: cloud VMs have no access to your local home directory, and the user level loses to the project one",
           "measured": "2026-09-11"
+        },
+        {
+          "scope": "machine",
+          "kind": "settings",
+          "path": ".grok/hooks/ai-eng.json",
+          "agentDirEnv": "GROK_HOME",
+          "reader": "grok-build",
+          "source": "Grok Build 2.0.13 user guide, 10-hooks.md, and live runs: it installs itself as cursor-agent, runs nothing from .cursor/hooks.json by default, and runs ~/.grok/hooks/*.json in every folder a person trusts and in every headless run",
+          "measured": "2026-12-23"
         }
       ],
-      "note": "keeps its carrier in the repo because its user level loses to the project and its cloud VMs never read your home (research/003). a shell's output is not replaced: postToolUse can add context, and only an MCP result can be swapped (research/009, Cursor 3.21.18, 2026-09-25); no token savings from output rewriting"
+      "note": "keeps its carrier in the repo because its user level loses to the project and its cloud VMs never read your home (research/003). a shell's output is not replaced: postToolUse can add context, and only an MCP result can be swapped (research/009, Cursor 3.21.18, 2026-09-25); no token savings from output rewriting. Grok Build, which installs itself as cursor-agent, reads the machine carrier instead"
     },
     {
       "id": "codex",

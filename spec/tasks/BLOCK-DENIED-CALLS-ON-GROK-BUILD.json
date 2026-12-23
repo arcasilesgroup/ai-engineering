@@ -1,0 +1,64 @@
+{
+  "id": "BLOCK-DENIED-CALLS-ON-GROK-BUILD",
+  "title": "Block denied calls on Grok Build",
+  "milestone": "BLOCK",
+  "role": "implementer",
+  "why": "Grok Build answers to the command `cursor-agent`, runs none of the hooks in `.cursor/hooks.json` and names its tools its own way, so a call that ai-eng denies went through: with the `cursor` surface no guard ran, and with the `claude-code` surface the guards did not recognise the call.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "6.1"
+    ],
+    "files": [
+      "docs/surface-capability-matrix.md",
+      "src/chain/mod.ts",
+      "src/payload.ts",
+      "src/surfaces/surfaces.json"
+    ],
+    "commands": [
+      "bun test tests/grok-build.spec.ts"
+    ]
+  },
+  "outputs": {
+    "files": [
+      ".changeset/block-denied-calls-on-grok-build.md",
+      ".changeset/doctor-names-cursor-agent.md",
+      "DECISIONS.md",
+      "README.md",
+      "docs/cli.md",
+      "docs/configuration.md",
+      "docs/global-carriers.md",
+      "docs/surface-capability-matrix.md",
+      "docs/what-this-misses.md",
+      "spec/tasks/BLOCK-DENIED-CALLS-ON-GROK-BUILD.json",
+      "src/chain/mod.ts",
+      "src/commands/doctor.ts",
+      "src/guards/checkpoint.ts",
+      "src/guards/self-protect.ts",
+      "src/payload.ts",
+      "src/stages/stop.ts",
+      "src/surfaces/adapters.ts",
+      "src/surfaces/surfaces.json",
+      "templates/settings.claude.json.tpl",
+      "templates/settings.grok.json.tpl",
+      "tests/carriers-install.spec.ts",
+      "tests/doctor-command.spec.ts",
+      "tests/grok-build.spec.ts",
+      "tests/preload.ts",
+      "tests/stages/stop.spec.ts"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "on Grok Build, a shell command, an edit, a deletion or a read that a guard denies is blocked, with the `cursor` surface alone and with the `claude-code` surface alone",
+    "a failing Stop check sends its message to the model, and the Stop of a closing session does not",
+    "a crashed or missing `ai-eng` blocks the call",
+    "a tool name nobody measured is judged by its command or its path, and other hosts keep their answer",
+    "an agent cannot change the hook file or switch the hook off",
+    "`ai-eng doctor` ends the `surface cursor` row with `enforced` on Grok Build only when the hook file holds our entries"
+  ],
+  "depends_on": [
+    "GROK-CLI-HOOK-ENFORCEMENT"
+  ],
+  "done_when": "tests/grok-build.spec.ts passes, and a live run on Grok Build 2.x shows each denied call blocked and the Stop message delivered"
+}

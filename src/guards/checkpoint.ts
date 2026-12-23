@@ -930,6 +930,9 @@ function checkStop(payload: Payload, repoRoot: string): CheckpointGuardResult {
   if (payload.stop_reason === "user_interrupt" || payload.stop_reason === "ask_user_question") {
     return { deny: false };
   }
+  // Grok Build sends one more Stop as its session closes, with 1.5 s to answer and nobody
+  // left to continue.
+  if (payload.stop_reason === "shutdown" || payload.stop_reason === "channel_closed") return { deny: false };
   const plantedReport = runStopStage(repoRoot);
   for (const notice of plantedReport.skipped) {
     warnOnce(repoRoot, payload.session_id, `[ai-eng] settings-protected: ${notice}`);

@@ -115,11 +115,63 @@ const COPILOT_READ_ONLY_MCP = new Set(["codegraph-codegraph_explore"]);
 const READ_OR_CONTROL = new Set([
   ...COPILOT_INTERNAL, ...COPILOT_READ_ONLY_MCP,
   "Read", "NotebookRead", "ReadFile", "LS", "Grep", "Glob",
-  "AskUserQuestion", "TodoWrite", "Skill", "ExitPlanMode",
+  "AskUserQuestion", "TodoWrite", "Skill", "ExitPlanMode", "TaskOutput",
 ]);
 
 export function isReadOrControl(tool: string): boolean {
   return READ_OR_CONTROL.has(tool);
+}
+
+/** The surface a Grok Build call is judged and recorded as. No registry row: its hook file
+ *  belongs to `cursor`, whose command `cursor-agent` it answers to. */
+export const GROK_SURFACE = "grok-build";
+
+/** Grok Build tool names → the guard names, recorded live on grok 2.0.13 (2026-12-23), plus
+ *  the names its hook guide lists for its other routes and presets
+ *  (docs/surface-capability-matrix.md). */
+const GROK_TOOLS: Record<string, string> = {
+  run_terminal_command: "Bash",
+  run_terminal_cmd: "Bash",
+  Shell: "Bash",
+  read_file: "Read",
+  hashline_read: "Read",
+  search_replace: "Edit",
+  hashline_edit: "Edit",
+  StrReplace: "Edit",
+  EditNotebook: "Edit",
+  // Deleting a file changes what it governs, so the guards that judge a write judge it.
+  Delete: "Edit",
+  write: "Write",
+  grep: "Grep",
+  hashline_grep: "Grep",
+  list_dir: "Glob",
+  web_search: "WebSearch",
+  web_fetch: "WebFetch",
+  Fetch: "WebFetch",
+  spawn_subagent: "Task",
+  todo_write: "TodoWrite",
+  ask_user_question: "AskUserQuestion",
+  AskQuestion: "AskUserQuestion",
+  get_command_or_subagent_output: "TaskOutput",
+  AwaitShell: "TaskOutput",
+};
+const GROK_GUARD_NAMES = new Set(Object.values(GROK_TOOLS));
+
+/** Grok's argument spellings → the keys every guard reads. */
+const GROK_ARGS: Record<string, string> = {
+  target_file: "file_path",
+  target_notebook: "file_path",
+  path: "file_path",
+  contents: "content",
+};
+
+/** Grok's own event names: no other host puts these values under `hookEventName`. */
+const GROK_EVENTS = new Set(["pre_tool_use", "post_tool_use", "stop", "user_prompt_submit"]);
+
+/** Grok Build runs the hooks of Claude Code's settings file as well as its own, so the
+ *  `--surface` a hook line names cannot tell which host sent the call. The payload can. */
+export function isGrokPayload(raw: Record<string, unknown>): boolean {
+  return typeof raw["hookEventName"] === "string" && GROK_EVENTS.has(raw["hookEventName"]);
 }
 
 /** SQLite statements that write a file the guards cannot see. */
@@ -304,6 +356,51 @@ function normaliseCopilot(out: Record<string, unknown>, strict: boolean): void {
   out.tool_input = mapped;
 }
 
+/** A subagent runs in a session of its own, and its transcript sits under the session that
+ *  started it. */
+const GROK_PARENT_SESSION = /[\\/]agent-transcripts[\\/]([^\\/]+)[\\/]subagents[\\/]/;
+
+function grokArgs(input: Record<string, unknown>): Record<string, unknown> {
+  const mapped: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(input)) {
+    const name = GROK_ARGS[key] ?? key;
+    if (name === "file_path" && mapped[name] !== undefined && mapped[name] !== value) throw new TypeError("the call names more than one target path.");
+    mapped[name] = value;
+  }
+  return mapped;
+}
+
+/** The guard name for a Grok tool. A name nobody measured is judged by what the call
+ *  carries: a command as a shell command, a path as a write, the stricter of the two things
+ *  a tool can do with one. Grok updates itself, so a renamed tool must neither slip past the
+ *  guards nor lock the session (DECISIONS.md D-027). */
+function grokGuardName(tool: string, input: Record<string, unknown>): string {
+  if (GROK_TOOLS[tool] !== undefined) return GROK_TOOLS[tool];
+  if (GROK_GUARD_NAMES.has(tool)) return tool;
+  if (tool.includes("__")) return tool.startsWith("mcp__") ? tool : `mcp__${tool}`;
+  if (typeof input["command"] === "string") return "Bash";
+  return typeof input["file_path"] === "string" ? "Edit" : tool;
+}
+
+/** Grok Build → the one shape the guards read, or a throw the chain turns into a deny. */
+function normaliseGrok(out: Record<string, unknown>, strict: boolean): void {
+  const parentSession = typeof out["transcriptPath"] === "string" ? GROK_PARENT_SESSION.exec(out["transcriptPath"])?.[1] : undefined;
+  // One session, one writer: the lease would stop a subagent in the folder its parent holds.
+  if (parentSession !== undefined) out.session_id = parentSession;
+  out.stop_reason ??= out["reason"];
+  if (typeof out.tool_name !== "string" || out.tool_name.length === 0) return;
+  // Grok cuts long strings out of a large call: what follows the cut would run unjudged.
+  if (strict && out["toolInputTruncated"] === true) {
+    throw new TypeError("Grok Build cut this call short before the guards could read it. Split it into smaller calls.");
+  }
+  let input = out.tool_input !== null && typeof out.tool_input === "object" && !Array.isArray(out.tool_input) ? (out.tool_input as Record<string, unknown>) : {};
+  const isMcpEnvelope = input["tool_name"] === out.tool_name && input["tool_input"] !== null && typeof input["tool_input"] === "object";
+  if (isMcpEnvelope) input = input["tool_input"] as Record<string, unknown>;
+  else if (!out.tool_name.includes("__")) input = grokArgs(input);
+  out.tool_name = grokGuardName(out.tool_name, input);
+  out.tool_input = input;
+}
+
 function requireArgs(tool: string, input: Record<string, unknown>): void {
   const text = (key: string): boolean => typeof input[key] === "string" && (input[key] as string).trim().length > 0;
   if ((tool === "Bash" || tool === "PowerShell") && !text("command")) throw new TypeError(`${tool} calls must include a command.`);
@@ -320,6 +417,7 @@ export function normalise(raw: Record<string, unknown>, surface?: string, event?
     normaliseCopilot(out, strict);
   } else {
     out.tool_name = out.tool_name ?? out.tool ?? "";
+    if (surface === GROK_SURFACE) normaliseGrok(out, strict);
     if (surface && typeof out.tool_name === "string") {
       out.tool_name = TOOL_ALIASES_BY_SURFACE[surface]?.[out.tool_name] ?? out.tool_name;
     }
