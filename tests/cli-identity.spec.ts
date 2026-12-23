@@ -100,6 +100,7 @@ describe("ai-eng --help --json", () => {
       update: [],
       work: ["tidy", "park", "resume", "drop", "release"],
       contract: ["suggest"],
+      infinitary: ["add", "remove"],
       uninstall: [],
       rules: ["explain", "infinitary"],
       chain: [],

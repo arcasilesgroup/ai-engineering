@@ -12,7 +12,7 @@ verb was named.
 with its `name`, `usage`, `description`, `audience` (`human` or `machine`), `subcommands`, `flags` and
 `note`. It is read from the same entries as the menu and each verb's `--help`.
 
-Eight commands for people:
+Nine commands for people:
 
 ```bash
 ai-eng init        # install the contract here (--global: this machine only)
@@ -20,6 +20,7 @@ ai-eng doctor      # run every check, plus one real attack payload
 ai-eng config      # change the surfaces or the CI provider
 ai-eng update      # install a newer version if you agree, then sync this repo
 ai-eng work        # list the lanes; tidy, park or drop one
+ai-eng infinitary add    # guard Infinitary's agents; after remove, turn them off there too (infinitary.md)
 ai-eng contract suggest  # AGENTS.md lines the repeated refusals argue for; prints, never writes
 ai-eng uninstall   # remove everything it installed, keep your files
 ai-eng rules       # list the engineering rules, or explain one record

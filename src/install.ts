@@ -261,6 +261,22 @@ export function mergeSharedText(current: string, ours: string): SharedText {
   return { text, changed: text !== current };
 }
 
+/** Rewrite a shared JSON file through `edit`, keeping the person's layout. Refuses a file
+ *  that cannot be rewritten without changing bytes `edit` did not ask to change. */
+export function editSharedJson(current: string, edit: (settings: Record<string, unknown>) => Record<string, unknown>): SharedText {
+  let existing: unknown;
+  try {
+    existing = JSON.parse(current);
+  } catch {
+    return { refused: "not-json" };
+  }
+  if (existing === null || typeof existing !== "object" || Array.isArray(existing)) return { refused: "not-object" };
+  const shape = shapeOf(current, existing);
+  if (shape === null) return { refused: "reformat" };
+  const text = serialize(edit(existing as Record<string, unknown>), shape);
+  return { text, changed: text !== current };
+}
+
 /** Our entries out of the text of a file we share, leaving the user's. Null when it
  *  cannot be read, or cannot be rewritten without reformatting it — the caller never
  *  rewrites what it cannot parse, and never reformats what the user wrote. */

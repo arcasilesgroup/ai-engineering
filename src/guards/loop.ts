@@ -45,12 +45,13 @@ function resultDigest(response: unknown): string {
 
 /** Where the loop state lives: `repoRoot` is the root the chain resolved for the call, so
  *  the machine home this path hangs off follows the call and not the process's cwd. */
-function stateFile(repoRoot?: string | null): string {
+function stateFile(payload: Payload, repoRoot?: string | null): string {
   // The session id is host-supplied (or the AI_ENG_SESSION environment), so the filename
   // is DERIVED, never the raw value: a session id of `../../../.claude/settings` would
   // otherwise make the first guarded call of the session overwrite a file in the user's
   // home — their editor settings, or the machine carrier itself.
-  return join(home(repoRoot), "cache", "loop", `${createHash("sha256").update(sessionId()).digest("hex").slice(0, 32)}.json`);
+  const book = (payload._loop_book ?? "") + sessionId();
+  return join(home(repoRoot), "cache", "loop", `${createHash("sha256").update(book).digest("hex").slice(0, 32)}.json`);
 }
 
 function loadState(file: string): LoopState {
@@ -128,7 +129,7 @@ export function runLoopGuardForRoots(
 function judgeLoop(payload: Payload, scoped: LimitScope[], repoRoot?: string | null): LoopDenial[] {
   // Reading the same file or reporting progress twice is not a stuck loop; acting twice is.
   if (isReadOrControl(payload.tool_name)) return [];
-  const file = stateFile(repoRoot);
+  const file = stateFile(payload, repoRoot);
   const state = loadState(file);
   const sig = loopSignature(payload);
 

@@ -6,6 +6,10 @@ import { join, resolve, sep } from "node:path";
 import { existsSync, readFileSync } from "node:fs";
 import { isReDoSSafePattern } from "./shared-regex.ts";
 
+/** The id Infinitary's hook lines pass as `--surface`. Here because the chain reads it and
+ *  may not import a surface. */
+export const INFINITARY_SURFACE = "infinitary";
+
 /** AI_ENG_HOME for tests; ~/.ai-engineering in the wild. An override that resolves
  *  inside any checkout around the call is refused: Bun loads a committed `.env` into the
  *  process environment, so honouring one would let a repository supply the canon
