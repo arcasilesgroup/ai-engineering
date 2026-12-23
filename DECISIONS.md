@@ -643,7 +643,7 @@ Two questions followed. How does the chain know that Grok sent a call, when the 
 
 Grok's own event names, such as `pre_tool_use` under `hookEventName`, tell the chain who sent the call, whichever hook file started it. The names measured on Grok Build 2.0.13 map to the names the guards read.
 
-On Grok Build, a name outside that map is judged by what the call carries: a `command` as a shell command, a file path as a write. A call with neither is allowed, and the receipt keeps its name.
+On Grok Build, a name outside that map is judged by what the call carries: a `command` as a shell command, a file path as a write. A call with neither is allowed by the guards that judge a command or a path; the loop guard still counts it, and the receipt keeps its name.
 
 Grok Build is not a new surface. Its hook file, `~/.grok/hooks/ai-eng.json`, belongs to `cursor`, because a person who enables `cursor` may have either program behind `cursor-agent`.
 

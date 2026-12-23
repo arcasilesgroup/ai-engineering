@@ -589,9 +589,11 @@ function checkSurfaces(root: string | null, surfaces: string[], isVerbose: boole
         // calls the packaged binary by path (adapters.ts hookLauncher).
         const text = readFileSync(absolute, "utf8");
         const ours = /ai-eng chain /.test(portableHookText(text));
-        isMachineCarrierOurs = ours;
-        if (!ours) status = "warn";
-        parts.push(ours ? `machine carrier ~/${machine.path} carries the ai-eng entries` : `machine carrier ~/${machine.path} has no ai-eng entries → ai-eng update`);
+        const isPartial = ours && machine.reader === "grok-build" && !hasEveryShippedHook(text, files.main);
+        isMachineCarrierOurs = ours && !isPartial;
+        if (!isMachineCarrierOurs) status = "warn";
+        const entries = isPartial ? "is missing some ai-eng entries → ai-eng update" : ours ? "carries the ai-eng entries" : "has no ai-eng entries → ai-eng update";
+        parts.push(`machine carrier ~/${machine.path} ${entries}`);
         // A Windows render names one shim. Swap npm for bun (or back) and that name is gone:
         // the host errors on every call while the file still looks like ours.
         const current = hookLauncher();
@@ -680,6 +682,14 @@ function claudeHooks(settingsText: string): ClaudeHook[] | null {
     }
   }
   return found;
+}
+
+/** Whether the installed file still runs every event the shipped one does. One event gone is
+ *  a guard or a Stop check that never runs, in a file that still looks like ours. */
+function hasEveryShippedHook(installedText: string, shippedText: string): boolean {
+  const installed = claudeHooks(installedText) ?? [];
+  const shipped = claudeHooks(shippedText) ?? [];
+  return shipped.every(({ event }) => installed.some((hook) => hook.event === event && hook.command.includes(`chain ${event}`)));
 }
 
 /** How long the hook is given to reach the chain before the kill lands. A kill at spawn

@@ -55,8 +55,8 @@ regenerate its files (`agy` and `zed` are declared but refused: see the matrix).
 doctor` reports, per surface, whether its hook file is where that host reads it, and whether
 the surface is **enforced** (synchronous pre-tool deny) or **advisory** (observation only).
 For `cursor` it also asks `cursor-agent` which program it is: Grok Build reads a hook file of
-its own, `~/.grok/hooks/ai-eng.json`, and without it the row says it is not enforced (see the
-[matrix](surface-capability-matrix.md#cursor-agent-that-is-grok-build)).
+its own, `~/.grok/hooks/ai-eng.json` unless `GROK_HOME` moves it, and without it the row says
+it is not enforced (see the [matrix](surface-capability-matrix.md#cursor-agent-that-is-grok-build)).
 The [capability matrix](surface-capability-matrix.md) is the measured truth for what
 each host can and cannot enforce; [Global carriers](global-carriers.md) explains how
 the carrier files are installed and removed.

@@ -1505,6 +1505,18 @@ describe("doctor · surface carriers", () => {
     expect(detail(run, "surface cursor").endsWith("NOT enforced on this cursor-agent")).toBe(true);
   });
 
+  test("a Grok hook file that lost its Stop entry is not enforcement", async () => {
+    const { home } = grokBuildSandbox();
+    const file = JSON.parse(carrierFiles("cursor")!.main) as { hooks: Record<string, unknown> };
+    delete file.hooks["Stop"];
+    mkdirSync(join(home, ".grok", "hooks"), { recursive: true });
+    writeFileSync(join(home, ".grok", "hooks", "ai-eng.json"), JSON.stringify(file));
+    const run = await doctor();
+    expect(row(run, "surface cursor")).toContain("▲");
+    expect(detail(run, "surface cursor")).toContain("machine carrier ~/.grok/hooks/ai-eng.json is missing some ai-eng entries → ai-eng update");
+    expect(detail(run, "surface cursor").endsWith("NOT enforced on this cursor-agent")).toBe(true);
+  });
+
   test("a missing repo carrier still fails the cursor row when cursor-agent is Grok Build", async () => {
     const { home } = sandbox('[surfaces]\nenabled = ["cursor"]\n');
     cursorAgent(GROK_BUILD_CLI);

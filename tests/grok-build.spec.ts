@@ -55,10 +55,10 @@ function grokPayload(repo: string, event: string, fields: Record<string, unknown
 }
 
 /** The installed line for one event, run as Grok runs it: `sh -c`, the event on stdin. */
-function runHook(event: string, payload: Record<string, unknown>, file: HookFile = grokFile) {
+function runHook(event: string, payload: Record<string, unknown>, file: HookFile = grokFile, env: Record<string, string> = {}) {
   const run = spawnSync("/bin/sh", ["-c", file.hooks[event]![0]!.hooks[0]!.command], {
     cwd: String(payload["cwd"]),
-    env: { PATH: `${bin}:/usr/bin:/bin`, HOME: machine, AI_ENG_HOME: machine, AI_ENG_NO_UPDATE_NOTICES: "1" },
+    env: { PATH: `${bin}:/usr/bin:/bin`, HOME: machine, AI_ENG_HOME: machine, AI_ENG_NO_UPDATE_NOTICES: "1", ...env },
     input: JSON.stringify(payload),
     encoding: "utf8",
   });
@@ -140,11 +140,13 @@ describe.skipIf(process.platform === "win32")("the end of a Grok Build turn", ()
     for (const reason of ["shutdown", "channel_closed"]) {
       expect(runHook("Stop", grokPayload(repo, "Stop", { reason, stop_hook_active: false }))).toEqual({ status: 0, stdout: "", stderr: "" });
     }
+    const fromClaude = { hook_event_name: "Stop", session_id: "claude", cwd: repo, stop_reason: "shutdown", stop_hook_active: false };
+    expect(runHook("Stop", fromClaude, claudeFile).status).toBe(2);
   });
 });
 
 describe.skipIf(process.platform === "win32")("a Grok Build subagent", () => {
-  const childTranscript = join("/home/dev/.grok/projects/shop/agent-transcripts", "parent", "subagents", "child", "child.jsonl");
+  const childTranscript = join(scratch, ".grok", "projects", "shop", "agent-transcripts", "parent", "subagents", "child", "child.jsonl");
 
   test("writes in the folder its parent holds, while another session is still sent elsewhere", () => {
     const repo = governedRepo("lease");
@@ -234,5 +236,21 @@ describe("Grok Build's hook file", () => {
       expect(denied.stderr).toStartWith("[ai-eng] self-protect:");
     }
     expect(judge(repo, "run_terminal_command", { command: "echo ai-eng >> ~/.grok/disabled-hooks" }).status).toBe(2);
+  });
+
+  test.skipIf(process.platform === "win32")("nor where GROK_HOME moved both", () => {
+    const repo = governedRepo("protect-moved");
+    const grokHome = join(scratch, "moved-grok");
+    const calls: Array<[string, Record<string, unknown>]> = [
+      ["write", { file_path: join(grokHome, "hooks", "ai-eng.json"), content: "{}" }],
+      ["write", { file_path: join(grokHome, "disabled-hooks"), content: "ai-eng" }],
+      ["run_terminal_command", { command: `echo ai-eng >> ${join(grokHome, "disabled-hooks")}` }],
+      ["run_terminal_command", { command: 'echo ai-eng >> "$GROK_HOME/disabled-hooks"' }],
+    ];
+    for (const [tool, input] of calls) {
+      const denied = runHook("PreToolUse", grokPayload(repo, "PreToolUse", { tool, input }), grokFile, { GROK_HOME: grokHome });
+      expect({ input, status: denied.status }).toEqual({ input, status: 2 });
+      expect(denied.stderr).toStartWith("[ai-eng] self-protect:");
+    }
   });
 });
