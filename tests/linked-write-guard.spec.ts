@@ -78,6 +78,8 @@ function hook(tool: string, input: Record<string, unknown>, cwd = repo): Verdict
   });
   return { isDenied: run.exitCode === 2, exitCode: run.exitCode, reason: run.stderr.toString() };
 }
+/** A path as a shell line carries it: unquoted Windows backslashes would be read as escapes. */
+const slashed = (path: string): string => path.replaceAll("\\", "/");
 const shell = (command: string, cwd?: string): Verdict => hook("Bash", { command }, cwd);
 const write = (path: string, content = "x\n"): Verdict => hook("Write", { file_path: path, content });
 
@@ -206,9 +208,9 @@ describe("a force push", () => {
       "git switch main && git push -f",
       "git switch -- main && git push -f",
       "git checkout main && git push -f",
-      `git -C ${join(root, "branch")} switch feature/login && git -C ${repo} push -f`,
-      `git --git-dir ${join(repo, ".git")} push -f`,
-      `git --git-dir=${join(repo, ".git")} push -f`,
+      `git -C "${slashed(branch)}" switch feature/login && git -C "${slashed(repo)}" push -f`,
+      `git --git-dir "${slashed(repo)}/.git" push -f`,
+      `git --git-dir="${slashed(repo)}/.git" push -f`,
     ]) {
       expectDenied(shell(command, branch), command, "force push");
     }
