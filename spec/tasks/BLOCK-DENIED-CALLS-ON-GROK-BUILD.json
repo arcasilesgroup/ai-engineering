@@ -30,6 +30,7 @@
       "docs/global-carriers.md",
       "docs/surface-capability-matrix.md",
       "docs/what-this-misses.md",
+      "scripts/first-install-probe.ts",
       "spec/tasks/BLOCK-DENIED-CALLS-ON-GROK-BUILD.json",
       "src/chain/mod.ts",
       "src/commands/doctor.ts",

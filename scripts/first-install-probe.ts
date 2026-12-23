@@ -47,14 +47,15 @@ const POWERSHELLS = new Set(["powershell", "powershell-restricted", "pwsh"]);
 
 /** Which of those shells this host hands this line to on Windows, per its own docs. A
  *  line is only judged where its host runs it. Codex documents no shell: every one. */
-function hostRuns(surface: string, key: string, shell: string): boolean {
+function hostRuns(host: string, key: string, shell: string): boolean {
   if (key === "powershell" || key === "windows") return POWERSHELLS.has(shell);
   if (!IS_WINDOWS) return true;
   if (key === "bash") return shell === "git-bash";
   // code.claude.com/docs/en/hooks: Git Bash, or PowerShell when Git Bash is absent.
-  if (surface === "claude-code") return shell === "git-bash" || POWERSHELLS.has(shell);
+  // Grok Build's hook guide: pwsh, Windows PowerShell or Git Bash, whichever it detects.
+  if (host === "claude-code" || host === "grok-build") return shell === "git-bash" || POWERSHELLS.has(shell);
   // cursor.com/docs/hooks: "On Windows, the desktop app runs hook commands through PowerShell".
-  if (surface === "cursor") return POWERSHELLS.has(shell);
+  if (host === "cursor") return POWERSHELLS.has(shell);
   return true;
 }
 
@@ -93,22 +94,26 @@ function hookLines(file: string): Array<{ key: string; line: string }> {
 }
 
 let calls = 0;
-function payloadFor(surface: string, cwd: string, event: string, command = "git status"): string {
+function payloadFor(host: string, cwd: string, event: string, command = "git status"): string {
+  // Grok Build names its events and its shell its own way beside Claude Code's keys.
+  const grokEvent = host === "grok-build" ? { hookEventName: event.replace(/(?<!^)[A-Z]/g, "_$&").toLowerCase() } : {};
   // One session per call: the loop guard rightly denies the same call repeated in one session.
-  const base = { session_id: `probe-${++calls}`, cwd, hook_event_name: event };
+  const base = { session_id: `probe-${++calls}`, cwd, hook_event_name: event, ...grokEvent };
   if (event === "UserPromptSubmit") return JSON.stringify({ ...base, prompt: "/ai-brainstorm hello" });
   if (event === "Stop") return JSON.stringify({ ...base, stop_hook_active: false });
-  const tool = surface === "copilot-cli" ? { toolName: "bash", toolArgs: JSON.stringify({ command }) } : { tool_name: "Bash", tool_input: { command } };
+  const shellTool = host === "grok-build" ? "run_terminal_command" : "Bash";
+  const tool = host === "copilot-cli" ? { toolName: "bash", toolArgs: JSON.stringify({ command }) } : { tool_name: shellTool, tool_input: { command } };
   return JSON.stringify({ ...base, ...tool });
 }
 
 /** A hook that exits 0 on everything also exits 0 when it never ran: stdin lost between
  *  shells, a crash an `|| exit 0` swallowed, `exit $null` after a shim that did not start.
  *  So every PreToolUse line must also refuse a call that is always refused, in the shape
- *  its host reads: exit 2 with a silent stdout for Claude, deny JSON with exit 0 elsewhere. */
+ *  its host reads: exit 2 with a silent stdout for Claude Code and Grok Build, deny JSON
+ *  with exit 0 elsewhere. */
 const ALWAYS_REFUSED = "git commit --no-verify -m probe";
-function refusesInHostShape(surface: string, result: { status: number | null; stdout: string }): boolean {
-  if (surface === "claude-code") return result.status === 2 && result.stdout === "";
+function refusesInHostShape(host: string, result: { status: number | null; stdout: string }): boolean {
+  if (host === "claude-code" || host === "grok-build") return result.status === 2 && result.stdout === "";
   return result.status === 0 && isDeny(result.stdout);
 }
 
@@ -120,7 +125,9 @@ function isDeny(stdout: string): boolean {
   return /"(?:permissionDecision|decision|permission)"\s*:\s*"(?:deny|block)"|"continue"\s*:\s*false/.test(stdout);
 }
 
-function carriersOf(surface: string, repo: string): Array<{ absolute: string; chain: string | undefined; scope: Carrier["scope"] }> {
+/** `host` is the program that reads the file: a surface can have a second one, as `cursor`
+ *  has Grok Build, and each has its own payload and its own way to read a refusal. */
+function carriersOf(surface: string, repo: string): Array<{ absolute: string; chain: string | undefined; scope: Carrier["scope"]; host: string }> {
   const row = surfacesJson.surfaces.find((s) => s.id === surface) as { carriers?: Carrier[] } | undefined;
   const at = (carrier: Carrier, relative: string): string =>
     carrier.scope === "repo" ? join(repo, relative) : carrierPath(carrier, relative);
@@ -128,6 +135,7 @@ function carriersOf(surface: string, repo: string): Array<{ absolute: string; ch
     absolute: at(carrier, carrier.path),
     chain: carrier.chain === undefined ? undefined : at(carrier, carrier.chain),
     scope: carrier.scope,
+    host: carrier.reader ?? surface,
   }));
 }
 
@@ -222,27 +230,27 @@ for (const surface of SURFACES) {
       continue;
     }
     const lines = hookLines(carrier);
-    cells.push({ surface, check: `hook lines in ${carrier.replace(homedir(), "~").replace(repo, "<repo>")}`, shell: "-", ok: lines.length > 0, detail: `${lines.length} line(s)` });
+    cells.push({ surface: placement.host, check: `hook lines in ${carrier.replace(homedir(), "~").replace(repo, "<repo>")}`, shell: "-", ok: lines.length > 0, detail: `${lines.length} line(s)` });
     const missed = placement.scope === "machine" ? missedShippedHook(lines.map((row) => row.line), shippedTarget) : null;
-    if (missed !== null) cells.push({ surface, check: missed.check, shell: "-", ok: false, detail: missed.detail });
+    if (missed !== null) cells.push({ surface: placement.host, check: missed.check, shell: "-", ok: false, detail: missed.detail });
     for (const { key, line } of lines) {
       const event = eventOf(line);
       // A line judged in no shell would pass in silence (a runner without Git Bash). A
       // PowerShell line off Windows is no such line: no host hands it to anything there.
-      const judgedIn = shells().filter((shell) => hostRuns(surface, key, shell.name));
+      const judgedIn = shells().filter((shell) => hostRuns(placement.host, key, shell.name));
       const isForThisOs = IS_WINDOWS || (key !== "powershell" && key !== "windows");
-      if (judgedIn.length === 0 && isForThisOs) cells.push({ surface, check: `${key}:${event} judged`, shell: "-", ok: false, detail: "no shell its host uses is on this runner" });
+      if (judgedIn.length === 0 && isForThisOs) cells.push({ surface: placement.host, check: `${key}:${event} judged`, shell: "-", ok: false, detail: "no shell its host uses is on this runner" });
       for (const shell of judgedIn) {
         for (const [where, cwd] of [["governed", repo], ["ungoverned", bare]] as const) {
           const [file, argv] = shell.argv(line);
-          const r = run(file, argv, { cwd, input: payloadFor(surface, cwd, event) });
+          const r = run(file, argv, { cwd, input: payloadFor(placement.host, cwd, event) });
           const ok = r.status === 0 && r.ms <= MAX_HOOK_MS && !isDeny(r.stdout);
-          cells.push({ surface, check: `${key}:${event} ${where}`, shell: shell.name, ok, detail: `exit ${r.status} ${r.ms}ms ${(r.stderr || r.stdout).replace(/\s+/g, " ").slice(0, 160)}` });
+          cells.push({ surface: placement.host, check: `${key}:${event} ${where}`, shell: shell.name, ok, detail: `exit ${r.status} ${r.ms}ms ${(r.stderr || r.stdout).replace(/\s+/g, " ").slice(0, 160)}` });
         }
         if (event !== "PreToolUse") continue;
         const [file, argv] = shell.argv(line);
-        const refused = run(file, argv, { cwd: repo, input: payloadFor(surface, repo, event, ALWAYS_REFUSED) });
-        cells.push({ surface, check: `${key}:${event} refuses --no-verify`, shell: shell.name, ok: refusesInHostShape(surface, refused), detail: `exit ${refused.status} stdout ${refused.stdout.slice(0, 80) || "(empty)"}` });
+        const refused = run(file, argv, { cwd: repo, input: payloadFor(placement.host, repo, event, ALWAYS_REFUSED) });
+        cells.push({ surface: placement.host, check: `${key}:${event} refuses --no-verify`, shell: shell.name, ok: refusesInHostShape(placement.host, refused), detail: `exit ${refused.status} stdout ${refused.stdout.slice(0, 80) || "(empty)"}` });
       }
     }
   }
