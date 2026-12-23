@@ -66,7 +66,7 @@ const TREE_DESCRIPTIONS: Record<string, string> = {
   "src/guards/aws-key-write.ts": "The edits and commands that write an AWS access key into a file",
   "src/guards/checkpoint.ts": "The workflow gate: checkpoint schema, lifecycle, gate order and Stop enforcement in the chain",
   "src/guards/command-writes.ts": "The files a shell line writes, and where each lands once its links are followed",
-  "src/guards/force-push.ts": "Whether a shell line force pushes onto the main branch",
+  "src/guards/force-push.ts": "Whether a shell line force pushes onto the main or master branch",
   "src/guards/injection.ts": "Instruction-shaped text in whatever the agent is about to consume, judged by where it came from",
   "src/guards/lease.ts": "One folder, one writer: a second session's write in a folder written in the last fifteen minutes",
   "src/guards/local-rules.ts": "The declarative local rules the injection guard matches against a scope of the input",

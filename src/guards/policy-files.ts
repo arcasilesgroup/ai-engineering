@@ -20,6 +20,9 @@ const POLICY_FILE = new RegExp(
   "i",
 );
 
+/** A folder that holds the preferences file of one orchestrator home, or of all of them. */
+const ABOVE_HOME_PREFERENCES = /(?:^|\/)\.arcasiles\/homes(?:\/[^/]+(?:\/memory)?)?$/i;
+
 /** Whether a `/`-separated path is a policy file, or sits in the policy folder. */
 export function isPolicyFile(path: string): boolean {
   return POLICY_FILE.test(path);
@@ -27,9 +30,12 @@ export function isPolicyFile(path: string): boolean {
 
 /** Whether removing or moving the landed `path` takes a policy file with it. */
 export function holdsPolicyFiles(path: string, home: string): boolean {
+  if (ABOVE_HOME_PREFERENCES.test(path.replaceAll("\\", "/"))) return true;
+  // Case is folded because macOS and Windows ignore it; on Linux this refuses more.
+  const removed = path.toLowerCase();
   return [...INFINITARY_KNOWLEDGE, ".arcasiles/memory/captain.md"]
-    .map((place) => realDestination(join(home, place)))
-    .some((place) => place === path || place.startsWith(join(path, "/")));
+    .map((place) => realDestination(join(home, place)).toLowerCase())
+    .some((place) => place === removed || place.startsWith(join(removed, "/")));
 }
 
 export function policyFileReason(target: string): string {

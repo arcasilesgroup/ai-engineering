@@ -263,7 +263,7 @@ export function guardSettingsEdit(payload: Payload, repoRoot: string | null): Gu
   if (typeof target !== "string" || target.length === 0) return undefined;
   // Both names count: a link called something else still edits the settings it points at, and
   // a settings file that is itself a link to a file elsewhere stays protected by its name.
-  const landing = insideRoot(realDestination(repoRoot), realDestination(cwd), realDestination(resolve(cwd, target)));
+  const landing = insideRoot(realDestination(repoRoot), realDestination(cwd), realDestination(isAbsolute(target) ? target : `${cwd}/${target}`));
   const path = [landing, insideRoot(repoRoot, cwd, target)].find((name) => name !== null && kindFor(name) !== undefined);
   if (path === undefined || path === null) return undefined;
   const before = readText(resolve(repoRoot, path));

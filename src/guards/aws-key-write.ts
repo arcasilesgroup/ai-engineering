@@ -9,6 +9,8 @@ const AWS_ACCESS_KEY = /(?<![A-Z0-9])(?:AKIA|ASIA)[A-Z0-9]{16}(?![A-Z0-9])/g;
 /** AWS's own documentation keys end this way, and open nothing. */
 const DOCUMENTATION_KEY = /EXAMPLE$/;
 
+const POWERSHELL_WRITERS = new Set(["set-content", "add-content", "out-file"]);
+
 const REASON =
   "BLOCKED: this writes an AWS access key into a file, where it outlives the session. Use a named AWS profile or your secret store and refer to it by name. If the key is real, ask the person to rotate it.";
 
@@ -27,10 +29,11 @@ function replacedChunks(input: Record<string, unknown>): string[] {
 
 function writesAFile({ command, name, args }: ShellStep): boolean {
   // `2>/dev/null` on a search for a leaked key writes no file.
-  if (command.writes.some((word) => !word.value.startsWith("/dev/")) || name === "apply_patch") return true;
+  if (command.writes.some((word) => !word.value.startsWith("/dev/")) || name === "apply_patch" || POWERSHELL_WRITERS.has(name)) return true;
   if (name === "tee") return args.some((arg) => !arg.startsWith("-") && !arg.startsWith("/dev/"));
   if (name === "sed") return args.some((arg) => /^-[A-Za-z]*i|^--in-place/.test(arg));
-  return name === "aws" && args[0] === "configure" && args[1] === "set";
+  // Global options such as `--profile x` may come first.
+  return name === "aws" && args.some((arg, index) => arg === "configure" && args[index + 1] === "set");
 }
 
 /** Why this call may not run, or undefined when it writes no AWS access key. */

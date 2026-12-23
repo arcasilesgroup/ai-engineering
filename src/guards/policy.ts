@@ -701,7 +701,8 @@ function addLinkLandings(mask: Mask, writes: readonly LinkedWrite[], cwd: string
     if (spelling === resolve(cwd, spelled)) continue;
     const landing = spelling.toLowerCase().replaceAll("\\", "/");
     const before = mask.needs.length;
-    addPath(mask, landing, PERM_READ | PERM_WRITE, cwd.toLowerCase().replaceAll("\\", "/"), typed);
+    // Only a write: what the line reads is already charged by the words that read it.
+    addPath(mask, landing, PERM_WRITE, cwd.toLowerCase().replaceAll("\\", "/"), typed);
     mask.needs.splice(before, Infinity, ...mask.needs.slice(before).map((need) => ({ bits: need.bits, cause: `\`${spelled}\` is a link that lands on ${need.cause}` })));
   }
 }

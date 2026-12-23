@@ -92,7 +92,8 @@ function writeTargets({ command, name, args }: ShellStep): Target[] {
   return targets.filter((target) => target.path.length > 0);
 }
 
-type Link = { readonly pointsAt: string; readonly at: string; readonly isSymbolic: boolean };
+/** `name` is what the link is called when `at` is a folder it goes into. */
+type Link = { readonly pointsAt: string; readonly at: string; readonly name: string; readonly isSymbolic: boolean };
 
 function powerShellLink(args: readonly string[]): Link | undefined {
   const valueOf = (option: string): string | undefined => {
@@ -101,7 +102,7 @@ function powerShellLink(args: readonly string[]): Link | undefined {
   };
   const pointsAt = valueOf("-target") ?? valueOf("-value");
   const at = valueOf("-path");
-  return pointsAt === undefined || at === undefined ? undefined : { pointsAt, at, isSymbolic: true };
+  return pointsAt === undefined || at === undefined ? undefined : { pointsAt, at, name: basename(pointsAt), isSymbolic: true };
 }
 
 /** The links one command creates. `mv` of a link is one too: the link now sits elsewhere. */
@@ -112,17 +113,17 @@ function createdLinks({ name, args, folders }: ShellStep, links: ReadonlyMap<str
   }
   const { sources, destination } = sourcesAndDestination(args);
   const isSymbolic = name === "cp" ? args.some((arg) => /^-[A-Za-z]*s|^--symbolic-link$/.test(arg)) : args.some((arg) => /^-[A-Za-z]*s|^--symbolic$/.test(arg));
-  if (name === "mv") {
+  if (name === "mv" || name === "move-item") {
     return sources.flatMap((source) => {
       const from = realDestination(absolute(folders.at(-1)!, source), links, false);
       const pointsAt = links.get(from) ?? (realDestination(from, links) === from ? undefined : realDestination(from, links));
-      return pointsAt === undefined || destination === undefined ? [] : [{ pointsAt, at: destination, isSymbolic: true }];
+      return pointsAt === undefined || destination === undefined ? [] : [{ pointsAt, at: destination, name: basename(source), isSymbolic: true }];
     });
   }
   if (name !== "ln" && !(name === "cp" && isSymbolic)) return [];
   // `ln target` alone puts a link of the same name in the current folder.
   const at = destination ?? ".";
-  return sources.map((pointsAt) => ({ pointsAt, at, isSymbolic }));
+  return sources.map((pointsAt) => ({ pointsAt, at, name: basename(pointsAt), isSymbolic }));
 }
 
 function isFolder(path: string): boolean {
@@ -156,10 +157,10 @@ export function writesThroughLinks(line: string, cwd: string): LinkedWrite[] {
       }
     }
     const folder = step.folders.at(-1)!;
-    for (const { pointsAt, at, isSymbolic } of createdLinks(step, links)) {
+    for (const { pointsAt, at, name, isSymbolic } of createdLinks(step, links)) {
       const place = realDestination(absolute(folder, at), links);
       const isInside = at.endsWith("/") || at === "." || isFolder(place);
-      const link = isInside ? join(place, basename(pointsAt)) : realDestination(absolute(folder, at), links, false);
+      const link = isInside ? join(place, name) : realDestination(absolute(folder, at), links, false);
       // A symbolic link's relative target starts at the link; a hard link's at the folder.
       links.set(link, isSymbolic ? expandHome(pointsAt) : absolute(isAbsolute(pointsAt) ? dirname(link) : folder, pointsAt));
     }

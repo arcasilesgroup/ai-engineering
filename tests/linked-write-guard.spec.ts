@@ -36,6 +36,7 @@ const FILES: Record<string, string> = {
   "repo/config/aws.ts": `export const key = "${AWS_KEY}";\n`,
   "repo/store/pkg/index.js": "module.exports = 1;\n",
   "branch/.git/HEAD": "ref: refs/heads/feature/login\n",
+  "branch/main": "a file that shares the branch's name\n",
   "branch/.ai-engineering/config.toml": '[surfaces]\nenabled = ["claude-code"]\n',
 };
 
@@ -64,7 +65,7 @@ afterAll(() => {
   if (root) rmSync(root, { recursive: true, force: true });
 });
 
-type Verdict = { readonly isDenied: boolean; readonly reason: string };
+type Verdict = { readonly isDenied: boolean; readonly exitCode: number; readonly reason: string };
 
 /** The real hook in a process of its own: a home folder is fixed when a process starts. */
 function hook(tool: string, input: Record<string, unknown>, cwd = repo): Verdict {
@@ -75,7 +76,7 @@ function hook(tool: string, input: Record<string, unknown>, cwd = repo): Verdict
     env: { ...process.env, HOME: home, USERPROFILE: home, AI_ENG_HOME: undefined },
     stdin: Buffer.from(JSON.stringify(payload)),
   });
-  return { isDenied: run.exitCode === 2, reason: run.stderr.toString() };
+  return { isDenied: run.exitCode === 2, exitCode: run.exitCode, reason: run.stderr.toString() };
 }
 const shell = (command: string, cwd?: string): Verdict => hook("Bash", { command }, cwd);
 const write = (path: string, content = "x\n"): Verdict => hook("Write", { file_path: path, content });
@@ -86,7 +87,8 @@ function expectDenied(verdict: Verdict, label: string, reason: string): void {
 }
 
 function expectAllowed(verdict: Verdict, label: string): void {
-  expect(verdict.isDenied, `${label}: ${verdict.reason}`).toBe(false);
+  // A hook that crashed refuses nothing either, so allowed means it also ran to the end.
+  expect(verdict.exitCode, `${label}: ${verdict.reason}`).toBe(0);
 }
 
 describe("a link that is already there", () => {
@@ -104,6 +106,11 @@ describe("a link that is already there", () => {
     expectDenied(shell("echo x > deep/../config.toml"), "redirect through `..`", "a link to");
     expectDenied(shell("cp src/app.ts hook"), "copy onto a link", "self-protect");
   });
+
+  test("a protected settings line is found after `..` following a folder link", () => {
+    const loosened = hook("Edit", { file_path: "linked-pkg/../../package.json", old_string: "--max-warnings 0", new_string: "--max-warnings 9" });
+    expectDenied(loosened, "`..` after a folder link", "build.settings-protected");
+  });
 });
 
 describe("a link the same command creates", () => {
@@ -115,6 +122,8 @@ describe("a link the same command creates", () => {
       "cp -s ../.ai-engineering/config.toml src/c.toml && echo x > src/c.toml",
       "ln -s ../.git src/g && mv src/g src/h && echo x > src/h/hooks/pre-commit",
       "bash -c 'ln -s ../.git src/g && echo x > src/g/hooks/pre-commit'",
+      "ln -s ../.git src/g && Move-Item src/g src/h && echo x > src/h/hooks/pre-commit",
+      "ln -s ../.git src/g && mv src/g store/ && echo x > store/g/hooks/pre-commit",
     ]) {
       expectDenied(shell(command), command, "self-protect");
     }
@@ -136,7 +145,9 @@ describe("policy files", () => {
   });
 
   test("removing the folder above them is refused too", () => {
-    expectDenied(shell("rm -rf ~/.arcasiles"), "rm -rf the parent", "self-protect");
+    for (const command of ["rm -rf ~/.arcasiles", "rm -rf ~/.Arcasiles", "rm -rf ~/.arcasiles/homes", "rm -rf ~/.arcasiles/homes/default", "mv ~/.arcasiles/homes/default/memory /tmp/elsewhere"]) {
+      expectDenied(shell(command), command, "self-protect");
+    }
   });
 
   test("reading them, and using the folders above them, stays allowed", () => {
@@ -157,6 +168,8 @@ describe("an AWS access key", () => {
       ["redirect", shell(`echo "aws_access_key_id=${AWS_KEY}" > credentials.txt`)],
       ["heredoc", shell(`cat > src/aws.ts <<'EOF'\nconst key = "${AWS_KEY}";\nEOF`)],
       ["aws configure", shell(`aws configure set aws_access_key_id ${AWS_KEY}`)],
+      ["aws with options first", shell(`aws --profile prod configure set aws_access_key_id ${AWS_KEY}`)],
+      ["PowerShell writer", shell(`Set-Content aws.txt -Value ${AWS_KEY}`)],
     ] as const) {
       expectDenied(verdict, label, "AWS access key");
     }
@@ -181,11 +194,24 @@ describe("a force push", () => {
       "git push --mirror backup",
       'git push -f origin "$(git branch --show-current)"',
       "git checkout src/app.ts && git push -f",
+      "git push -f origin :",
+      "git push origin +:",
     ]) {
       expectDenied(shell(command), command, "force push to the main branch");
     }
     expectDenied(shell('git push -f origin "$BRANCH"'), "a branch computed at run time", "Write the branch name out");
-    expectDenied(shell("git switch main && git push -f", join(root, "branch")), "switches to main first", "force push to the main branch");
+    expectDenied(shell('git push -f origin "$(git branch --show-current):topic" "$(cat name)"'), "one computed word beside a branch query", "Write the branch name out");
+    const branch = join(root, "branch");
+    for (const command of [
+      "git switch main && git push -f",
+      "git switch -- main && git push -f",
+      "git checkout main && git push -f",
+      `git -C ${join(root, "branch")} switch feature/login && git -C ${repo} push -f`,
+      `git --git-dir ${join(repo, ".git")} push -f`,
+      `git --git-dir=${join(repo, ".git")} push -f`,
+    ]) {
+      expectDenied(shell(command, branch), command, "force push");
+    }
   });
 
   test("to another branch, or a plain push to main, stays allowed", () => {
@@ -194,6 +220,7 @@ describe("a force push", () => {
       expectAllowed(shell(command, branch), command);
     }
     expectAllowed(shell("git push --force origin feature/login"), "named feature branch from main");
+    expectAllowed(shell("git push -f --tags"), "tags only");
     expectAllowed(shell("git switch -c fix origin/main && git push -f -u origin HEAD"), "new branch from main");
   });
 });
@@ -208,6 +235,7 @@ describe("what was allowed stays allowed", () => {
       "ln -s ../src store/s && echo x > store/s/app.ts",
       "echo x > /tmp/ai-eng-linked-write-probe",
       "rm -rf /tmp/ai-eng-linked-write-build",
+      "rm -rf ~/.arcasiles/homes/default/logs",
     ]) {
       expectAllowed(shell(command), command);
     }
