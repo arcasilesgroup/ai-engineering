@@ -70,7 +70,9 @@ values. An unknown id exits 2 and names the closest ids.
 `ai-eng rules infinitary [--out <dir>] [--json]` generates the selective Infinitary runbook
 from the pinned `@arcasiles/engineering-rules` catalogue, along with the Arcasiles Light
 and Dark Infinitary themes (`themes.json`) and the measured brief token budget
-(`token-budget.json`). Without `--out`, it prints the measured token budget and theme
+(`token-budget.json`). The runbook's skill folder holds every
+rule's statement, source and check in `rules.md`, so whoever it guides needs no `ai-eng`
+command to read a cited rule. Without `--out`, it prints the measured token budget and theme
 contrast summary; with `--out <dir>`, it writes the full pack into `<dir>`. Installing the
 pack into a person's Infinitary asks their permission on a card first.
 

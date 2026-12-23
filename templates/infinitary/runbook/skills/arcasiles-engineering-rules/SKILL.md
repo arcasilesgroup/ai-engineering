@@ -1,13 +1,13 @@
 ---
 name: arcasiles-engineering-rules
-description: Conditional Arcasiles Engineering Rules (1.0.0) grouped by applies-when scope. Read only the scope that matches the current brief.
+description: Arcasiles Engineering Rules (1.0.0). Open to read the full text of a cited rule id, or the conditional rules of a scope that matches the current brief.
 license: CC-BY-4.0
 ---
 
 # Conditional Arcasiles Engineering Rules
 
 Generated from `@arcasiles/engineering-rules` 1.0.0. Read only the section matching this project and brief.
-Run `ai-eng rules explain <id>` for the full statement and legal/standard source.
+Read any rule's full statement, legal/standard source, and check in `rules.md`, next to this file: search it for the rule id.
 
 ## ci.github-actions
 

@@ -1,6 +1,6 @@
 # Arcasiles Engineering Rules — review
 
-Cite violations by rule id (`ai-eng rules explain <id>`).
+Cite violations by rule id; each rule's full text is in `rules.md` of skill `arcasiles-engineering-rules`.
 
 Blocking:
 - `integrity.no-hook-bypass` — check: `ai-eng chain PreToolUse`

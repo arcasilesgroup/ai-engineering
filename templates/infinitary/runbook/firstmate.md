@@ -15,4 +15,4 @@ Never copy all rules into a brief; cite applicable rule ids and name any matchin
 - `project.has-server`: 1 rule
 - `project.has-web-ui`: 15 rules, 8 blocking
 
-Run `ai-eng rules explain <id>` to inspect a single rule record.
+Read a single rule's statement, source, and check in `rules.md` of skill `arcasiles-engineering-rules`.

@@ -1,0 +1,38 @@
+{
+  "id": "GUIDE-RULE-LOOKUP",
+  "title": "Read a cited rule from the Infinitary guide",
+  "milestone": "GUIDE",
+  "role": "implementer",
+  "why": "The guide told its readers to run a rules command that no published ai-eng has.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "0.8"
+    ],
+    "files": [
+      "src/commands/rules-infinitary.ts"
+    ],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      ".changeset/infinitary-rules-pack.md",
+      "docs/cli.md",
+      "spec/tasks/GUIDE-RULE-LOOKUP.json",
+      "src/commands/rules-infinitary.ts",
+      "templates/infinitary/",
+      "tests/rules-infinitary.spec.ts"
+    ],
+    "records": [
+      "task"
+    ]
+  },
+  "acceptance": [
+    "every rule the guide cites can be read, with its source and check, from a file inside the guide",
+    "no part of the guide asks its reader to run an ai-eng rules command"
+  ],
+  "depends_on": [
+    "YOUR-79-RULES-AND-YOUR-COLORS-INSIDE-INFINITARY"
+  ],
+  "done_when": "bun test tests/rules-infinitary.spec.ts passes."
+}

@@ -122,6 +122,10 @@ export const INFINITARY_RUNBOOK_ID = "arcasiles-engineering-rules";
 export const INFINITARY_BUDGET_SCHEMA = "urn:ai-eng:infinitary-budget:1";
 export const INFINITARY_OUTPUT_SCHEMA = "urn:ai-eng:rules-infinitary:1";
 
+// The rule text travels with the guide because a reader's ai-eng may be older than
+// `ai-eng rules`; Infinitary hands a crew every file in a skill's folder.
+const RULE_TEXT_POINTER = "`rules.md` of skill `arcasiles-engineering-rules`";
+
 /** Infinitary's own WCAG contrast and OKLab separation floors (colorThemes.ts). */
 export const INFINITARY_THEME_FLOORS = {
   text: 7,
@@ -444,65 +448,52 @@ function formatConditionalIndex(conditionalByScope: ReadonlyMap<string, readonly
   return entries.join(", ");
 }
 
-function renderProjectSection(
-  projectRules: readonly CatalogueRule[],
+type RuleSectionWording = {
+  readonly title: string;
+  readonly intro: string;
+  readonly advisoryLabel: string;
+  readonly conditionalLead: string;
+};
+
+function renderRuleSection(
+  wording: RuleSectionWording,
+  rules: readonly CatalogueRule[],
   conditionalByScope: ReadonlyMap<string, readonly CatalogueRule[]>,
 ): string {
-  const blocking = projectRules.filter((rule) => rule.level === "blocking");
-  const advisory = projectRules.filter((rule) => rule.level !== "blocking");
-  const lines = [
-    "# Arcasiles Engineering Rules — project work",
-    "",
-    "Run `ai-eng rules explain <id>` to read any rule's full statement, source, and check.",
-    "",
-  ];
+  const blocking = rules.filter((rule) => rule.level === "blocking");
+  const advisory = rules.filter((rule) => rule.level !== "blocking");
+  const lines = [wording.title, "", wording.intro, ""];
   if (blocking.length > 0) {
     lines.push("Blocking:", ...formatBlockingLines(blocking), "");
   }
   if (advisory.length > 0) {
-    lines.push("Advisory:", ...formatRuleGroups(advisory), "");
+    lines.push(wording.advisoryLabel, ...formatRuleGroups(advisory), "");
   }
   if (conditionalByScope.size > 0) {
-    lines.push(
-      `Conditional scopes (open skill \`arcasiles-engineering-rules\` only when this brief touches one): ${formatConditionalIndex(conditionalByScope)}.`,
-      "",
-    );
+    lines.push(`${wording.conditionalLead}: ${formatConditionalIndex(conditionalByScope)}.`, "");
   }
   return lines.join("\n");
 }
 
-function renderReviewSection(
-  reviewRules: readonly CatalogueRule[],
-  conditionalByScope: ReadonlyMap<string, readonly CatalogueRule[]>,
-): string {
-  const blocking = reviewRules.filter((rule) => rule.level === "blocking");
-  const advisory = reviewRules.filter((rule) => rule.level !== "blocking");
-  const lines = [
-    "# Arcasiles Engineering Rules — review",
-    "",
-    "Cite violations by rule id (`ai-eng rules explain <id>`).",
-    "",
-  ];
-  if (blocking.length > 0) {
-    lines.push("Blocking:", ...formatBlockingLines(blocking), "");
-  }
-  if (advisory.length > 0) {
-    lines.push("Review checks:", ...formatRuleGroups(advisory), "");
-  }
-  if (conditionalByScope.size > 0) {
-    lines.push(
-      `If the diff touches a conditional scope, open skill \`arcasiles-engineering-rules\`: ${formatConditionalIndex(conditionalByScope)}.`,
-      "",
-    );
-  }
-  return lines.join("\n");
-}
+const PROJECT_WORDING: RuleSectionWording = {
+  title: "# Arcasiles Engineering Rules — project work",
+  intro: `Read any rule's full statement, source, and check in ${RULE_TEXT_POINTER}.`,
+  advisoryLabel: "Advisory:",
+  conditionalLead: "Conditional scopes (open skill `arcasiles-engineering-rules` only when this brief touches one)",
+};
+
+const REVIEW_WORDING: RuleSectionWording = {
+  title: "# Arcasiles Engineering Rules — review",
+  intro: `Cite violations by rule id; each rule's full text is in ${RULE_TEXT_POINTER}.`,
+  advisoryLabel: "Review checks:",
+  conditionalLead: "If the diff touches a conditional scope, open skill `arcasiles-engineering-rules`",
+};
 
 function renderDeliverySection(deliveryRules: readonly CatalogueRule[]): string {
   const lines = [
     "# Arcasiles Engineering Rules — pull request delivery",
     "",
-    "Rules for pull requests, releases, and cryptography (`ai-eng rules explain <id>`):",
+    `Rules for pull requests, releases, and cryptography (full text in ${RULE_TEXT_POINTER}):`,
     "",
     ...formatRuleGroups(deliveryRules),
     "",
@@ -517,7 +508,7 @@ function renderVoiceSection(voiceRules: readonly CatalogueRule[]): string {
   return [
     "# Arcasiles Engineering Rules — voice",
     "",
-    `Apply to reports and cards: ${ids}. Run \`ai-eng rules explain <id>\` for details.`,
+    `Apply to reports and cards: ${ids}. Full text in ${RULE_TEXT_POINTER}.`,
     "",
   ].join("\n");
 }
@@ -540,7 +531,7 @@ function renderFirstmateGuide(
     const noun = items.length === 1 ? "rule" : "rules";
     lines.push(`- \`${scope}\`: ${items.length} ${noun}${blockingNote}`);
   }
-  lines.push("", "Run `ai-eng rules explain <id>` to inspect a single rule record.", "");
+  lines.push("", `Read a single rule's statement, source, and check in ${RULE_TEXT_POINTER}.`, "");
   return lines.join("\n");
 }
 
@@ -551,14 +542,14 @@ function renderConditionalSkill(
   const lines = [
     "---",
     "name: arcasiles-engineering-rules",
-    `description: Conditional Arcasiles Engineering Rules (${catalogue.version}) grouped by applies-when scope. Read only the scope that matches the current brief.`,
+    `description: Arcasiles Engineering Rules (${catalogue.version}). Open to read the full text of a cited rule id, or the conditional rules of a scope that matches the current brief.`,
     "license: CC-BY-4.0",
     "---",
     "",
     "# Conditional Arcasiles Engineering Rules",
     "",
     `Generated from \`@arcasiles/engineering-rules\` ${catalogue.version}. Read only the section matching this project and brief.`,
-    "Run `ai-eng rules explain <id>` for the full statement and legal/standard source.",
+    "Read any rule's full statement, legal/standard source, and check in `rules.md`, next to this file: search it for the rule id.",
     "",
   ];
   for (const [scope, items] of conditionalByScope) {
@@ -569,6 +560,21 @@ function renderConditionalSkill(
     }
     lines.push("");
   }
+  return lines.join("\n");
+}
+
+function renderRuleText(catalogue: Catalogue): string {
+  const lines = [
+    "# Arcasiles Engineering Rules — full text",
+    "",
+    `Rule text from \`@arcasiles/engineering-rules\` ${catalogue.version}, CC-BY-4.0, Arcasiles Group. Search for a rule id; there is no need to read the whole file.`,
+    "",
+  ];
+  for (const rule of sortById(catalogue.rules)) {
+    const check = rule["checked-by"] ? ` Check: \`${rule["checked-by"]}\`` : "";
+    lines.push(`- \`${rule.id}\` (${rule.level}): ${rule.statement} Source: ${rule.source.join("; ")}.${check}`);
+  }
+  lines.push("");
   return lines.join("\n");
 }
 
@@ -610,14 +616,14 @@ function renderReadme(
     "# Infinitary integration — Arcasiles Engineering Rules and themes",
     "",
     `Generated from \`@arcasiles/engineering-rules\` ${catalogue.version} (${catalogue.rules.length} rules) and \`arca-design-system\` primitives.`,
-    "Regenerate with `ai-eng rules infinitary --out templates/infinitary`.",
+    "Regenerate from a checkout with `bun src/cli.ts rules infinitary --out templates/infinitary`.",
     "",
     "Installing the runbook or themes into a person's Infinitary writes outside this repository and requires their permission on a card.",
     "",
     "## Brief token budget",
     "",
     `Copying all ${budget.totalRules} rules into a brief would add ~${budget.fullCatalogueTokens} tokens (${budget.fullCatalogueBytes} bytes).`,
-    "The generated runbook uses Infinitary's `when` selectors and an on-demand skill so each brief carries only the rules that apply to it:",
+    "The generated runbook uses Infinitary's `when` selectors and an on-demand skill so each brief carries only the rules that apply to it. The skill's `rules.md` holds every rule's full text and is read only to look one up:",
     "",
     "| Brief profile | Matched sections | Rules cited | UTF-8 bytes | Est. tokens |",
     "|---|---|---:|---:|---:|",
@@ -673,14 +679,14 @@ export function buildInfinitaryPack(catalogue: Catalogue): GeneratedInfinitaryPa
       file: "crew/project.md",
       when: { place: ["project"], kind: ["plan", "reproduce", "implement", "fix", "chore"] },
     });
-    runbookFiles.set("crew/project.md", renderProjectSection(projectRules, conditionalByScope));
+    runbookFiles.set("crew/project.md", renderRuleSection(PROJECT_WORDING, projectRules, conditionalByScope));
   }
   if (reviewRules.length > 0) {
     crewSections.push({
       file: "crew/review.md",
       when: { place: ["project"], kind: ["review"] },
     });
-    runbookFiles.set("crew/review.md", renderReviewSection(reviewRules, conditionalByScope));
+    runbookFiles.set("crew/review.md", renderRuleSection(REVIEW_WORDING, reviewRules, conditionalByScope));
   }
   if (deliveryRules.length > 0) {
     crewSections.push({
@@ -715,6 +721,7 @@ export function buildInfinitaryPack(catalogue: Catalogue): GeneratedInfinitaryPa
     "skills/arcasiles-engineering-rules/SKILL.md",
     renderConditionalSkill(catalogue, conditionalByScope),
   );
+  runbookFiles.set("skills/arcasiles-engineering-rules/rules.md", renderRuleText(catalogue));
 
   const fullCatalogueText = renderFullCatalogueText(catalogue);
   const fullCatalogueBytes = Buffer.byteLength(fullCatalogueText, "utf8");

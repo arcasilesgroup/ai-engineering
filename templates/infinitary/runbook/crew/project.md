@@ -1,6 +1,6 @@
 # Arcasiles Engineering Rules — project work
 
-Run `ai-eng rules explain <id>` to read any rule's full statement, source, and check.
+Read any rule's full statement, source, and check in `rules.md` of skill `arcasiles-engineering-rules`.
 
 Blocking:
 - `integrity.no-hook-bypass` — check: `ai-eng chain PreToolUse`
