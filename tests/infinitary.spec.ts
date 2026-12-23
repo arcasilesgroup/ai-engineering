@@ -5,7 +5,7 @@
 // Infinitary's contract, read from 0.8.20 (docs/hooks.md): a hook gets Claude Code's input
 // without a call id, exit 2 stops the call, any other exit lets it run.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -201,23 +201,47 @@ describe.skipIf(process.platform === "win32")("ai-eng infinitary", () => {
       encoding: "utf8",
     });
 
+  /** In process, so the command's own lines are measured; the hook line it probes still
+   *  finds `ai-eng` on the given PATH. */
+  const command = (action: "add" | "remove", path: string) => {
+    let said = "";
+    const keptPath = process.env["PATH"];
+    const spies = [process.stdout, process.stderr].map((stream) =>
+      spyOn(stream, "write").mockImplementation((chunk: string | Uint8Array) => {
+        said += String(chunk);
+        return true;
+      }));
+    process.env["PATH"] = path;
+    try {
+      const status = infinitaryMain([action]);
+      return { status, said: said.replace(/\s+/g, " ") };
+    } finally {
+      process.env["PATH"] = keptPath;
+      for (const spy of spies) spy.mockRestore();
+    }
+  };
+
   test("add says what it wrote, where, how long an action takes and what is not covered", () => {
     rmSync(settings, { force: true });
-    const run = eng(["add"], sourcePath);
-    const said = (run.stdout + run.stderr).replace(/\s+/g, " ");
-    expect(run.status).toBe(0);
-    expect(said).toContain("settings.json");
-    expect(said).toMatch(/first action \d+ ms, then \d+ ms each/);
-    expect(said).toContain("first mate");
-    expect(eng(["remove"], sourcePath).status).toBe(0);
+    rmSync(join(machine, "cache", "loop"), { recursive: true, force: true });
+    const added = command("add", sourcePath);
+    expect(added.status).toBe(0);
+    expect(added.said).toContain("settings.json");
+    expect(added.said).toMatch(/first action \d+ ms, then \d+ ms each/);
+    expect(added.said).toContain("first mate");
+    // The check before writing runs in a machine home of its own.
+    expect(existsSync(join(machine, "cache", "loop"))).toBe(false);
+    const removed = command("remove", sourcePath);
+    expect(removed.status).toBe(0);
+    expect(removed.said).toContain("turn off both");
     expect(readFileSync(settings, "utf8")).not.toContain("--surface infinitary");
   });
 
   test("add writes nothing when the program on PATH does not deny", () => {
     rmSync(settings, { force: true });
-    const run = eng(["add"], pathWith("permissive", "exit 0"));
+    const run = command("add", pathWith("permissive", "exit 0"));
     expect(run.status).toBe(1);
-    expect(run.stdout + run.stderr).toContain("did not deny");
+    expect(run.said).toContain("did not deny");
     expect(existsSync(settings)).toBe(false);
   });
 

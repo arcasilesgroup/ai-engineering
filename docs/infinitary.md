@@ -6,7 +6,7 @@ command puts the guard there, another takes it out.
 
 ```bash
 ai-eng infinitary add      # check the guard, then write the two hooks
-ai-eng infinitary remove   # take out those two and nothing else
+ai-eng infinitary remove   # take out ai-eng's Infinitary hooks, nothing else
 ```
 
 ## What it writes

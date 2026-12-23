@@ -50,7 +50,8 @@ function stateFile(payload: Payload, repoRoot?: string | null): string {
   // is DERIVED, never the raw value: a session id of `../../../.claude/settings` would
   // otherwise make the first guarded call of the session overwrite a file in the user's
   // home — their editor settings, or the machine carrier itself.
-  return join(home(repoRoot), "cache", "loop", `${createHash("sha256").update(`${payload._loop_book ?? ""}${sessionId()}`).digest("hex").slice(0, 32)}.json`);
+  const book = (payload._loop_book ?? "") + sessionId();
+  return join(home(repoRoot), "cache", "loop", `${createHash("sha256").update(book).digest("hex").slice(0, 32)}.json`);
 }
 
 function loadState(file: string): LoopState {

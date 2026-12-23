@@ -86,14 +86,18 @@ const SAMPLES = 9;
 export function probeGuard(): Probe | null {
   const folder = mkdtempSync(join(tmpdir(), "ai-eng-infinitary-"));
   try {
-    mkdirSync(join(folder, ".ai-engineering"));
-    mkdirSync(join(folder, ".git"));
-    writeFileSync(join(folder, ".ai-engineering", "config.toml"), '[surfaces]\nenabled = ["claude-code"]\n');
+    const repo = join(folder, "repo");
+    mkdirSync(join(repo, ".ai-engineering"), { recursive: true });
+    mkdirSync(join(repo, ".git"));
+    writeFileSync(join(repo, ".ai-engineering", "config.toml"), '[surfaces]\nenabled = ["claude-code"]\n');
+    // Outside the repo, where the guard accepts it: the probe leaves nothing in the person's own.
+    const env = { ...process.env, AI_ENG_HOME: join(folder, "home") };
     const run = (command: string): { status: number | null; ms: number } => {
       const started = performance.now();
       const { status } = spawnSync("/bin/sh", ["-c", PRE_TOOL_COMMAND], {
-        cwd: folder,
-        input: JSON.stringify({ session_id: "ai-eng-probe", cwd: folder, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command } }),
+        cwd: repo,
+        env,
+        input: JSON.stringify({ session_id: "ai-eng-probe", cwd: repo, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command } }),
         timeout: 10_000,
       });
       return { status, ms: Math.round(performance.now() - started) };

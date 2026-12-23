@@ -35,7 +35,7 @@ const HOOKS = {
   // Every call: an empty matcher is what makes a missing guard stop all of them.
   PreToolUse: { matcher: "", command: PRE_TOOL_COMMAND },
   PostToolUse: {
-    matcher: "Bash|PowerShell|Monitor|Edit|Write|MultiEdit|NotebookEdit|Read|NotebookRead|WebFetch|WebSearch|mcp__.*",
+    matcher: "Bash|PowerShell|shell|command|Monitor|Edit|Write|MultiEdit|NotebookEdit|Read|NotebookRead|ReadFile|WebFetch|Fetch|WebSearch|mcp__.*",
     command: POST_TOOL_COMMAND,
   },
 } as const;

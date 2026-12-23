@@ -218,7 +218,7 @@ export function runChain(rawPayload: Record<string, unknown>, event: string, opt
   payload._event = event;
   // Infinitary sends no call id, so where Claude Code runs both its hook and Infinitary's,
   // one loop book would count every call twice.
-  payload._loop_book = options.surface === INFINITARY_SURFACE ? INFINITARY_SURFACE : "";
+  payload._loop_book = options.surface === INFINITARY_SURFACE ? `${INFINITARY_SURFACE}\0` : "";
   if (typeof payload["cwd"] !== "string" || payload["cwd"].length === 0) payload["cwd"] = callCwd;
   const tool = payload.tool_name;
   if (event === "PreToolUse" && (typeof tool !== "string" || tool.trim().length === 0)) {
