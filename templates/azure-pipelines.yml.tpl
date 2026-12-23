@@ -79,7 +79,12 @@ jobs:
       - bash: |
           set -euo pipefail
           if [ -f bun.lock ] || [ -f bun.lockb ]; then bun install --frozen-lockfile
-          elif [ -f package.json ]; then echo "package.json without a bun lockfile — install with your own package manager step"
+          elif [ -f package-lock.json ]; then npm ci
+          elif [ -f pnpm-lock.yaml ]; then corepack pnpm install --frozen-lockfile
+          elif [ -f yarn.lock ]; then
+            if grep -q '^# yarn lockfile v1' yarn.lock; then corepack yarn install --frozen-lockfile
+            else corepack yarn install --immutable; fi
+          elif [ -f package.json ]; then echo "package.json without a lockfile — commit one, so the gate can install from it"
           else echo "no package.json — the project brings its own runtime"; fi
         displayName: Dependencies (only when the project is a JavaScript one)
 
@@ -95,6 +100,57 @@ jobs:
             bun run --if-present "$check"
           done
         displayName: Project checks — typecheck · lint · test · arch, only when declared
+
+      # The stack packs (design 9.2). Each step finds its own stack in the tree and says so
+      # where there is none, so a stack added later needs no new gate file.
+      - bash: |
+          set -euo pipefail
+          if [ ! -f package.json ]; then echo "no package.json — no JavaScript stack"; exit 0; fi
+          declares() { PACKAGE="$1" bun -e 'const manifest = require("./package.json"); process.exit(["dependencies", "devDependencies"].some((field) => manifest[field]?.[process.env.PACKAGE]) ? 0 : 1)'; }
+          # A Yarn install may write no node_modules, so Yarn runs its own tools.
+          run() {
+            if [ -f yarn.lock ] && [ ! -f bun.lock ] && [ ! -f bun.lockb ] && [ ! -f package-lock.json ] && [ ! -f pnpm-lock.yaml ]; then corepack yarn run "$@"
+            else "node_modules/.bin/$1" "${@:2}"; fi
+          }
+          if [ -f tsconfig.json ] && declares typescript; then run tsc --noEmit --pretty false; fi
+          if declares eslint; then run eslint --max-warnings 0 .; fi
+          if declares svelte; then run svelte-check --fail-on-warnings; fi
+        displayName: JavaScript pack (React, Svelte) — warnings are errors
+
+      - bash: |
+          set -euo pipefail
+          targets="$(git ls-files '*.sln' '*.slnx')"
+          if [ -z "$targets" ]; then targets="$(git ls-files '*.csproj')"; fi
+          if [ -z "$targets" ]; then echo "no .NET project"; exit 0; fi
+          while IFS= read -r target; do
+            dotnet build "$target" --nologo -warnaserror
+            dotnet test "$target" --nologo --no-build
+          done <<<"$targets"
+        displayName: .NET pack — build with warnings as errors, then test
+
+      - bash: |
+          set -euo pipefail
+          if [ ! -f Cargo.toml ]; then echo "no Cargo.toml — no Rust stack"; exit 0; fi
+          cargo clippy --workspace --all-targets --all-features -- -D warnings
+          cargo test --workspace --all-features
+        displayName: Rust pack — clippy with warnings denied, then test
+
+      - bash: |
+          set -euo pipefail
+          if [ -z "$(git ls-files '.github/workflows/*.yml' '.github/workflows/*.yaml')" ]; then echo "no GitHub workflow"; exit 0; fi
+          ver=1.7.12
+          tools="$(mktemp -d)"
+          curl -sSfL -o "$tools/actionlint.tgz" "https://github.com/rhysd/actionlint/releases/download/v${ver}/actionlint_${ver}_linux_amd64.tar.gz"
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $tools/actionlint.tgz" | sha256sum -c -
+          tar -xzf "$tools/actionlint.tgz" -C "$tools" actionlint
+          "$tools/actionlint"
+        displayName: Workflow pack (YAML) — actionlint, pinned by version + sha256
+
+      - bash: |
+          set -euo pipefail
+          if [ -z "$(git ls-files '*.sh' '*.bash')" ]; then echo "no shell script"; exit 0; fi
+          git ls-files -z '*.sh' '*.bash' | xargs -0 shellcheck --
+        displayName: Bash pack — shellcheck
 
       # Added lines only: a suppression marker or a machine-specific home path the change adds fails.
       - bash: ai-eng check run hygiene.diff --base "origin/${BASE_BRANCH#refs/heads/}"
@@ -174,7 +230,7 @@ jobs:
           elif [ -f package-lock.json ]; then npm ci
           elif [ -f pnpm-lock.yaml ]; then corepack pnpm install --frozen-lockfile
           elif [ -f yarn.lock ]; then
-            if [ "$(head -n 1 yarn.lock)" = "# yarn lockfile v1" ]; then corepack yarn install --frozen-lockfile
+            if grep -q '^# yarn lockfile v1' yarn.lock; then corepack yarn install --frozen-lockfile
             else corepack yarn install --immutable; fi
           elif [ -f package.json ]; then echo "package.json without a lockfile — the job builds and starts the app without installing"
           else echo "no package.json — the project brings its own runtime"; fi

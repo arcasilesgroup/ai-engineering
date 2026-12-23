@@ -203,14 +203,14 @@ describe("init puts the native architecture run in CI only when the rules exist"
       try {
         const plain = gateCommands(ciEntries(provider, root)[0]?.ours ?? "");
         expect(plain.some((line) => line.includes("cargo-deny"))).toBe(false);
-        expect(plain.some((line) => line.includes("dotnet test"))).toBe(false);
+        expect(plain.some((line) => line.includes("ArchitectureTests"))).toBe(false);
 
         writeTree(root, CI_STEPS.rust.config);
         const rust = gateCommands(ciEntries(provider, root)[0]?.ours ?? "");
         expect(rust).toContain("./cargo-deny check bans");
         expect(rust).toContain("ver=0.22.3");
         expect(rust.some((line) => line.includes("f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c") && line.includes("sha256sum -c -"))).toBe(true);
-        expect(rust.some((line) => line.includes("dotnet test"))).toBe(false);
+        expect(rust.some((line) => line.includes("ArchitectureTests"))).toBe(false);
 
         rmSync(join(root, "deny.toml"));
         writeTree(root, CI_STEPS.dotnet.config);

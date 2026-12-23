@@ -1,0 +1,47 @@
+{
+  "id": "V2-04-THE-WAVE-1-STACK-PACKS",
+  "title": "The wave-1 stack packs: CI steps per stack and the changed tests at Stop",
+  "milestone": "V2",
+  "role": "implementer",
+  "why": "V2-04 asks that one planted defect per stack fails the push and a clean copy passes. The CI templates gain one set of steps per stack and the Stop stage runs the tests of the changed packages that 7.2 names. V2-04.json lists no files, so this follow-up record names them.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "7.2",
+      "9.2"
+    ],
+    "files": [
+      "README.md",
+      "docs/cli.md",
+      "docs/stacks.md",
+      "src/stages/stop.ts",
+      "templates/azure-pipelines.yml.tpl",
+      "templates/ci.yml.tpl"
+    ],
+    "commands": [
+      "bun test tests/stack-packs.spec.ts tests/stages/stop.spec.ts"
+    ]
+  },
+  "outputs": {
+    "files": [
+      ".changeset/v2-04-stack-packs.md",
+      "tests/architecture-rules.spec.ts",
+      "tests/fixtures/ci/non-frontend-azure-pipelines.yml",
+      "tests/fixtures/ci/non-frontend-ci.yml",
+      "tests/stack-packs.spec.ts",
+      "tests/stages/stop.spec.ts"
+    ],
+    "records": [
+      "check-result"
+    ]
+  },
+  "acceptance": [
+    "one planted defect per stack fails the push, and a clean copy passes"
+  ],
+  "depends_on": [
+    "V2-01",
+    "V2-02",
+    "V2-03"
+  ],
+  "done_when": "one planted defect per stack fails its check, a clean copy passes, and the branch name maps to task V2-04-THE-WAVE-1-STACK-PACKS"
+}
