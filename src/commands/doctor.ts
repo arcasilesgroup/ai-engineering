@@ -19,7 +19,7 @@ import {
   type ReceiptSummary,
 } from "../receipts.ts";
 import { EXIT_STATUS_DEFAULT, PACKAGED_BINARY_CALL, isOurs, parseLock, portableHookText } from "../install.ts";
-import { SURFACES, machineCarrier, repoCarrier, carrierDefinition, carrierFiles, carrierPath, hookLauncher, isOnPath, packagedBinaryStamp, surfaceEnforcement, surfaceStanding, type Surface } from "../surfaces/adapters.ts";
+import { SURFACES, machineCarrier, repoCarrier, carrierDefinition, carrierFiles, carrierPath, hookLauncher, isOnPath, packagedBinaryStamp, surfaceEnforcement, surfaceStanding, type Carrier, type Surface } from "../surfaces/adapters.ts";
 import { machineStateUnavailable, readMachineState } from "../surfaces/machine-state.ts";
 import { declaredStorageState, hasWebFloorConfig, refuseText, webFloorStanding } from "./init-shared.ts";
 import { FLOOR_HOOKS } from "../floor/hooks.ts";
@@ -529,12 +529,13 @@ function checkResearchCache(root: string | null): CheckResult {
   return { name: "research cache", status: stale.length > 0 ? "warn" : "ok", detail: lines.join(" · ") };
 }
 
-/** A missing carrier fails the row only when it is the only file a verified host reads:
- *  then the denial the README promises for that host is gone. An unverified or advisory
- *  host promises no denial, and a verified host with a second carrier warns whatever the
- *  state of that second carrier: the rule is the count of carriers, not redundancy. */
-function isCarrierRequired(surface: Surface): boolean {
-  return surfaceStanding(surface) === "enforced, verified" && surface.carriers.length === 1;
+/** A missing carrier fails the row only when it is the only file its reader has on a verified
+ *  host: then the denial the README promises there is gone. An unverified or advisory host
+ *  promises no denial, and a verified host with a second carrier for the same reader warns
+ *  whatever the state of that second carrier: the rule is the count, not redundancy. */
+function isCarrierRequired(surface: Surface, carrier: Carrier): boolean {
+  const readerCarriers = surface.carriers.filter((other) => other.reader === carrier.reader);
+  return surfaceStanding(surface) === "enforced, verified" && readerCarriers.length === 1;
 }
 
 /** The Grok Build version `cursor-agent` answers with, or null for Cursor's own CLI and for
@@ -561,12 +562,17 @@ function checkSurfaces(root: string | null, surfaces: string[], isVerbose: boole
     const machine = machineCarrier(surface);
     const repo = repoCarrier(surface);
     const files = carrierFiles(id);
+    const grokBuild = id === "cursor" ? grokBuildAsCursorAgent() : null;
     const parts: string[] = [];
     let status: CheckResult["status"] = "ok";
-    if (machine && files) {
+    let isMachineCarrierOurs = false;
+    // Grok Build's file matters only where Grok Build answers to `cursor-agent`: Cursor's own
+    // CLI never reads it, so its absence there is nothing to report.
+    const isMachineCarrierRead = machine?.reader !== "grok-build" || grokBuild !== null;
+    if (machine && files && (isMachineCarrierRead || existsSync(carrierPath(machine)))) {
       const absolute = carrierPath(machine);
       if (!existsSync(absolute)) {
-        status = isCarrierRequired(surface) ? "fail" : "warn";
+        status = isCarrierRequired(surface, machine) ? "fail" : "warn";
         parts.push(`machine carrier ~/${machine.path} missing → ai-eng update`);
       } else if (machine.kind === "module") {
         // A missing chain bundle beside a current entry is drift, not a crash: the
@@ -583,8 +589,11 @@ function checkSurfaces(root: string | null, surfaces: string[], isVerbose: boole
         // calls the packaged binary by path (adapters.ts hookLauncher).
         const text = readFileSync(absolute, "utf8");
         const ours = /ai-eng chain /.test(portableHookText(text));
-        if (!ours) status = "warn";
-        parts.push(ours ? `machine carrier ~/${machine.path} carries the ai-eng entries` : `machine carrier ~/${machine.path} has no ai-eng entries → ai-eng update`);
+        const isPartial = ours && machine.reader === "grok-build" && !hasEveryShippedHook(text, files.main);
+        isMachineCarrierOurs = ours && !isPartial;
+        if (!isMachineCarrierOurs) status = "warn";
+        const entries = isPartial ? "is missing some ai-eng entries → ai-eng update" : ours ? "carries the ai-eng entries" : "has no ai-eng entries → ai-eng update";
+        parts.push(`machine carrier ~/${machine.path} ${entries}`);
         // A Windows render names one shim. Swap npm for bun (or back) and that name is gone:
         // the host errors on every call while the file still looks like ours.
         const current = hookLauncher();
@@ -620,18 +629,15 @@ function checkSurfaces(root: string | null, surfaces: string[], isVerbose: boole
     if (repo) {
       const present = root !== null && existsSync(join(root, repo.path));
       if (!present) {
-        if (isCarrierRequired(surface)) status = "fail";
+        if (isCarrierRequired(surface, repo)) status = "fail";
         else if (status === "ok") status = "warn";
       }
       parts.push(present ? `repo carrier ${repo.path} present` : `repo carrier ${repo.path} missing → ai-eng update`);
     }
     if (parts.length === 0) parts.push("no carrier: guard wiring is not implemented for this host");
-    const grokBuild = id === "cursor" ? grokBuildAsCursorAgent() : null;
-    if (grokBuild !== null) {
-      if (status === "ok") status = "warn";
-      parts.push(
-        `cursor-agent on PATH is Grok Build ${grokBuild}, which skips these hooks: no guard judges its tool calls and no Stop check runs. With [features] cursor_hook_entries = true in ~/.grok/config.toml, shell commands are judged and nothing else is`,
-      );
+    if (grokBuild !== null && machine !== null) {
+      const trust = isMachineCarrierOurs ? "; an interactive session runs it once you trust the folder" : "";
+      parts.push(`cursor-agent on PATH is Grok Build ${grokBuild}, which runs ~/${machine.path} and not Cursor's hook file${trust}`);
     }
     // The row's own caveat, from one place: the surface's measured `note` field, not a
     // substring guess by the row printer. It runs to a paragraph with sources, so it
@@ -641,7 +647,7 @@ function checkSurfaces(root: string | null, surfaces: string[], isVerbose: boole
     // the verdict, and the same column the capability matrix
     // (docs/surface-capability-matrix.md) records. A surface that only observes — or only
     // denies through the host's own permissions — is advisory, not enforced.
-    parts.push(grokBuild !== null ? "NOT enforced on this cursor-agent" : surfaceEnforcement(surface));
+    parts.push(grokBuild !== null && !isMachineCarrierOurs ? "NOT enforced on this cursor-agent" : surfaceEnforcement(surface));
     rows.push({ name: `surface ${id}`, status, detail: parts.join(" · ") });
   }
   return rows;
@@ -676,6 +682,14 @@ function claudeHooks(settingsText: string): ClaudeHook[] | null {
     }
   }
   return found;
+}
+
+/** Whether the installed file still runs every event the shipped one does. One event gone is
+ *  a guard or a Stop check that never runs, in a file that still looks like ours. */
+function hasEveryShippedHook(installedText: string, shippedText: string): boolean {
+  const installed = claudeHooks(installedText) ?? [];
+  const shipped = claudeHooks(shippedText) ?? [];
+  return shipped.every(({ event }) => installed.some((hook) => hook.event === event && hook.command.includes(`chain ${event}`)));
 }
 
 /** How long the hook is given to reach the chain before the kill lands. A kill at spawn

@@ -718,12 +718,16 @@ function stopHook(line: { command: string; timeout: number }): StopHook {
   return { args: line.command.split(" ").slice(1), timeoutMs: line.timeout * 1000 };
 }
 
-function claudeStopHook(): StopHook {
-  const settings = JSON.parse(embeddedTemplate("settings.claude.json.tpl")) as {
+/** Claude Code and Grok Build files hold the same matcher groups under `Stop`. */
+function groupedStopHook(template: string): StopHook {
+  const settings = JSON.parse(embeddedTemplate(template)) as {
     hooks: { Stop: Array<{ hooks: Array<{ command: string; timeout: number }> }> };
   };
   return stopHook(settings.hooks.Stop[0]!.hooks[0]!);
 }
+
+const claudeStopHook = (): StopHook => groupedStopHook("settings.claude.json.tpl");
+const grokStopHook = (): StopHook => groupedStopHook("settings.grok.json.tpl");
 
 function cursorStopHook(): StopHook {
   const settings = JSON.parse(embeddedTemplate("settings.cursor.json.tpl")) as {
@@ -933,11 +937,12 @@ describe("the Stop stage runs the tests of the changed packages", () => {
 
 describe("[REQ-PERF-004] the hosts wait for the Stop stage", () => {
   // Claude Code ignores `onFailure` on Stop and Cursor answers a timed-out `failClosed` stop
-  // hook with an empty reply. Both end the turn when they kill the hook, so a timeout shorter
-  // than the budget lets every slow failing check through.
+  // hook with an empty reply. Every host here ends the turn when it kills the hook, so a
+  // timeout shorter than the budget lets every slow failing check through.
   test.each([
     ["Claude Code", claudeStopHook],
     ["Cursor", cursorStopHook],
+    ["Grok Build", grokStopHook],
   ])("[REQ-PERF-004] the %s hook timeout outlasts the whole budget and the work around it", (_host, readHook) => {
     const outsideBudgetMs = 5_000;
     expect(readHook().timeoutMs).toBeGreaterThanOrEqual(STOP_BUDGET_MS + outsideBudgetMs);

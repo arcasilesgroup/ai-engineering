@@ -74,6 +74,9 @@ export type Carrier = {
    *  PI_CODING_AGENT_DIR). A relocatable agent dir is not a detail — the carrier has to
    *  land where the host will look, or it is the `.agents/hooks/` bug again. */
   readonly agentDirEnv?: string;
+  /** The program that reads this carrier when it is not the surface's own: Grok Build
+   *  installs itself as `cursor-agent` and does not run Cursor's hook file. */
+  readonly reader?: "grok-build";
   readonly source: string;
   readonly measured: string;
 };
@@ -111,8 +114,8 @@ export function carrierPath(placement: Carrier, relative?: string): string {
   const rel = relative ?? placement.path;
   const base = carrierBase(placement);
   if (base === machineBase()) return join(base, rel);
-  // The host's agent dir already IS the `.omp/agent` (or `.pi/agent`) the path names.
-  return join(base, rel.replace(/^\.(omp|pi)\/agent\//, ""));
+  // The host's agent dir already IS the `.omp/agent`, `.pi/agent` or `.grok` the path names.
+  return join(base, rel.replace(/^\.(?:(?:omp|pi)\/agent|grok)\//, ""));
 }
 
 /** surface id → the entry template and whether the host needs the chain bundle
@@ -120,8 +123,11 @@ export function carrierPath(placement: Carrier, relative?: string): string {
  *  same repo file guards both shells; it exits 0 when `ai-eng` is not on PATH (fail OPEN
  *  on a missing binary, on purpose — a machine without it is not locked out). Null for a
  *  surface with no generator: no adapter, no offer. */
-const CARRIER_TEMPLATES: Record<string, { main: string; chain: boolean; isExitStatusRead?: boolean }> = {
-  // Claude denies by exit status (2); every other JSON host reads the verdict from stdout.
+type CarrierTemplate = { main: string; chain: boolean; isExitStatusRead?: boolean };
+
+const CARRIER_TEMPLATES: Record<string, CarrierTemplate> = {
+  // Claude denies by exit status (2); every other JSON host but Grok Build reads the verdict
+  // from stdout.
   "claude-code": { main: "settings.claude.json.tpl", chain: false, isExitStatusRead: true },
   "oh-my-pi": { main: "plugin.omp.ts.tpl", chain: true },
   opencode: { main: "plugin.opencode.ts.tpl", chain: true },
@@ -133,6 +139,16 @@ const CARRIER_TEMPLATES: Record<string, { main: string; chain: boolean; isExitSt
   // a mapping exists, and cannot be wired up by an accident of the picker.
   agy: { main: "settings.agy.json.tpl", chain: false },
 };
+
+/** Grok Build reads Claude Code's hook protocol, exit status included. */
+const GROK_TEMPLATE: CarrierTemplate = { main: "settings.grok.json.tpl", chain: false, isExitStatusRead: true };
+
+function carrierTemplate(id: string, scope: Carrier["scope"]): CarrierTemplate | undefined {
+  const reader = SURFACES.find((surface) => surface.id === id)?.carriers.find((carrier) => carrier.scope === scope)?.reader;
+  if (reader === "grok-build") return GROK_TEMPLATE;
+  // The surface id is copilot-cli; the template row kept the short name.
+  return CARRIER_TEMPLATES[id === "copilot-cli" ? "copilot" : id];
+}
 
 /** Whether a file of exactly this name sits in a PATH directory. */
 export function isOnPath(name: string, path: string = process.env["PATH"] ?? process.env["Path"] ?? ""): boolean {
@@ -290,8 +306,7 @@ function opencodeMajor(): number | null {
 /** The template this host will load. Unknown counts as the current major: a host that is
  *  not installed reads nothing, and the next update corrects the file once it is. */
 export function carrierFiles(id: string, scope: Carrier["scope"] = "machine"): { main: string; chain: string | null } | null {
-  // The surface id is copilot-cli; the template row kept the short name.
-  const row = CARRIER_TEMPLATES[id] ?? (id === "copilot-cli" ? CARRIER_TEMPLATES["copilot"] : undefined);
+  const row = carrierTemplate(id, scope);
   if (!row) return null;
   const template = embeddedTemplate(id === "opencode" && (opencodeMajor() ?? 2) < 2 ? OPENCODE_V1_TEMPLATE : row.main);
   // Only this machine's own files name this machine's launcher. A repo file is committed

@@ -38,6 +38,10 @@ process.env["AI_ENG_REGISTRY_URL"] ??= "http://127.0.0.1:9/ai-engineering/latest
 // runner that grandchild inherits its sync port and stalls the whole dry run.
 process.env["AI_ENG_NO_UPDATE_NOTICES"] ??= "1";
 
+// A sandboxed suite moves the machine home with AI_ENG_HOME, and GROK_HOME wins over it for
+// Grok Build's hook file: run from inside Grok, an install test would write to the real one.
+delete process.env["GROK_HOME"];
+
 const initialEnv = snapshotSandboxEnv();
 const initialCwd = process.cwd();
 // Watch lifecycle tests directly so cleanup cannot hide a transient temp root.

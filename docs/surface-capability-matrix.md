@@ -30,7 +30,7 @@ follow from it.
 | `oh-my-pi` | omp 19.1.0 | in-process module (`.omp/agent/hooks/pre/ai-eng.ts`) | throw in-process | yes | fail closed (throw) | none (no prompt-submit event) | **enforced** |
 | `opencode` | opencode v2.2.7 | in-process plugin (`.config/opencode/plugins/ai-eng.ts`) | throw in-process | yes | fail closed (throw) | none | **enforced** |
 | `cursor` | Cursor's own cursor-agent 2026.11.22 | sync pre-tool (`preToolUse`) in `.cursor/hooks.json` | stdout JSON `permission: deny`, exit 0 | yes | fail closed (`failClosed: true`). On `stop` the flag blocks nothing: Cursor answers a timed-out hook with an empty reply and ends the turn, so the `stop` line allows 30 s, more than the 20 s its checks share | `beforeSubmitPrompt` not wired | **enforced** |
-| `cursor`, when `cursor-agent` is Grok Build | grok 2.0.13, measured 2026-12-22 | none of ours runs by default: it reports each entry of `.cursor/hooks.json` as a hook that won't run | — | **no**: the denied call ran (see [below](#cursor-agent-that-is-grok-build)) | no guard runs | none of ours runs | **not enforced** |
+| `cursor`, when `cursor-agent` is Grok Build | grok 2.0.13, measured 2026-12-23 | sync pre-tool (`PreToolUse`) in `~/.grok/hooks/ai-eng.json`; it runs nothing of `.cursor/hooks.json` by default | exit 2 + stderr | yes (see [below](#cursor-agent-that-is-grok-build)) | fail closed (`failClosed: true`): a crash and a missing `ai-eng` both block the call. The `Stop` line allows 30 s, more than the 20 s its checks share | `UserPromptSubmit` blocks via exit 2 | **enforced** |
 | `codex` | **not installed** | sync pre-tool (`PreToolUse`) in `.codex/hooks.json` | stdout JSON `hookSpecificOutput.permissionDecision: deny` | not verified here (CLI absent) | fail open on hook error ("hook fails, tool proceeds") | `UserPromptSubmit` blocks: the same hook command runs `ai-eng chain UserPromptSubmit --surface codex` | **enforced** (unverified) |
 | `copilot-cli` | copilot 1.0.115-7 | sync pre-tool (`preToolUse`) in `.github/hooks/ai-eng.json` + `~/.copilot/hooks/ai-eng.json` | stdout JSON `permissionDecision: deny`, exit 0 | yes | fail **closed** on crash/non-zero exit; fail **open** on timeout and when `ai-eng` missing | `userPromptSubmitted` output ignored → advisory | **enforced** (tool calls) |
 | `copilot-vscode` | VS Code Copilot harness (shared) | same harness and hook files as the CLI | same as above | yes | same as above | same advisory prompt hook | **enforced** (tool calls) |
@@ -148,34 +148,67 @@ when the carrier is written** — next to the launcher rewrite, never chosen at 
 ## cursor-agent that is Grok Build
 
 The command `cursor-agent` can be one of two programs. Cursor's own CLI answers `--version`
-with a date, such as `2026.11.22-e9042b2`. Grok Build answers `grok 2.0.13 (…)`. Only the
-first one is enforced.
+with a date, such as `2026.11.22-e9042b2`. Grok Build answers `grok 2.0.13 (…)`. Each one
+reads its own hook file, and ai-eng installs both for the `cursor` surface:
 
-PROBE (2026-12-22, grok 2.0.13, macOS arm64, headless `cursor-agent --trust -p … --yolo`
-with a local stand-in model and no sign-in). The model asked for one command that
-`no-verify` denies, `git commit --no-verify`, in a governed repo that had the shipped
-`.cursor/hooks.json`:
+| Program | Hook file |
+|---|---|
+| Cursor's own CLI | `.cursor/hooks.json`, in the repository |
+| Grok Build | `~/.grok/hooks/ai-eng.json`, on the machine (or the `hooks` folder of `GROK_HOME`) |
 
-| Setup | ai-eng hook runs | The denied command |
+Grok Build also runs the hooks in `~/.claude/settings.json`, so a machine with only the
+`claude-code` surface is covered too. The two files carry the same commands, and Grok runs a
+command that both name once per call.
+
+PROBE (2026-12-23, grok 2.0.13, macOS arm64, headless `cursor-agent --trust -p … --yolo`
+with a local stand-in model and no sign-in). The model asked for each call in a governed
+repo. The results were the same with the `cursor` surface alone, with the `claude-code`
+surface alone, and when the program was started as `grok`:
+
+| The model asks for | Before | Now |
 |---|---|---|
-| As installed | none | **ran** |
-| `GROK_CURSOR_HOOK_ENTRIES=1`, the variable for `[features] cursor_hook_entries` | `PreToolUse` | blocked, with the `no-verify` reason |
-| Control: a deny hook in Grok's own `.grok/hooks/` | none | blocked, so the probe can see a denial |
+| `git commit --no-verify` in the shell | the commit landed | blocked by `no-verify` |
+| Write or edit a governed file | the file changed | blocked by `self-protect` |
+| Delete a governed file | the file was gone | blocked by `self-protect` |
+| Read a file with planted instructions, with the read tool or `cat` | the model got the text | blocked by `injection` |
+| End the turn with a shell script that `shellcheck` fails | the turn ended | the model gets the failure as a message and keeps working |
+| Read an ordinary file | the model got the text | the same |
 
-- **The setting is not enforcement.** It is off by default. Turned on, `cursor-agent inspect` still
-  reports the `postToolUse` and `stop` entries as hooks that won't run, and Grok's hook guide
-  says a `preToolUse` entry runs for the shell tool only. Edits, file reads and the end of a
-  turn stay unchecked. The project folder must also be trusted.
-- **`ai-eng doctor` says so.** It asks `cursor-agent --version`. When the answer is Grok
-  Build, the `surface cursor` row warns and ends with `NOT enforced on this cursor-agent`.
-- **Not measured:** a signed-in session, the Grok Build and Cursor desktop apps, and Cursor
-  cloud agents.
+More live runs of the same date:
+
+| Case | Result |
+|---|---|
+| `ai-eng` crashes, or is not on `PATH`, with either surface | the call is blocked |
+| A call so long that Grok cuts it before the hook reads it | the call is blocked, and the reason says to split it |
+| A token in the result of a read, a shell command or an MCP tool | the model gets `<redacted>` |
+| A token in the user's prompt | the prompt is blocked |
+| A subagent, then its parent, write in the same folder | both writes run |
+| A command inside an `Execute` cell | judged like a shell command |
+| `GROK_CURSOR_HOOK_ENTRIES=1`, which also runs Cursor's shell hook | still blocked |
+| A headless run in a folder nobody trusted | still blocked |
+
+- **A tool name nobody measured is judged by what the call carries.** A `command` is judged as
+  a shell command, a file path as a write. A call with neither runs. Grok updates itself, and
+  a renamed tool must not slip past the guards ([D-027](../DECISIONS.md)). Copilot refuses a
+  name we did not map; on the other hosts it still runs unjudged.
+- **An interactive session needs your trust first.** Grok holds back every hook, also the ones
+  in your home folder, until you trust the folder. A headless run (`-p`) does not wait.
+- **A person can switch a hook off** in Grok's `/hooks` list. An agent cannot: `self-protect`
+  refuses a write to `~/.grok/disabled-hooks` and to the hook file.
+- **Not covered:** a rewritten command (Grok ignores the rewrite, so a test run prints its
+  whole output), what an `Execute` cell or a search prints, and a command a person types after
+  `!`.
+- **`ai-eng doctor` says which program you have.** When `cursor-agent` is Grok Build, the
+  `surface cursor` row names the file it runs. Without our entries in that file the row warns
+  and ends with `NOT enforced on this cursor-agent`; `ai-eng update` writes them.
+- **Not measured:** a signed-in session, the Grok Build and Cursor desktop apps, Cursor cloud
+  agents, and Grok Build on Windows or Linux.
 
 ## What the matrix does not claim
 
 - **Prompt inspection** (`spoken-secret` on `UserPromptSubmit`) is enforced only on hosts
-  with a blocking prompt hook: `claude-code` (`UserPromptSubmit`, exit 2) and `codex`
-  (`UserPromptSubmit`, JSON deny in `hookSpecificOutput`). On Copilot the hook output is
+  with a blocking prompt hook: `claude-code` and Grok Build (`UserPromptSubmit`, exit 2) and
+  `codex` (`UserPromptSubmit`, JSON deny in `hookSpecificOutput`). On Copilot the hook output is
   ignored; `Cursor` HAS a `beforeSubmitPrompt` event but it stays unwired (research/009
   did not fire it); OpenCode, Oh My Pi, Pi and agy have no prompt-submit event at all.
   The tool-result arm is a different event; see below.
@@ -199,6 +232,7 @@ may change the tool output. Where it does not, the annotation is the whole behav
 | claude-code | `hookSpecificOutput.updatedToolOutput` replaces the tool result before Claude reads it, and the value must match the tool's output shape. `additionalContext` is added beside the result. `decision: "block"` still shows the original output. `updatedMCPToolOutput` is the MCP-only legacy field. In a Cowork cloud session both replacement fields are ignored for some tools (`AskUserQuestion`, `ExitPlanMode`). [Hooks reference](https://code.claude.com/docs/en/hooks) | Emits `updatedToolOutput` in the same shape as `tool_response`, with the credential spans replaced, plus `additionalContext`. |
 | copilot-cli | `postToolUse` output may modify the result. `modifiedResult` is `{ resultType: "success", textResultForLlm }` and replaces the text the model reads. `additionalContext` is appended. `{}` or empty output keeps the original. Command hooks honor `modifiedResult`. [Hooks reference](https://docs.github.com/en/copilot/reference/hooks-reference) | Emits `modifiedResult` and `additionalContext`. No `permissionDecision` on this path. |
 | cursor | `postToolUse` output `updated_mcp_tool_output` replaces the result for MCP tools only. `additional_context` is documented as context inserted after the result. Shell, read and fetch have no replacement field. [Hooks](https://cursor.com/docs/hooks) | MCP: `updated_mcp_tool_output` plus the annotation. Shell, read and fetch: the annotation only (`permission: "allow"`, `agent_message`, `additional_context`). |
+| cursor, when `cursor-agent` is Grok Build | Claude Code's fields are honoured: `updatedToolOutput` replaced the result of a read, a shell command and an MCP tool in a live run (grok 2.0.13, 2026-12-23). | The same as claude-code. What a search or an `Execute` cell prints is not scanned. |
 | codex | `additionalContext` is added as developer context. `updatedMCPToolOutput` is parsed and not supported: the hook is marked failed and the original result continues. `decision: "block"` replaces the result with the hook feedback and does not undo the tool. [Hooks](https://learn.chatgpt.com/docs/hooks), and `unsupported_updated_mcp_tool_output_fails_open` in `codex-rs/hooks`. | The annotation only. `updatedMCPToolOutput` is not sent. |
 | pi | A `tool_result` handler may return `content`, which replaces the result the model sees. [Extensions](https://docs.pi.dev/latest/extensions) | The plugin returns the note and the redacted text, and leaves a review that has no replacement prepended to the original content. |
 | oh-my-pi | The current runtime binds `pi.on` handlers, the same extension events as Pi, so a `tool_result` handler can return `content` and replace what the model sees. `docs/hooks.md` describes the legacy subsystem and points new integrations at extensions. [Hooks](https://github.com/can1357/oh-my-pi/blob/main/docs/hooks.md) | Same as pi. |

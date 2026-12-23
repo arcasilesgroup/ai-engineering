@@ -1469,25 +1469,62 @@ describe("doctor · surface carriers", () => {
     expect(detail(run, "surface cursor")).toBe("repo carrier .cursor/hooks.json present · enforced");
   });
 
-  test("a cursor-agent that is Grok Build makes the cursor row say it is not enforced", async () => {
-    const { root } = sandbox('[surfaces]\nenabled = ["cursor"]\n');
+  /** A repo with Cursor's hook file in place, on a machine whose `cursor-agent` is Grok Build. */
+  function grokBuildSandbox(): { home: string; root: string } {
+    const box = sandbox('[surfaces]\nenabled = ["cursor"]\n');
     cursorAgent(GROK_BUILD_CLI);
-    mkdirSync(join(root, ".cursor"), { recursive: true });
-    writeFileSync(join(root, ".cursor", "hooks.json"), carrierFiles("cursor", "repo")!.main);
+    mkdirSync(join(box.root, ".cursor"), { recursive: true });
+    writeFileSync(join(box.root, ".cursor", "hooks.json"), carrierFiles("cursor", "repo")!.main);
+    return box;
+  }
 
+  test("a cursor-agent that is Grok Build fails the cursor row until its own hook file is there", async () => {
+    const { home } = grokBuildSandbox();
     const run = await doctor();
-    expect(row(run, "surface cursor")).toContain("▲");
+    expect(row(run, "surface cursor")).toContain("✗");
     expect(detail(run, "surface cursor")).toBe(
-      "repo carrier .cursor/hooks.json present · cursor-agent on PATH is Grok Build 2.0.13, which skips these hooks: no guard judges its tool calls and no Stop check runs. With [features] cursor_hook_entries = true in ~/.grok/config.toml, shell commands are judged and nothing else is · NOT enforced on this cursor-agent",
+      "machine carrier ~/.grok/hooks/ai-eng.json missing → ai-eng update · repo carrier .cursor/hooks.json present · cursor-agent on PATH is Grok Build 2.0.13, which runs ~/.grok/hooks/ai-eng.json and not Cursor's hook file · NOT enforced on this cursor-agent",
+    );
+
+    mkdirSync(join(home, ".grok", "hooks"), { recursive: true });
+    writeFileSync(join(home, ".grok", "hooks", "ai-eng.json"), carrierFiles("cursor")!.main);
+    const installed = await doctor();
+    expect(row(installed, "surface cursor")).toContain("✓");
+    expect(detail(installed, "surface cursor")).toBe(
+      "machine carrier ~/.grok/hooks/ai-eng.json carries the ai-eng entries · repo carrier .cursor/hooks.json present · cursor-agent on PATH is Grok Build 2.0.13, which runs ~/.grok/hooks/ai-eng.json and not Cursor's hook file; an interactive session runs it once you trust the folder · enforced",
     );
   });
 
+  test("a Grok hook file without the ai-eng entries is not enforcement", async () => {
+    const { home } = grokBuildSandbox();
+    mkdirSync(join(home, ".grok", "hooks"), { recursive: true });
+    writeFileSync(join(home, ".grok", "hooks", "ai-eng.json"), "{}");
+    const run = await doctor();
+    expect(row(run, "surface cursor")).toContain("▲");
+    expect(detail(run, "surface cursor")).toContain("machine carrier ~/.grok/hooks/ai-eng.json has no ai-eng entries → ai-eng update");
+    expect(detail(run, "surface cursor").endsWith("NOT enforced on this cursor-agent")).toBe(true);
+  });
+
+  test("a Grok hook file that lost its Stop entry is not enforcement", async () => {
+    const { home } = grokBuildSandbox();
+    const file = JSON.parse(carrierFiles("cursor")!.main) as { hooks: Record<string, unknown> };
+    delete file.hooks["Stop"];
+    mkdirSync(join(home, ".grok", "hooks"), { recursive: true });
+    writeFileSync(join(home, ".grok", "hooks", "ai-eng.json"), JSON.stringify(file));
+    const run = await doctor();
+    expect(row(run, "surface cursor")).toContain("▲");
+    expect(detail(run, "surface cursor")).toContain("machine carrier ~/.grok/hooks/ai-eng.json is missing some ai-eng entries → ai-eng update");
+    expect(detail(run, "surface cursor").endsWith("NOT enforced on this cursor-agent")).toBe(true);
+  });
+
   test("a missing repo carrier still fails the cursor row when cursor-agent is Grok Build", async () => {
-    sandbox('[surfaces]\nenabled = ["cursor"]\n');
+    const { home } = sandbox('[surfaces]\nenabled = ["cursor"]\n');
     cursorAgent(GROK_BUILD_CLI);
+    mkdirSync(join(home, ".grok", "hooks"), { recursive: true });
+    writeFileSync(join(home, ".grok", "hooks", "ai-eng.json"), carrierFiles("cursor")!.main);
     const run = await doctor();
     expect(row(run, "surface cursor")).toContain("✗");
-    expect(detail(run, "surface cursor").endsWith("NOT enforced on this cursor-agent")).toBe(true);
+    expect(detail(run, "surface cursor")).toContain("repo carrier .cursor/hooks.json missing → ai-eng update");
   });
 });
 

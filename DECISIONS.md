@@ -628,3 +628,34 @@ Before deciding, the guards resolve where a path really lands, following links t
 
 - **`realpath` alone:** it cannot see a link to a missing file or a link the command has not created yet. Rejected.
 - **A new guard for the force push:** it would be one more guard to register on every host for one refusal. Rejected.
+
+## D-027: A Grok Build call is known by its payload, and a tool name nobody measured is judged by what it carries
+
+Status: Accepted · Date: 2026-12-23
+
+### Context
+
+Grok Build installs itself as `cursor-agent` and does not run the hooks of `.cursor/hooks.json`. It does run the hooks of `~/.claude/settings.json`, and the calls we deny still went through: the chain read Grok's calls as Claude Code's, Grok names its shell `run_terminal_command`, and a name the chain does not know is allowed without a word.
+
+Two questions followed. How does the chain know that Grok sent a call, when the hook line may be Claude Code's? And what happens to a tool name nobody measured, on a program that updates itself?
+
+### Decision
+
+Grok's own event names, such as `pre_tool_use` under `hookEventName`, tell the chain who sent the call, whichever hook file started it. The names measured on Grok Build 2.0.13 map to the names the guards read.
+
+On Grok Build, a name outside that map is judged by what the call carries: a `command` as a shell command, a file path as a write. A call with neither is allowed by the guards that judge a command or a path; the loop guard still counts it, and the receipt keeps its name.
+
+Grok Build is not a new surface. Its hook file, `~/.grok/hooks/ai-eng.json`, belongs to `cursor`, because a person who enables `cursor` may have either program behind `cursor-agent`.
+
+### Consequences
+
+- The guards judge Grok's calls with the `cursor` surface alone, with the `claude-code` surface alone, and with both. Grok runs a command that two files name once.
+- A new Grok tool that only reads a file by path is judged as a write until it is mapped, so reading a governed file with it is refused. That is the safer mistake.
+- The other hosts keep their answer for an unknown name: Copilot refuses it and the rest allow it. Their tool names were measured on hosts where people add tools of their own, and refusing one of those calls is a new blocking rule, which needs a major version.
+
+### Alternatives considered
+
+- **A hook file in the project's `.grok/hooks/`:** it adds one more file to every repository and runs only in a trusted folder, headless runs included. Rejected.
+- **`--surface grok-build` in the hook line:** Grok would run that line and Claude Code's as two commands, and Claude Code's line would still not know who sent the call. Rejected.
+- **Refuse every unknown name on Grok Build:** one renamed or added tool would stop the session until our next release. Rejected.
+- **Allow every unknown name:** this is how the calls got through. Rejected.

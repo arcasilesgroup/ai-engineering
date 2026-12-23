@@ -722,7 +722,9 @@ describe("carriers on the machine", () => {
     for (const surface of machineSurfaces) {
       const placement = machineCarrier(surface)!;
       const content = readFileSync(carrierPath(placement), "utf8");
-      expect(hasStopHook(content, placement.kind, (surface as StopSurface).stopHook?.event ?? "Stop")).toBe(emitsStop(surface));
+      // Grok Build reads the cursor surface's machine file and names its events as Claude Code does.
+      const event = placement.reader === "grok-build" ? "Stop" : (surface as StopSurface).stopHook?.event ?? "Stop";
+      expect(hasStopHook(content, placement.kind, event)).toBe(emitsStop(surface));
     }
 
     const repoRoot = join(sandbox, "repo-stop-scope");
@@ -737,7 +739,7 @@ describe("carriers on the machine", () => {
 
     const cursor = byId("cursor") as StopSurface;
     expect(cursor.stopHook?.event).toBe("stop");
-    // Cursor's only carrier is the repo's: the same bytes on every OS.
+    // Cursor's own carrier is the repo's: the same bytes on every OS.
     const cursorHooks = JSON.parse(carrierFiles("cursor", "repo")!.main) as {
       hooks: { stop: Array<{ command: string }> };
     };
@@ -1186,7 +1188,7 @@ describe("carriers on the machine", () => {
     const pi = carrierFiles("pi")!;
     expect(pi.chain).toInclude("function chain(");
     expect(pi.main).toInclude('from "./.ai-eng-chain.ts"');
-    expect(carrierFiles("cursor")!.main).toInclude('"failClosed": true');
+    expect(carrierFiles("cursor", "repo")!.main).toInclude('"failClosed": true');
     // Claude Code lets a hook that dies, cannot start or times out go on to the action unless
     // the hook says so, so the line that judges a tool call carries the flag — and only that
     // line: a session that cannot start or end must not be blocked by the same missing binary.
