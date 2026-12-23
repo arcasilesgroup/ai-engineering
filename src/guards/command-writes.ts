@@ -101,8 +101,11 @@ function powerShellLink(args: readonly string[]): Link | undefined {
     return index < 0 ? undefined : args[index + 1];
   };
   const pointsAt = valueOf("-target") ?? valueOf("-value");
-  const at = valueOf("-path");
-  return pointsAt === undefined || at === undefined ? undefined : { pointsAt, at, name: basename(pointsAt), isSymbolic: true };
+  const path = valueOf("-path");
+  const name = valueOf("-name");
+  // `-Name` is the link's name inside `-Path`, which alone names the link itself.
+  const at = name === undefined ? path : `${path ?? "."}/${name}`;
+  return pointsAt === undefined || at === undefined ? undefined : { pointsAt, at, name: basename(at), isSymbolic: true };
 }
 
 /** The links one command creates. `mv` of a link is one too: the link now sits elsewhere. */

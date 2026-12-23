@@ -125,6 +125,7 @@ describe("a link the same command creates", () => {
       "ln -s ../.git src/g && mv src/g src/h && echo x > src/h/hooks/pre-commit",
       "bash -c 'ln -s ../.git src/g && echo x > src/g/hooks/pre-commit'",
       "ln -s ../.git src/g && Move-Item src/g src/h && echo x > src/h/hooks/pre-commit",
+      "New-Item -ItemType SymbolicLink -Path src -Name g -Target ../.git && echo x > src/g/hooks/pre-commit",
       "ln -s ../.git src/g && mv src/g store/ && echo x > store/g/hooks/pre-commit",
     ]) {
       expectDenied(shell(command), command, "self-protect");
