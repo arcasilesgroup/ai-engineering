@@ -2,7 +2,7 @@
 // link to a file that is not there yet, which a write creates, and it folds `link/..` before
 // following the link, while the filesystem follows the link first.
 
-import { readlinkSync } from "node:fs";
+import { readlinkSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, parse, sep } from "node:path";
 
 /** Links a command creates before it writes: where each sits, and what it points at. */
@@ -23,12 +23,37 @@ export function isNetworkPath(path: string, isWindows = sep === "\\"): boolean {
   return native.startsWith("\\\\");
 }
 
-function linkTarget(path: string): string | undefined {
+let remembered: Map<string, string | undefined> | undefined;
+
+/** Runs one judgment, asking the file system about each path once: nothing changes while it
+ *  runs, a command names the same folders hundreds of times, and each ask costs most on
+ *  Windows. Nothing is remembered afterwards. */
+export function askingEachPathOnce<Verdict>(judge: () => Verdict): Verdict {
+  const outer = remembered;
+  remembered = new Map();
   try {
-    return readlinkSync(path);
-  } catch {
-    return undefined;
+    return judge();
+  } finally {
+    remembered = outer;
   }
+}
+
+function ask(kind: "link" | "real", path: string): string | undefined {
+  const question = `${kind} ${path}`;
+  if (remembered?.has(question)) return remembered.get(question);
+  let answer: string | undefined;
+  try {
+    answer = kind === "link" ? readlinkSync(path) : realpathSync(path);
+  } catch {
+    answer = undefined;
+  }
+  remembered?.set(question, answer);
+  return answer;
+}
+
+/** `realpathSync`, or undefined where nothing is there. */
+export function existingRealpath(path: string): string | undefined {
+  return ask("real", path);
 }
 
 function split(path: string): { root: string; names: string[] } {
@@ -58,7 +83,7 @@ export function followLinks(path: string, links: PlannedLinks = new Map(), follo
     }
     const next = join(current, name);
     const isFollowed = followsLast || names.length > 0;
-    const target = isFollowed ? (links.get(next) ?? linkTarget(next)) : undefined;
+    const target = isFollowed ? (links.get(next) ?? ask("link", next)) : undefined;
     if (target === undefined || hops >= MAX_LINK_HOPS || isNetworkPath(target)) {
       current = next;
       continue;

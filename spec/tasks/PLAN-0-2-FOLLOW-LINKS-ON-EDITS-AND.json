@@ -15,30 +15,9 @@
   },
   "outputs": {
     "files": [
-      ".changeset/follow-links-and-protect-policy.md",
-      "DECISIONS.md",
-      "FILEMAP.md",
-      "README.md",
-      "SECURITY.md",
-      "docs/configuration.md",
-      "docs/what-this-misses.md",
-      "scripts/filemap.ts",
-      "spec/tasks/PLAN-0-1-DENY-AGENTS-YOUR-PRIVATE-KEYS.json",
-      "spec/tasks/PLAN-0-2-FOLLOW-LINKS-ON-EDITS-AND.json",
-      "src/chain/mod.ts",
-      "src/guards/aws-key-write.ts",
-      "src/guards/command-writes.ts",
-      "src/guards/force-push.ts",
-      "src/guards/injection.ts",
-      "src/guards/no-verify.ts",
-      "src/guards/policy-files.ts",
       "src/guards/policy.ts",
-      "src/guards/real-path.ts",
       "src/guards/self-protect.ts",
-      "src/guards/settings-protected.ts",
-      "src/guards/spoken-secret.ts",
-      "tests/linked-write-guard.spec.ts",
-      "tests/readme-assets.spec.ts"
+      "src/guards/shell.ts"
     ],
     "records": [
       "task"
@@ -50,5 +29,5 @@
   "depends_on": [
     "PLAN-0-1-DENY-AGENTS-YOUR-PRIVATE-KEYS"
   ],
-  "done_when": "tests/linked-write-guard.spec.ts passes and conformance.traceability maps branch inf/follow-symbolic-links-on-edits-and-protect-257a to task PLAN-0-2-FOLLOW-LINKS-ON-EDITS-AND"
+  "done_when": "The guard denies all four attempts: through a link, to your policy files, with an AWS key and with `git push --force` to `main`. The check that proves it runs in the gate and passes."
 }

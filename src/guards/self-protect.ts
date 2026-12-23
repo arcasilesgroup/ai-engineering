@@ -13,7 +13,7 @@
 // use to unpin, unhook or re-date itself.
 
 import { basename, dirname, isAbsolute, join, parse, resolve, sep } from "node:path";
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import type { Payload } from "../payload.ts";
 import { embeddedPatchPaths } from "../payload.ts";
 import { governedAncestors, home, machineBase, repoRoot as effectiveRepoRoot } from "../env.ts";
@@ -23,7 +23,7 @@ import type { GuardResult } from "./result.ts";
 import { removedPaths, writesThroughLinks } from "./command-writes.ts";
 import { mainForcePushReason } from "./force-push.ts";
 import { holdsPolicyFiles, isPolicyFile, policyFileReason } from "./policy-files.ts";
-import { isNetworkPath, realDestination } from "./real-path.ts";
+import { askingEachPathOnce, existingRealpath, isNetworkPath, realDestination } from "./real-path.ts";
 
 export { isNetworkPath };
 
@@ -298,10 +298,9 @@ function pathScanText(text: string): string {
   return isWindowsPathWord(text) ? text.replaceAll("\\", "/") : slashed(text);
 }
 
-/** realpathSync for a local path; a network path throws, so callers keep its text form. */
+/** The real path of a local file, or the text as written: a network path is never opened. */
 function localRealpath(path: string): string {
-  if (isNetworkPath(path)) throw new Error(`${path} is a network path and is never opened`);
-  return realpathSync(path);
+  return isNetworkPath(path) ? path : (existingRealpath(path) ?? path);
 }
 
 function expandBraces(pattern: string, found: string[] = []): string[] {
@@ -355,20 +354,10 @@ function pathCandidates(word: string, bases: string[], isLiteral = false): strin
 }
 
 function isAncestorOfProtected(paths: ProtectedPaths, candidate: string): boolean {
-  let canonical = candidate;
-  try {
-    canonical = localRealpath(candidate);
-  } catch {
-    /* not there yet */
-  }
+  const canonical = localRealpath(candidate);
   const protectedRoots = [...paths.literals, ...paths.terminal.filter((path) => isAbsolute(path))];
   return protectedRoots.some((root) => {
-    let real = root;
-    try {
-      real = realpathSync(root);
-    } catch {
-      /* keep */
-    }
+    const real = existingRealpath(root) ?? root;
     // A string prefix, not only a parent directory: `split -a1 x .ai-engineering/config.tom`
     // writes `config.toml` as its twelfth chunk.
     return [root, real].some((form) => [candidate, canonical].some((path) => form.toLowerCase().startsWith(path.toLowerCase())));
@@ -1167,6 +1156,10 @@ function governedFileReason(target: string): string {
 }
 
 export function runSelfProtect(payload: Payload, repoRoot: string | null, isUnderOverride = false): GuardResult {
+  return askingEachPathOnce(() => judgeCall(payload, repoRoot, isUnderOverride));
+}
+
+function judgeCall(payload: Payload, repoRoot: string | null, isUnderOverride: boolean): GuardResult {
   let resolvedPaths: ProtectedPaths | null = null;
   const pathsOf = (): ProtectedPaths => (resolvedPaths ??= protectedPaths(repoRoot, isUnderOverride));
   const args = payload.tool_input;
@@ -1222,19 +1215,11 @@ export function runSelfProtect(payload: Payload, repoRoot: string | null, isUnde
         if (part === "" || part === ".") continue;
         if (part === "..") {
           current = join(current, "..");
-          try {
-            current = realpathSync(current);
-          } catch {
-            /* keep */
-          }
+          current = existingRealpath(current) ?? current;
           continue;
         }
         const next = join(current, part);
-        try {
-          current = realpathSync(next);
-        } catch {
-          current = next;
-        }
+        current = existingRealpath(next) ?? next;
       }
       return current;
     };
@@ -1254,27 +1239,14 @@ export function runSelfProtect(payload: Payload, repoRoot: string | null, isUnde
       if (resolvedCanonicalPaths !== null) return resolvedCanonicalPaths;
       const paths = pathsOf();
       resolvedCanonicalPaths = {
-        literals: paths.literals.map((p) => {
-          try {
-            return realpathSync(p);
-          } catch {
-            return p;
-          }
-        }),
+        literals: paths.literals.map((p) => existingRealpath(p) ?? p),
         specPinned: paths.specPinned,
         ...(paths.governanceFile === undefined ? {} : { governanceFile: paths.governanceFile }),
         // The same canon as the literals: an absolute entry left in its raw form never
         // matches a command whose path tokens were rewritten above. The relative form is
         // left alone on purpose — realpathSync would resolve it against the process cwd,
         // not against the repo being judged.
-        terminal: paths.terminal.map((p) => {
-          if (!isAbsolute(p)) return p;
-          try {
-            return realpathSync(p);
-          } catch {
-            return p;
-          }
-        }),
+        terminal: paths.terminal.map((p) => (isAbsolute(p) ? (existingRealpath(p) ?? p) : p)),
       };
       return resolvedCanonicalPaths;
     };
