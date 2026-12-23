@@ -10,7 +10,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { normalise } from "../src/payload.ts";
-import { installMachineCarriers } from "../src/surfaces/carriers-install.ts";
+import { installMachineCarriers, removeMachineCarriers } from "../src/surfaces/carriers-install.ts";
 import { carrierFiles, carrierPath, machineCarrier, SURFACES, withLauncher } from "../src/surfaces/adapters.ts";
 import { embeddedTemplate } from "../src/embed.ts";
 import { restoreSandboxEnv, snapshotSandboxEnv } from "./fixtures/sandbox-env.ts";
@@ -198,7 +198,7 @@ describe("Grok Build's tool names", () => {
 describe("Grok Build's hook file", () => {
   const placement = machineCarrier(SURFACES.find((surface) => surface.id === "cursor")!)!;
 
-  test("a crashed or missing ai-eng blocks the call, and only the call", () => {
+  test("sets failClosed on the tool call alone, so a broken ai-eng cannot hold a prompt or a turn", () => {
     const failClosed = Object.entries(grokFile.hooks).filter(([, groups]) => groups[0]!.hooks[0]!.failClosed === true).map(([event]) => event);
     expect(failClosed).toEqual(["PreToolUse"]);
   });
@@ -213,9 +213,11 @@ describe("Grok Build's hook file", () => {
     expect(windows("settings.grok.json.tpl")).toBe(windows("settings.claude.json.tpl"));
   });
 
-  test("lands in the home folder, or where GROK_HOME points", () => {
+  test("lands in the home folder, or where GROK_HOME points, and leaves with an uninstall", () => {
     expect(installMachineCarriers(["cursor"]).written).toEqual(["~/.grok/hooks/ai-eng.json"]);
     expect(readFileSync(join(machine, ".grok", "hooks", "ai-eng.json"), "utf8")).toBe(carrierFiles("cursor")!.main);
+    expect(removeMachineCarriers(["cursor"]).refused).toEqual([]);
+    expect(existsSync(join(machine, ".grok", "hooks", "ai-eng.json"))).toBe(false);
     process.env["GROK_HOME"] = join(scratch, "elsewhere");
     try {
       expect(carrierPath(placement)).toBe(join(scratch, "elsewhere", "hooks", "ai-eng.json"));
