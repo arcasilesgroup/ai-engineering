@@ -1,0 +1,83 @@
+# Arcasiles Engineering Rules — full text
+
+Rule text from `@arcasiles/engineering-rules` 1.0.0, CC-BY-4.0, Arcasiles Group. Search for a rule id; there is no need to read the whole file.
+
+- `agents.provenance` (advisory): A commit an agent helped to write names the agent and the model in an Assisted-by trailer. Source: house rule: a reviewer needs to know which model wrote the change.
+- `agents.tool-mediation` (advisory): Text an agent did not write never becomes a command, and each tool call is checked against that tool's schema. Source: OWASP Top 10 for LLM Applications 2025 LLM01; OWASP Top 10 for LLM Applications 2025 LLM06.
+- `ai.declaration` (advisory): A product with AI features declares its role, its risk class and what it is for. Source: Regulation (EU) 2024/1689 Article 6; Regulation (EU) 2024/1689 Annex III.
+- `ai.evals` (advisory): A change to a prompt, a model or a tool definition runs the evaluation set. Source: Regulation (EU) 2024/1689 Article 15; OWASP Top 10 for LLM Applications 2025 LLM01.
+- `ai.logging` (advisory): A high-risk AI system logs its events, and a person can stop or override it. Source: Regulation (EU) 2024/1689 Article 12; Regulation (EU) 2024/1689 Article 14.
+- `ai.technical-file` (advisory): A high-risk AI system keeps its technical documentation current with each release. Source: Regulation (EU) 2024/1689 Article 11; Regulation (EU) 2024/1689 Annex IV.
+- `ai.transparency` (advisory): People are told when they talk to an AI system, and generated media is marked as generated. Source: Regulation (EU) 2024/1689 Article 50.
+- `api.authorisation-tests` (advisory): A new endpoint comes with a test that a caller without the right permission is refused. Source: OWASP ASVS 5.0.0 requirement 8.2.2; OWASP ASVS 5.0.0 requirement 8.3.1.
+- `api.contract-tests` (advisory): A test proves the running service answers as its OpenAPI document says. Source: house rule: a description nobody tests stops matching the service.
+- `api.openapi-lint` (advisory): Each HTTP interface is described by an OpenAPI document that passes its linter. Source: OpenAPI 3.1.0 section 4.8.1.
+- `architecture.dependency-rules` (advisory): Code depends only on the layers its project declares it may depend on. Source: house rule: an undeclared dependency turns two layers into one.
+- `build.settings-protected` (advisory): An agent does not weaken a compiler, linter or build setting. Source: house rule: a weaker setting lets every later defect through.
+- `build.warnings-as-errors` (advisory): The build fails on a compiler, linter or type checker warning. Source: NIST SSDF 1.1 practice PW.6.2.
+- `conformance.decisions` (advisory): No change contradicts a recorded design decision. Source: house rule: a decision is changed in the open, not by a commit.
+- `conformance.drift` (advisory): The design document and the code describe the same commands, schemas and rules. Source: house rule: a design that disagrees with the code misleads both readers.
+- `conformance.traceability` (advisory): Each blocking requirement has a test, and each test, changed file and public command belongs to a requirement. Source: house rule: a requirement nobody tests is a wish. Check: `ai-eng check run conformance.traceability`
+- `data.migration-safety` (advisory): A database migration does not lock or drop what the running version still uses. Source: house rule: an unsafe migration stops the service while it deploys.
+- `data.schema-changes` (advisory): A change to a database schema is detected and shown in the pull request. Source: Regulation (EU) 2016/679 Article 25.
+- `docs.decision-records` (advisory): A pull request that makes an architecture decision records it and the reason. Source: house rule: a decision without its reason is argued again.
+- `docs.generated-reference` (advisory): Reference documentation is generated from the code it describes. Source: house rule: a hand-written reference is wrong after the next change.
+- `docs.links` (advisory): Every link in the documentation resolves. Source: house rule: a dead link ends the reader's task.
+- `docs.markdown-lint` (advisory): Markdown files pass the project's Markdown linter. Source: house rule: broken markup reaches the reader as broken text.
+- `docs.readme-and-runbook` (advisory): Anything that is deployed has a README and a runbook. Source: house rule: the person on call may never have seen the service.
+- `infra.code-checks` (advisory): Infrastructure code is formatted, valid and free of the misconfigurations its standard tool knows. Source: house rule: the standard tool's pinned rule set is the baseline for each kind.
+- `infra.container-checks` (advisory): A container file passes its linter and its misconfiguration scan. Source: house rule: the standard tool's pinned rule set is the baseline for each kind.
+- `integrity.no-hook-bypass` (blocking): No git hook and no check is skipped, by a flag, an environment variable or a moved hooks path. Source: house rule: a skipped check proves nothing about the change. Check: `ai-eng chain PreToolUse`
+- `integrity.no-suppression` (blocking): A linter or type checker finding is fixed, not silenced with a comment or a setting. Source: house rule: a silenced finding is a defect nobody will see again. Check: `ai-eng chain PreToolUse`
+- `observability.gate-telemetry` (advisory): Each pipeline stage emits one span, and each class of check emits one duration metric. Source: house rule: a slow or failing gate is found in numbers, not in complaints.
+- `platform.merge-only-with-a-person` (advisory): A change is merged on a person's word, given for that change or as a standing approval. Source: house rule: the person answers for what reaches the main branch.
+- `platform.never-delete-unlanded-work` (advisory): A working copy whose changes have not been merged is never deleted. Source: house rule: deleted work that was never merged cannot be recovered.
+- `platform.never-write-to-a-project` (advisory): The orchestrator changes a project only through a worker's isolated copy and a pull request. Source: house rule: two writers in one checkout lose work.
+- `platform.report-results-as-they-are` (advisory): A failed, skipped or empty check is reported as what it is and never as a pass. Source: house rule: a false pass hides the defect it was meant to find.
+- `platform.workers-never-address-the-person` (advisory): Workers report to the orchestrator, and only the orchestrator writes to the person. Source: house rule: one voice keeps decisions in one place.
+- `pqc.cbom` (advisory): A project lists the cryptography it uses, and none of it is classified as broken. Source: OWASP ASVS 5.0.0 requirement 11.1.2; CycloneDX 1.6 component type cryptographic-asset.
+- `pqc.crypto-hygiene` (advisory): Code uses no broken cipher or hash and pins no curve that switches hybrid key exchange off. Source: OWASP ASVS 5.0.0 requirement 11.3.2; OWASP ASVS 5.0.0 requirement 11.4.1; NIST IR 8547 (2026) section 4.1.
+- `pqc.hybrid-tls` (advisory): A declared endpoint negotiates TLS 1.3 with a hybrid post-quantum key exchange. Source: NIST IR 8547 (2026) section 3.2.1.
+- `pqc.regulatory-profile` (advisory): A regulated release matches its cryptography list against the post-quantum profile it declares. Source: Delegated Regulation (EU) 2024/1774 Article 6; Delegated Regulation (EU) 2024/1774 Article 7.
+- `privacy.data-changes` (advisory): A change to stored, logged or tracked personal data updates the data inventory in the same pull request. Source: Regulation (EU) 2016/679 Article 25; Regulation (EU) 2016/679 Article 30; Regulation (EU) 2016/679 Article 35.
+- `privacy.no-machine-paths` (advisory): No file names a home folder or another path that exists on one machine only. Source: house rule: a home folder path reveals a person's name and breaks elsewhere.
+- `privacy.no-personal-data-in-files` (advisory): No real email address, bank account or phone number is written in a file outside the allowed test domains. Source: Regulation (EU) 2016/679 Article 5(1)(c).
+- `quality.static-analysis` (advisory): Static analysis of the source reports no error. Source: NIST SSDF 1.1 practice PW.7.2.
+- `quality.test-first` (advisory): A change to tested source code adds or changes a test. Source: house rule: a test written first proves the change does what was asked.
+- `quality.tests` (advisory): The tests pass, changed lines are covered to the project's floor and no assertion is weakened. Source: NIST SSDF 1.1 practice PW.8.2.
+- `release.evidence-pack` (advisory): A release keeps its commits, approvals, check results and bill of materials in one signed archive. Source: Directive (EU) 2024/2853 Article 9; Directive (EU) 2024/2853 Article 10.
+- `release.sbom-provenance` (advisory): A release ships a bill of materials and a signed statement of how it was built. Source: Regulation (EU) 2024/2847 Annex I Part II point 1; SLSA 1.2 Build L2; NIST SSDF 1.1 practice PS.3.2.
+- `release.vulnerability-disclosure` (advisory): A project says how to report a vulnerability and which versions still receive fixes. Source: Regulation (EU) 2024/2847 Annex I Part II point 5; RFC 9116 section 2.5; NIST SSDF 1.1 practice RV.1.3.
+- `secrets.none-in-files` (blocking): No password, key or token is stored in a file of the repository. Source: OWASP ASVS 5.0.0 requirement 13.3.1. Check: `ai-eng git pre-commit`
+- `security.secrets` (advisory): Credentials and personal data stay out of logs, test fixtures and prompts as well as source files. Source: OWASP ASVS 5.0.0 requirement 16.2.5; Regulation (EU) 2016/679 Article 32.
+- `style.boolean-prefix` (advisory): A boolean starts with is, has, can or should, and a limit starts with min or max. Source: house rule: the prefix tells a reader the type without the declaration.
+- `style.function-size` (advisory): A function is short enough to do one job. Source: house rule: a long function hides a second job.
+- `style.max-nesting` (advisory): Control flow stays flat, with early returns in place of nested blocks. Source: house rule: each nested level is one more thing to remember.
+- `style.no-dead-code` (advisory): Code, exports and dependencies that nothing uses are removed. Source: house rule: unused code is still read, tested and patched.
+- `style.no-duplication` (advisory): The same logic is written once. Source: house rule: a fix made in one copy leaves the other broken.
+- `style.no-generic-names` (advisory): A name says what the value is for; placeholders such as data, temp and helper are refused. Source: house rule: a generic name makes the reader open the definition.
+- `style.positive-conditions` (advisory): A condition with two branches tests the positive case. Source: house rule: a negated test is read twice.
+- `supply-chain.ci-hardening` (advisory): Workflows pin each action to a commit, ask for the fewest permissions and pass the workflow linters. Source: NIST SSDF 1.1 practice PO.3.2.
+- `supply-chain.dependencies` (advisory): No dependency has a known high or critical vulnerability without a recorded reason it does not apply. Source: Regulation (EU) 2024/2847 Annex I Part I point 2(a); OWASP ASVS 5.0.0 requirement 15.2.1; NIST SSDF 1.1 practice PW.4.4.
+- `voice.full-links` (advisory): A message that mentions a pull request carries its full https address. Source: house rule: a bare number cannot be opened from a phone.
+- `voice.max-eight-lines` (advisory): A message has eight lines at most; the detail lives behind its link. Source: house rule: a long message is skimmed and its decision is missed.
+- `voice.no-banned-words` (advisory): A message has no emoji, no praise, no filler and no internal vocabulary. Source: house rule: internal words make the reader translate before deciding.
+- `voice.one-decision` (advisory): A message asks for one decision at most and ends with the exact replies it accepts. Source: house rule: two questions in one message get one answer.
+- `voice.outcome-first` (advisory): The first line of a message says what finished, what is waiting or what stopped. Source: house rule: a reader who stops after one line still knows the result.
+- `web.accessibility-lint` (advisory): Markup passes the accessibility linter of its framework. Source: house rule: a defect found in the editor costs less than one found in the browser.
+- `web.accessibility-manual` (advisory): A person checks what no tool can, such as a screen reader journey and the quality of a text alternative. Source: WCAG 2.2 conformance requirement 5.2.1.
+- `web.accessibility-rendered` (blocking): The rendered page has no violation of an axe-core rule for level A or AA, at any measured width. Source: axe-core 4.14.1 tags wcag2a, wcag2aa, wcag21a, wcag21aa and wcag22aa; WCAG 2.2 conformance requirement 5.2.1; EN 301 549 V3.2.1 clause 9.6. Check: `web-quality measure <url> --checks axe`
+- `web.accessibility-statement` (advisory): A public site publishes an accessibility statement that a named person signed. Source: house rule: a reader needs to know what works and whom to ask.
+- `web.accessible-name` (blocking): Every control tells assistive technology its name and what it is. Source: WCAG 2.2 SC 4.1.2; EN 301 549 V3.2.1 clause 9.4.1.2. Check: `web-quality measure <url> --checks axe`
+- `web.contrast-minimum` (blocking): Text and images of text have a contrast ratio of at least 4.5:1 (3:1 for large text). Source: WCAG 2.2 SC 1.4.3; EN 301 549 V3.2.1 clause 9.1.4.3. Check: `web-quality measure <url> --checks contrast`
+- `web.design-tokens-rendered` (advisory): Every colour painted on the page is one the design tokens declare. Source: Design Tokens Format 2025.10 section on design tokens. Check: `web-quality measure <url> --checks tokens --tokens <file>`
+- `web.design-tokens-source` (advisory): A colour, size, space or duration in the source comes from the project's design tokens. Source: Design Tokens Format 2025.10 section on design tokens.
+- `web.focus-visible` (advisory): A person who uses the keyboard can see which control has the focus. Source: WCAG 2.2 SC 2.4.7; EN 301 549 V3.2.1 clause 9.2.4.7.
+- `web.landmarks` (advisory): A page marks its main regions and has one top-level heading. Source: WCAG 2.2 SC 1.3.1; axe-core 4.14.1 rules landmark-one-main and page-has-heading-one.
+- `web.layout-stability` (advisory): Content does not move while the page loads. Source: house rule: content that jumps makes a person press the wrong control. Check: `web-quality measure <url> --checks vitals`
+- `web.page-language` (blocking): Each page declares the language it is written in. Source: WCAG 2.2 SC 3.1.1; EN 301 549 V3.2.1 clause 9.3.1.1. Check: `web-quality measure <url> --checks axe`
+- `web.reduced-motion` (advisory): Animation stops or softens when the reader's system asks for reduced motion. Source: WCAG 2.2 SC 2.3.3.
+- `web.reflow` (blocking): A page 320 pixels wide shows its content without sideways scrolling. Source: WCAG 2.2 SC 1.4.10; EN 301 549 V3.2.1 clause 9.1.4.10. Check: `web-quality measure <url> --checks reflow`
+- `web.target-size-minimum` (blocking): A control measures 24 by 24 pixels or more, or has that much room around it. Source: WCAG 2.2 SC 2.5.8; EN 301 549 V4.1.1 clause 9.2.5.8. Check: `web-quality measure <url> --checks touch-target axe`
+- `web.text-alternatives` (blocking): An image that carries meaning has a text alternative, and a decorative one is hidden from assistive technology. Source: WCAG 2.2 SC 1.1.1; EN 301 549 V3.2.1 clause 9.1.1.1. Check: `web-quality measure <url> --checks axe`
+- `web.text-spacing` (blocking): A reader can widen the spacing of lines, words and letters without losing text. Source: WCAG 2.2 SC 1.4.12; EN 301 549 V3.2.1 clause 9.1.4.12. Check: `web-quality measure <url> --checks reflow`

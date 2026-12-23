@@ -4,7 +4,7 @@
   "totalRules": 79,
   "fullCatalogueBytes": 15161,
   "fullCatalogueTokens": 3791,
-  "maxBriefTokens": 551,
+  "maxBriefTokens": 569,
   "profiles": [
     {
       "profile": "project-change-pr",
@@ -19,8 +19,8 @@
         "crew/voice.md"
       ],
       "ruleCount": 43,
-      "bytes": 2203,
-      "tokens": 551
+      "bytes": 2275,
+      "tokens": 569
     },
     {
       "profile": "project-change-local",
@@ -34,8 +34,8 @@
         "crew/voice.md"
       ],
       "ruleCount": 32,
-      "bytes": 1688,
-      "tokens": 422
+      "bytes": 1725,
+      "tokens": 432
     },
     {
       "profile": "project-review",
@@ -50,8 +50,8 @@
         "crew/voice.md"
       ],
       "ruleCount": 36,
-      "bytes": 1902,
-      "tokens": 476
+      "bytes": 2005,
+      "tokens": 502
     },
     {
       "profile": "project-research",
@@ -64,8 +64,8 @@
         "crew/voice.md"
       ],
       "ruleCount": 5,
-      "bytes": 229,
-      "tokens": 58
+      "bytes": 248,
+      "tokens": 62
     },
     {
       "profile": "personal-workspace",
@@ -78,8 +78,8 @@
         "crew/voice.md"
       ],
       "ruleCount": 5,
-      "bytes": 229,
-      "tokens": 58
+      "bytes": 248,
+      "tokens": 62
     }
   ]
 }

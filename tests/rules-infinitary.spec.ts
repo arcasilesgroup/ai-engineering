@@ -118,6 +118,21 @@ describe("PLAN-0-6: selective Infinitary runbook generated from engineering-rule
     expect(combined.size).toBe(RELEASE.rules.length);
   });
 
+  test("carries every cited rule's statement, source and check, so reading one needs no ai-eng command", () => {
+    const ruleText = pack.files.get("runbook/skills/arcasiles-engineering-rules/rules.md") ?? "";
+    const guideFiles = [...pack.files].filter(([path]) => path.startsWith("runbook/") && path.endsWith(".md"));
+    const citedIds = new Set(guideFiles.flatMap(([, content]) => extractCitedRuleIds(content)));
+    const ruleLines = ruleText.split("\n");
+
+    expect(citedIds.size).toBe(RELEASE.rules.length);
+    for (const rule of RELEASE.rules) {
+      const line = ruleLines.find((candidate) => candidate.startsWith(`- \`${rule.id}\` `)) ?? "";
+      for (const expected of [rule.statement, ...rule.source, rule["checked-by"] ?? ""]) {
+        expect(line, rule.id).toContain(expected);
+      }
+    }
+  });
+
   test("generates from the supplied catalogue, so a rule removed there leaves the guide", () => {
     const retired = "integrity.no-hook-bypass";
     const smallerCatalogue: Catalogue = { ...RELEASE, rules: RELEASE.rules.filter((rule) => rule.id !== retired) };

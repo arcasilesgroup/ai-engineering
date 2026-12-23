@@ -122,6 +122,10 @@ export const INFINITARY_RUNBOOK_ID = "arcasiles-engineering-rules";
 export const INFINITARY_BUDGET_SCHEMA = "urn:ai-eng:infinitary-budget:1";
 export const INFINITARY_OUTPUT_SCHEMA = "urn:ai-eng:rules-infinitary:1";
 
+// The rule text travels with the guide because a reader's ai-eng may be older than
+// `ai-eng rules`; Infinitary hands a crew every file in a skill's folder.
+const RULE_TEXT_POINTER = "`rules.md` of skill `arcasiles-engineering-rules`";
+
 /** Infinitary's own WCAG contrast and OKLab separation floors (colorThemes.ts). */
 export const INFINITARY_THEME_FLOORS = {
   text: 7,
@@ -453,7 +457,7 @@ function renderProjectSection(
   const lines = [
     "# Arcasiles Engineering Rules — project work",
     "",
-    "Run `ai-eng rules explain <id>` to read any rule's full statement, source, and check.",
+    `Read any rule's full statement, source, and check in ${RULE_TEXT_POINTER}.`,
     "",
   ];
   if (blocking.length > 0) {
@@ -480,7 +484,7 @@ function renderReviewSection(
   const lines = [
     "# Arcasiles Engineering Rules — review",
     "",
-    "Cite violations by rule id (`ai-eng rules explain <id>`).",
+    `Cite violations by rule id; each rule's full text is in ${RULE_TEXT_POINTER}.`,
     "",
   ];
   if (blocking.length > 0) {
@@ -502,7 +506,7 @@ function renderDeliverySection(deliveryRules: readonly CatalogueRule[]): string 
   const lines = [
     "# Arcasiles Engineering Rules — pull request delivery",
     "",
-    "Rules for pull requests, releases, and cryptography (`ai-eng rules explain <id>`):",
+    `Rules for pull requests, releases, and cryptography (full text in ${RULE_TEXT_POINTER}):`,
     "",
     ...formatRuleGroups(deliveryRules),
     "",
@@ -517,7 +521,7 @@ function renderVoiceSection(voiceRules: readonly CatalogueRule[]): string {
   return [
     "# Arcasiles Engineering Rules — voice",
     "",
-    `Apply to reports and cards: ${ids}. Run \`ai-eng rules explain <id>\` for details.`,
+    `Apply to reports and cards: ${ids}. Full text in ${RULE_TEXT_POINTER}.`,
     "",
   ].join("\n");
 }
@@ -540,7 +544,7 @@ function renderFirstmateGuide(
     const noun = items.length === 1 ? "rule" : "rules";
     lines.push(`- \`${scope}\`: ${items.length} ${noun}${blockingNote}`);
   }
-  lines.push("", "Run `ai-eng rules explain <id>` to inspect a single rule record.", "");
+  lines.push("", `Read a single rule's statement, source, and check in ${RULE_TEXT_POINTER}.`, "");
   return lines.join("\n");
 }
 
@@ -551,14 +555,14 @@ function renderConditionalSkill(
   const lines = [
     "---",
     "name: arcasiles-engineering-rules",
-    `description: Conditional Arcasiles Engineering Rules (${catalogue.version}) grouped by applies-when scope. Read only the scope that matches the current brief.`,
+    `description: Arcasiles Engineering Rules (${catalogue.version}). Open to read the full text of a cited rule id, or the conditional rules of a scope that matches the current brief.`,
     "license: CC-BY-4.0",
     "---",
     "",
     "# Conditional Arcasiles Engineering Rules",
     "",
     `Generated from \`@arcasiles/engineering-rules\` ${catalogue.version}. Read only the section matching this project and brief.`,
-    "Run `ai-eng rules explain <id>` for the full statement and legal/standard source.",
+    "Read any rule's full statement, legal/standard source, and check in `rules.md`, next to this file: search it for the rule id.",
     "",
   ];
   for (const [scope, items] of conditionalByScope) {
@@ -569,6 +573,21 @@ function renderConditionalSkill(
     }
     lines.push("");
   }
+  return lines.join("\n");
+}
+
+function renderRuleText(catalogue: Catalogue): string {
+  const lines = [
+    "# Arcasiles Engineering Rules — full text",
+    "",
+    `Rule text from \`@arcasiles/engineering-rules\` ${catalogue.version}, CC-BY-4.0, Arcasiles Group. Search for a rule id; there is no need to read the whole file.`,
+    "",
+  ];
+  for (const rule of sortById(catalogue.rules)) {
+    const check = rule["checked-by"] ? ` Check: \`${rule["checked-by"]}\`` : "";
+    lines.push(`- \`${rule.id}\` (${rule.level}): ${rule.statement} Source: ${rule.source.join("; ")}.${check}`);
+  }
+  lines.push("");
   return lines.join("\n");
 }
 
@@ -610,14 +629,14 @@ function renderReadme(
     "# Infinitary integration — Arcasiles Engineering Rules and themes",
     "",
     `Generated from \`@arcasiles/engineering-rules\` ${catalogue.version} (${catalogue.rules.length} rules) and \`arca-design-system\` primitives.`,
-    "Regenerate with `ai-eng rules infinitary --out templates/infinitary`.",
+    "Regenerate from a checkout with `bun src/cli.ts rules infinitary --out templates/infinitary`.",
     "",
     "Installing the runbook or themes into a person's Infinitary writes outside this repository and requires their permission on a card.",
     "",
     "## Brief token budget",
     "",
     `Copying all ${budget.totalRules} rules into a brief would add ~${budget.fullCatalogueTokens} tokens (${budget.fullCatalogueBytes} bytes).`,
-    "The generated runbook uses Infinitary's `when` selectors and an on-demand skill so each brief carries only the rules that apply to it:",
+    "The generated runbook uses Infinitary's `when` selectors and an on-demand skill so each brief carries only the rules that apply to it. The skill's `rules.md` holds every rule's full text and is read only to look one up:",
     "",
     "| Brief profile | Matched sections | Rules cited | UTF-8 bytes | Est. tokens |",
     "|---|---|---:|---:|---:|",
@@ -715,6 +734,7 @@ export function buildInfinitaryPack(catalogue: Catalogue): GeneratedInfinitaryPa
     "skills/arcasiles-engineering-rules/SKILL.md",
     renderConditionalSkill(catalogue, conditionalByScope),
   );
+  runbookFiles.set("skills/arcasiles-engineering-rules/rules.md", renderRuleText(catalogue));
 
   const fullCatalogueText = renderFullCatalogueText(catalogue);
   const fullCatalogueBytes = Buffer.byteLength(fullCatalogueText, "utf8");
