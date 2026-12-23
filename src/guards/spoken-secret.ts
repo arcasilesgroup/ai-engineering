@@ -891,7 +891,7 @@ function isRegularFile(path: string): boolean {
 
 /** A file read from history or an archive: the disk cannot say what it holds. */
 function namedFileDenial(rawPath: string, bases: Bases): SecretDumpDenial | undefined {
-  // A glob that names no folder is judged by name; one inside a key folder, by the folder.
+  // A name that gives nothing away is still judged on disk, where the key folder and example rules apply.
   const kind = namedFileKind(rawPath);
   return kind === undefined ? privateFileDenial(rawPath, bases) : PRIVATE_FILE_DENIALS[kind](rawPath);
 }
