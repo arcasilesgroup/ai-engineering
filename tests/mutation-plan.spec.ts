@@ -46,7 +46,7 @@ function report(root: string, entries: Array<{ path: string; sourceLines: number
 
 describe("mutation-plan — the estimate comes from measurement, not from hope", () => {
   test("the campaign measured on 2026-11-28 does not fit the ceiling it was cancelled under, and does fit the nightly's", () => {
-    // 12,000 mutants at 60 a minute plus the dry run and the checkout is 204 minutes:
+    // 12,000 mutants at 60 a minute plus the dry run and the checkout is 207 minutes:
     // over the 90 it was killed at, inside the 240 the nightly is given.
     const root = scratch();
     // 12,000 mutants over 6,000 measured lines: the size of the set that hit 40 minutes.
@@ -107,6 +107,19 @@ describe("mutation-plan — the estimate comes from measurement, not from hope",
     const plan = planCampaign({ root, files: [], ceiling: 30 });
 
     expect(plan).toMatchObject({ files: [], mutants: 0, minutes: 0, fits: true });
+  });
+
+  test("a slower planning rate refuses the campaign the default rate accepts, and says so", () => {
+    const root = scratch();
+    sourceFile(root, "src/guards/big.ts", 3000);
+    const files = ["src/guards/big.ts"];
+
+    const atDefault = planCampaign({ root, files, ceiling: 240 });
+    const atNightlyRate = planCampaign({ root, files, ceiling: 240, rate: 20 });
+
+    expect(atDefault.fits).toBe(true);
+    expect(atNightlyRate.fits).toBe(false);
+    expect(refusalMessage(atNightlyRate)).toContain("at 20 a minute");
   });
 
   test("the refusal names the estimate, the ceiling and the way out", () => {

@@ -117,6 +117,7 @@ scripts/                         Maintenance and release tooling, none of it on 
   findings-signals.ts            Pure review-finding signal checks, tallies and round parsing for findings-check.ts
   first-install-probe.ts         The first-install judge: init every surface and run each written hook line in the host's shells
   mutation-plan.ts               The mutation campaign's budget judge: the measured ceiling, the estimate and the refusal that names both
+  mutation-shards.ts             Splits the nightly mutation campaign into shards and scores the whole core from their reports
   pack-binary.ts                 Stage the host binary and, when the release job left it, the signed macOS binary, into prebuilt/
   package-consumer-smoke.ts      Pack or take a tarball, install it in temp npm and Bun consumers, run `ai-eng --version`
   packed-binary.ts               What the packed tarball may carry, and the hook line a shipped target must name: prebuilt/ai-eng-<target>

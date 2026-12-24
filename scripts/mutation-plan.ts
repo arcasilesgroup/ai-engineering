@@ -40,22 +40,27 @@
 //     It is not a fresh rate: part of the set was reused, so it bounds campaign cost and
 //     says nothing about a cold run. The rate below stays where 46146987123 put it.
 //   runs 45999985299 and 46146987123 — the dry run took 2m05s over 2,703 tests and 2m16s
-//     over 2,750, so DRY_RUN_MINUTES is 3.
+//     over 2,750.
+//   runs 50607713782 and 50783320913 — 2026-12-20 and 21. The dry run took 4m39s and 4m41s
+//     over 4,030 tests, and 51033186645 took 5m29s, so DRY_RUN_MINUTES is 6.
+//   run 50649718819 — 2026-12-20, green. 2,511 fresh mutants in 123 minutes: about 21 a
+//     minute. The nightly plans at 20 through --rate. A pull request reuses much of its
+//     surface and keeps the default, which would refuse campaigns that do finish at 20.
 //
 // The density of a file is measured from the restored incremental report, whose entries
 // carry the file's source as well as its mutants. Reading it per file, and multiplying
 // by the file's size *now*, is what stops a report a week old from under-estimating a
 // guard that grew.
 //
-// Usage: bun scripts/mutation-plan.ts --ceiling <minutes> [--report <path>] [--root <dir>] <file>[,<file>…]
+// Usage: bun scripts/mutation-plan.ts --ceiling <minutes> [--rate <mutants a minute>] [--report <path>] [--root <dir>] <file>[,<file>…]
 // Exit:  0 the campaign fits · 1 it does not · 2 the arguments do not make a plan.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 /** 84 fresh mutants a minute bounded by run 46146987123, held to 60: see the header. */
 export const MUTANTS_PER_MINUTE = 60;
-/** 2m05s over 2,703 tests on 2026-11-27 and 2m16s over 2,750 on 2026-11-28. */
-export const DRY_RUN_MINUTES = 3;
+/** 4m39s to 5m29s over 4,030 to 4,135 tests, rounded up: see the header. */
+export const DRY_RUN_MINUTES = 6;
 /** Checkout, Bun, dependencies and the artifact upload: about 15 seconds measured. */
 export const SETUP_MINUTES = 1;
 /**
@@ -76,6 +81,7 @@ export type CampaignPlan = {
   mutants: number;
   minutes: number;
   ceiling: number;
+  rate: number;
   fits: boolean;
 };
 
@@ -84,6 +90,7 @@ export type PlanOptions = {
   files: string[];
   ceiling: number;
   reportPath?: string;
+  rate?: number;
 };
 
 /** The lines a text has, with a trailing newline terminating the last one instead of adding one. */
@@ -130,10 +137,11 @@ export function planCampaign(options: PlanOptions): CampaignPlan {
     const lines = existsSync(full) ? countLines(readFileSync(full, "utf8")) : 0;
     mutants += Math.ceil(lines * densityOf(report?.files?.[file]));
   }
+  const rate = options.rate ?? MUTANTS_PER_MINUTE;
   // The dry run and the setup are paid once per campaign, whatever its size; a campaign
   // with nothing to mutate pays neither, because it does not start.
-  const minutes = mutants === 0 ? 0 : Math.ceil(SETUP_MINUTES + DRY_RUN_MINUTES + mutants / MUTANTS_PER_MINUTE);
-  return { files, mutants, minutes, ceiling: options.ceiling, fits: minutes <= options.ceiling };
+  const minutes = mutants === 0 ? 0 : Math.ceil(SETUP_MINUTES + DRY_RUN_MINUTES + mutants / rate);
+  return { files, mutants, minutes, ceiling: options.ceiling, rate, fits: minutes <= options.ceiling };
 }
 
 export function planLines(plan: CampaignPlan): string {
@@ -146,7 +154,7 @@ export function planLines(plan: CampaignPlan): string {
 export function refusalMessage(plan: CampaignPlan): string {
   return (
     `::error::refused before it starts: this campaign would take about ${plan.minutes} minute(s) ` +
-    `(${plan.mutants} mutants over ${plan.files.length} file(s) at ${MUTANTS_PER_MINUTE} a minute, plus a dry run) ` +
+    `(${plan.mutants} mutants over ${plan.files.length} file(s) at ${plan.rate} a minute, plus a dry run) ` +
     `and the job is capped at ${plan.ceiling}. It is not started, so it is not killed at the ceiling and read as ` +
     `"cancelled". Split the surface, or raise the job's timeout-minutes and its mutation-plan --ceiling together.`
   );
@@ -161,8 +169,9 @@ function splitSurface(args: string[]): string[] {
   return [...new Set(files)];
 }
 
-function parseArgs(argv: string[]): { ceiling: number; reportPath?: string; root: string; files: string[] } | undefined {
+function parseArgs(argv: string[]): PlanOptions | undefined {
   let ceiling: number | undefined;
+  let rate = MUTANTS_PER_MINUTE;
   let reportPath: string | undefined;
   let root = process.cwd();
   const surface: string[] = [];
@@ -170,6 +179,9 @@ function parseArgs(argv: string[]): { ceiling: number; reportPath?: string; root
     const argument = argv[index] ?? "";
     if (argument === "--ceiling") {
       ceiling = Number(argv[index + 1]);
+      index += 1;
+    } else if (argument === "--rate") {
+      rate = Number(argv[index + 1]);
       index += 1;
     } else if (argument === "--report") {
       reportPath = argv[index + 1];
@@ -182,8 +194,9 @@ function parseArgs(argv: string[]): { ceiling: number; reportPath?: string; root
     }
   }
   if (ceiling === undefined || !Number.isFinite(ceiling) || ceiling <= 0) return undefined;
+  if (!Number.isFinite(rate) || rate <= 0) return undefined;
   const files = splitSurface(surface);
-  return reportPath === undefined ? { ceiling, root, files } : { ceiling, reportPath, root, files };
+  return reportPath === undefined ? { ceiling, rate, root, files } : { ceiling, rate, reportPath, root, files };
 }
 
 if (import.meta.main) {

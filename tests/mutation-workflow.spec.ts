@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 type Step = { name?: string; id?: string; uses?: string; run?: string; if?: string; env?: Record<string, unknown>; with?: Record<string, unknown> };
-type Job = { if?: string; "timeout-minutes"?: number; steps?: Step[] };
+type Job = { if?: string; "timeout-minutes"?: number; strategy?: { matrix?: { shard?: number[] } }; steps?: Step[] };
 type Workflow = { jobs?: Record<string, Job> };
 
 const REPO = join(import.meta.dir, "..");
@@ -20,6 +20,7 @@ const jobs: Record<string, Job> = workflow.jobs ?? {};
 
 const PR_JOB = "changed-files";
 const FULL_JOB = "full";
+const SCORE_JOB = "score";
 
 function stepsOf(jobName: string): Step[] {
   const job = jobs[jobName];
@@ -173,17 +174,25 @@ describe("mutation.yml — each job runs under the ceiling its preflight was tol
 });
 
 describe("mutation.yml — the pull request mutates its own surface, the nightly mutates the core", () => {
-  test("the pull-request job passes the changed files to Stryker and the nightly job passes nothing", () => {
-    expect(campaignStep(PR_JOB).run).toContain("--mutate");
-    expect(campaignStep(PR_JOB).env?.["MUTATION_SURFACE"]).toBe("${{ steps.surface.outputs.surface }}");
-    expect(campaignStep(FULL_JOB).run?.includes("--mutate") ?? false).toBe(false);
+  test("each job passes its own surface to Stryker", () => {
+    for (const jobName of [PR_JOB, FULL_JOB]) {
+      expect(campaignStep(jobName).run).toContain("--mutate");
+      expect(campaignStep(jobName).env?.["MUTATION_SURFACE"]).toBe("${{ steps.surface.outputs.surface }}");
+    }
+  });
+
+  test("the nightly's shards are exactly the ones the score waits for", () => {
+    const shards = jobs[FULL_JOB]?.strategy?.matrix?.shard ?? [];
+    const scoreStep = findStep(SCORE_JOB, (step) => (step.run ?? "").includes("mutation-shards.ts score"), "scores the shards");
+    expect(shards).toEqual(shards.map((_, index) => index + 1));
+    expect(scoreStep.env?.["MUTATION_SHARDS"]).toBe(String(shards.length));
   });
 
   test("no run step pastes a step output into shell source", () => {
     // A filename is written by whoever opened the pull request, and `${{ … }}` inside a
     // `run:` block is shell source: `src/guards/$(…).ts` would execute on the runner before
     // any campaign started. Outputs reach a script through `env:`, which is a value.
-    for (const jobName of [PR_JOB, FULL_JOB]) {
+    for (const jobName of [PR_JOB, FULL_JOB, SCORE_JOB]) {
       for (const step of stepsOf(jobName)) {
         const label = `${jobName}/${step.name ?? "?"}`;
         expect({ label, interpolates: (step.run ?? "").includes("${{") }).toEqual({ label, interpolates: false });
@@ -196,18 +205,20 @@ describe("mutation.yml — the pull request mutates its own surface, the nightly
     expect(preflightStep(PR_JOB).if).toContain("steps.surface.outputs.surface != ''");
   });
 
-  test("the pull-request job only restores the baseline, the nightly job owns it", () => {
-    const cacheStep = (jobName: string) => findStep(jobName, (step) => step.uses?.startsWith("actions/cache") ?? false, "restores the cache");
-    expect((cacheStep(PR_JOB).uses ?? "").startsWith("actions/cache/restore@")).toBe(true);
-    expect((cacheStep(FULL_JOB).uses ?? "").startsWith("actions/cache@")).toBe(true);
+  const cacheStep = (jobName: string) => findStep(jobName, (step) => step.uses?.startsWith("actions/cache") ?? false, "uses the cache");
+
+  test("the campaigns only restore the baseline, the score job alone writes it", () => {
+    for (const jobName of [PR_JOB, FULL_JOB]) {
+      expect((cacheStep(jobName).uses ?? "").startsWith("actions/cache/restore@")).toBe(true);
+    }
+    expect((cacheStep(SCORE_JOB).uses ?? "").startsWith("actions/cache/save@")).toBe(true);
   });
 
   test("the nightly writes a fresh baseline each run, so the report it restores can advance", () => {
-    const cacheWith = (jobName: string) => findStep(jobName, (step) => step.uses?.startsWith("actions/cache") ?? false, "restores the cache").with ?? {};
     // A key without the run id is an exact hit on the previous entry, and `actions/cache`
     // does not save over the key it just restored: the report would sit at its first write.
-    expect(String(cacheWith(FULL_JOB)["key"])).toContain("github.run_id");
-    expect(String(cacheWith(FULL_JOB)["restore-keys"])).toContain("stryker-incremental-");
+    expect(String(cacheStep(SCORE_JOB).with?.["key"])).toContain("github.run_id");
+    expect(String(cacheStep(FULL_JOB).with?.["restore-keys"])).toContain("stryker-incremental-");
   });
 
   test("the triggers and the governance path filter are unchanged", () => {
