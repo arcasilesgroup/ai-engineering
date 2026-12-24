@@ -1,0 +1,29 @@
+{
+  "id": "GUARD-ALLOWS-WRITES-THROUGH-PRIVATE-ETC",
+  "title": "Judge /private/etc and /private/var as /etc and /var",
+  "milestone": "GUARD",
+  "role": "implementer",
+  "why": "On macOS each pair is one folder, but the guard allowed system writes spelled through /private. A refused write through a link did not name the file it lands on.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": ["7.8", "11.2"],
+    "files": ["src/guards/policy.ts"],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      ".changeset/private-system-paths.md",
+      "spec/tasks/GUARD-ALLOWS-WRITES-THROUGH-PRIVATE-ETC.json",
+      "src/guards/policy.ts",
+      "tests/policy-guard.spec.ts"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "a path under /private/etc or /private/var needs the same mode as the same path under /etc or /var",
+    "the temporary folder stays writable under its /private spelling",
+    "a refused write through a link names the link and the file it lands on once, without repeating the command"
+  ],
+  "depends_on": [],
+  "done_when": "tests/policy-guard.spec.ts passes and conformance.traceability maps branch inf/guard-allows-writes-through-private-etc-and-b654 to task GUARD-ALLOWS-WRITES-THROUGH-PRIVATE-ETC"
+}

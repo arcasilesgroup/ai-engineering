@@ -6,7 +6,7 @@
 // prove the wiring: one row in TABLE, mode from config.toml, fail-closed.
 
 import { describe, expect, test, afterAll, beforeEach } from "bun:test";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runChain, TABLE } from "../src/chain/mod.ts";
@@ -16,6 +16,7 @@ import {
   modeAllows,
   normalizeMode,
   policyModeFor,
+  runPolicy,
   DEFAULT_MODE,
 } from "../src/guards/policy.ts";
 
@@ -94,7 +95,7 @@ describe("classification — ported from policy.rs (workspace and temp paths)", 
   });
 });
 
-describe("classification — /private/tmp is /tmp", () => {
+describe("classification — a /private path is the path without it", () => {
   const templates = [
     "mkdir -p @/secret-demo",
     "echo x > @/secret-demo/token.txt",
@@ -125,11 +126,40 @@ describe("classification — /private/tmp is /tmp", () => {
     }
   });
 
+  test("a system path under /private/etc or /private/var is judged as under /etc or /var", () => {
+    for (const template of ["echo x > @/hosts", "rm -rf @/db/demo", "cat @/hosts", "rm -rf @"]) {
+      for (const folder of ["/etc", "/var"]) {
+        const underPublic = classifyRequiredMode(template.replaceAll("@", folder), CWD);
+        assertClassification([[template.replaceAll("@", `/private${folder}`), underPublic]]);
+      }
+    }
+    expect(classifyRequiredMode("rm ./hosts", "/private/etc")).toBe(classifyRequiredMode("rm ./hosts", "/etc"));
+  });
+
+  test("the temp folder stays writable under its /private spelling", () => {
+    const underPrivate = `/private${realpathSync(tmpdir()).replace(/^\/private/, "")}`;
+    for (const folder of [tmpdir(), underPrivate]) {
+      expect(classifyRequiredMode(`echo x > ${folder}/demo.txt`, CWD)).toBe("0004");
+    }
+  });
+
   test("only /private/tmp itself is the temp folder", () => {
     assertClassification([
       ["cat /private/tmpfiles/demo.env", "4000"],
       ["cat /private/demo.env", "4000"],
     ]);
+  });
+});
+
+describe("refusal of a write through a link", () => {
+  const folder = mkdtempSync(join(tmpdir(), "ai-eng-link-refusal-"));
+  symlinkSync("/etc/hosts", join(folder, "hosts-link"));
+  afterAll(() => rmSync(folder, { recursive: true, force: true }));
+
+  test("names the link and the file it lands on, each once", () => {
+    const reason = runPolicy("echo x > hosts-link", folder, DEFAULT_MODE)?.reason.replaceAll("\\", "/");
+    expect(reason).toContain("`hosts-link` is a link that lands on `/etc/hosts`, which counts as a system or sensitive path (system write).");
+    expect(reason).not.toContain("echo x");
   });
 });
 

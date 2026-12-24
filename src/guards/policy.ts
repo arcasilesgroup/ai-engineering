@@ -66,12 +66,13 @@ const DESCRIPTOR_TARGET = /^\/dev\/fd\/(?:\d+|-)$/;
  *  otherwise swallow — so the same skip covers both tmpdir spellings. Paths
  *  arrive lowercased (classification normalises), so the roots compare in
  *  lowercase too. */
-const TEMP_ROOTS = [...new Set([tmpdir(), realpathSync(tmpdir())])].map((r) => r.replace(/\/$/, "").replaceAll("\\", "/").toLowerCase());
+const TEMP_ROOTS = [...new Set([tmpdir(), realpathSync(tmpdir())].map((r) => withoutPrivate(r.replace(/\/$/, "").replaceAll("\\", "/").toLowerCase())))];
 
-/** On macOS `/private/tmp` and `/tmp` are one folder, so both are judged under one name.
- *  It has to happen before `..` is resolved: `/private/tmp/../etc` lands in `/etc`. */
-function spelledAsTmp(path: string): string {
-  return path.replace(/^\/private(?=\/tmp(?:\/|$))/, "");
+/** On macOS `/private/etc`, `/private/tmp` and `/private/var` are `/etc`, `/tmp` and `/var`,
+ *  so both spellings are judged under one name. It has to happen before `..` is resolved:
+ *  `/private/tmp/../etc` lands in `/etc`. */
+function withoutPrivate(path: string): string {
+  return path.replace(/^\/private(?=\/(?:etc|tmp|var)(?:\/|$))/, "");
 }
 
 function isTempPath(resolved: string): boolean {
@@ -194,7 +195,11 @@ function asTyped(text: string, typed: string): string {
  *  the person typed it, and never the reader's own placeholder — a cause names words a person
  *  could have typed. */
 function quoted(text: string, typed: TypedLine): string {
-  const trimmed = asTyped(text, typed()).trim().replaceAll(SUBSTITUTION, "$(…)").replaceAll(/\s+/g, " ");
+  return inBackticks(asTyped(text, typed()));
+}
+
+function inBackticks(text: string): string {
+  const trimmed = text.trim().replaceAll(SUBSTITUTION, "$(…)").replaceAll(/\s+/g, " ");
   // Redact before cutting, so a snippet never ends in half a secret.
   const safe = redact(trimmed);
   return `\`${safe.length > MAX_QUOTED_CHARS ? `${safe.slice(0, MAX_QUOTED_CHARS - 1)}…` : safe}\``;
@@ -249,7 +254,7 @@ function addMode(mask: Mask, scopes: number, permissions: number, cause: string)
  *  unresolved and lands in external — the original's rule, and the one that
  *  classifies `go test ./...` as external read+write. */
 function resolvePath(rawPath: string, cwd: string): string {
-  const path = spelledAsTmp(
+  const path = withoutPrivate(
     rawPath
       .replace(/^["']+|["']+$/g, "")
       .replace(/^of=/, "")
@@ -296,11 +301,12 @@ const SCOPE_PATH_WORDS: Record<number, string> = {
   [SCOPE_WORKSPACE]: "counts as a workspace path",
 };
 
-function addPath(mask: Mask, rawPath: string, permissions: number, cwd: string, typed: TypedLine): void {
+/** `subject` is how the cause names the path. */
+function addPath(mask: Mask, rawPath: string, permissions: number, cwd: string, subject: () => string): void {
   // Resolved here too: a relative target joined to `/tmp/../etc` would still read as temporary.
-  const workspace = cwd.startsWith("/") && !RE_WIN32_ROOT.test(cwd) ? posix.normalize(spelledAsTmp(cwd)) : cwd;
+  const workspace = cwd.startsWith("/") && !RE_WIN32_ROOT.test(cwd) ? posix.normalize(withoutPrivate(cwd)) : cwd;
   // Again on the result: `/x/../private/tmp` only takes that spelling once resolved.
-  const resolved = spelledAsTmp(resolvePath(rawPath, workspace));
+  const resolved = withoutPrivate(resolvePath(rawPath, workspace));
   if (resolved.length === 0 || isTempPath(resolved) || resolved === "/dev/null" || resolved.startsWith("&")) {
     return;
   }
@@ -313,7 +319,7 @@ function addPath(mask: Mask, rawPath: string, permissions: number, cwd: string, 
         : RE_EXTERNAL_PATH.test(resolved) || resolved.includes("..") || RE_WIN32_ROOT.test(resolved)
           ? SCOPE_EXTERNAL
           : SCOPE_WORKSPACE;
-  addMode(mask, scope, permissions, `${quoted(rawPath, typed)} ${SCOPE_PATH_WORDS[scope]}`);
+  addMode(mask, scope, permissions, `${subject()} ${SCOPE_PATH_WORDS[scope]}`);
 }
 
 const NETWORK_READ = (segment: string): boolean =>
@@ -572,7 +578,7 @@ function scanCommand(mask: Mask, command: ShellCommand, written: string, cwd: st
       flags = 3;
       return;
     }
-    addPath(mask, target, permissions, cwd, typed);
+    addPath(mask, target, permissions, cwd, () => quoted(target, typed));
     flags = 3;
   };
   // Every redirection the shell reads, judged by the permission its operator carries. The
@@ -595,7 +601,7 @@ function scanCommand(mask: Mask, command: ShellCommand, written: string, cwd: st
       token.startsWith("~/") ||
       RE_SENSITIVE_PATH.test(token)
     ) {
-      addPath(mask, token, tokenPermissions, cwd, typed);
+      addPath(mask, token, tokenPermissions, cwd, () => quoted(token, typed));
       flags = 3;
     } else if (
       (token.includes("/") ||
@@ -620,7 +626,7 @@ function scanCommand(mask: Mask, command: ShellCommand, written: string, cwd: st
         !token.includes("python") &&
         !token.includes("node");
       if (isPath) {
-        addPath(mask, token, tokenPermissions, cwd, typed);
+        addPath(mask, token, tokenPermissions, cwd, () => quoted(token, typed));
         flags = 3;
       }
     }
@@ -696,25 +702,24 @@ function maskToMode(mask: number): string {
 }
 
 /** A landing spelled the way the path rules read it: inside the workspace under the name the
- *  session knows it by, and macOS's `/private/etc` as the `/etc` it is. */
+ *  session knows it by. */
 function landingSpelling(lands: string, cwd: string): string {
   const realCwd = realDestination(cwd);
   if (lands === realCwd || lands.startsWith(`${realCwd}/`)) return `${cwd}${lands.slice(realCwd.length)}`;
-  return lands.replace(/^\/private(?=\/(?:etc|tmp|var)\/)/, "");
+  return withoutPrivate(lands);
 }
 
 /** A write through a symbolic link costs what the file it lands on costs, on top of what
  *  its spelling already asked: a link in the workspace never makes a system file local. */
-function addLinkLandings(mask: Mask, writes: readonly LinkedWrite[], cwd: string, typed: TypedLine): void {
+function addLinkLandings(mask: Mask, writes: readonly LinkedWrite[], cwd: string): void {
   for (const { spelled, lands } of writes) {
     const spelling = landingSpelling(lands, cwd);
     // macOS's own `/etc` and `/tmp` links lead back to the name the line already wrote.
     if (spelling === resolve(cwd, spelled)) continue;
     const landing = spelling.toLowerCase().replaceAll("\\", "/");
-    const before = mask.needs.length;
+    const subject = (): string => `${inBackticks(spelled)} is a link that lands on ${inBackticks(spelling)}, which`;
     // Read too: an in-place editor reads the file it lands on before writing it.
-    addPath(mask, landing, PERM_READ | PERM_WRITE, cwd.toLowerCase().replaceAll("\\", "/"), typed);
-    mask.needs.splice(before, Infinity, ...mask.needs.slice(before).map((need) => ({ bits: need.bits, cause: `\`${spelled}\` is a link that lands on ${need.cause}` })));
+    addPath(mask, landing, PERM_READ | PERM_WRITE, cwd.toLowerCase().replaceAll("\\", "/"), subject);
   }
 }
 
@@ -732,7 +737,7 @@ function classify(command: string, cwd: string): { required: string; needs: Need
   const typed = typedLine(command);
   const mask = scanScript(command.toLowerCase(), cwd.toLowerCase().replaceAll("\\", "/"), typed);
   // Links are followed from the line as typed: a lowercased name finds no file on Linux.
-  if (cwd.length > 0) addLinkLandings(mask, writesThroughLinks(command, cwd), cwd, typed);
+  if (cwd.length > 0) addLinkLandings(mask, writesThroughLinks(command, cwd), cwd);
   if (mask.value === 0) return { required: maskToMode(PERM_READ), needs: [{ bits: PERM_READ, cause: "every shell command reads the workspace" }] };
   return { required: maskToMode(mask.value), needs: mask.needs };
 }
