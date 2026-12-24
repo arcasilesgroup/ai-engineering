@@ -1,0 +1,32 @@
+{
+  "id": "CLAUDES-5-S-GUARD-LIMIT-ON-A-COLD-POWERSHELL",
+  "title": "Give Claude Code's hooks time for a cold Windows PowerShell start",
+  "milestone": "CLAUDES",
+  "role": "implementer",
+  "why": "A first Windows PowerShell 5.1 start took 2.3 to 7.6 s on fresh runners, past the 5 s limit, so a host refused the call or let it through unjudged.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": ["17"],
+    "files": ["templates/settings.claude.json.tpl"],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      ".changeset/claude-cold-start-hook-timeout.md",
+      "docs/surface-capability-matrix.md",
+      "scripts/first-install-probe.ts",
+      "spec/tasks/CLAUDES-5-S-GUARD-LIMIT-ON-A-COLD-POWERSHELL.json",
+      "src/commands/doctor.ts",
+      "src/surfaces/infinitary.ts",
+      "templates/settings.claude.json.tpl",
+      "tests/update-command.spec.ts"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "the written Claude Code hooks allow 30 s, except SessionEnd",
+    "ai-eng update raises the limit on an existing install and keeps the person's own hooks"
+  ],
+  "depends_on": [],
+  "done_when": "the update test passes and conformance.traceability maps branch inf/claudes-5-s-guard-limit-on-a-cold-powershell-a7de to task CLAUDES-5-S-GUARD-LIMIT-ON-A-COLD-POWERSHELL"
+}
