@@ -1,7 +1,7 @@
 {
   "id": "STOP-THE-GUARD-FROM-REFUSING-ORDINARY-GIT",
   "title": "Allow computed git refs and skip device reads",
-  "milestone": "DENY",
+  "milestone": "STOP",
   "role": "implementer",
   "why": "git merge with a branch held in a variable was refused as an option computed at run time, and a command naming a device made the injection scan read without end.",
   "spec_ids": [],
