@@ -68,6 +68,12 @@ const DESCRIPTOR_TARGET = /^\/dev\/fd\/(?:\d+|-)$/;
  *  lowercase too. */
 const TEMP_ROOTS = [...new Set([tmpdir(), realpathSync(tmpdir())])].map((r) => r.replace(/\/$/, "").replaceAll("\\", "/").toLowerCase());
 
+/** On macOS `/private/tmp` and `/tmp` are one folder, so both are judged under one name.
+ *  It has to happen before `..` is resolved: `/private/tmp/../etc` lands in `/etc`. */
+function spelledAsTmp(path: string): string {
+  return path.replace(/^\/private(?=\/tmp(?:\/|$))/, "");
+}
+
 function isTempPath(resolved: string): boolean {
   return resolved === "/tmp" || resolved.startsWith("/tmp/") || TEMP_ROOTS.some((root) => resolved === root || resolved.startsWith(`${root}/`));
 }
@@ -243,13 +249,15 @@ function addMode(mask: Mask, scopes: number, permissions: number, cause: string)
  *  unresolved and lands in external — the original's rule, and the one that
  *  classifies `go test ./...` as external read+write. */
 function resolvePath(rawPath: string, cwd: string): string {
-  const path = rawPath
-    .replace(/^["']+|["']+$/g, "")
-    .replace(/^of=/, "")
-    .replace(/[;,)]+$/, "")
-    // Windows paths arrive with `\`; everything below, including the win32 root
-    // test, reasons in the `/` form.
-    .replaceAll("\\", "/");
+  const path = spelledAsTmp(
+    rawPath
+      .replace(/^["']+|["']+$/g, "")
+      .replace(/^of=/, "")
+      .replace(/[;,)]+$/, "")
+      // Windows paths arrive with `\`; everything below, including the win32 root
+      // test, reasons in the `/` form.
+      .replaceAll("\\", "/"),
+  );
   if (path.length === 0) return "";
   if (path.split("/").includes("..")) return resolveParentSegments(path, cwd);
   if (RE_WIN32_ROOT.test(path) || path.startsWith("/") || path.startsWith("~")) return path;
@@ -289,7 +297,10 @@ const SCOPE_PATH_WORDS: Record<number, string> = {
 };
 
 function addPath(mask: Mask, rawPath: string, permissions: number, cwd: string, typed: TypedLine): void {
-  const resolved = resolvePath(rawPath, cwd);
+  // Resolved here too: a relative target joined to `/tmp/../etc` would still read as temporary.
+  const workspace = cwd.startsWith("/") && !RE_WIN32_ROOT.test(cwd) ? posix.normalize(spelledAsTmp(cwd)) : cwd;
+  // Again on the result: `/x/../private/tmp` only takes that spelling once resolved.
+  const resolved = spelledAsTmp(resolvePath(rawPath, workspace));
   if (resolved.length === 0 || isTempPath(resolved) || resolved === "/dev/null" || resolved.startsWith("&")) {
     return;
   }
@@ -297,7 +308,7 @@ function addPath(mask: Mask, rawPath: string, permissions: number, cwd: string, 
     ? SCOPE_NETWORK
     : resolved === "/" || resolved === "/*" || RE_SENSITIVE_PATH.test(resolved) || RE_SYSTEM_PATH.test(resolved)
       ? SCOPE_SYSTEM
-      : cwd.length > 0 && (resolved === cwd || resolved.startsWith(`${cwd}/`))
+      : workspace.length > 0 && (resolved === workspace || resolved.startsWith(`${workspace}/`))
         ? SCOPE_WORKSPACE
         : RE_EXTERNAL_PATH.test(resolved) || resolved.includes("..") || RE_WIN32_ROOT.test(resolved)
           ? SCOPE_EXTERNAL

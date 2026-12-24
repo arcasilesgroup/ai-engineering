@@ -94,6 +94,45 @@ describe("classification — ported from policy.rs (workspace and temp paths)", 
   });
 });
 
+describe("classification — /private/tmp is /tmp", () => {
+  const templates = [
+    "mkdir -p @/secret-demo",
+    "echo x > @/secret-demo/token.txt",
+    "rm -rf @/credentials",
+    "cat @/demo.env",
+    "cp notes.md @/server.pem",
+    "mkdir -p @/plain-demo",
+    "rm -rf @",
+    "cat @/../etc/hosts",
+  ];
+
+  test("a path under either spelling is judged alike", () => {
+    for (const template of templates) {
+      const underTmp = classifyRequiredMode(template.replaceAll("@", "/tmp"), CWD);
+      assertClassification([[template.replaceAll("@", "/private/tmp"), underTmp]]);
+    }
+  });
+
+  test("a workspace under /private/tmp resolves relative paths as one under /tmp does", () => {
+    for (const command of ["cat ./token.txt", "cat ../../etc/hosts", "rm ../secret-demo/x"]) {
+      expect(classifyRequiredMode(command, "/private/tmp/repo")).toBe(classifyRequiredMode(command, "/tmp/repo"));
+    }
+  });
+
+  test("a working folder that climbs out of the temp folder is judged where it lands", () => {
+    for (const cwd of ["/private/tmp/../etc", "/tmp/../etc"]) {
+      expect(classifyRequiredMode("rm ./hosts", cwd)).toBe(classifyRequiredMode("rm ./hosts", "/etc"));
+    }
+  });
+
+  test("only /private/tmp itself is the temp folder", () => {
+    assertClassification([
+      ["cat /private/tmpfiles/demo.env", "4000"],
+      ["cat /private/demo.env", "4000"],
+    ]);
+  });
+});
+
 describe("classification — system and sensitive paths", () => {
   test("system scope for system files, secrets, privilege, and raw devices", () => {
     assertClassification([
