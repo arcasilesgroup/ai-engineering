@@ -12,7 +12,7 @@
 // built-in IOC catalogue. Block rules deny immediately; review rules annotate and pass
 // without masking a built-in external deny.
 
-import { readFileSync, existsSync, realpathSync } from "node:fs";
+import { readFileSync, existsSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -219,6 +219,8 @@ function scanPath(target: string, cwd: unknown, repoRoot?: string | null): ScanF
   if (isNetworkPath(resolved)) return null;
   let text: string;
   try {
+    // A device never ends and a pipe waits for a writer. What either prints is scanned after.
+    if (!statSync(resolved).isFile()) return null;
     text = readFileSync(resolved, "utf8");
   } catch {
     return null; // not a readable file: nothing was consumed, nothing to decide
