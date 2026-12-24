@@ -3,10 +3,10 @@ name: mutation
 # that stopped denying. Off the fast path by construction: nightly, on demand, and on a
 # pull request that touches the governance core. Never on an ordinary push.
 #
-# Two jobs, because the two campaigns answer different questions and cannot share one
-# ceiling: a pull request asks "does the file I just changed still deny what it denied",
-# the nightly asks "does the whole core still score". They differ in the surface they
-# mutate and the ceiling they run under, and in nothing else.
+# Two campaigns, because they answer different questions and cannot share one job: a pull
+# request asks "does the file I just changed still deny what it denied", the nightly asks
+# "does the whole core still score". They differ in the surface they mutate, in how the
+# nightly is split over shards, and in the planning rate the preflight is given.
 #
 # Every number here is measured on a hosted runner, and the measurement is what a
 # campaign actually executes: a run that reuses most of its mutants finishes fast and
@@ -40,7 +40,7 @@ permissions:
 
 jobs:
   # The governance files a pull request touches, and only those. A full campaign here
-  # would cost the same 154 minutes for a three-line change, so the surface is the diff.
+  # would cost hours for a three-line change, so the surface is the diff.
   changed-files:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -143,23 +143,23 @@ jobs:
           if-no-files-found: error
 
   # The whole core, nightly and on demand. This is the run that keeps the ratchet honest.
+  #
+  # Six shards, because one job no longer holds the core. Runs 50607713782, 50783320913 and
+  # 51033186645 (2026-12-20 to 22) each had about 5,000 fresh mutants and never finished
+  # them (the ceiling before that had already been raised after run 46146987123), and by 2026-12-24 the set was 16,428 mutants. At the measured 20 fresh mutants a
+  # minute a cold shard of a sixth takes about 143 minutes, so a night with nothing to reuse
+  # still fits. The preflight refuses a shard that outgrows the ceiling: add one then.
   full:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    # 240 minutes, and its own number rather than the pull request's, because a cold
-    # campaign and a scoped one are not the same job. This is a bound, not a promise:
-    # run 46146987123 (2026-11-28) instrumented 12,033 mutants, reused 4,688, and had not
-    # finished 7,345 fresh ones after 87m39s, so the 90-minute ceiling that replaced 40
-    # was itself too low. Run 46158284106 then finished the same 12,033 instrumented
-    # mutants — 10,655 scored — in 153m40s, and the preflight below planned 183 minutes
-    # for it, so 240 holds the measurement with 86 minutes of margin and the plan with 57.
-    #
-    # The number can come DOWN once a run reuses more of the set: the cache key carries
-    # `github.run_id` so every night writes a new baseline instead of being refused a save
-    # by an exact hit on the old one, and the reused share then grows each night. The
-    # levers after that are the runner's `concurrency` in stryker.conf.mjs, then a matrix
-    # over the three directories — neither of them belongs in this change.
     timeout-minutes: 240
+    strategy:
+      # A shard that fails must not throw away the hours the others already ran.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    env:
+      MUTATION_SHARD: ${{ matrix.shard }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -169,23 +169,22 @@ jobs:
         run: npm install -g bun@1.4.4
       - name: Dependencies
         run: bun install --frozen-lockfile
-      # The whole-core baseline the pull-request job reads, and the reason it must never
-      # write to it: only this job knows the results for the files a pull request skips.
-      # The key carries the run id so each night saves its own baseline: a key without it
-      # is an exact hit on the previous entry, and `actions/cache` does not save over the
-      # key it just restored, so the report would never advance past its first write. The
-      # restore-keys prefix still finds the newest entry, which is the one this run wants.
+      # Restore only: a shard knows its own files, and the whole-core baseline is saved by
+      # the score job from all of them.
       - name: Restore the previous campaign's results
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: reports
           key: stryker-incremental-${{ hashFiles('bun.lock') }}-${{ github.run_id }}
           restore-keys: stryker-incremental-
-      - name: Every file the campaign mutates
+      - name: The files this shard mutates
         id: surface
+        env:
+          MUTATION_SHARDS: ${{ strategy.job-total }}
         run: |
           set -euo pipefail
-          SURFACE=$(git ls-files 'src/guards/*.ts' 'src/chain/*.ts' 'src/floor/*.ts' | paste -sd, -)
+          CORE=$(git ls-files 'src/guards/*.ts' 'src/chain/*.ts' 'src/floor/*.ts' | paste -sd, -)
+          SURFACE=$(bun scripts/mutation-shards.ts files --shard "$MUTATION_SHARD" --of "$MUTATION_SHARDS" "$CORE")
           echo "surface=$SURFACE" >> "$GITHUB_OUTPUT"
       - name: Will this campaign fit in the ceiling?
         env:
@@ -194,14 +193,64 @@ jobs:
         run: >-
           bun scripts/mutation-plan.ts
           --ceiling "$MUTATION_CEILING"
+          --rate 20
           --report reports/stryker-incremental.json
           "$MUTATION_SURFACE"
       - name: Mutation campaign
-        run: bunx stryker run
+        env:
+          MUTATION_SURFACE: ${{ steps.surface.outputs.surface }}
+        run: bunx stryker run --mutate "$MUTATION_SURFACE"
+      - name: Name the report after the shard
+        run: |
+          set -euo pipefail
+          mkdir shard-report
+          cp reports/stryker-incremental.json "shard-report/shard-$MUTATION_SHARD.json"
+      # Only a finished campaign uploads: after a failure reports/ still holds the restored
+      # results, which the score would read as this run's.
       - name: Upload the report
-        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-shard-${{ matrix.shard }}
+          path: shard-report/
+          if-no-files-found: error
+
+  # The one score of the whole core, and the baseline both campaigns restore.
+  score:
+    if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+    needs: full
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Bun
+        run: npm install -g bun@1.4.4
+      - name: Download the shard reports
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mutation-shard-*
+          path: shard-reports
+          merge-multiple: true
+      # Below thresholds.break, or with a shard missing, this step fails.
+      - name: Mutation score
+        env:
+          MUTATION_SHARDS: "6"
+        run: |
+          set -euo pipefail
+          CORE=$(git ls-files 'src/guards/*.ts' 'src/chain/*.ts' 'src/floor/*.ts' | paste -sd, -)
+          bun scripts/mutation-shards.ts score --of "$MUTATION_SHARDS" --reports shard-reports --out reports "$CORE"
+      # Saved even when the step above fails, so finished shards are not run again. The key
+      # carries the run so each night writes a new baseline: `actions/cache` does not save
+      # over a key that exists, and the report would never advance.
+      - name: Save the results for the next campaign
+        if: always() && hashFiles('reports/stryker-incremental.json') != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: reports
+          key: stryker-incremental-${{ hashFiles('bun.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Upload the report
+        if: always() && hashFiles('reports/mutation.json') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mutation-report
           path: reports/
-          if-no-files-found: error

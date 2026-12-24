@@ -75,7 +75,9 @@ export default {
   // Dropping the pull-request trigger would leave a nightly that is red at 85 and a
   // pull request with no mutation signal at all. Below break, the clear-text report
   // names the survivors.
-  thresholds: { high: 90, low: 58, break: 58 },
+  // A nightly shard scores a slice of the core, which says nothing about the whole: the
+  // threshold is applied to the merged report by scripts/mutation-shards.ts instead.
+  thresholds: { high: 90, low: 58, break: process.env.MUTATION_SHARD ? null : 58 },
   tempDirName: TEMP_DIR,
   // The default (`true`) deletes the sandboxes only after a successful run: every failed
   // or timed-out run left a full copy of the project behind (3 GB after a few).
