@@ -1,0 +1,36 @@
+{
+  "id": "LET-THE-NIGHTLY-MUTATION-CAMPAIGN-RUN-AGAIN",
+  "title": "Run the nightly mutation campaign in shards and score the whole core",
+  "milestone": "LET",
+  "role": "implementer",
+  "why": "The whole core outgrew one job, so the nightly was cancelled at its ceiling and then refused before it started, and no score or baseline was produced.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": ["17.1"],
+    "files": [".github/workflows/mutation.yml", "scripts/mutation-plan.ts", "stryker.conf.mjs"],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      ".github/workflows/mutation.yml",
+      "FILEMAP.md",
+      "scripts/filemap.ts",
+      "scripts/mutation-plan.ts",
+      "scripts/mutation-shards.ts",
+      "stryker.conf.mjs",
+      "tests/mutation-config.spec.ts",
+      "tests/mutation-plan.spec.ts",
+      "tests/mutation-shards.spec.ts",
+      "tests/mutation-workflow.spec.ts",
+      "spec/tasks/LET-THE-NIGHTLY-MUTATION-CAMPAIGN-RUN-AGAIN.json"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "every file of the governance core is mutated by exactly one shard, and each shard passes its preflight with nothing to reuse",
+    "one score over the merged shard reports is gated on the existing break threshold, and a missing shard gives no score",
+    "the results of finished shards are saved for the next campaign"
+  ],
+  "depends_on": [],
+  "done_when": "a campaign on a hosted runner reports a whole-core score and conformance.traceability maps branch inf/let-the-nightly-mutation-campaign-run-again-bc3d to task LET-THE-NIGHTLY-MUTATION-CAMPAIGN-RUN-AGAIN"
+}
