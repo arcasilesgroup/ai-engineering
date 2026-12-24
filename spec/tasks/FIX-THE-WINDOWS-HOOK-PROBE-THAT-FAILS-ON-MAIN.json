@@ -1,0 +1,26 @@
+{
+  "id": "FIX-THE-WINDOWS-HOOK-PROBE-THAT-FAILS-ON-MAIN",
+  "title": "Start each shell before the first-install probe judges hook lines",
+  "milestone": "FIX",
+  "role": "implementer",
+  "why": "On a fresh Windows runner the first hook line paid for Windows PowerShell's first start and missed the 5 s limit, although it answered correctly.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": ["17"],
+    "files": ["scripts/first-install-probe.ts"],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      "scripts/first-install-probe.ts",
+      "spec/tasks/FIX-THE-WINDOWS-HOOK-PROBE-THAT-FAILS-ON-MAIN.json"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "each shell starts once on its own row before any hook line is judged",
+    "every hook line keeps the same time limit"
+  ],
+  "depends_on": [],
+  "done_when": "the first-install probe passes on windows-latest and conformance.traceability maps branch inf/fix-the-windows-hook-probe-that-fails-on-main-5ce4 to task FIX-THE-WINDOWS-HOOK-PROBE-THAT-FAILS-ON-MAIN"
+}
