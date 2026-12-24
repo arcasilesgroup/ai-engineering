@@ -65,6 +65,7 @@ const TREE_DESCRIPTIONS: Record<string, string> = {
   "src/guards/arch-rules.ts": "The one place that finds a project's layer rules: dependency-cruiser, import-linter, depguard, cargo-deny wrappers and ArchUnitNET",
   "src/guards/aws-key-write.ts": "The edits and commands that write an AWS access key into a file",
   "src/guards/checkpoint.ts": "The workflow gate: checkpoint schema, lifecycle, gate order and Stop enforcement in the chain",
+  "src/guards/computed-ref.ts": "Which computed words of a git command are taken as refs, from what their own line shows",
   "src/guards/command-writes.ts": "The files a shell line writes, and where each lands once its links are followed",
   "src/guards/force-push.ts": "Whether a shell line force pushes onto the main or master branch",
   "src/guards/injection.ts": "Instruction-shaped text in whatever the agent is about to consume, judged by where it came from",

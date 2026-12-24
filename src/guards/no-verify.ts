@@ -6,6 +6,7 @@ import { realpathSync } from "node:fs";
 import type { Payload } from "../payload.ts";
 import { argumentWords, COMMAND_PREFIXES, commandIndex, fileRedirectTargets, inlineShellPrograms, normalizeRedirects, RESERVED_WORDS, shellSegments, shellWords, staticPrintfValue, SUBSTITUTION, unquoteShell, type ShellSegment, type ShellWord } from "./shell.ts";
 import type { GuardResult } from "./result.ts";
+import { isComputedRef, isRefQuery, REF_SUBCOMMANDS, SUBCOMMANDS_WITHOUT_SKIP, unsafelyBoundNames } from "./computed-ref.ts";
 import { guardSettingsEdit } from "./settings-protected.ts";
 import { findSuppressionMarker, INTEGRITY_NO_SUPPRESSION } from "../shared-hygiene.ts";
 
@@ -53,6 +54,12 @@ const VALUE_OPTIONS = new Set(["-m", "--message", "-F", "--file", "-t", "--templ
 const GLOBAL_VALUE_OPTIONS = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--super-prefix", "--attr-source"]);
 
 const XARGS_STDIN = "xargs completing git arguments from stdin";
+const COMPUTED_OPTION = "an option computed at run time";
+/** Their value is a command git runs, never a ref. */
+const COMMAND_OPTIONS = new Set(["-x", "--exec", "--receive-pack"]);
+
+/** The flags that take no value, so a `--` right after one still ends the options. */
+const VALUELESS_FLAGS = new Set(["--ff", "--no-ff", "--ff-only", "--squash", "--no-commit", "--no-edit", "--force", "--force-with-lease", "-f", "--set-upstream", "-a", "--all", "--signoff", "-q", "--quiet", "-v", "--verbose", "--amend", "-3", "--3way", "--include", "--only"]);
 
 /** Same option-value spellings commandIndex consumes. A drift here would read a
  *  prefix value as the program (`sudo -u xargs` is a user, not xargs). */
@@ -192,12 +199,14 @@ function grepPatterns(args: readonly string[]): Array<{ position: number; text: 
 
 /** The hook skip a hooked git command spells as the shell will read it, or null. A message
  *  that mentions `-n` or `--no-verify` is prose; `$x`, `$(…)` or a glob in an option slot is
- *  an option computed at run time, which the shell could turn into `--no-verify`.
+ *  an option computed at run time, which the shell could turn into `--no-verify`, unless it
+ *  can only be a ref or a path.
  *  Undefined: the grammar could not be read, so the raw patterns decide. */
 function gitHookSkip(command: string, depth = 0): string | null | undefined {
   if (depth > 3) return "git aliases nested too deep to read";
   const segments = shellSegments(normalizeRedirects(command));
   if (segments === null) return undefined;
+  const unsafeNames = unsafelyBoundNames(command);
   for (const segment of segments) {
     const words = argumentWords(segment.text);
     const commandAt = commandIndex(words.map((word) => word.value));
@@ -219,7 +228,7 @@ function gitHookSkip(command: string, depth = 0): string | null | undefined {
     // reader does not know (`chronic git commit -n`) still runs git with its flags.
     for (let gitAt = 0; gitAt < words.length; gitAt++) {
       if (basename(words[gitAt]!.value) !== "git") continue;
-      const skip = gitInvocationSkip(segment, words, gitAt, gitAt !== commandAt, depth);
+      const skip = gitInvocationSkip(segment, words, gitAt, gitAt !== commandAt, depth, unsafeNames);
       if (skip) return skip;
     }
   }
@@ -228,7 +237,7 @@ function gitHookSkip(command: string, depth = 0): string | null | undefined {
 
 /** The hook skip of the git invocation whose `git` word stands at `gitAt`, or null. When
  *  `git` is not the command name, the first hooked subcommand after it is the one judged. */
-function gitInvocationSkip(segment: ShellSegment, words: ShellWord[], gitAt: number, isWrapped: boolean, depth: number): string | null {
+function gitInvocationSkip(segment: ShellSegment, words: ShellWord[], gitAt: number, isWrapped: boolean, depth: number, unsafeNames: ReadonlySet<string>): string | null {
   const environment = words.slice(0, gitAt).map((word) => word.value);
   let position = gitAt + 1;
   const globals: string[] = [];
@@ -266,22 +275,30 @@ function gitInvocationSkip(segment: ShellSegment, words: ShellWord[], gitAt: num
   }
   const takesValue = (value: string): boolean => VALUE_OPTIONS.has(value) || /^-[a-zA-Z]*[mFtCc]$/.test(value);
   // A `$(…)` may name a ref from a read-only git query (`git push origin "$(git branch
-  // --show-current)"`); anywhere else a computed word could be `--no-verify`.
+  // --show-current)"`).
   const isGitQuery = (word: ShellWord): boolean =>
-    word.value.includes(SUBSTITUTION) && segment.substitutions.every((inner) => /^git\s+(?:rev-parse|branch|symbolic-ref|describe)\b/.test(inner));
+    word.value.includes(SUBSTITUTION) && segment.substitutions.every((query) => isRefQuery(query, unsafeNames));
   // Unquoted, `$x`, `*` and `{a,b}` become several words — a message value included:
   // `-m {x,--no-verify}` is `-m x --no-verify`.
   const splitsIntoWords = (word: ShellWord): boolean => /[$`*?[]|\{[^}]*,/.test(word.unquoted);
+  let isAfterOptions = false;
   for (let at = position + 1; at < words.length; at++) {
     const word = words[at]!;
     const value = word.value;
     if (isGitQuery(word)) continue;
-    if (/[$`]/.test(value) || splitsIntoWords(word)) return "an option computed at run time";
+    // A `--` that an option takes as its value ends nothing.
+    const previous = words[at - 1]!.value;
+    if (value === "--" && (at - 1 === position || !previous.startsWith("-") || VALUELESS_FLAGS.has(previous))) isAfterOptions = true;
+    if (/[$`]/.test(value) || splitsIntoWords(word)) {
+      const isRef = REF_SUBCOMMANDS.has(sub) && !COMMAND_OPTIONS.has(previous) && isComputedRef(word, unsafeNames);
+      if (isAfterOptions || SUBCOMMANDS_WITHOUT_SKIP.has(sub) || isRef) continue;
+      return COMPUTED_OPTION;
+    }
     if (takesValue(value)) {
       if (sub === "commit" && /^-[a-zA-Z]*n[a-zA-Z]*$/.test(value)) return "git commit -n";
       at++;
       const optionValue = words[at];
-      if (optionValue !== undefined && !isGitQuery(optionValue) && splitsIntoWords(optionValue)) return "an option computed at run time";
+      if (optionValue !== undefined && !isGitQuery(optionValue) && splitsIntoWords(optionValue)) return COMPUTED_OPTION;
       continue;
     }
     if (value.startsWith("--no-veri")) return "--no-verify";
@@ -341,10 +358,10 @@ export function hooksPathElsewhere(value: string, repoRoot: string | null): bool
 
 /** Judge a Bash command for hook skips. */
 function skipDenial(label: string): GuardResult {
-  return {
-    deny: true,
-    reason: `${label} skips the git hooks, which every commit here goes through, from an agent or a person. Whatever the hooks would have said is what needs fixing. Run the command without it.`,
-  };
+  const explanation = label === COMPUTED_OPTION
+    ? " if it turns out to be --no-verify. Write the value out in place of the variable or $(…), quote a message, and put a file path after --."
+    : ", which every commit here goes through, from an agent or a person. Whatever the hooks would have said is what needs fixing. Run the command without it.";
+  return { deny: true, reason: `${label} skips the git hooks${explanation}` };
 }
 
 export function checkBash(rawCommand: string, repoRoot: string | null, depth = 0, cwd: string | null = null): GuardResult {

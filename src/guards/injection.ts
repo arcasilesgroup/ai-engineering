@@ -12,7 +12,7 @@
 // built-in IOC catalogue. Block rules deny immediately; review rules annotate and pass
 // without masking a built-in external deny.
 
-import { readFileSync, existsSync, realpathSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, openSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -218,10 +218,18 @@ function scanPath(target: string, cwd: unknown, repoRoot?: string | null): ScanF
   // Opening a share on Windows negotiates SMB auth with its host — an NTLM leak. Never opened.
   if (isNetworkPath(resolved)) return null;
   let text: string;
+  let descriptor: number | undefined;
   try {
-    text = readFileSync(resolved, "utf8");
+    // A device never ends and a pipe waits for a writer; what either prints is scanned after.
+    // Asked of the open file, so the name cannot be swapped between the check and the read,
+    // and opened non-blocking, so opening a pipe does not wait.
+    descriptor = openSync(resolved, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+    if (!fstatSync(descriptor).isFile()) return null;
+    text = readFileSync(descriptor, "utf8");
   } catch {
     return null; // not a readable file: nothing was consumed, nothing to decide
+  } finally {
+    if (descriptor !== undefined) closeSync(descriptor);
   }
   if (text.length > MAX_BYTES) {
     return { path: target, uncovered: true, isFirstParty: isFirstPartyTree(resolved, repoRoot) };
