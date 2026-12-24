@@ -17,8 +17,9 @@ describe("a computed branch, commit or range", () => {
       'git revert "$sha"', "git cherry-pick $(cat picks.txt)", 'git commit -m x -- "$path"', 'git merge -- "$branch"',
       'base=$(git merge-base main HEAD); git rebase "$base"', 'git rebase "$(git merge-base main HEAD)"',
       'branch=feat/a; git push origin "$branch"', 'for branch in feat/a feat/b; do git merge "$branch"; done',
-      'sha=$(git rev-parse HEAD) && git cherry-pick "$sha"', 'for b in $(git branch --format=x); do git merge "$b"; done',
-      'git rebase -x "bun test" "$base"',
+      'sha=$(git rev-parse HEAD) && git cherry-pick "$sha"', 'for b in $(git branch --format="%(refname:short)"); do git merge "$b"; done',
+      'git rebase -x "bun test" "$base"', 'git commit --all -m x -- "$path"', 'git commit --all -- "$path"',
+      'git am --signoff -- "$patch"', 'git merge "$(git rev-parse --verify HEAD 2>/dev/null)"',
     ]) isAllowed(command);
   });
 
@@ -36,6 +37,8 @@ describe("a computed branch, commit or range", () => {
       'git cherry-pick "$sha" && git commit $flag', 'git commit -m -- "$x"',
       `for a in b; do for x in ${NV}; do git merge $x; done; done`, `while read x; do git merge $x; done < flags`,
       `x[0]=${NV}; git merge $x`, `printf -vx -- ${NV}; git merge "$x"`,
+      `git merge $(git branch --format=${NV})`, `git merge $(git rev-parse --default=${NV})`,
+      `git merge $(git branch --show-current | sed s/main/${NV}/)`, `b=$(git rev-parse HEAD; echo ${NV}); git merge "$b"`,
       'git rebase -x "$command" main', 'git rebase --exec "$command" main',
     ]) isDenied(command);
   });

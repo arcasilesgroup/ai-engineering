@@ -19,13 +19,18 @@ const PLAIN_REF = /^[\w./~^@][\w./~^@-]*$/;
 /** Binders whose value is read from somewhere this guard does not follow. */
 const OPAQUE_BINDERS = new Set(["read", "mapfile", "readarray", "getopts", "let"]);
 
-/** A read-only query that prints refs. `git rev-parse` echoes a flag it does not know, so
- *  the query itself must carry no hook skip and no value that could be one. */
+/** The options that leave a query printing names or hashes. Any other may print text of the
+ *  caller's choosing, as `git branch --format` and `git rev-parse --default=…` do. */
+const QUERY_OPTION = /^(?:--show-current|--show-toplevel|--abbrev-ref|--short(?:=\d+)?|--abbrev(?:=\d+)?|--symbolic-full-name|--verify|--quiet|-q|--tags|--always|--long|--exact-match|--fork-point|--octopus|--format=%\(refname(?::short)?\))$/;
+
+/** One read-only query that prints refs: a pipe or a second command can rewrite its output,
+ *  and `git rev-parse` echoes a flag it does not know. */
 export function isRefQuery(query: string, unsafeNames: ReadonlySet<string>): boolean {
   if (!/^git\s+(?:rev-parse|branch|symbolic-ref|describe|merge-base)\b/.test(query)) return false;
+  if (shellSegments(normalizeRedirects(query))?.length !== 1) return false;
   return argumentWords(query).every(({ value }) =>
     !value.includes(SUBSTITUTION)
-    && !/^(?:--no-v|-[a-zA-Z]*n[a-zA-Z]*$)/.test(value)
+    && (!value.startsWith("-") || QUERY_OPTION.test(value))
     && ![...value.matchAll(REFERENCE)].some((match) => unsafeNames.has(match[1] ?? match[2]!)));
 }
 

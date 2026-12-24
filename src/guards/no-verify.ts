@@ -59,7 +59,7 @@ const COMPUTED_OPTION = "an option computed at run time";
 const COMMAND_OPTIONS = new Set(["-x", "--exec", "--receive-pack"]);
 
 /** The flags that take no value, so a `--` right after one still ends the options. */
-const VALUELESS_FLAGS = new Set(["--ff", "--no-ff", "--ff-only", "--squash", "--no-commit", "--no-edit", "--force", "--force-with-lease", "-f", "--set-upstream"]);
+const VALUELESS_FLAGS = new Set(["--ff", "--no-ff", "--ff-only", "--squash", "--no-commit", "--no-edit", "--force", "--force-with-lease", "-f", "--set-upstream", "-a", "--all", "--signoff", "-q", "--quiet", "-v", "--verbose", "--amend", "-3", "--3way", "--include", "--only"]);
 
 /** Same option-value spellings commandIndex consumes. A drift here would read a
  *  prefix value as the program (`sudo -u xargs` is a user, not xargs). */

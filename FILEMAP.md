@@ -57,7 +57,7 @@ src/                             The governor: the CLI, the chain of guards, the
     aws-key-write.ts             The edits and commands that write an AWS access key into a file
     checkpoint.ts                The workflow gate: checkpoint schema, lifecycle, gate order and Stop enforcement in the chain
     command-writes.ts            The files a shell line writes, and where each lands once its links are followed
-    computed-ref.ts              Which computed words of a git command cannot turn into a hook skip
+    computed-ref.ts              Which computed words of a git command are taken as refs, from what their own line shows
     force-push.ts                Whether a shell line force pushes onto the main or master branch
     indirect-readers.ts          What find -exec, tar, git, interpreters and the search tool would print without naming the file as a reader does
     injection.ts                 Instruction-shaped text in whatever the agent is about to consume, judged by where it came from
