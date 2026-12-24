@@ -119,6 +119,12 @@ describe("classification — /private/tmp is /tmp", () => {
     }
   });
 
+  test("a working folder that climbs out of the temp folder is judged where it lands", () => {
+    for (const cwd of ["/private/tmp/../etc", "/tmp/../etc"]) {
+      expect(classifyRequiredMode("rm ./hosts", cwd)).toBe(classifyRequiredMode("rm ./hosts", "/etc"));
+    }
+  });
+
   test("only /private/tmp itself is the temp folder", () => {
     assertClassification([
       ["cat /private/tmpfiles/demo.env", "4000"],

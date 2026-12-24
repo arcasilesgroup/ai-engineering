@@ -297,7 +297,8 @@ const SCOPE_PATH_WORDS: Record<number, string> = {
 };
 
 function addPath(mask: Mask, rawPath: string, permissions: number, cwd: string, typed: TypedLine): void {
-  const workspace = spelledAsTmp(cwd);
+  // Resolved here too: a relative target joined to `/tmp/../etc` would still read as temporary.
+  const workspace = cwd.startsWith("/") && !RE_WIN32_ROOT.test(cwd) ? posix.normalize(spelledAsTmp(cwd)) : cwd;
   // Again on the result: `/x/../private/tmp` only takes that spelling once resolved.
   const resolved = spelledAsTmp(resolvePath(rawPath, workspace));
   if (resolved.length === 0 || isTempPath(resolved) || resolved === "/dev/null" || resolved.startsWith("&")) {
