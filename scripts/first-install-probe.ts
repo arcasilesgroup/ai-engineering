@@ -12,7 +12,7 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readd
 import { homedir, tmpdir } from "node:os";
 import { basename, delimiter, dirname, join } from "node:path";
 import { hostTarget } from "../bin/ai-eng.js";
-import { carrierPath, type Carrier } from "../src/surfaces/adapters.ts";
+import { carrierPath, hookLauncher, type Carrier } from "../src/surfaces/adapters.ts";
 import surfacesJson from "../src/surfaces/surfaces.json";
 import { missedShippedHook, packedBinaryFiles, SHIPPED_TARGETS } from "./packed-binary.ts";
 
@@ -207,6 +207,17 @@ const npmShimText = npmShim === undefined ? null : readFileSync(npmShim, "utf8")
 const version = aiEng("--version", work);
 cells.push({ surface: "-", check: "ai-eng --version", shell: IS_WINDOWS ? "cmd" : "sh", ok: version.status === 0, detail: (version.stdout || version.stderr).slice(0, 160) });
 const shippedTarget = packagedTarget();
+
+// A fresh machine's first Windows PowerShell start takes seconds (2.3 to 7.6 s measured on
+// windows-latest, under 1 s afterwards), and it lands on whichever hook line runs first. Each
+// shell starts once here, on its own row, so a hook's time limit measures the hook. The
+// launcher is the one hook lines call: a bare `ai-eng` in PowerShell is npm's .ps1, which the
+// Restricted policy refuses until init removes it.
+for (const shell of shells()) {
+  const [file, argv] = shell.argv(`${hookLauncher()} --version`);
+  const first = run(file, argv, { cwd: work });
+  cells.push({ surface: "-", check: "first start of the shell", shell: shell.name, ok: first.status === 0, detail: `exit ${first.status} ${first.ms}ms ${first.status === 0 ? "" : first.stderr.slice(0, 160)}` });
+}
 
 for (const surface of SURFACES) {
   const repo = join(work, `repo ${surface}`);
