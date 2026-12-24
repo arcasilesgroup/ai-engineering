@@ -271,7 +271,7 @@ describe("no-verify: how a git command is read", () => {
     if (result === undefined) return null;
     expect(result).toEqual({
       deny: true,
-      reason: expect.stringMatching(/ skips the git hooks, which every commit here goes through, from an agent or a person\. Whatever the hooks would have said is what needs fixing\. Run the command without it\.$/),
+      reason: expect.stringMatching(/ skips the git hooks(?:, which every commit here goes through, from an agent or a person\. Whatever the hooks would have said is what needs fixing\. Run the command without it| if it turns out to be --no-verify\. Write the value out in place of the variable or \$\(…\), quote a message, and put a file path after --)\.$/),
     });
     return result.deny ? result.reason.split(" skips the git hooks")[0]! : null;
   };
