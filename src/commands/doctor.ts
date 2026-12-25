@@ -694,8 +694,8 @@ function hasEveryShippedHook(installedText: string, shippedText: string): boolea
 
 /** How long the hook is given to reach the chain before the kill lands. A kill at spawn
  *  time would hit the shell that was told to run the hook, not the hook: the row would say
- *  "killed" about a process that never started. The host's own hook timeout is 5s, so a
- *  second spent starting is still mid-call. */
+ *  "killed" about a process that never started. The host's own hook timeout is far longer, so
+ *  a second spent starting is still mid-call. */
 const KILL_AFTER_MS = 1000;
 
 type KillOutcome = { isKilled: boolean; described: string };

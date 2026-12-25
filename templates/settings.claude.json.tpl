@@ -8,7 +8,7 @@
           {
             "type": "command",
             "command": "ai-eng chain PreToolUse",
-            "timeout": 5,
+            "timeout": 30,
             "onFailure": "block"
           }
         ]
@@ -32,7 +32,7 @@
           {
             "type": "command",
             "command": "ai-eng chain PostToolUse",
-            "timeout": 5
+            "timeout": 30
           }
         ]
       }
@@ -43,7 +43,7 @@
           {
             "type": "command",
             "command": "ai-eng chain UserPromptSubmit",
-            "timeout": 5
+            "timeout": 30
           }
         ]
       }
@@ -54,7 +54,7 @@
           {
             "type": "command",
             "command": "ai-eng chain SessionStart",
-            "timeout": 5
+            "timeout": 30
           }
         ]
       }

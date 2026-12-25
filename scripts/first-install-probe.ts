@@ -18,7 +18,8 @@ import { missedShippedHook, packedBinaryFiles, SHIPPED_TARGETS } from "./packed-
 
 const IS_WINDOWS = process.platform === "win32";
 const SURFACES = (process.env.PROBE_SURFACES ?? "claude-code,copilot-cli,codex,cursor,opencode,pi").split(",");
-// A slow hook is a broken hook: the hosts kill it at their timeout (claude 5 s).
+// A slow hook is a broken hook: a person waits on it at every tool call. Stricter than the
+// hosts' own limits, which also have to fit a shell's first, cold start.
 const MAX_HOOK_MS = Number(process.env.PROBE_MAX_HOOK_MS ?? 5000);
 
 type Shell = { name: string; argv: (command: string) => [string, string[]] };
