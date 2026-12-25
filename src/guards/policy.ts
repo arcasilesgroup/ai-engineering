@@ -75,7 +75,7 @@ const TEMP_ROOTS = [...new Set([tmpdir(), realpathSync(tmpdir())].map((r) => pla
  *  `/private/tmp/../etc` lands in `/etc`. A leading `//` otherwise names a network share and
  *  stays, unless what follows is a system folder or the root itself. */
 function plainSpelling(path: string): string {
-  const collapsed = path.replace(/(?<=\/)(?:\.?\/)+|(?<=\/)\.$/g, "");
+  const collapsed = path.replace(/(?<=\/)(?:(?:\.?\/)+|\.$)/g, "");
   if (path.startsWith("//") && !RE_ROOT_OR_SYSTEM_FOLDER.test(collapsed)) return `/${collapsed}`;
   return collapsed.replace(/^\/private\/(?=(?:etc|tmp|var)(?:\/|$))/, "/");
 }
