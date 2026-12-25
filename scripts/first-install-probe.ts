@@ -148,10 +148,17 @@ function hookLines(file: string): Array<{ key: string; line: string }> {
   return found;
 }
 
+let releasedCalls = 0;
+/** A released package may still deny the same call repeated in one session, so each of its
+ *  calls gets its own. The checkout has no such guard and keeps one. */
+function sessionId(): string {
+  return process.env.PROBE_SURFACE_TABLE ? `probe-${++releasedCalls}` : "probe";
+}
+
 function payloadFor(host: string, cwd: string, event: string, command = "git status"): string {
   // Grok Build names its events and its shell its own way beside Claude Code's keys.
   const grokEvent = host === "grok-build" ? { hookEventName: event.replace(/(?<!^)[A-Z]/g, "_$&").toLowerCase() } : {};
-  const base = { session_id: "probe", cwd, hook_event_name: event, ...grokEvent };
+  const base = { session_id: sessionId(), cwd, hook_event_name: event, ...grokEvent };
   if (event === "UserPromptSubmit") return JSON.stringify({ ...base, prompt: "/ai-brainstorm hello" });
   if (event === "Stop") return JSON.stringify({ ...base, stop_hook_active: false });
   const shellTool = host === "grok-build" ? "run_terminal_command" : "Bash";
@@ -178,10 +185,16 @@ function isDeny(stdout: string): boolean {
   return /"(?:permissionDecision|decision|permission)"\s*:\s*"(?:deny|block)"|"continue"\s*:\s*false/.test(stdout);
 }
 
+/** The surface table of the package under test. A published release is older than this
+ *  checkout, so it names its own; unset, the checkout's table is the one that shipped. */
+const surfaceTable: typeof surfacesJson = process.env.PROBE_SURFACE_TABLE
+  ? JSON.parse(readFileSync(process.env.PROBE_SURFACE_TABLE, "utf8"))
+  : surfacesJson;
+
 /** `host` is the program that reads the file: a surface can have a second one, as `cursor`
  *  has Grok Build, and each has its own payload and its own way to read a refusal. */
 function carriersOf(surface: string, repo: string): Array<{ absolute: string; chain: string | undefined; scope: Carrier["scope"]; host: string }> {
-  const row = surfacesJson.surfaces.find((s) => s.id === surface) as { carriers?: Carrier[] } | undefined;
+  const row = surfaceTable.surfaces.find((s) => s.id === surface) as { carriers?: Carrier[] } | undefined;
   const at = (carrier: Carrier, relative: string): string =>
     carrier.scope === "repo" ? join(repo, relative) : carrierPath(carrier, relative);
   return (row?.carriers ?? []).map((carrier) => ({

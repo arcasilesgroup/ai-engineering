@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 type Step = { name?: string; run?: string };
-type Job = { uses?: string; needs?: string | string[]; steps?: Step[] };
+type Job = { uses?: string; needs?: string | string[]; steps?: Step[]; secrets?: unknown };
 type Workflow = { on: string | string[] | Record<string, unknown>; jobs: Record<string, Job> };
 
 const FOLDER = join(import.meta.dir, "..", ".github", "workflows");
@@ -56,6 +56,15 @@ describe("what a release waits for", () => {
     expect(jobs["scheduled"]?.uses).toBe("./.github/workflows/scheduled.yml");
     expect(jobs["mutation"]?.uses).toBe("./.github/workflows/mutation.yml");
     expect(needsOf(jobs, "publish")).toEqual(expect.arrayContaining(["scheduled", "mutation"]));
+  });
+
+  // Intent (nightly run): a release hands the scheduled checks the secrets they read and no other.
+  test("the scheduled checks are handed only the secrets they read", () => {
+    const text = readFileSync(join(FOLDER, "scheduled.yml"), "utf8");
+    const read = [...new Set([...text.matchAll(/\$\{\{ secrets\.(\w+) \}\}/g)].map((match) => match[1]!))].sort();
+    const declared = (workflow("scheduled.yml").on as { workflow_call: { secrets: Record<string, unknown> } }).workflow_call.secrets;
+    expect(Object.keys(declared).sort()).toEqual(read);
+    expect(workflow("release.yml").jobs["scheduled"]?.secrets).toEqual(Object.fromEntries(read.map((name) => [name, `\${{ secrets.${name} }}`])));
   });
 
   test("the scheduled checks include every system", () => {

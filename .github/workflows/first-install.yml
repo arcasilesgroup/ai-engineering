@@ -52,6 +52,8 @@ jobs:
         run: |
           if [ "${{ matrix.source }}" = "published" ]; then
             npm install -g "ai-engineering@$PUBLISHED"
+            # An older release is judged by the hook files it lists, not the ones added since.
+            echo "PROBE_SURFACE_TABLE=$(npm root -g)/ai-engineering/src/surfaces/surfaces.json" >> "$GITHUB_ENV"
           else
             npm pack --silent >/dev/null
             npm install -g ./ai-engineering-*.tgz
