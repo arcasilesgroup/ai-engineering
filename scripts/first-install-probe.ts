@@ -7,10 +7,13 @@
 // hook line through a host shell, which is how 3.0.0 shipped hooks that broke Windows.
 //
 // Run: bun scripts/first-install-probe.ts   (exit 1 when any cell is red)
+// `init` rewrites hook settings and skills in the home folder, so a run gets a throwaway one.
+// `--real-home` writes into yours, for a machine whose home is itself thrown away.
 import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, delimiter, dirname, join } from "node:path";
+import { parseArgs } from "node:util";
 import { hostTarget } from "../bin/ai-eng.js";
 import { carrierPath, hookLauncher, type Carrier } from "../src/surfaces/adapters.ts";
 import surfacesJson from "../src/surfaces/surfaces.json";
@@ -21,6 +24,57 @@ const SURFACES = (process.env.PROBE_SURFACES ?? "claude-code,copilot-cli,codex,c
 // A slow hook is a broken hook: a person waits on it at every tool call. Stricter than the
 // hosts' own limits, which also have to fit a shell's first, cold start.
 const MAX_HOOK_MS = Number(process.env.PROBE_MAX_HOOK_MS ?? 5000);
+
+const USAGE = `usage: bun scripts/first-install-probe.ts [--real-home]
+  (no flag)    probe inside a throwaway home folder; yours is not written
+  --real-home  probe in your own home folder: init rewrites your hook settings and skills
+  --help       print this and do nothing`;
+
+/** The probe again, in a new process whose home is empty. A new process, because Bun's
+ *  `homedir()` keeps the value it started with. */
+function probeInThrowawayHome(): number {
+  const root = mkdtempSync(join(tmpdir(), "first install home "));
+  const home = join(root, "home");
+  mkdirSync(home);
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, USERPROFILE: home, APPDATA: join(home, "AppData", "Roaming"), LOCALAPPDATA: join(home, "AppData", "Local") };
+  // Each of these points a write back outside the home.
+  const agentDirs = surfacesJson.surfaces.flatMap((s) => (s.carriers as Carrier[]).flatMap((c) => c.agentDirEnv ?? []));
+  for (const name of Object.keys(env)) if (name === "AI_ENG_HOME" || name === "GIT_CONFIG_GLOBAL" || name.startsWith("XDG_") || agentDirs.includes(name)) delete env[name];
+  if (IS_WINDOWS) shieldNpmShim(env, join(root, "shim"));
+  console.log(`probing in the throwaway home ${home}`);
+  const probe = spawnSync(process.execPath, [import.meta.filename, "--real-home"], { env, stdio: "inherit" });
+  return probe.status ?? 1;
+}
+
+/** `init` deletes the first `ai-eng.ps1` on PATH when it is npm's, and npm's folder is
+ *  outside the home. A copy placed first on PATH is what it deletes instead. */
+function shieldNpmShim(env: NodeJS.ProcessEnv, folder: string): void {
+  const key = Object.keys(env).find((name) => name.toUpperCase() === "PATH") ?? "PATH";
+  const path = env[key] ?? "";
+  const npmFolder = path.split(";").filter(Boolean).find((dir) => existsSync(join(dir, "ai-eng.ps1")));
+  if (npmFolder === undefined || !existsSync(join(npmFolder, "ai-eng.cmd"))) return;
+  mkdirSync(folder);
+  writeFileSync(join(folder, "ai-eng.ps1"), readFileSync(join(npmFolder, "ai-eng.ps1")));
+  writeFileSync(join(folder, "ai-eng.cmd"), `@"${join(npmFolder, "ai-eng.cmd")}" %*\r\n`);
+  env[key] = `${folder};${path}`;
+}
+
+function readArguments(): { "real-home"?: boolean; help?: boolean } {
+  try {
+    return parseArgs({ options: { "real-home": { type: "boolean" }, help: { type: "boolean" } } }).values;
+  } catch (error) {
+    console.error(`${error instanceof Error ? error.message : String(error)}\n${USAGE}`);
+    process.exit(2);
+  }
+}
+
+// Ahead of every line that writes.
+const args = readArguments();
+if (args.help) {
+  console.log(USAGE);
+  process.exit(0);
+}
+if (!args["real-home"]) process.exit(probeInThrowawayHome());
 
 type Shell = { name: string; argv: (command: string) => [string, string[]] };
 

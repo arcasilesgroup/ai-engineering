@@ -60,7 +60,8 @@ jobs:
         shell: bash
         env:
           PROBE_OUT: ${{ runner.temp }}
-        run: bun scripts/first-install-probe.ts
+        # The runner's home is thrown away, and the probe judges the install a person gets there.
+        run: bun scripts/first-install-probe.ts --real-home
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
