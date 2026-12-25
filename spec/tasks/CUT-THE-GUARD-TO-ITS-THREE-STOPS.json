@@ -120,6 +120,7 @@
       "templates/settings.copilot.json.tpl",
       "templates/settings.cursor.json.tpl",
       "templates/settings.grok.json.tpl",
+      "tests/adversarial/carrier-merge.spec.ts",
       "tests/adversarial/chain.spec.ts",
       "tests/adversarial/governance-gate.spec.ts",
       "tests/architecture-rules.spec.ts",

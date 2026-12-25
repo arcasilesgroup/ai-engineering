@@ -209,12 +209,12 @@ A stop that must hold even when the guard is gone needs a lock outside it: file 
 
 <p align="center">On our Mac, 95 in 100 tool calls through the installed hook add 27–31 ms of CPU (the in-process guard chain itself takes under 5 ms); <!-- host line 4 -->7 of the 10 agents we list are enforced and tested<!-- end of host line 4 -->. Each one can be rerun.</p>
 
-- **2,600+ tests in the suite.** 2,695 passing, 1 skipped, 0 failing on 2026-11-23 · `bun test`
+- **2,600+ tests in the suite.** 3,513 passing, 10 skipped, 0 failing on 2026-12-25 · `bun test`
 - **15 false alarms we fixed.** Real commands and reads that earlier releases refused by mistake; each one runs now · `bun test tests/friction-corpus.spec.ts`
 - **27–31 ms CPU added to a tool call (95th percentile), under 5 ms in the guard chain.** The installed hook path measured 26.8, 26.9 and 31.1 ms CPU p95 over 200 calls — mostly one bare process start (12.6 ms median, 15.9 ms p95) plus about 7 ms of chain (35 ms installed ceiling, 12 ms chain-over-bare-start gate). The in-process guard chain alone costs 4.00, 4.10 and 4.56 ms CPU (2.6 to 3.2 ms wall clock) across three runs of 200 calls, and fails above 10 ms CPU · `bun run bench`
 - **Host coverage.** <!-- host line 5 -->7 of 10 agent hosts enforced and verified; 1 enforced but unverified, 2 advisory only<!-- end of host line 5 --> · [capability matrix](docs/surface-capability-matrix.md)
 
-<sub>Measured by the maintainers on one Mac (arm64): the tests on 2026-11-23, on top of commit <code>efc35b38</code>; the in-process and installed-hook CPU figures on 2026-12-14, with the CPU-time bench that landed after commit <code>0a8d3924</code>. Test results on our machine, not a promise about yours.</sub>
+<sub>The tests ran on GitHub's Linux runner on 2026-12-25. The maintainers measured the in-process and installed-hook CPU figures on one Mac (arm64) on 2026-12-14, with the CPU-time bench that landed after commit <code>0a8d3924</code>. These are our results, not a promise about your machine.</sub>
 
 Want the figure for your repo? `ai-eng doctor` counts refusals per 1,000 real tool calls from your own receipts, and warns above 50 or on any call you mark as a false alarm. We publish the method and the test corpus. We do not publish anyone's receipts, our own included.
 
