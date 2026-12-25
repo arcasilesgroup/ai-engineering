@@ -53,7 +53,7 @@ const RE_EXTERNAL_PATH = /(^|[\s"'`])(~|\$home)(\/|[\s"'`]|$)|(^|[\s"'`])\/[A-Za
 const RE_DEVICE_WRITE =
   /(^|[\s])(of=|>|1>|>>|1>>)\s*\/dev\/(sd[a-z][0-9]*|disk[0-9]+|rdisk[0-9]+|nvme[0-9]+n[0-9]+(p[0-9]+)?|vd[a-z][0-9]*|xvd[a-z][0-9]*|hd[a-z][0-9]*)([\s]|$)/i;
 
-const RE_ROOT_OR_SYSTEM_FOLDER = /^\/(?:$|\*|(?:etc|usr|bin|sbin|var|library|system|dev|private)(?:\/|$))/;
+const RE_ROOT_OR_SYSTEM_FOLDER = /^\/(?:$|\*\/?$|(?:etc|usr|bin|sbin|var|library|system|dev|private\/(?:etc|var))(?:\/|$))/;
 
 // A win32 drive (`c:/…`) or a UNC share (`//server/share`): after backslash
 // normalisation these are the spellings the POSIX root rules cannot name, so a

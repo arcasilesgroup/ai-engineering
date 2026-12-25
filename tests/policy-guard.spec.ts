@@ -185,6 +185,9 @@ describe("classification — a system path is judged alike however it is spelled
     assertClassification([
       ["echo x > //server/share/notes.txt", "0200"],
       ["echo x > //tmp/notes.txt", "0200"],
+      ["echo x > //private/share/notes.txt", "0200"],
+      ["echo x > //private/tmp/notes.txt", "0200"],
+      ["echo x > //*/notes.txt", "0200"],
     ]);
   });
 });
