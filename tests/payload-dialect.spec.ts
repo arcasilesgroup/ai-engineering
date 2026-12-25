@@ -105,7 +105,7 @@ describe("normalise — one shape out of every host spelling", () => {
   test("OpenCode's lowercase tool names reach the guards under the names their matchers know", () => {
     // Measured on OpenCode 2.2.5 (2026-11-10): the shell tool is `shell`, the file tools
     // are `read`/`write`/`edit`, and the web tools are `webfetch`/`websearch`. Without the
-    // map every guard but the loop's skipped the call, so the carrier denied nothing.
+    // map the guards skipped the call, so the carrier denied nothing.
     const toolName = (tool: string): string => normalise({ tool_name: tool, tool_input: {} }, "opencode").tool_name;
     expect(toolName("shell")).toBe("Bash");
     expect(toolName("bash")).toBe("Bash");

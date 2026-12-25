@@ -41,7 +41,7 @@ const HOME_BEFORE = process.env.AI_ENG_HOME;
 const CWD_BEFORE = process.cwd();
 
 beforeAll(() => {
-  // The loop guard keeps session state in the machine home; never the real one.
+  // The verdict cache lives in the machine home; never the real one.
   process.env.AI_ENG_HOME = mkdtempSync(join(tmpdir(), "ai-eng-retention-home-"));
   roots.push(process.env.AI_ENG_HOME);
 });

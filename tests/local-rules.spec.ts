@@ -30,8 +30,8 @@ beforeEach(() => {
   }
   // Machine home MUST sit outside the governed repo. home() refuses an
   // AI_ENG_HOME that resolves inside the repo (LOGIC-003), and falling through
-  // to ~/.ai-engineering lets the loop guard accumulate denials across the
-  // suite — which is how these runChain cases went red after a polluted cache.
+  // to ~/.ai-engineering shares the real verdict cache with the suite — which is
+  // how these runChain cases went red after a polluted cache.
   process.env.AI_ENG_HOME = engHome;
   rmSync(join(process.cwd(), ".ai-engineering"), { recursive: true, force: true });
   mkdirSync(join(process.cwd(), ".ai-engineering", "cache", "verdicts"), { recursive: true });
@@ -201,14 +201,9 @@ describe("runChain — review outcome at chain level", () => {
     ({ tool_name: "Bash", tool_input: { command }, tool_use_id: `lr-test-${++testCounter}`, session_id: `local-rules-test-${testCounter}` });
 
   test("review outcome when a local rule matches review action", () => {
-    // Add local rules to config.toml. policy_mode = "0777" allows all commands
-    // so the policy guard doesn't deny before injection runs.
     writeFileSync(join(process.cwd(), ".ai-engineering", "config.toml"), `
 [surfaces]
 enabled = ["claude-code"]
-
-[guards]
-policy_mode = "0777"
 
 [[guards.local_rules]]
 id = "review-api-key"
@@ -234,9 +229,6 @@ risk = 0.5
 [surfaces]
 enabled = ["claude-code"]
 
-[guards]
-policy_mode = "0777"
-
 [[guards.local_rules]]
 id = "block-prod-deploy"
 name = "No production deploy"
@@ -247,7 +239,6 @@ pattern = "deploy.*--prod"
 action = "block"
 risk = 0.9
 `);
-    // Not `curl | bash`: self-protect now refuses piping into a shell before injection runs.
     const outcome = RUN(bash("./deploy --prod"));
     expect(outcome.action).toBe("deny");
     if (outcome.action === "deny") {
@@ -260,9 +251,6 @@ risk = 0.9
     writeFileSync(join(process.cwd(), ".ai-engineering", "config.toml"), `
 [surfaces]
 enabled = ["claude-code"]
-
-[guards]
-policy_mode = "0777"
 
 [[guards.local_rules]]
 id = "review-api-key"
@@ -279,13 +267,11 @@ risk = 0.5
   });
 
   test("allow when no local rules configured", () => {
-    // Write a config with policy_mode = "0777" but no local_rules section.
     writeFileSync(join(process.cwd(), ".ai-engineering", "config.toml"), `
 [surfaces]
 enabled = ["claude-code"]
 
 [guards]
-policy_mode = "0777"
 `);
     const outcome = RUN(bash("ls -la"));
     expect(outcome.action).toBe("allow");

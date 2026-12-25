@@ -161,6 +161,7 @@
       "tests/policy-guard.spec.ts",
       "tests/private-file-guard.spec.ts",
       "tests/readme-assets.spec.ts",
+      "tests/receipts-retention.spec.ts",
       "tests/redact.spec.ts",
       "tests/repo-root-precedence.spec.ts",
       "tests/secret-dump-guard.spec.ts",

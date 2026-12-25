@@ -476,7 +476,6 @@ describe("git and ssh keep using the key", () => {
     "GIT_SSH_COMMAND='ssh -i ~/.ssh/id_ed25519' git fetch",
   ]) {
     test(`spoken-secret allows ${command}`, () => {
-      // The scope policy has its own say about network commands; this guard must not.
       expect(shell(command).reason).not.toContain("spoken-secret");
     });
   }
