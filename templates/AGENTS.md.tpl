@@ -79,7 +79,7 @@ Layer rules live in the config of this language's own dependency tool, proposed 
 `/clear` between tasks · `/compact` before stopping · batch prompts · check `/usage` as context grows.
 
 ## Pull requests
-- Before committing, run lint and the full suite; the commit must pass CI checks.
+- Before commit: typecheck, lint, affected tests; all tests if no required check.
 - Add or update tests for changed behavior. After moves/import changes, rerun lint and typecheck.
 - Title: `<area>: <imperative summary>` (e.g. `chain: cache verdicts per tool_use_id`).
 - Commit subject ≤50 chars; explain why in the body when not obvious.
