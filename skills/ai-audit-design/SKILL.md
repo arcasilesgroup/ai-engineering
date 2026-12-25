@@ -18,20 +18,20 @@ A stylesheet is a claim. A painted pixel is the evidence. Everything here measur
 
 Serve the **built** output and point the floor at it. A dev server with hot reload measures a page nobody visits.
 
-1. Run web-quality, the released engine:
+1. Measure. If the project declares an `a11y`, `web:floor` or `web-floor` script, run that
+   script, because it is what its CI runs. Only without one, run web-quality, the released engine:
 
    ```bash
    bunx @arcasiles/web-quality@1.0.2 --base http://127.0.0.1:4399 \
      --routes / /about /projects --widths 320 390 820 1440 --json before.json
    ```
 
-   A project that already declares an `a11y`, `web:floor` or `web-floor` script measures with
-   that instead, because it is what its CI runs. A project that declares `web-floor.config.*`
-   needs no target flags: the config carries the base URL, the routes, the widths, and — for a
-   route behind a login — the path to its own Playwright storage state, which holds session
-   cookies and must be gitignored and never committed. A flag overrides only the field it
-   names: even a `--base` run picks up the config's routes and storage state. If the engine
-   cannot run, say so and stop, rather than measuring by hand and calling the result evidence.
+   A project that declares `web-floor.config.*` needs no target flags: the config carries the
+   base URL, the routes, the widths, and — for a route behind a login — the path to its own
+   Playwright storage state, which holds session cookies and must be gitignored and never
+   committed. A flag overrides only the field it names: even a `--base` run picks up the
+   config's routes and storage state. If the engine cannot run, say so and stop, rather than
+   measuring by hand and calling the result evidence.
 
 2. Judge every finding against the code beside it. [reading.md](references/reading.md) names
    the shapes that look like defects and are not; a report that lists them next to the real
