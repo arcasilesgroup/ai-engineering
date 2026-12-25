@@ -133,17 +133,20 @@ These are the mistakes that make security audits useless:
    the proof-of-concept it judges — adversarial validation is non-negotiable.
 5. The framework's own controls are the bar a finding or a control is measured
    against, and they are code, not prose — cite file:line when you invoke them:
-   - **The gate that cannot run denies** (`src/floor/index.ts:63`, `:145`): gitleaks
-     missing is a HARD FAIL at pre-commit and pre-push, never a skip. A control that
+   - **The gate that cannot run denies** (`src/floor/index.ts:143`, `:501`): gitleaks
+     missing is a HARD FAIL at pre-commit and pre-push, never a skip. A gate that
      cannot finish its scan is a denial, never clean.
-   - **A guard that cannot decide denies** (`src/chain/mod.ts:490-497`): any guard crash
-     is a deny, so a broken check never reads as a pass.
+   - **A guard in front of the gate says when it could not judge**
+     (`src/chain/mod.ts:392-399`, `:539-544`): a guard that breaks or cannot decide lets
+     the action run with a note. It stops early what it recognises; the commit and push
+     gate behind it still refuses.
    - **The boundary is stated before the promise** (`src/guards/spoken-secret.ts:9`,
      `src/surfaces/surfaces.json` → per-surface `promptHook.supported` with a dated
      source): a control says what it does NOT cover — and where the host cannot
      carry it, the exclusion is recorded with cause, not assumed.
-   When you judge a finding or write a control, hold it to the same three: can it
-   fail closed, is its failure per-case enumerable, and does it name its own limit.
+   When you judge a finding or write a control, hold it to the same three: does the last
+   gate before the damage fail closed, does an earlier check say when it could not judge,
+   and does it name its own limit.
 
 ## Lifecycle
 
