@@ -6,10 +6,10 @@
 // - claude: exit 2 + the reason on stderr, and NOTHING on stdout. Claude Code still
 //   parses stdout JSON on exit 2, and `continue: false` there "stops Claude entirely"
 //   (code.claude.com/docs/en/hooks): every denial ended the turn instead of handing the
-//   agent the reason, and on Stop it ended the turn the checkpoint gate meant to keep
+//   agent the reason, and on Stop it ended the turn the failed check meant to keep
 //   going. Exit 2 alone blocks the tool, the prompt, or the stop, per event. On
-//   PostToolUse the tool already ran: the reason reaches the agent as feedback, the
-//   containment the injection guard asks for, without ending the session.
+//   PostToolUse the tool already ran: the reason reaches the agent as feedback, without
+//   ending the session.
 // - codex: stdout {"hookSpecificOutput":{...,"permissionDecision":"deny"}}, exit 0.
 //   A non-zero exit is NOT the contract, and `continue: false` is on Codex's
 //   unsupported list — "hook fails, tool proceeds". The wrong envelope fail-opens.
@@ -42,12 +42,7 @@ function writeJsonAndExit(decision: unknown, status: number): never {
 
 export function deny(guard: string, message: string, dialect: Dialect = "claude", event = "PreToolUse"): never {
   const text = `[ai-eng] ${guard}: ${message}`;
-  process.stderr.write(`${text.replace(/[\r\n]/g, " ")}\n`);
-  if (guard === "loop") {
-    process.stderr.write(
-      "[ai-eng] loop: a person — not you — can grant an exception: .ai-engineering/overrides.toml [[guard.off]] with reason + until.\n",
-    );
-  }
+  process.stderr.write(`${noteText(guard, message)}\n`);
   if (dialect === "codex") {
     writeJsonAndExit({ hookSpecificOutput: { hookEventName: event, permissionDecision: "deny", permissionDecisionReason: text } }, 0);
   }
@@ -61,9 +56,15 @@ export function deny(guard: string, message: string, dialect: Dialect = "claude"
   process.exit(2);
 }
 
+type SpokenNote = { by: string; reason: string };
+
+const noteText = (guard: string, message: string): string => `[ai-eng] ${guard}: ${message}`.replace(/[\r\n]/g, " ");
+
 /** The allowed-rewrite envelope (wrap): same per-host split as deny — Cursor reads
- *  `updated_input`, Copilot `modifiedArgs`, Codex a nested `updatedInput`. */
-export function allowRewrite(command: string, dialect: Dialect = "claude", event = "PreToolUse"): never {
+ *  `updated_input`, Copilot `modifiedArgs`, Codex a nested `updatedInput`. A note about the
+ *  same call goes to stderr: the rewrite's envelope has no field every host reads. */
+export function allowRewrite(command: string, dialect: Dialect = "claude", event = "PreToolUse", note?: SpokenNote): never {
+  if (note !== undefined) process.stderr.write(`${noteText(note.by, note.reason)}\n`);
   if (dialect === "codex") {
     writeJsonAndExit({ hookSpecificOutput: { hookEventName: event, permissionDecision: "allow", updatedInput: { command } } }, 0);
   }
@@ -77,9 +78,8 @@ export function allowRewrite(command: string, dialect: Dialect = "claude", event
 }
 
 /** The allowed-call envelope — silence, except where the host's own contract says
- *  otherwise. Cursor's project template declares `failClosed: true`, so an EMPTY stdout
- *  is read as a policy error and the call is refused: a permitted call that reads as a
- *  failure, which this branch exists to prevent.
+ *  otherwise. Cursor blocks on an answer it cannot parse, and a hook file written by an
+ *  earlier release declares `failClosed: true`, where an EMPTY stdout is refused too.
  *  Codex documents silence with exit 0 as success, and Claude, Pi and the in-process
  *  hosts never read stdout for an allow — so they get nothing there, on purpose. The note a
  *  review carries is not delivered here: `review` below speaks it, on stderr and on the
@@ -89,31 +89,29 @@ export function allow(dialect: Dialect = "claude"): void {
   process.stdout.write(`${JSON.stringify({ permission: "allow" })}\n`);
 }
 
-/** The annotated-allow envelope (review): allows the call to proceed while surfacing the
- *  one-line annotation in both stderr and the host's own JSON context channel, so a
- *  review verdict is never dropped into silence or misread as a Cursor refusal. */
+/** The annotated-allow envelope (review): the action runs, and the one-line note goes to
+ *  stderr and to the field each host hands its model. It is never a permission: Copilot reads
+ *  `permissionDecision: "allow"` as the answer to its own prompt and Codex documents it for a
+ *  rewrite only, so a note about a call nobody checked must not carry it. */
 export function review(guard: string, message: string, dialect: Dialect = "claude", event = "PreToolUse"): void {
-  const text = `[ai-eng] ${guard}: ${message}`.replace(/[\r\n]/g, " ");
+  const text = noteText(guard, message);
   process.stderr.write(`${text}\n`);
-  if (dialect === "codex") {
-    process.stdout.write(`${JSON.stringify({ hookSpecificOutput: { hookEventName: event, permissionDecision: "allow", additionalContext: text } })}\n`);
-    return;
-  }
+  // No host's Stop answer has a field for a note, and an unknown one is a hook error there.
+  if (event === "Stop") return allow(dialect);
+  const isAfterTool = event === "PostToolUse";
   if (dialect === "cursor") {
-    process.stdout.write(`${JSON.stringify({ permission: "allow", agent_message: text })}\n`);
+    process.stdout.write(`${JSON.stringify({ permission: "allow", agent_message: text, ...(isAfterTool ? { additional_context: text } : {}) })}\n`);
     return;
   }
-  if (dialect === "copilot") {
-    process.stdout.write(`${JSON.stringify({ permissionDecision: "allow", permissionDecisionReason: text })}\n`);
-    return;
-  }
-  process.stdout.write(`${JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: text } })}\n`);
+  // Before a call Copilot has no field for a note alone; stderr carries it.
+  if (dialect === "copilot" && !isAfterTool) return;
+  process.stdout.write(`${JSON.stringify(dialect === "copilot" ? { additionalContext: text } : { hookSpecificOutput: { hookEventName: event, additionalContext: text } })}\n`);
 }
 
-/** A review that also replaces the tool output, only on hosts whose PostToolUse
- *  contract says the hook may change it. Codex parses `updatedMCPToolOutput` and
- *  then fails the hook open, so it gets the annotation and nothing else. Cursor
- *  may replace an MCP result only. */
+/** A review that also replaces the tool output, only on hosts whose PostToolUse contract
+ *  says the hook may change it. Codex parses `updatedMCPToolOutput` and then fails the hook
+ *  open, Infinitary replaces nothing, and Cursor may replace an MCP result only: they get
+ *  the note, without the words that promise a replacement. */
 export function reviewReplacing(
   guard: string,
   message: string,
@@ -121,22 +119,12 @@ export function reviewReplacing(
   event = "PostToolUse",
   replacement: { value: unknown; text: string; mcp: boolean },
 ): void {
-  const replaced = dialect === "claude" || dialect === "copilot" || (dialect === "cursor" && replacement.mcp);
-  const body = replaced ? message : message.replace(` ${REDACTED_FILE_NOTE}`, "");
-  const text = `[ai-eng] ${guard}: ${body}`.replace(/[\r\n]/g, " ");
+  const canReplace = dialect === "claude" || dialect === "copilot" || (dialect === "cursor" && replacement.mcp);
+  if (!canReplace) return review(guard, message.replace(` ${REDACTED_FILE_NOTE}`, ""), dialect, event);
+  const text = noteText(guard, message);
   process.stderr.write(`${text}\n`);
-  if (dialect === "codex") {
-    process.stdout.write(`${JSON.stringify({ hookSpecificOutput: { hookEventName: event, permissionDecision: "allow", additionalContext: text } })}\n`);
-    return;
-  }
   if (dialect === "cursor") {
-    const envelope: Record<string, unknown> = { permission: "allow", agent_message: text, additional_context: text };
-    if (replacement.mcp) envelope["updated_mcp_tool_output"] = replacement.value;
-    process.stdout.write(`${JSON.stringify(envelope)}\n`);
-    return;
-  }
-  if (dialect === "infinitary") {
-    process.stdout.write(`${JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: text } })}\n`);
+    process.stdout.write(`${JSON.stringify({ permission: "allow", agent_message: text, additional_context: text, updated_mcp_tool_output: replacement.value })}\n`);
     return;
   }
   if (dialect === "copilot") {
@@ -160,12 +148,14 @@ export function readRootOverrides(roots: string[]): RootOverrides[] {
   return roots.map((root) => ({ root, entries: readOverrides(root) }));
 }
 
-
 /** The exception key of every guard that can deny: the guard's own name. `wrap` rewrites
  *  and never denies; the added-line hygiene scan is the only part of the git floor an
  *  exception reaches, and the secret scan, the DECISIONS.md gate and the push rules stay
  *  out of reach. A key outside this list, a wildcard included, excuses nothing. */
-export const OVERRIDE_KEYS: readonly string[] = ["self-protect", "no-verify", "no-stash", "policy", "injection", "loop", "spoken-secret", "checkpoint", "lease"];
+export const OVERRIDE_KEYS: readonly string[] = ["no-verify", "main-branch", "injection", "spoken-secret", "stop-checks"];
+
+/** Rules earlier releases refused for. An entry that switches one off is dead text. */
+const RETIRED_KEYS: readonly string[] = ["self-protect", "no-stash", "policy", "loop", "checkpoint", "lease"];
 
 /** An exception is time-bound: its `until` is at most this many days after today. */
 export const MAX_OVERRIDE_DAYS = 30;
@@ -222,6 +212,7 @@ export function overrideDaysLeft(entry: Override, now: number = Date.now()): num
  *  exception at all. */
 export function overrideProblem(entry: Override, now: number = Date.now()): string | null {
   if (entry.name.includes("*")) return "a wildcard key excuses nothing — name one guard";
+  if (RETIRED_KEYS.includes(entry.name)) return `"${entry.name}" stops nothing any more — remove this entry`;
   if (!OVERRIDE_KEYS.includes(entry.name)) return `"${entry.name}" is no guard key — use one of ${OVERRIDE_KEYS.join(", ")}`;
   if (entry.reason.trim().length === 0) return "no reason — add a reason";
   const days = overrideDaysLeft(entry, now);

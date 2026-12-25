@@ -3,13 +3,12 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|PowerShell|Edit|Write|MultiEdit|Read|Grep|NotebookEdit|NotebookRead|Agent|Task|Delete",
+        "matcher": "Bash|PowerShell|Edit|Write|MultiEdit|Read|Grep|NotebookEdit|NotebookRead",
         "hooks": [
           {
             "type": "command",
             "command": "ai-eng chain PreToolUse",
-            "timeout": 30,
-            "onFailure": "block"
+            "timeout": 30
           }
         ]
       }
@@ -27,7 +26,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "Bash|PowerShell|shell|command|Edit|Write|MultiEdit|Read|NotebookRead|ReadFile|WebFetch|Fetch|WebSearch|mcp__.*",
+        "matcher": "Bash|PowerShell|shell|command|Read|NotebookRead|ReadFile|WebFetch|Fetch|WebSearch|mcp__.*",
         "hooks": [
           {
             "type": "command",

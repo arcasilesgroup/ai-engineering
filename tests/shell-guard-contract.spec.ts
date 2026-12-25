@@ -5,18 +5,15 @@
 import { describe, expect, test } from "bun:test";
 import {
   commandIndex,
-  findRedirect,
   isWindowsPathWord,
   normalizeRedirects,
   printsFileContent,
   readCommands,
   readsOperandsOnly,
-  rawShellWords,
-  resolveSubstitutions,
   shellSegments,
   shellWords,
+  staticOutput,
   SUBSTITUTION,
-  unquoteShell,
   type ShellSegment,
 } from "../src/guards/shell.ts";
 
@@ -43,7 +40,6 @@ const segment = (text: string, extra: Partial<ShellSegment> = {}): ShellSegment 
  *  were removed, so a row names it only when it has to. */
 const word = (value: string, isQuoted = false, unquoted = isQuoted ? "" : value, original = value) => ({ value, isQuoted, isOperator: false, unquoted, original });
 const operator = (value: string) => ({ value, isQuoted: false, isOperator: true, unquoted: value, original: value });
-const resolved = (command: string): string[] => shellSegments(command)!.map(resolveSubstitutions);
 
 describe("normalizeRedirects", () => {
   test("input duplication reads as `<`, every output form as `>`, process substitution untouched", () => {
@@ -280,10 +276,6 @@ describe("shellWords", () => {
     expect(shellWords("r\\m C:tools\\rm").map((word) => word.value)).toEqual(["rm", "C:toolsrm"]);
   });
 
-  test("unquoteShell joins continued lines before removing quotes", () => {
-    expect(unquoteShell("git com\\\nmit 'x y'")).toBe("git commit x y");
-  });
-
   test("a word records what the shell reads unquoted, where it expands", () => {
     expect(shellWords('"fix "{a,b} ${x:-y} \'*\'$v')).toEqual([
       word("fix {a,b}", true, "{a,b}", '"fix "{a,b}'), word("${x:-y}"), word("*$v", true, "$v", "'*'$v"),
@@ -338,34 +330,24 @@ describe("commandIndex", () => {
   });
 });
 
-describe("rawShellWords", () => {
-  test("splits only on unquoted space: quotes, escapes, $'…' and ${…} stay in their word, as written", () => {
-    expect(rawShellWords(`echo "a b">x $'\\' y' \${x:-a b} c\\ d 'e`)).toEqual(['echo', '"a b">x', "$'\\' y'", "${x:-a b}", "c\\ d", "'e"]);
-  });
-});
-
-describe("resolveSubstitutions", () => {
+describe("staticOutput", () => {
   test("echo prints its words, dropping only leading -n/-e/-E flags", () => {
-    expect(resolved("cp $(echo -n -eE a  b) d")).toEqual(["echo -n -eE a  b", "cp a b d"]);
-    expect(resolved("cp $(echo -nx x-n -n) d")[1]).toBe("cp -nx x-n -n d");
-    expect(resolved("cp $(echo -ne) d")[1]).toBe("cp  d");
-    expect(resolved("cp $(echo a-n b) d")[1]).toBe("cp a-n b d");
+    expect(staticOutput("echo -n -eE a  b")).toBe("a b");
+    expect(staticOutput("echo -nx x-n -n")).toBe("-nx x-n -n");
+    expect(staticOutput("echo -ne")).toBe("");
+    expect(staticOutput("echo a-n b")).toBe("a-n b");
   });
 
-  test("printf fills %s in order, empties missing values, and drops one trailing \\n", () => {
-    expect(resolved("cp $(printf %s-%s a) d")[1]).toBe("cp a- d");
-    expect(resolved("cp $(printf %s) d")[1]).toBe("cp %s d");
-    expect(resolved("cp $(printf 'abc\\n') d")[1]).toBe("cp abc d");
+  test("printf is read as bash reads it: `--` ends its options, values are optional and the final newline goes", () => {
+    expect(staticOutput("printf %s-%s a")).toBe("a-");
+    expect(staticOutput("printf %s")).toBe("");
+    expect(staticOutput("printf 'abc\\n'")).toBe("abc");
+    expect(staticOutput("printf -- main")).toBe("main");
+    expect(staticOutput("printf '%s ' main dev")).toBe("main dev ");
   });
 
-  test("each substitution resolves to its own command's output", () => {
-    expect(resolved("cp $(echo a) $(echo b)")[2]).toBe("cp a b");
-  });
-
-  test("anything that cannot be known from the text stays a computed word", () => {
-    for (const inner of ["printf", "cat x", "echo a > b", "echo $HOME", "echo 'a\"b'"]) {
-      expect(resolved(`cp $(${inner}) d`).at(-1)).toBe(`cp ${SUBSTITUTION} d`);
-    }
+  test("anything that cannot be known from the text is null", () => {
+    for (const inner of ["printf", "printf -v x main", "printf '%s\\n' main dev", "cat x", "echo a > b", "echo $HOME", "echo 'a\"b'"]) expect(staticOutput(inner), inner).toBeNull();
   });
 });
 
@@ -438,14 +420,6 @@ describe("the command model — one parse every guard is a predicate over", () =
     expect(piped.verb).toBe("grep");
     const heredoc = segments.find((parsed) => parsed.segment.heredocs.length > 0)!;
     expect(heredoc.segment.heredocs).toEqual([{ body: "id\n", isLiteral: true }]);
-  });
-
-  test("findRedirect reads a redirect off a word a guard never parsed", () => {
-    expect(findRedirect("f>x")).toEqual({ index: 1, operator: ">", attached: "x" });
-    expect(findRedirect(">out")).toEqual({ index: 0, operator: ">", attached: "out" });
-    // The descriptor prefix belongs to the operator, as the shell reads it.
-    expect(findRedirect("2>>log")).toEqual({ index: 0, operator: "2>>", attached: "log" });
-    expect(findRedirect("plain")).toBeNull();
   });
 });
 

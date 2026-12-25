@@ -11,7 +11,7 @@ Labels: `good first issue`, `docs`, `hosts`
 Extend that section in `docs/global-carriers.md`. Do not write a second guide beside it, and do not repeat the four steps it already has.
 
 1. A field-by-field anatomy of an entry, using `cursor` (enforced, one settings carrier) and `zed` (advisory, no carrier) as the two shapes people will meet. Ten hosts are listed across nine entries, because the two Copilot hosts share one.
-2. How the hook line is rendered per operating system: `withLauncher` in `src/surfaces/adapters.ts`, and what `EXIT_STATUS_DEFAULT` and `KEEP_EXIT_STATUS` put around the `PreToolUse` call on Windows (`src/install.ts:85-94`).
+2. How the hook line is rendered per operating system: `withLauncher` in `src/surfaces/adapters.ts`, and what `EXIT_STATUS_DEFAULT` and `KEEP_EXIT_STATUS` put around every hook call on Windows (`src/install.ts`).
 3. Which tests to run: `bun test tests/surfaces.spec.ts` and `bun test tests/docs-lint.spec.ts`.
 
 ## Done when

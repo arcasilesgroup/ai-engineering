@@ -15,7 +15,8 @@ export type Receipt = {
   event: string;
   surface: string;
   tool: string;
-  guards: { ran: string[]; denied_by: string | null };
+  /** `noted`: the rules that put a note on the action instead of refusing it. */
+  guards: { ran: string[]; denied_by: string | null; noted?: string[] };
   latency_ms: number;
   outcome: "allow" | "deny" | "error";
   ts: string;
@@ -129,6 +130,7 @@ export type DailyPoint = { runs: number; denies: number };
 
 export type ReceiptSummary = {
   total: number;
+  /** Refusals by any gate (excluding doctor's own synthetic probe), like every deny count below. */
   denies: number;
   p50: number;
   p95: number;
@@ -140,8 +142,11 @@ export type ReceiptSummary = {
   false_positives: number;
   /** Denies per 1000 real chain calls (0 when friction_calls is 0). */
   denies_per_1000: number;
-  /** deny counts by guards.denied_by, by tool, by surface — the "unknown" tool of the
-   *  unreadable-payload deny is its own honest bucket, never merged into a real one. */
+  /** Real chain calls that ran with a note (excluding doctor's own synthetic probe). */
+  noted: number;
+  /** Notes by rule: one call can carry several. */
+  per_note: Record<string, number>;
+  /** deny counts by guards.denied_by, by tool, by surface. */
   per_guard: Record<string, number>;
   per_tool: Record<string, number>;
   per_surface: Record<string, number>;
@@ -222,7 +227,7 @@ export function nearestRank(sorted: readonly number[], q: number): number | null
 /** doctor's own chain test writes a receipt so a repo with no history still proves the
  *  chain: it measures an in-process call, not the hook a host pays for, so it is not a
  *  latency sample of any gate class. */
-function isSyntheticProbe(receipt: Receipt): boolean {
+export function isSyntheticProbe(receipt: Pick<Receipt, "session_id">): boolean {
   return typeof receipt.session_id === "string" && receipt.session_id.startsWith("doctor-");
 }
 
@@ -262,17 +267,31 @@ interface ReceiptTally {
   friction_calls: number;
   friction_denies: number;
   false_positives: number;
+  noted: number;
   latencies: number[];
-  per: Record<"per_guard" | "per_tool" | "per_surface", Record<string, number>>;
+  per: Record<"per_guard" | "per_tool" | "per_surface" | "per_note", Record<string, number>>;
   daily: Record<string, DailyPoint>;
+}
+
+/** The file is repo-controlled, so a rule name is read only when it is text, and stripped
+ *  like the deny keys below. */
+function tallyNotes(receipt: Receipt, tally: ReceiptTally): void {
+  const written: unknown = receipt.guards?.noted;
+  const rules = Array.isArray(written) ? written.filter((rule): rule is string => typeof rule === "string") : [];
+  if (rules.length === 0) return;
+  tally.noted += 1;
+  for (const rule of rules.map(printable)) tally.per.per_note[rule] = (tally.per.per_note[rule] ?? 0) + 1;
 }
 
 /** Fold one receipt into the tally. The deny buckets and the daily series are
  *  independent of each other, and the latency is independent of both: a receipt
  *  with no `ts` still counts its latency. */
 function tallyReceipt(receipt: Receipt, tally: ReceiptTally): void {
+  const isProbe = isSyntheticProbe(receipt);
+  // doctor's probe is refused on purpose at every run: counting it would invent refusals.
+  const isRefusal = receipt.outcome === "deny" && !isProbe;
   tally.total += 1;
-  if (receipt.outcome === "deny") {
+  if (isRefusal) {
     tally.denies += 1;
     // Keys come from files an adversary inside the repo may write — they reach
     // doctor's HUMAN line as-is. printable() (env.ts) is the repo's own strip of
@@ -285,16 +304,17 @@ function tallyReceipt(receipt: Receipt, tally: ReceiptTally): void {
     tally.per.per_tool[tool] = (tally.per.per_tool[tool] ?? 0) + 1;
     tally.per.per_surface[surface] = (tally.per.per_surface[surface] ?? 0) + 1;
   }
-  if (isChainReceipt(receipt.event) && !isSyntheticProbe(receipt)) {
+  if (isChainReceipt(receipt.event) && !isProbe) {
     tally.friction_calls += 1;
-    if (receipt.outcome === "deny") tally.friction_denies += 1;
+    if (isRefusal) tally.friction_denies += 1;
     if (receipt.false_positive === true) tally.false_positives += 1;
+    tallyNotes(receipt, tally);
   }
   const day = typeof receipt.ts === "string" ? printable(receipt.ts.slice(0, 10)) : "";
   if (day !== "") {
     const point = tally.daily[day] ?? { runs: 0, denies: 0 };
     point.runs += 1;
-    if (receipt.outcome === "deny") point.denies += 1;
+    if (isRefusal) point.denies += 1;
     tally.daily[day] = point;
   }
   if (typeof receipt.latency_ms === "number" && isChainReceipt(receipt.event)) tally.latencies.push(receipt.latency_ms);
@@ -359,7 +379,7 @@ export function readReceipts(dir: string): Receipt[] {
 }
 
 function emptyTally(): ReceiptTally {
-  return { total: 0, denies: 0, friction_calls: 0, friction_denies: 0, false_positives: 0, latencies: [], per: { per_guard: {}, per_tool: {}, per_surface: {} }, daily: {} };
+  return { total: 0, denies: 0, friction_calls: 0, friction_denies: 0, false_positives: 0, noted: 0, latencies: [], per: { per_guard: {}, per_tool: {}, per_surface: {}, per_note: {} }, daily: {} };
 }
 
 function summaryOf(tally: ReceiptTally): ReceiptSummary {
@@ -376,6 +396,7 @@ function summaryOf(tally: ReceiptTally): ReceiptSummary {
     friction_denies: tally.friction_denies,
     false_positives: tally.false_positives,
     denies_per_1000: deniesPer1000,
+    noted: tally.noted,
     ...tally.per,
     daily: tally.daily,
   };

@@ -94,12 +94,10 @@ function hookLines(file: string): Array<{ key: string; line: string }> {
   return found;
 }
 
-let calls = 0;
 function payloadFor(host: string, cwd: string, event: string, command = "git status"): string {
   // Grok Build names its events and its shell its own way beside Claude Code's keys.
   const grokEvent = host === "grok-build" ? { hookEventName: event.replace(/(?<!^)[A-Z]/g, "_$&").toLowerCase() } : {};
-  // One session per call: the loop guard rightly denies the same call repeated in one session.
-  const base = { session_id: `probe-${++calls}`, cwd, hook_event_name: event, ...grokEvent };
+  const base = { session_id: "probe", cwd, hook_event_name: event, ...grokEvent };
   if (event === "UserPromptSubmit") return JSON.stringify({ ...base, prompt: "/ai-brainstorm hello" });
   if (event === "Stop") return JSON.stringify({ ...base, stop_hook_active: false });
   const shellTool = host === "grok-build" ? "run_terminal_command" : "Bash";

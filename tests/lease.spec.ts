@@ -1,6 +1,6 @@
-// tests/lease.spec.ts — lane rule 2, one folder, one writer. The first session that writes
-// holds the folder; another session's write is sent to a worktree; the hold lapses after
-// [work] lease_minutes without a write, ends with SessionEnd, or is released by hand.
+// tests/lease.spec.ts — which session last worked in a folder. The record stops nobody
+// (approved plan for the small guard: "one writer" is removed); the session start reads it to
+// leave a folder alone while another session still works there. It ends with SessionEnd or by hand.
 
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { runChain, sessionEnd, sessionStart } from "../src/chain/mod.ts";
@@ -8,7 +8,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { gitDirOf, leaseMinutes, readLease, releaseLease, runLease } from "../src/guards/lease.ts";
+import { gitDirOf, leaseMinutes, readLease, recordLease, releaseLease } from "../src/guards/lease.ts";
 import { normalise, type Payload } from "../src/payload.ts";
 import { restoreSandboxEnv, snapshotSandboxEnv } from "./fixtures/sandbox-env.ts";
 
@@ -60,185 +60,53 @@ const slash = (path: string): string => path.split("\\").join("/");
 const bash = (dir: string, session: string, command: string): Payload =>
   normalise({ tool_name: "Bash", tool_input: { command }, cwd: dir, session_id: session }, undefined, "PreToolUse");
 
-describe("runLease — one folder, one writer", () => {
-  test("the first session to write holds the folder; another session's write is sent to a worktree", () => {
+describe("recordLease — the last session at work in each folder", () => {
+  test("the last session to work in a folder is the one recorded, with the time of the call", () => {
     const dir = repo();
-    expect(runLease(edit(dir, "session-a"), dir, NOW)).toBeUndefined();
+    recordLease(edit(dir, "session-a"), dir, NOW);
     expect(readLease(dir)).toEqual({ session: "session-a", ts: NOW });
-
-    const blocked = runLease(edit(dir, "session-b"), dir, NOW + 5 * MINUTE);
-    expect(blocked?.deny).toBe(true);
-    const reason = blocked?.deny === true ? blocked.reason : "";
-    expect(reason).toContain("another session (session-");
-    expect(reason).toContain("last write 5 min ago");
-    expect(reason).toContain("ai-eng worktree new <branch>");
-    expect(reason).toContain("ai-eng work release");
-    expect(reason).toContain("frees itself in 10 min");
-    // The holder keeps writing, and every write moves its clock.
-    expect(runLease(edit(dir, "session-a"), dir, NOW + 6 * MINUTE)).toBeUndefined();
-    expect(readLease(dir)?.ts).toBe(NOW + 6 * MINUTE);
+    recordLease(bash(dir, "session-b", "git status"), dir, NOW + 5 * MINUTE);
+    expect(readLease(dir)).toEqual({ session: "session-b", ts: NOW + 5 * MINUTE });
+    const powershell = normalise({ tool_name: "PowerShell", tool_input: { command: "git commit -m x" }, cwd: dir, session_id: "session-c" }, undefined, "PreToolUse");
+    recordLease(powershell, dir, NOW + 6 * MINUTE);
+    expect(readLease(dir)?.session).toBe("session-c");
   });
 
-  test("fifteen minutes without a write free the folder for the next session", () => {
+  test("work in a worktree is recorded there, from wherever the session started", () => {
     const dir = repo();
-    runLease(edit(dir, "session-a"), dir, NOW);
-    expect(runLease(edit(dir, "session-b"), dir, NOW + 14 * MINUTE)?.deny).toBe(true);
-    expect(runLease(edit(dir, "session-b"), dir, NOW + 15 * MINUTE)).toBeUndefined();
-    expect(readLease(dir)?.session).toBe("session-b");
-  });
-
-  test("[work] lease_minutes sets the window", () => {
-    const dir = repo('[surfaces]\nenabled = ["claude-code"]\n\n[work]\nlease_minutes = 2\n');
-    runLease(edit(dir, "session-a"), dir, NOW);
-    expect(runLease(edit(dir, "session-b"), dir, NOW + 1 * MINUTE)?.deny).toBe(true);
-    expect(runLease(edit(dir, "session-b"), dir, NOW + 2 * MINUTE)).toBeUndefined();
-  });
-
-  test("a git command that writes the index, a ref or the tree is a write; reading is not", () => {
-    const dir = repo();
-    runLease(edit(dir, "session-a"), dir, NOW);
-    for (const command of ["git add -A", "git commit -m wip", "cd sub && git -C . checkout main", "git stash"]) {
-      expect(runLease(bash(dir, "session-b", command), dir, NOW + MINUTE)?.deny, command).toBe(true);
-    }
-    for (const command of ["git status", "git log --oneline", "git diff", "bun test", "ls -la"]) {
-      expect(runLease(bash(dir, "session-b", command), dir, NOW + MINUTE), command).toBeUndefined();
-    }
-    expect(readLease(dir)?.session).toBe("session-a");
-  });
-
-  test("a file written outside the folder is not held: a temp file or another checkout", () => {
-    const dir = repo();
-    runLease(edit(dir, "session-a"), dir, NOW);
-    const outside = (path: string) =>
-      normalise({ tool_name: "Write", tool_input: { file_path: path, content: "x" }, cwd: dir, session_id: "session-b" }, undefined, "PreToolUse");
-    expect(runLease(outside(join(tmpdir(), "notes.txt")), dir, NOW + MINUTE)).toBeUndefined();
-    expect(runLease(outside(join(dir, "..", "other-checkout", "a.ts")), dir, NOW + MINUTE)).toBeUndefined();
-    // Inside the folder, by an absolute or a relative path, it is held.
-    expect(runLease(outside(join(dir, "src", "a.ts")), dir, NOW + MINUTE)?.deny).toBe(true);
-    expect(runLease(outside("src/a.ts"), dir, NOW + MINUTE)?.deny).toBe(true);
-    expect(readLease(dir)?.session).toBe("session-a");
-  });
-
-  test("a host that names no session is never judged, and holds nothing", () => {
-    const dir = repo();
-    runLease(edit(dir, "session-a"), dir, NOW);
-    expect(runLease(edit(dir, undefined), dir, NOW + MINUTE)).toBeUndefined();
-    expect(readLease(dir)?.session).toBe("session-a");
-  });
-
-  test("a worktree is its own folder: a second session writes there while the first holds the checkout", () => {
-    const dir = repo();
-    const tree = join(dir, "..", "feature-tree");
-    git(dir, ["worktree", "add", "-q", "-b", "feat/x", tree]);
-    runLease(edit(dir, "session-a"), dir, NOW);
-    expect(runLease(edit(tree, "session-b"), tree, NOW + MINUTE)).toBeUndefined();
-    expect(gitDirOf(tree)).not.toBe(gitDirOf(dir));
-    expect(readLease(dir)?.session).toBe("session-a");
-    expect(readLease(tree)?.session).toBe("session-b");
-  });
-
-  test("a git write aimed at a worktree is the worktree's to hold, from wherever the session started", () => {
-    const dir = repo();
-    const tree = join(dir, "..", "lane-tree");
-    git(dir, ["worktree", "add", "-q", "-b", "feat/lane", tree]);
-    runLease(edit(dir, "session-a"), dir, NOW);
-    // Session b started in the checkout session a holds, and commits into its own worktree.
-    expect(runLease(bash(dir, "session-b", `git -C ${slash(tree)} commit -m x`), dir, NOW + MINUTE)).toBeUndefined();
-    expect(runLease(bash(dir, "session-b", `cd ${slash(tree)} && git add -A`), dir, NOW + MINUTE)).toBeUndefined();
-    expect(readLease(tree)?.session).toBe("session-b");
-    expect(readLease(dir)?.session).toBe("session-a");
-    // And the worktree is now held: session a cannot write there either.
-    expect(runLease(bash(dir, "session-a", `git -C ${slash(tree)} commit -m y`), dir, NOW + 2 * MINUTE)?.deny).toBe(true);
-  });
-
-  test("pointing a git write back at the held checkout is still stopped", () => {
-    const dir = repo();
-    const tree = join(dir, "..", "back-tree");
-    git(dir, ["worktree", "add", "-q", "-b", "feat/back", tree]);
-    runLease(edit(dir, "session-a"), dir, NOW);
-    const later = NOW + MINUTE;
-    expect(runLease(bash(tree, "session-b", `git -C ${slash(dir)} commit -m x`), dir, later)?.deny).toBe(true);
-    expect(runLease(bash(tree, "session-b", `cd ${slash(dir)} && git commit -m x`), dir, later)?.deny).toBe(true);
-    expect(runLease(bash(dir, "session-b", "git commit -m x"), dir, later)?.deny).toBe(true);
-    // A `cd` the shell may not have run first is not believed: judged where it started.
-    expect(runLease(bash(dir, "session-b", `cd ${slash(tree)} || git commit -m x`), dir, later)?.deny).toBe(true);
-    expect(runLease(bash(dir, "session-b", `(cd ${slash(tree)}) ; git commit -m x`), dir, later)?.deny).toBe(true);
-    expect(runLease(bash(dir, "session-b", "cd /no/such/folder; git commit -m x"), dir, later)?.deny).toBe(true);
-  });
-
-  test("a worktree nested inside the checkout is its own folder too", () => {
-    const dir = repo();
+    const tree = join(dir, "..", "LANE~1");
     const nested = join(dir, ".claude", "worktrees", "inner");
+    git(dir, ["worktree", "add", "-q", "-b", "feat/lane", tree]);
     git(dir, ["worktree", "add", "-q", "-b", "feat/inner", nested]);
-    runLease(edit(dir, "session-a"), dir, NOW);
-    expect(runLease(edit(nested, "session-b"), dir, NOW + MINUTE)).toBeUndefined();
-    expect(runLease(bash(nested, "session-b", "git commit -m x"), dir, NOW + MINUTE)).toBeUndefined();
-    expect(readLease(nested)?.session).toBe("session-b");
+    expect(gitDirOf(tree)).not.toBe(gitDirOf(dir));
+    recordLease(edit(dir, "session-a"), dir, NOW);
+    const calls: Array<readonly [call: Payload, folder: string]> = [
+      [edit(tree, "session-b"), tree],
+      [bash(tree, "session-c", "git commit -m x"), tree],
+      [bash(dir, "session-d", `git -C ${slash(tree)} commit -m x`), tree],
+      [bash(dir, "session-e", `git -C ${slash(join(dir, ".."))} -C LANE~1 commit -m x`), tree],
+      [bash(dir, "session-f", `cd ${slash(tree)} && git add -A`), tree],
+      [bash(nested, "session-g", "git commit -m x"), nested],
+    ];
+    for (const [call, folder] of calls) {
+      recordLease(call, dir, NOW + MINUTE);
+      expect(readLease(folder)?.session).toBe(call.session_id!);
+    }
+    // session-f began its line in the checkout; session-g, which came after it, never did.
+    expect(readLease(dir)?.session).toBe("session-f");
   });
 
-  test("a git write into another repository is not this repository's to hold", () => {
+  test("a temp file, another repository and a session without a name leave no record", () => {
     const dir = repo();
     const other = repo();
-    runLease(edit(dir, "session-a"), dir, NOW);
-    expect(runLease(bash(dir, "session-b", `git -C ${slash(other)} commit -m x`), dir, NOW + MINUTE)).toBeUndefined();
+    recordLease(edit(dir, "session-a"), dir, NOW);
+    const write = (file_path: string) => normalise({ tool_name: "Write", tool_input: { file_path, content: "x" }, cwd: dir, session_id: "session-b" }, undefined, "PreToolUse");
+    recordLease(write(join(tmpdir(), "notes.txt")), dir, NOW + MINUTE);
+    recordLease(write(join(other, "a.ts")), dir, NOW + MINUTE);
+    recordLease(edit(dir, undefined), dir, NOW + MINUTE);
+    recordLease(edit(dir, "   "), dir, NOW + MINUTE);
+    expect(readLease(dir)).toEqual({ session: "session-a", ts: NOW });
     expect(readLease(other)).toBeNull();
-  });
-
-  test("the git words the reader follows: -C, -c, a path to git, pushd; a cd it cannot name resets", () => {
-    const dir = repo();
-    const tree = join(dir, "..", "words-tree");
-    git(dir, ["worktree", "add", "-q", "-b", "feat/words", tree]);
-    runLease(edit(dir, "session-a"), dir, NOW);
-    const later = NOW + MINUTE;
-    const allowed = (command: string): boolean => runLease(bash(dir, "session-b", command), dir, later) === undefined;
-    expect(allowed(`git -c core.x=1 -C ${slash(tree)} commit -m x`)).toBe(true);
-    expect(allowed(`/usr/bin/git -C ${slash(tree)} commit -m x`)).toBe(true);
-    expect(allowed(`pushd ${slash(tree)} && git commit -m x`)).toBe(true);
-    // -C adds to the folder before it.
-    expect(allowed(`git -C ${slash(join(dir, ".."))} -C words-tree commit -m x`)).toBe(true);
-    // Reading never takes a lease, wherever it points.
-    expect(allowed("git status")).toBe(true);
-    expect(allowed("git -C . log")).toBe(true);
-    // Not a plain path, two arguments, or `cd -`: the folder this reading cannot name.
-    expect(allowed(`cd ${slash(tree)} && cd $HOME && git commit -m x`)).toBe(false);
-    expect(allowed(`cd ${slash(tree)} other && git commit -m x`)).toBe(false);
-    expect(allowed(`cd ${slash(tree)} && cd - && git commit -m x`)).toBe(false);
-    expect(allowed(`cd ${slash(tree)}* && git commit -m x`)).toBe(false);
-    // A leading `~` is the shell's; one inside a name is a letter (Windows: RUNNER~1).
-    expect(allowed("cd ~ && git commit -m x")).toBe(false);
-    const short = join(dir, "..", "LANE~1");
-    git(dir, ["worktree", "add", "-q", "-b", "feat/short", short]);
-    expect(allowed(`cd ${slash(short)} && git commit -m x`)).toBe(true);
-    // A git with no subcommand after its options, and quoting the reader cannot follow: no write.
-    expect(allowed("git -C")).toBe(true);
-    expect(allowed('git commit -m "unterminated')).toBe(true);
-    // A file written in the worktree is the worktree's.
-    expect(runLease(edit(tree, "session-b"), dir, later)).toBeUndefined();
-    expect(readLease(tree)?.session).toBe("session-b");
-  });
-
-  test("PowerShell is read like Bash; a tool that writes nothing is never judged", () => {
-    const dir = repo();
-    runLease(edit(dir, "session-a"), dir, NOW);
-    const powershell = normalise({ tool_name: "PowerShell", tool_input: { command: "git commit -m x" }, cwd: dir, session_id: "session-b" }, undefined, "PreToolUse");
-    expect(runLease(powershell, dir, NOW + MINUTE)?.deny).toBe(true);
-    const read = normalise({ tool_name: "Read", tool_input: { file_path: join(dir, "README.md") }, cwd: dir, session_id: "session-b" }, undefined, "PreToolUse");
-    expect(runLease(read, dir, NOW + MINUTE)).toBeUndefined();
-    const noCommand = normalise({ tool_name: "Bash", tool_input: {}, cwd: dir, session_id: "session-b" }, undefined, "PreToolUse");
-    expect(runLease(noCommand, dir, NOW + MINUTE)).toBeUndefined();
-    // A session id of blanks names no session.
-    expect(runLease(edit(dir, "   "), dir, NOW + MINUTE)).toBeUndefined();
-    expect(runLease(edit(dir, "session-b"), null, NOW + MINUTE)).toBeUndefined();
-  });
-
-  test("the block names the folder held and the first eight characters of the session", () => {
-    const dir = repo();
-    runLease(edit(dir, "session-a-1234567890"), dir, NOW);
-    const blocked = runLease(edit(dir, "session-b"), dir, NOW + 3 * MINUTE);
-    const reason = blocked?.deny === true ? blocked.reason : "";
-    expect(reason).toContain("another session (session-, last write 3 min ago) is writing in ");
-    expect(reason).toContain(dir);
-    expect(reason).toContain("frees itself in 12 min");
   });
 
   test("a lease_minutes that is not a whole positive number falls back to 15", () => {
@@ -281,7 +149,7 @@ describe("runLease — one folder, one writer", () => {
 
   test("a session releases only its own hold", () => {
     const dir = repo();
-    runLease(edit(dir, "session-a"), dir, NOW);
+    recordLease(edit(dir, "session-a"), dir, NOW);
     expect(releaseLease(dir, "session-b")).toBe(false);
     expect(readLease(dir)?.session).toBe("session-a");
     expect(releaseLease(dir, "session-a")).toBe(true);
@@ -292,7 +160,7 @@ describe("runLease — one folder, one writer", () => {
 describe("sessionStart and sessionEnd in process", () => {
   test("SessionEnd frees only its own session's hold, and an unreadable payload is silence", () => {
     const dir = repo();
-    runLease(edit(dir, "session-a"), dir, Date.now());
+    recordLease(edit(dir, "session-a"), dir, Date.now());
     sessionEnd("not json");
     sessionEnd(JSON.stringify({ session_id: "session-b", cwd: dir }));
     expect(readLease(dir)?.session).toBe("session-a");
@@ -364,18 +232,16 @@ describe("the lease through the CLI — the chain, SessionEnd and work release",
   }
   const editBody = (dir: string, session: string) => ({ tool_name: "Edit", tool_input: { file_path: join(dir, "README.md"), old_string: "base", new_string: "next" }, cwd: dir, session_id: session, tool_use_id: `${session}-${Math.random()}` });
 
-  test("the chain stops a second session's edit, and SessionEnd of the first frees the folder", () => {
+  test("a second session's edit runs, and only its own end removes its record", () => {
     const dir = repo();
-    expect(chain(dir, "PreToolUse", editBody(dir, "session-a")).status).toBe(0);
-    const blocked = chain(dir, "PreToolUse", editBody(dir, "session-b"));
-    expect(blocked.status).not.toBe(0);
-    expect(blocked.out).toContain("another session");
-    // Another session's end never frees a hold it does not own.
-    expect(chain(dir, "SessionEnd", { session_id: "session-b", cwd: dir }).status).toBe(0);
-    expect(readLease(dir)?.session).toBe("session-a");
+    for (const session of ["session-a", "session-b"]) {
+      expect(chain(dir, "PreToolUse", editBody(dir, session))).toEqual({ status: 0, out: "" });
+      expect(readLease(dir)?.session).toBe(session);
+    }
     expect(chain(dir, "SessionEnd", { session_id: "session-a", cwd: dir }).status).toBe(0);
+    expect(readLease(dir)?.session).toBe("session-b");
+    expect(chain(dir, "SessionEnd", { session_id: "session-b", cwd: dir }).status).toBe(0);
     expect(readLease(dir)).toBeNull();
-    expect(chain(dir, "PreToolUse", editBody(dir, "session-b")).status).toBe(0);
   });
 
   test("ai-eng work release frees the folder by hand, and the lease never lands in the tree", () => {

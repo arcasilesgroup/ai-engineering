@@ -23,22 +23,11 @@ enabled = [{{surfaces}}]
 provider = "{{ci}}"
 
 [guards]
-# Loop guard thresholds: identical-call repetition and failure streaks.
-loop_window = 6    # remembered calls
-loop_repeats = 3   # same exact call → deny
-loop_failures = 5  # same signature failing → deny
-
-# Command-scope policy (ported from bash-guard): four octal digits, left to
-# right system/external/network/workspace, bits 4:read 2:write 1:execute.
-# Default 4667 — workspace everything, network read+write, external read+write,
-# system read (system write and execute stay denied). An invalid value fails
-# closed as 0000.
-# policy_mode = "4667"
-
 # Local rules — declarative injection rules evaluated by the injection guard.
 # Each rule matches against a scope (all_text, tool_name, or raw_json) with
-# contains or equals semantics. Actions: "block" (deny immediately) or "review"
-# (log but allow). Risk 0–1 determines priority (higher = checked first).
+# contains or equals semantics. Actions: "block" (refuse the action) or "review"
+# (the action runs with a note). A block rule is the only way to add a stop of your own.
+# Risk 0–1 determines priority (higher = checked first).
 # Rules are sorted: block before review, highest risk first.
 # Example:
 # [[guards.local_rules]]
@@ -61,8 +50,8 @@ loop_failures = 5  # same signature failing → deny
 # worktrees_dir = "../<repo>.worktrees"
 
 # Lanes (ai-eng work): how many may be active at once, how many days without a commit,
-# a PR or a park make a lane an orphan, and how many minutes without a write free a
-# folder another session was writing in. Uncomment to change.
+# a PR or a park make a lane an orphan, and for how many minutes after a session's last
+# call its folder is not tidied away. Uncomment to change.
 # [work]
 # max_active = 3
 # orphan_days = 3

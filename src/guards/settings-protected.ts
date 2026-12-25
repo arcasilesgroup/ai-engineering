@@ -1,13 +1,14 @@
-// build.settings-protected: one table of line patterns; a protected line must still exist
-// and a new line may not loosen it. An Edit or Write is judged before it runs; at Stop,
-// uncommitted protected files are compared with HEAD. A turn-internal commit or no Stop hook escapes.
+// build.settings-protected: one table of line patterns; a protected line must still exist and
+// a new line may not loosen it. An Edit or Write that does either runs with a note; at Stop,
+// uncommitted protected files are compared with HEAD, and what is loosened goes back to the
+// agent. A turn-internal commit or no Stop hook escapes.
 
 import { readFileSync, statSync } from "node:fs";
 import { basename, isAbsolute, relative, resolve } from "node:path";
 import { isolatedGit } from "../git/run.ts";
 import { realDestination } from "./real-path.ts";
 import type { Payload } from "../payload.ts";
-import type { GuardResult } from "./result.ts";
+import { noted, type GuardResult } from "./result.ts";
 
 type Row = {
   readonly matches: (path: string) => boolean;
@@ -140,10 +141,6 @@ const ROWS: readonly Row[] = [
   },
 ];
 
-function deny(reason: string): GuardResult {
-  return { deny: true, reason: `guardrail.denied: build.settings-protected: ${reason}` };
-}
-
 function kindFor(path: string): Row | undefined {
   return ROWS.find((row) => row.matches(path.replaceAll("\\", "/").replace(/^\.\//, "")));
 }
@@ -189,9 +186,7 @@ function newLine(before: readonly string[], after: readonly string[]): string | 
   return null;
 }
 
-type OverrideKey = "no-verify" | "checkpoint";
-
-function weakenReason(path: string, before: string, after: string, overrideKey: OverrideKey): string | null {
+function weakenReason(path: string, before: string, after: string): string | null {
   const row = kindFor(path);
   if (row === undefined) return null;
   if (row.onlyWhen !== undefined && !row.onlyWhen(before)) return null;
@@ -200,12 +195,12 @@ function weakenReason(path: string, before: string, after: string, overrideKey: 
   const hint = row.hint === undefined ? "" : ` (${row.hint})`;
   const gone = goneLine(previous.protectedLines, next.protectedLines);
   if (gone !== null) {
-    return `${path}: the protected line "${gone}" was removed or changed${hint}; restore the line, or ask a person, who commits the change or records a ${overrideKey} exception in .ai-engineering/overrides.toml`;
+    return `${path}: the protected line "${gone}" was removed or changed${hint}; restore the line, or ask a person to commit the change`;
   }
   if (row.weakeningNeedsPriorVersion === true && before === "") return null;
   const added = newLine(previous.weakeningLines, next.weakeningLines);
   if (added !== null) {
-    return `${path}: the new line "${added}" weakens a protected warning setting${hint}; remove it, or ask a person, who commits the change or records a ${overrideKey} exception in .ai-engineering/overrides.toml`;
+    return `${path}: the new line "${added}" weakens a protected warning setting${hint}; remove it, or ask a person to commit the change`;
   }
   return null;
 }
@@ -227,7 +222,7 @@ function readText(absolute: string): string {
   }
 }
 
-export function applyEdit(contents: string, edit: Record<string, unknown>): string | null {
+function applyEdit(contents: string, edit: Record<string, unknown>): string | null {
   const oldString = edit.old_string ?? edit.oldString;
   const newString = edit.new_string ?? edit.newString;
   if (typeof oldString !== "string" || oldString.length === 0 || typeof newString !== "string") return null;
@@ -269,8 +264,8 @@ export function guardSettingsEdit(payload: Payload, repoRoot: string | null): Gu
   const before = readText(resolve(repoRoot, path));
   const after = nextContents(before, input);
   if (after === null) return undefined;
-  const reason = weakenReason(path, before, after, "no-verify");
-  return reason === null ? undefined : deny(reason);
+  const reason = weakenReason(path, before, after);
+  return reason === null ? undefined : noted("protected-settings", `build.settings-protected: ${reason}.`);
 }
 
 
@@ -324,7 +319,7 @@ export function settingsAtStop(root: string, paths: readonly string[], deadline:
       continue;
     }
     const after = removed.has(path) ? "" : readText(resolve(root, path));
-    const reason = weakenReason(path, committed.text, after, "checkpoint");
+    const reason = weakenReason(path, committed.text, after);
     if (reason !== null) problems.push(reason);
   }
   return { problems, skipped };

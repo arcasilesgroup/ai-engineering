@@ -16,10 +16,10 @@ const NOT_COVERED = [
   "what a program started by an allowed command does, and crew computers running Windows",
 ];
 
-/** A Windows hook line runs in cmd.exe, where this line would let a failing guard pass. */
+/** A Windows hook line runs in cmd.exe, which cannot read this POSIX line. */
 function refusedOnThisSystem(platform: NodeJS.Platform): string | null {
   return platform === "win32"
-    ? "Infinitary on Windows runs hooks with cmd.exe, and ai-eng has no line proven to fail closed there."
+    ? "Infinitary on Windows runs hooks with cmd.exe, and ai-eng has no hook line for it."
     : null;
 }
 
@@ -40,7 +40,7 @@ function add(platform: NodeJS.Platform): number {
     ui.end("Nothing changed.");
     return 2;
   }
-  // Before writing: Claude Code reads the same file, so a line that cannot decide would stop it too.
+  // Before writing: a line that cannot refuse would leave the person thinking they are guarded.
   const probe = probeGuard();
   if (probe === null) {
     ui.fail("The hook line did not deny a forbidden action. Check that `ai-eng` on PATH is this release.");
@@ -104,7 +104,7 @@ export function probeGuard(): Probe | null {
     };
     const first = run("git commit --no-verify -m probe");
     if (first.status !== 2) return null;
-    // Each call differs, so the loop guard does not count them as one repeated call.
+    // Each call differs, so the chain judges it instead of replaying the verdict it remembers.
     const rest = Array.from({ length: SAMPLES }, (_, index) => run(`ls # ${index}`));
     if (rest.some((call) => call.status !== 0)) return null;
     const sorted = rest.map((call) => call.ms).sort((a, b) => a - b);

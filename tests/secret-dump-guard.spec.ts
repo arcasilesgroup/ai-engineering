@@ -53,8 +53,8 @@ function expectDenied(outcome: ChainOutcome, command: string): string {
   expect(outcome.action, command).toBe("deny");
   if (outcome.action !== "deny") return "";
   expect(outcome.by, command).toBe("spoken-secret");
-  expect(outcome.reason.split("\n").length, `${command}: one or two lines`).toBeLessThanOrEqual(2);
-  expect(outcome.reason, command).toStartWith("spoken-secret: ");
+  // Intent: each refusal says in one line what to do instead.
+  expect(outcome.reason, command).not.toContain("\n");
   return outcome.reason;
 }
 
@@ -93,8 +93,7 @@ describe("group 1 — commands that print a credential", () => {
 
   for (const [command, safeNeighbor] of refused) {
     test(`refuses ${command} and allows ${safeNeighbor}`, () => {
-      const reason = expectDenied(shell(command), command);
-      expect(reason).toContain("\n");
+      expectDenied(shell(command), command);
       expectAllowed(shell(safeNeighbor), safeNeighbor);
     });
   }

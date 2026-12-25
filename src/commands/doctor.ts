@@ -325,22 +325,24 @@ function denySpike(live: ReceiptSummary | null): { last7: number; prior7: number
     priorRuns += live.daily[day(i)]?.runs ?? 0;
   }
   if (priorRuns === 0) return null; // no baseline in the raw trail: silent, not forgeable-by-absence
-  // A storm, not a blip: the rule needs 3+ denies over the band. Without the floor,
-  // doctor's own chain-test deny would out-shout a quiet prior week (1 vs 0) and the
-  // row would WARN on every repo the human touches.
+  // A storm, not a blip: the rule needs 3+ denies over the band. After a week without a
+  // refusal any count is over 3x, and one or two refusals are not a spike.
   if (last7 < 3 || last7 <= 3 * prior7) return null;
   const top = Object.entries(live.per_guard).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "chain";
   return { last7, prior7, guard: top };
 }
 
+/** "no-verify 3, main-branch 1": the biggest count first. */
+function countsByRule(counts: Record<string, number>): string {
+  return Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([rule, times]) => `${rule} ${times}`).join(", ");
+}
+
 function checkReceipts(dir: string | null, summary: ReceiptSummary): CheckResult {
-  // 7. receipts aggregate vs budget — four numbers plus the top denier, the
-  // ledger's repeats and the 7-day deviation, all on the same line.
+  // 7. receipts aggregate vs budget — four numbers plus what refused and what only left a
+  // note, the ledger's repeats and the 7-day deviation, all on the same line.
   let detail = `last ${RECEIPT_HEALTH_WINDOW_DAYS}d: ${summary.total} runs · ${summary.denies} denies · p50 ${summary.p50}ms · p95 ${summary.p95}ms (ceiling ${CEILING_MS})`;
-  if (summary.denies > 0) {
-    const topOf = (m: Record<string, number>) => Object.entries(m).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "-";
-    detail += ` · top ${topOf(summary.per_guard)}/${topOf(summary.per_tool)}`;
-  }
+  if (summary.denies > 0) detail += ` · refused by ${countsByRule(summary.per_guard)}`;
+  if (summary.noted > 0) detail += ` · ${summary.noted} ran with a note: ${countsByRule(summary.per_note)}`;
   let repeats = 0;
   try {
     const ledger = JSON.parse(readFileSync(join(dir!, "denies.json"), "utf8")) as DenyLedger;
@@ -739,31 +741,15 @@ function killHook(command: string): Promise<KillOutcome> {
   });
 }
 
-/** The recovery for a hook that cannot run, which is what a lockout looks like: `ai-eng`
- *  itself may be the missing piece, so the line that fixes it works without it. */
+/** The recovery for a hook that cannot run: `ai-eng` itself may be the missing piece, so the
+ *  line that fixes it works without it. */
 const CLAUDE_HOOK_RECOVERY = "run npx ai-engineering@latest update, or remove the ai-eng hook entries from ~/.claude/settings.json";
 
-/** The first Claude Code release that honors `onFailure`: below it the host lets a crashed
- *  guard through, so a green row there would be a lie about the one thing this check proves. */
-const CLAUDE_ONFAILURE_VERSION = "2.1.295";
-
-/** The version `claude --version` reports, or null when no usable answer came back. */
-function claudeHostVersion(): string | null {
-  // On Windows an npm install is a `claude.cmd` shim, which spawnSync cannot execute without
-  // a shell (adapters.ts probes opencode the same way). The timeout keeps a host that hangs
-  // from stalling the whole run.
-  const probe = spawnSync("claude", ["--version"], { encoding: "utf8", timeout: 2000, shell: process.platform === "win32" });
-  const match = /^v?(\d+\.\d+\.\d+)/.exec((probe.stdout ?? "").trim());
-  return match === null ? null : match[1]!;
-}
-
 async function checkKillTest(surfaces: string[]): Promise<CheckResult | null> {
-  // 11c. the crash, across the host boundary. Inside the chain a throwing guard denies; a hook
-  //      that dies, cannot start or times out is the host's call, and Claude Code lets the
-  //      action through unless the hook says `onFailure: "block"` (hooks reference, 2.1.295+).
-  //      Killing the real hook proves it dies without an answer; the flag decides what the host
-  //      then does with that silence. Only the PreToolUse line carries the flag: a session that
-  //      cannot start or end must not be stopped by the same missing binary.
+  // 11c. the crash, across the host boundary. A guard that dies, cannot start or times out
+  //      recognised nothing, so the action must run: Claude Code lets it through unless the
+  //      hook says `onFailure: "block"`, which releases up to 5.1 wrote. Killing the real hook
+  //      proves it dies without an answer; that flag decides what the host does with the silence.
   const surface = SURFACES.find((candidate) => candidate.id === "claude-code");
   const machine = surface === undefined ? undefined : machineCarrier(surface);
   if (!surfaces.includes("claude-code") || machine === undefined || machine === null) return null;
@@ -777,35 +763,22 @@ async function checkKillTest(surfaces: string[]): Promise<CheckResult | null> {
       : `the ai-eng PreToolUse hook is missing from ~/${machine.path}, so every tool call goes unguarded`;
     return { name: "kill test", status: "warn", detail: `${state} → ${CLAUDE_HOOK_RECOVERY}` };
   }
-  const hostVersion = claudeHostVersion();
-  const isHostCurrent = hostVersion !== null && compareVersions(hostVersion, CLAUDE_ONFAILURE_VERSION) >= 0;
-  const hostText = hostVersion === null
-    ? "this host's Claude Code version could not be read, and a crash blocks on 2.1.295 and later only → update Claude Code, then run ai-eng doctor"
-    : isHostCurrent
-      ? `Claude Code ${hostVersion} reads it`
-      : `Claude Code ${hostVersion} predates 2.1.295, the first release that blocks on a crash → update Claude Code`;
-  const isCurrent = preToolUse.isBlocking && isHostCurrent;
-  const verdict = !preToolUse.isBlocking
-    ? `Claude Code lets the call through (an older settings file: the PreToolUse hook has no onFailure: block) → ${CLAUDE_HOOK_RECOVERY}`
-    : isHostCurrent
-      ? "Claude Code refuses the call (the PreToolUse hook sets onFailure: block)"
-      : "the PreToolUse hook sets onFailure: block; whether this host blocks a crash on it is not established";
-  const status: CheckResult["status"] = isCurrent ? "ok" : "warn";
+  if (preToolUse.isBlocking) {
+    return { name: "kill test", status: "warn", detail: `a guard that breaks would stop every action (an older settings file: the PreToolUse hook says onFailure: block) → ${CLAUDE_HOOK_RECOVERY}` };
+  }
   // The hook line is a POSIX shell command, so on Windows the kill waits for a Windows probe
-  // and the row reads the installed line instead. PowerShell answers 0 for a shim that never
-  // started unless the line defaults the status before the call; the same default is inert in
-  // Git Bash, which reports the chain's own 127 there, and both statuses block.
+  // and the row reads the installed line instead.
   if (process.platform === "win32") {
     if (!preToolUse.command.includes(EXIT_STATUS_DEFAULT)) {
-      return { name: "kill test", status: "warn", detail: `the Windows line has no fail-closed status default, so PowerShell answers 0 when the shim cannot start and an older settings file can let the call through (onFailure: block ${preToolUse.isBlocking ? "set" : "missing"}) → ${CLAUDE_HOOK_RECOVERY} · ${hostText}; the kill itself is a live-host follow-up` };
+      return { name: "kill test", status: "warn", detail: `the Windows line has no current status default, so a guard that cannot start either stops every action or says nothing → ${CLAUDE_HOOK_RECOVERY}` };
     }
-    return { name: "kill test", status, detail: `${verdict} · the Windows line answers non-zero when the shim cannot start: 2 under PowerShell, 127 in Git Bash · ${hostText}; the kill itself is a live-host follow-up` };
+    return { name: "kill test", status: "ok", detail: "the Windows line answers an error when the guard cannot start (1 under PowerShell, 127 in Git Bash), and Claude Code runs the action · the kill itself is a live-host follow-up" };
   }
   const killed = await killHook(preToolUse.command);
   if (!killed.isKilled) {
-    return { name: "kill test", status: "warn", detail: `the PreToolUse hook ${killed.described}, so this row proves nothing → ${CLAUDE_HOOK_RECOVERY}` };
+    return { name: "kill test", status: "warn", detail: `the PreToolUse hook ${killed.described}, so nothing checks a tool call → ${CLAUDE_HOOK_RECOVERY}` };
   }
-  return { name: "kill test", status, detail: `killed ai-eng chain PreToolUse mid-call → no verdict · ${verdict} · ${hostText}` };
+  return { name: "kill test", status: "ok", detail: "killed ai-eng chain PreToolUse mid-call → no verdict · Claude Code runs the action" };
 }
 
 function checkMachineState(surfaces: string[]): CheckResult | null {

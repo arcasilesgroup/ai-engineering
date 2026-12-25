@@ -2,11 +2,9 @@
 // link to a file that is not there yet, which a write creates, and it folds `link/..` before
 // following the link, while the filesystem follows the link first.
 
-import { readlinkSync, realpathSync } from "node:fs";
-import { dirname, isAbsolute, join, parse, sep } from "node:path";
-
-/** Links a command creates before it writes: where each sits, and what it points at. */
-export type PlannedLinks = ReadonlyMap<string, string>;
+import { readlinkSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, isAbsolute, join, parse, posix, sep } from "node:path";
 
 /** The same limit the kernel puts on one lookup, so a link cycle ends. */
 const MAX_LINK_HOPS = 40;
@@ -23,37 +21,12 @@ export function isNetworkPath(path: string, isWindows = sep === "\\"): boolean {
   return native.startsWith("\\\\");
 }
 
-let remembered: Map<string, string | undefined> | undefined;
-
-/** Runs one judgment, asking the file system about each path once: nothing changes while it
- *  runs, a command names the same folders hundreds of times, and each ask costs most on
- *  Windows. Nothing is remembered afterwards. */
-export function askingEachPathOnce<Verdict>(judge: () => Verdict): Verdict {
-  const outer = remembered;
-  remembered = new Map();
+function linkTarget(path: string): string | undefined {
   try {
-    return judge();
-  } finally {
-    remembered = outer;
-  }
-}
-
-function ask(kind: "link" | "real", path: string): string | undefined {
-  const question = `${kind} ${path}`;
-  if (remembered?.has(question)) return remembered.get(question);
-  let answer: string | undefined;
-  try {
-    answer = kind === "link" ? readlinkSync(path) : realpathSync(path);
+    return readlinkSync(path);
   } catch {
-    answer = undefined;
+    return undefined;
   }
-  remembered?.set(question, answer);
-  return answer;
-}
-
-/** `realpathSync`, or undefined where nothing is there. */
-export function existingRealpath(path: string): string | undefined {
-  return ask("real", path);
 }
 
 function split(path: string): { root: string; names: string[] } {
@@ -61,16 +34,9 @@ function split(path: string): { root: string; names: string[] } {
   return { root, names: path.slice(root.length).split(sep === "\\" ? /[\\/]/ : "/") };
 }
 
-export type Landing = {
-  readonly lands: string;
-  /** False when no link was on the way, so `lands` only respells `path`. */
-  readonly isThroughLink: boolean;
-};
-
-/** The file a write to the absolute `path` lands on. `followsLast` is false for a verb that
- *  acts on a link itself, such as `rm` or `mv` of the link. */
-export function followLinks(path: string, links: PlannedLinks = new Map(), followsLast = true): Landing {
-  if (isNetworkPath(path)) return { lands: path, isThroughLink: false };
+/** The file a write to the absolute `path` lands on. */
+export function realDestination(path: string): string {
+  if (isNetworkPath(path)) return path;
   const { root, names } = split(path);
   let current = root;
   let hops = 0;
@@ -82,8 +48,7 @@ export function followLinks(path: string, links: PlannedLinks = new Map(), follo
       continue;
     }
     const next = join(current, name);
-    const isFollowed = followsLast || names.length > 0;
-    const target = isFollowed ? (links.get(next) ?? ask("link", next)) : undefined;
+    const target = linkTarget(next);
     if (target === undefined || hops >= MAX_LINK_HOPS || isNetworkPath(target)) {
       current = next;
       continue;
@@ -94,9 +59,25 @@ export function followLinks(path: string, links: PlannedLinks = new Map(), follo
     current = followed.root;
     names.unshift(...followed.names);
   }
-  return { lands: current, isThroughLink: hops > 0 };
+  return current;
 }
 
-export function realDestination(path: string, links: PlannedLinks = new Map(), followsLast = true): string {
-  return followLinks(path, links, followsLast).lands;
+const WINDOWS_ROOT = /^[a-z]:\/|^\/\//i;
+
+/** A path with its `..` segments followed, in the `/` form: `/tmp/../etc` is `/etc`. `~/`
+ *  resolves against the home directory and is written back as `~/…`, and with no absolute cwd
+ *  to resolve against the path stays as written. A win32 drive cwd (`c:/repo`) joins the same way. */
+export function resolveParentSegments(path: string, cwd: string, homeDirectory = homedir()): string {
+  if (path === "~" || path.startsWith("~/")) {
+    // Git Bash spells the Windows home `C:\Users\<user>` as `/c/users/<user>`; left as written, a
+    // `..` detour (`~/x/../.ssh/id_rsa`) would never be read back as `~/.ssh`.
+    const home = homeDirectory.toLowerCase().replaceAll("\\", "/").replace(/^([a-z]):/, "/$1");
+    if (!home.startsWith("/")) return path;
+    const landed = posix.resolve(home, path.slice(2));
+    return landed === home || landed.startsWith(`${home}/`) ? `~${landed.slice(home.length)}` : landed;
+  }
+  if (path.startsWith("/") || WINDOWS_ROOT.test(path)) return posix.normalize(path);
+  if (path.startsWith("~") || !(cwd.startsWith("/") || WINDOWS_ROOT.test(cwd))) return path;
+  if (WINDOWS_ROOT.test(cwd) && !cwd.startsWith("/")) return posix.normalize(`${cwd}/${path}`);
+  return posix.resolve(cwd, path);
 }

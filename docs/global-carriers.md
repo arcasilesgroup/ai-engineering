@@ -7,8 +7,7 @@ A carrier is the file a host reads to reach `ai-eng chain`. Machine-side carrier
 Carrier paths, scopes, kinds, evidence sources and measurement dates live in the
 [canonical surface registry](../src/surfaces/surfaces.json). Update that file when host
 evidence changes; this guide covers the installation behavior around those declarations.
-`self-protect` derives the carrier paths it defends from the same declarations, in both
-scopes, so a carrier added there is agent-unwritable without a second list to fall behind.
+Nothing stops an agent from writing a carrier: `ai-eng doctor` names one that is missing or differs.
 
 Machine paths are relative to the base every machine-side path hangs off (`machineBase()` in `src/env.ts`): the physical home by default, or the alternate base supplied by `AI_ENG_HOME`. A test install must never rewrite the real `~/.claude`, `~/.omp`, `~/.pi`, `~/.config` or `~/.gemini`.
 
@@ -45,7 +44,7 @@ Four questions, and they are separate on purpose.
 | `surface <id>` (check 11, row a) | the machine carrier: is it where that host actually reads, and is it the one this binary ships? | missing (fail when it is the only carrier its reader has on a verified host, warn otherwise; the Grok Build file is reported only where `cursor-agent` is Grok Build or the file exists) · `module` bytes that do not match the shipped ones (warn) · `settings` with no ai-eng entries, or naming a missing, mismatched-stamp or superseded packaged binary (warn) |
 | `surface <id>` (check 11, row b) | the repo carrier: for the hosts whose readers live in the checkout, is their carrier in the repo? | present, or missing (fail when it is the only carrier its reader has on a verified host, warn otherwise) |
 | `machine state` (check 11b) | which binary wrote the carriers, and is this one older than that record? | a downgrade warns; a changed definition warns and names the surfaces |
-| `kill test` (check 11c) | does Claude Code still refuse a tool call when its guard dies? | the `PreToolUse` hook is started and killed mid-call on macOS and Linux; on Windows that kill is a follow-up, so the row reads the line there — it answers non-zero when the shim cannot start: 2 under PowerShell, 127 in Git Bash. `ok` only when the hook dies without answering, its line sets `onFailure: "block"`, and `claude --version` reports 2.1.295 or later; `warn` when that version is older or could not be read (the row names 2.1.295), when the flag is missing (an older settings file), when the `PreToolUse` line is gone, when the Windows line lacks the fail-closed status default, when the settings file cannot be read, or when the hook could not be started to kill — each warn row names the recovery that works without the binary |
+| `kill test` (check 11c) | does Claude Code still run a tool call when its guard dies? | the `PreToolUse` hook is started and killed mid-call on macOS and Linux; on Windows that kill is a follow-up, so the row reads the line there — it answers an error when the shim cannot start: 1 under PowerShell, 127 in Git Bash. `ok` when the hook dies without answering and its line has no `onFailure: "block"`; `warn` when that flag is still there (a settings file of release 5.0 or 5.1), when the `PreToolUse` line is gone, when the Windows line has another status default, when the settings file cannot be read, or when the hook could not be started to kill — each warn row names the recovery that works without the binary |
 
 Every `surface <id>` row ends with `enforced` or `advisory`, from `surfaceEnforcement` in `src/surfaces/adapters.ts`; [the capability matrix](surface-capability-matrix.md) records why, host by host.
 

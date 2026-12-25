@@ -288,14 +288,10 @@ describe("withLauncher — only the call is renamed", () => {
   test("a Windows-rendered entry is ours: a re-init replaces it, uninstall takes it out", () => {
     const windows = withLauncher(embeddedTemplate("settings.claude.json.tpl"), "ai-eng.cmd", true);
     // PowerShell would hand Claude exit 1 for the chain's 2, so every line passes the status on.
-    // Only the tool-call line also defaults it: a shim that was never started leaves
-    // $LASTEXITCODE unset, and on Stop or UserPromptSubmit exit 2 would refuse the turn and
-    // erase the prompt — a broken binary must never do that.
+    // A shim that was never started leaves $LASTEXITCODE unset, and 1 is the exit Claude Code
+    // shows as a hook error while the action runs: a missing guard is seen and stops nobody.
     for (const [event, commands] of Object.entries(windowsEvents("settings.claude.json.tpl"))) {
-      const line = event === "PreToolUse"
-        ? `set LASTEXITCODE 2; ai-eng.cmd chain PreToolUse; exit $LASTEXITCODE`
-        : `ai-eng.cmd chain ${event}; exit $LASTEXITCODE`;
-      expect(commands).toEqual([line]);
+      expect(commands).toEqual([`set LASTEXITCODE 1; ai-eng.cmd chain ${event}; exit $LASTEXITCODE`]);
     }
     expect(withLauncher(embeddedTemplate("settings.codex.json.tpl"), "ai-eng.cmd")).not.toContain("LASTEXITCODE");
 
@@ -306,11 +302,17 @@ describe("withLauncher — only the call is renamed", () => {
     expect(stripSharedText(installed.text)).toBe(user);
   });
 
-  test("the previous Windows render is still ours: update takes the default in and uninstall takes every line out", () => {
-    // The bytes before this change: the same tail, none of the status default. Upgrade and
-    // removal must recognise them by the tail alone, or the shim runs twice or never comes out.
-    const previous = withLauncher(embeddedTemplate("settings.claude.json.tpl"), "ai-eng.cmd", true).replaceAll("set LASTEXITCODE 2; ", "");
+  // Earlier releases wrote no status default, then a default of 2 on the tool-call line that
+  // refused the call. Update and removal must know both, or the shim runs twice or never comes out.
+  test.each([
+    ["without a status default", "ai-eng.cmd chain PreToolUse; exit $LASTEXITCODE"],
+    ["with the default that refused the call", "set LASTEXITCODE 2; ai-eng.cmd chain PreToolUse; exit $LASTEXITCODE"],
+  ])("an earlier Windows line %s is still ours: update replaces it and uninstall takes every line out", (_form, earlierLine) => {
     const current = withLauncher(embeddedTemplate("settings.claude.json.tpl"), "ai-eng.cmd", true);
+    const previous = current
+      .replace("set LASTEXITCODE 1; ai-eng.cmd chain PreToolUse; exit $LASTEXITCODE", earlierLine)
+      .replaceAll("set LASTEXITCODE 1; ", "");
+    expect(previous).toContain(`"${earlierLine}"`);
     const user = `${JSON.stringify({ model: "opus" }, null, 2)}\n`;
 
     const updated = mergeWith(mergeWith(user, previous).text, current);
@@ -327,13 +329,13 @@ describe("withLauncher — only the call is renamed", () => {
   // at 10 s on a contended one for this same commit, so a tight clock reports a slow machine as
   // a wrong status. The child's limit stays under the test's, so a PowerShell that never answers
   // is reported here instead of timing the test out.
-  test("PowerShell exits 2 when the shim is not on PATH, so onFailure: block fires", () => {
+  test("PowerShell exits 1 when the shim is not on PATH, so the action runs and the session shows the hook error", () => {
     if (POWER_SHELL === null) return; // no PowerShell on this machine: nothing to observe
     const command = windowsEvents("settings.claude.json.tpl")["PreToolUse"]![0]!;
-    // The machine after an npm reinstall that left no .cmd: `ai-eng.cmd` cannot start, and the
-    // delivery requirement is that the call is refused rather than answered with no verdict.
+    // The machine after an npm reinstall that left no .cmd: `ai-eng.cmd` cannot start. 2 would
+    // stop the call and 0 would hide the fault.
     const withoutShim = mkdtempSync(join(sandbox, "no-shim-"));
-    const refused = spawnSync(POWER_SHELL, ["-NoProfile", "-NonInteractive", "-Command", command], {
+    const unguarded = spawnSync(POWER_SHELL, ["-NoProfile", "-NonInteractive", "-Command", command], {
       env: envWithPath(process.env, withoutShim),
       input: JSON.stringify({ tool_name: "Bash", tool_input: { command: "git commit --no-verify -m probe" } }),
       stdio: ["pipe", "ignore", "ignore"],
@@ -341,10 +343,10 @@ describe("withLauncher — only the call is renamed", () => {
     });
     // A child Bun had to kill never answered, which is a machine too slow to observe, not a
     // status: the signal in the message says which one happened.
-    expect({ status: refused.status, signal: refused.signal ?? null }).toEqual({ status: 2, signal: null });
+    expect({ status: unguarded.status, signal: unguarded.signal ?? null }).toEqual({ status: 1, signal: null });
   }, { timeout: 120_000 });
 
-  test("the same line in the POSIX shell keeps the chain's status, and a shim that cannot start never answers 0", () => {
+  test("the same line in the POSIX shell keeps the chain's status, and a shim that cannot start is an error, never a stop", () => {
     if (process.platform === "win32") return; // Git Bash and PowerShell are the Windows pair
     const command = windowsEvents("settings.claude.json.tpl")["PreToolUse"]![0]!;
     // The oracle is the chain's own status: an allow stays an allow, a deny stays a deny.
@@ -358,25 +360,43 @@ describe("withLauncher — only the call is renamed", () => {
     }
     const noShim = mkdtempSync(join(sandbox, "no-shim-posix-"));
     const missing = spawnSync("/bin/sh", ["-c", command], { env: envWithPath(process.env, noShim), encoding: "utf8", input: "{}" });
-    expect(missing.status).not.toBe(0);
+    expect(missing.status).toBe(127);
   });
 });
 
 describe("the Copilot template — one file the CLI and VS Code both read", () => {
-  test("every entry fails open only on a missing ai-eng, never on a chain that crashed", () => {
-    const hooks = (JSON.parse(embeddedTemplate("settings.copilot.json.tpl")) as { hooks: Record<string, Array<Record<string, string>>> }).hooks;
-    for (const entries of Object.values(hooks)) {
-      for (const entry of entries) {
-        // `a && b || exit 0` would also turn b's failure into an allow.
-        expect(entry["command"]).toStartWith("command -v ai-eng >/dev/null 2>&1 || exit 0; ai-eng chain ");
-        expect(entry["command"]).not.toEndWith("|| exit 0");
-        // An Application is a .cmd or .exe, never the .ps1 a Restricted policy refuses.
-        expect(entry["powershell"]).toStartWith("$c = Get-Command ai-eng -CommandType Application ");
-        // A shim that could not start leaves $LASTEXITCODE unset: `exit $null` would allow.
-        expect(entry["powershell"]).toContain("if ($null -eq $LASTEXITCODE) { exit 1 }");
-      }
-    }
+  const toolCallHook = (JSON.parse(embeddedTemplate("settings.copilot.json.tpl")) as { hooks: { preToolUse: Array<{ command: string; powershell: string }> } }).hooks.preToolUse[0]!;
+
+  /** What each state of the installed guard answers: Copilot refuses a call on any exit but 0,
+   *  so only the chain's own 2 may leave the line. Null is a machine without `ai-eng`. */
+  const ANSWERS: Array<[string, number | null, number]> = [
+    ["allows", 0, 0],
+    ["stops the call", 2, 2],
+    ["crashes", 1, 0],
+    ["is killed", 137, 0],
+    ["is missing", null, 0],
+  ];
+
+  function pathWhereChainExits(status: number | null): string {
+    const folder = binDir(`copilot-${status}`, []);
+    if (status === null) return folder;
+    writeFileSync(join(folder, "ai-eng"), `#!/bin/sh\nexit ${status}\n`);
+    chmodSync(join(folder, "ai-eng"), 0o755);
+    return folder;
+  }
+
+  test.skipIf(process.platform === "win32").each(ANSWERS)("the tool-call line when ai-eng %s (exit %p) leaves as %p", (_state, chainStatus, expected) => {
+    const env = envWithPath(process.env, pathWhereChainExits(chainStatus));
+    expect(spawnSync("/bin/sh", ["-c", toolCallHook.command], { env, input: "{}" }).status).toBe(expected);
   });
+
+  // Off Windows PowerShell starts the same shims; on Windows a shim needs a .cmd, which the
+  // PowerShell test above already starts.
+  test.skipIf(process.platform === "win32" || POWER_SHELL === null).each(ANSWERS)("its PowerShell twin when ai-eng %s (exit %p) leaves as %p", (_state, chainStatus, expected) => {
+    const env = envWithPath(process.env, pathWhereChainExits(chainStatus));
+    const run = spawnSync(POWER_SHELL!, ["-NoProfile", "-NonInteractive", "-Command", toolCallHook.powershell], { env, input: "{}", stdio: ["pipe", "ignore", "ignore"], timeout: 90_000 });
+    expect({ status: run.status, signal: run.signal ?? null }).toEqual({ status: expected, signal: null });
+  }, { timeout: 120_000 });
 
   test("VS Code selects the Copilot surface: one carrier set, so no hook runs twice", () => {
     expect(canonicalSurfaceId("vscode")).toBe("copilot-cli");

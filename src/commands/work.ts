@@ -211,7 +211,7 @@ export function workMain(args: string[], flags: { json?: boolean; until?: string
         return 0;
       }
       releaseLease(root);
-      process.stdout.write(`${okLine(`${root} released — it was held by session ${held.session.slice(0, 8)}; the next session to write here holds it`)}\n`);
+      process.stdout.write(`${okLine(`${root} released — it was held by session ${held.session.slice(0, 8)}; the next session to work here is recorded`)}\n`);
       return 0;
     }
     default:

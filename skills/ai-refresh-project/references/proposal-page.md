@@ -2,7 +2,7 @@
 
 Load this in phase (e), before you write `.ai-engineering/config-proposal.html`.
 
-The session may not write `.ai-engineering/config.toml`, `.ai-engineering/overrides.toml`, `.ai-engineering/ai-eng.lock`, the receipts, or the manifest line that runs the layer tool. The layer-rules config is writable only while a person's `self-protect` entry in `overrides.toml` is live; without one, the session fence denies it too. The page is how those changes reach the person, who applies them outside the governed session.
+Never write `.ai-engineering/config.toml`, `.ai-engineering/overrides.toml`, `.ai-engineering/ai-eng.lock`, the receipts, the layer-rules config, or the manifest line that runs the layer tool. No guard stops you, and a person decides them all the same. The page is how those changes reach the person, who applies them.
 
 ## What the page shows
 

@@ -1,10 +1,9 @@
 <!--
-DRAFT. Not published anywhere. Publishing is the captain's call.
+WITHDRAWN DRAFT. Do not publish: the release after 5.1.0 takes `onFailure: "block"` out again, because a guard that dies recognised nothing and must not stop the work (D-029 in DECISIONS.md). The text below describes releases 5.0 and 5.1.
 Before publishing, check each line and delete this comment:
-1. The release carrying PR #859 is on npm (`npm view ai-engineering dist-tags`). This post names no version, because the captain sets the number when the release is cut. Once it is out, you may name it here and in the demo paragraph.
-2. docs/demo-30-seconds.md has been recorded. If it has, link the recording and drop the sentence that says it has not.
-3. docs/what-this-misses.md still lists the same open rows. Re-read "What still misses" against it.
-4. Re-run the two sessions under "How we checked it" on the Claude Code version current that day.
+1. The release carrying PR #859 is on npm (`npm view ai-engineering dist-tags`). This post names no version, because the captain sets the number when the release is cut. Once it is out, you may name it here.
+2. docs/what-this-misses.md still lists the same open rows. Re-read "What still misses" against it.
+3. Re-run the two sessions under "How we checked it" on the Claude Code version current that day.
 -->
 
 # A guard that dies lets the call through on Claude Code. Ours did too.
@@ -81,10 +80,6 @@ The full list is [what this misses](../what-this-misses.md). Each row names a te
 - Two sessions writing in one folder at the same moment can both be let in, because the lease is read and then written in two separate steps (M-14).
 
 A way past that you find becomes a row within 48 hours, with your handle on it if you want one. [`SECURITY.md`](../../SECURITY.md) says where to send it.
-
-## The 30-second demo
-
-The demo is a script, not a recording yet. [`docs/demo-30-seconds.md`](../demo-30-seconds.md) lays out one take with no cuts: the guard dies, Claude Code refuses the call, and the same death with the flag removed lets a commit land. The recording waits for the next release, because a build from the registry cannot show the `kill test` row today.
 
 ## Check it yourself
 

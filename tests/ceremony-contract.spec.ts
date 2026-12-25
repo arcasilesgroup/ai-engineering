@@ -245,7 +245,6 @@ describe("ceremony contract — every piece ai-orchestrator cites exists and shi
     // Known pieces of the ceremony, as a floor on the extractor — not the list under test.
     expect([...cited.skills]).toEqual(expect.arrayContaining(["ai-adversarial-loop", "ai-test-planner", "ai-review-ui"]));
     expect([...cited.agents]).toEqual(expect.arrayContaining(["checkpoint-planner", "adversarial-reviewer", "fixer"]));
-    expect(cited.guards).toContainEqual({ from: ENTRY_SKILL, token: "src/guards/checkpoint.ts" });
     expect([...cited.templates]).toEqual(expect.arrayContaining(["brainstorm.html.tpl", "plan.html.tpl", "viewer.html.tpl"]));
   });
 

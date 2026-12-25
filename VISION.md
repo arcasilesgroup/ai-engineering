@@ -29,7 +29,7 @@ Agents work with full permissions: code sets the limits, not a question on a scr
 The same change always goes through the same checks, whichever model writes it.
 Nobody skips a check, neither an agent nor a person: urgency changes the order, never the list, and security always comes before publishing.
 The agent cannot change the rules that watch it.
-If a guard fails or cannot decide, the action does not run.
+If a guard fails or cannot decide, the action runs and the task notes it. What the system locks stays locked.
 A model reviews after the programs, never in their place, with a maximum number of findings.
 Its finding stops a change only when it is severe and another model cannot refute it; then the person decides.
 Personal data is always declared, in a small project too.

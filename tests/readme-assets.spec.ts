@@ -109,7 +109,7 @@ describe("README structure is text a phone can read", () => {
   });
 
   test("the stat figures are list text, not headings", () => {
-    for (const stat of ["2,600+ tests in the suite.", "12 false alarms we fixed", "27–31 ms CPU added to a tool call (95th percentile)"]) {
+    for (const stat of ["2,600+ tests in the suite.", "15 false alarms we fixed", "27–31 ms CPU added to a tool call (95th percentile)"]) {
       expect(README, stat).toContain(`- **${stat}`);
     }
     // The host-coverage figure is a list line the registry renders between its own markers; tests/docs-lint.spec.ts owns its values.
@@ -283,10 +283,11 @@ function inspectMp4(buf: Buffer): {
 
   test("the guard verdicts the README lists quote each guard's own answer and cite their source", () => {
     expect(GUARD_LANES.some((lane) => lane.kind === "bash-deny")).toBe(true);
-    expect(GUARD_LANES.some((lane) => lane.kind === "edit-deny")).toBe(true);
+    // Intent (the owner's answer of 2026-12-25): exactly three things are refused, one guard each.
+    expect([...new Set(GUARD_LANES.filter((lane) => lane.verdict === "deny").map((lane) => lane.guard))]).toEqual(["no-verify", "main-branch", "spoken-secret"]);
     expect(GUARD_LANES.some((lane) => lane.kind === "bash-rewrite" && lane.verdict === "rewrite")).toBe(true);
     for (const lane of GUARD_LANES) {
-      const answer = verifyGuardLane(lane);
+      const answer = verifyGuardLane(lane).replaceAll("`", "");
       const quoted = lane.reason
         .replaceAll(/[`"]/g, "")
         .split("…")
@@ -301,6 +302,8 @@ function inspectMp4(buf: Buffer): {
       }
     }
     expect(README).toContain('href="src/guards/no-verify.ts"');
+    expect(README).toContain('href="src/guards/main-branch.ts"');
+    expect(README).toContain('href="src/guards/spoken-secret.ts"');
     expect(README).toContain('href="src/guards/wrap.ts"');
   });
 
@@ -312,8 +315,8 @@ function inspectMp4(buf: Buffer): {
       expect(receipt.guards.ran).toEqual(matching.slice(0, receipt.guards.ran.length));
       expect(README.split("\n"), receipt.operation_id).toContain(receiptLine(receipt));
     }
-    expect(guardCountFor("PreToolUse", "Edit")).toBe(6);
-    expect(guardCountFor("PreToolUse", "Bash")).toBe(10);
+    expect(guardCountFor("PreToolUse", "Edit")).toBe(2);
+    expect(guardCountFor("PreToolUse", "Bash")).toBe(5);
     expect(README).toContain("**Log, not proof.**");
   });
 

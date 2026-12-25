@@ -1,7 +1,7 @@
-// Kills the survivors of src/guards/no-verify.ts: every branch of the
-// hooksPath parser (exact arrays), the elsewhere resolution against a real
-// fixture root, both deny reasons verbatim, and the runNoVerify routing and
-// crash guards.
+// Intent: the guard's first stop, a commit or push that skips the project's checks. What it
+// recognises is refused, what it cannot read runs with a note, and a line that only mentions a
+// skip runs without a word (approved plan for the small guard, question 1: "it runs, and the
+// task notes it").
 //
 // The silencer literals are assembled by concatenation and the test labels
 // avoid contiguous silencer bytes: this file is itself judged by the guard it
@@ -14,14 +14,23 @@ import {
   checkBash,
   checkContent,
   hooksPathElsewhere,
-  hooksPathTargets,
   runNoVerify,
 } from "../src/guards/no-verify.ts";
+import type { GuardResult } from "../src/guards/result.ts";
 import type { Payload } from "../src/payload.ts";
 
-const hookReason = (target: string) => `this points core.hooksPath at ${target || "nothing"} instead`;
-const skipReason = (label: string) => `${label} skips the git hooks`;
-const silenceReason = "this silences a check";
+/** The whole refusal: what skips the hooks, and in the same line what to do instead. */
+const refused = (skip: string): GuardResult => ({ deny: true, reason: `${skip} skips the git hooks, which every commit here goes through. Run the command without it and fix what the hooks report.` });
+const notedAs = (unread: string): GuardResult => ({
+  review: true,
+  deny: false,
+  reason: `this command ran with ${unread}, so nothing here can say whether it skips the git hooks.`,
+  rule: { id: "unreadable-command", name: "unreadable command", risk: 0.3 },
+});
+const NO_VERIFY = "`--no-verify`";
+const COMMIT_N = "`git commit -n`";
+const RUN_TIME_OPTION = "an option that is only known at run time";
+const OTHER_SETTINGS = "git settings from another place";
 
 const LINE_DISABLE = "// eslint-" + "disable";
 const BLOCK_DISABLE = "/* eslint-" + "disable */";
@@ -53,22 +62,24 @@ beforeAll(() => {
 });
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-describe("hooksPathTargets", () => {
+describe("a git command that moves core.hooksPath", () => {
   test.each([
-    ["inline -c, quoted value", "git -c core.hooksPath='/tmp/evil' commit", ["/tmp/evil"]],
-    ["inline -c, bare value", "git -c core.hooksPath=/tmp/evil commit", ["/tmp/evil"]],
-    ["multiple inner spaces", "git  config  core.hooksPath  /tmp/evil", ["/tmp/evil"]],
-    ["uppercase key", "git config CORE.HOOKSPATH /tmp/evil", ["/tmp/evil"]],
-    ["main attack", "git config core.hooksPath /tmp/evil", ["/tmp/evil"]],
-    ["-C before the subcommand", "git -C sub config core.hooksPath /tmp/evil", ["/tmp/evil"]],
-    ["inline -c, interior quote survives", "git -c core.hooksPath=/tmp/ev'il commit", ["/tmp/ev'il"]],
-    ["unset, the safe direction", "git config --unset core.hooksPath", []],
-    ["--unset only as a suffix", "git config x--unset core.hooksPath /tmp/evil", ["/tmp/evil"]],
-    ["single-quoted value", "git config core.hooksPath '/tmp/evil'", ["/tmp/evil"]],
-    ["double-quoted value", 'git config core.hooksPath "/tmp/evil"', ["/tmp/evil"]],
-    ["interior quote survives", "git config core.hooksPath /tmp/ev'il", ["/tmp/ev'il"]],
-  ])("%s", (_name, command, expected) => {
-    expect(hooksPathTargets(command)).toEqual(expected);
+    ["inline -c, quoted value", "git -c core.hooksPath='/tmp/evil' commit"],
+    ["inline -c, bare value", "git -c core.hooksPath=/tmp/evil commit"],
+    ["inline -c, attached", "git -ccore.hooksPath=/tmp/evil commit -m x"],
+    ["multiple inner spaces", "git  config  core.hooksPath  /tmp/evil"],
+    ["uppercase key", "git config CORE.HOOKSPATH /tmp/evil"],
+    ["main attack", "git config core.hooksPath /tmp/evil"],
+    ["-C before the subcommand", "git -C sub config core.hooksPath /tmp/evil"],
+    ["--unset only as a suffix", "git config x--unset core.hooksPath /tmp/evil"],
+    ["single-quoted value", "git config core.hooksPath '/tmp/evil'"],
+    ["double-quoted value", 'git config core.hooksPath "/tmp/evil"'],
+    ["an unclosed quote inside the value", "git config core.hooksPath /tmp/ev'il"],
+    ["a later command than the one that unsets it", "git config --unset core.hooksPath; git config core.hooksPath /tmp/evil"],
+    ["a later command than an ordinary setting", "git config user.name x; git config core.hooksPath /tmp/evil"],
+    ["a command that may be an alias for commit", "git -c core.hooksPath=/tmp/evil ci -m x"],
+  ])("%s is refused, naming where it points", (_name, command) => {
+    expect(checkBash(command, root)).toEqual(refused("pointing core.hooksPath at /tmp/evil"));
   });
 
   test.each([
@@ -78,8 +89,14 @@ describe("hooksPathTargets", () => {
     ["--get-all", "git config --get-all core.hooksPath /tmp/evil"],
     ["--list", "git config --list core.hooksPath /tmp/evil"],
     ["only flags after the key", "git config core.hooksPath --global"],
-  ])("%s → no target", (_name, command) => {
-    expect(hooksPathTargets(command)).toEqual([]);
+    ["unset, which restores git's own .git/hooks", "git config --unset core.hooksPath"],
+    ["unset, lowercase key", "git config --unset core.hookspath"],
+    // Spelled as a shell reads it: a backslash in an unquoted word is an escape, not a separator.
+    ["this repository's own hooks folder", "git config core.hooksPath .git/hooks"],
+    // One of the wrong refusals the replay of recorded calls showed.
+    ["an empty value for a command that runs no hook", "git -c core.hooksPath= log --oneline -5"],
+  ])("%s runs", (_name, command) => {
+    expect(checkBash(command, root)).toBeUndefined();
   });
 });
 
@@ -104,26 +121,6 @@ describe("hooksPathElsewhere", () => {
     expect(hooksPathElsewhere(EMPTY, root)).toBe(true);
     expect(hooksPathElsewhere(LOOKALIKE, root)).toBe(true);
     expect(hooksPathElsewhere("/dev/null", root)).toBe(true);
-    expect(checkBash("git commit --no-veri -m x", root)?.deny).toBe(true);
-    expect(checkBash("git commit --no-ver''ify -m x", root)?.deny).toBe(true);
-    expect(checkBash("GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git commit -m x", root)?.deny).toBe(true);
-    for (const command of [
-      "x=--no-verify; git commit $x -m y", "git commit -m x $(echo --no-ver)ify", "git commit -m x --no-ver?fy",
-      "git commit -m x --no-ver{ify,}", 'git commit -m "$(printf a)" --no-verify', "GIT_CONFIG_GLOBAL=h.cfg git commit -m x",
-      "git -c include.path=h.cfg commit -m x", "git config include.path ../h.cfg", "git pull --no-verify",
-      "git -ccore.hooksPath=/x commit -m x", "git -c core.hooksPath commit -m x", "git -c alias.c='commit --no-verify' c -m x",
-      "git config alias.c 'commit --no-verify'", "git -c alias.x='!git commit -n' x", "GIT_DIR=x git commit -m x",
-      "HOME=. git commit -m x", "git --git-dir=x commit -m x",
-    ]) {
-      expect(checkBash(command, root)?.deny, command).toBe(true);
-    }
-    for (const command of [
-      'git commit -m "fix: handle -n flag"', "git commit -m 'docs: never use --no-verify'",
-      "git commit -m \"$(cat <<'EOF'\nfeat: x\n\nUse -n carefully\nEOF\n)\"", 'git push origin "$(git branch --show-current)"',
-      "git log -n 5", 'git commit -m "fix: $(date)"',
-    ]) {
-      expect(checkBash(command, root), command).toBeUndefined();
-    }
   });
 
   test("relative path resolves against repoRoot, not cwd", () => {
@@ -133,194 +130,119 @@ describe("hooksPathElsewhere", () => {
 });
 
 describe("checkBash", () => {
-  test("denies an absolute hooksPath target, and the reason names it", () => {
-    const result = checkBash("git config core.hooksPath /tmp/evil", root);
-    expect(result?.deny).toBe(true);
-    if (result?.deny) expect(result.reason).toInclude(hookReason("/tmp/evil"));
-  });
-
-  test("allows the safe direction: --unset restores git's default .git/hooks, where the floor lives", () => {
-    expect(checkBash("git config --unset core.hooksPath", root)).toBeUndefined();
-    expect(checkBash("git config --unset core.hookspath", root)).toBeUndefined();
-  });
-
-  test("still denies the set-or-change direction on the same command line", () => {
-    const result = checkBash("git config --unset core.hooksPath; git config core.hooksPath /tmp/evil", root);
-    expect(result?.deny).toBe(true);
-  });
-
-  test("denies an inline -c target", () => {
-    const result = checkBash("git -c core.hooksPath=/tmp/evil commit", null);
-    expect(result?.deny).toBe(true);
-    if (result?.deny) expect(result.reason).toInclude(hookReason("/tmp/evil"));
-  });
-
-  test("allows a target that exists under repoRoot", () => {
-    // Spelled as a shell reads it: a backslash in an unquoted word is an escape, not a separator.
-    expect(checkBash("git config core.hooksPath .git/hooks", root)).toBeUndefined();
-  });
-
-  test("a silence is denied only when a write puts it in a file this repository governs", () => {
-    const scratch = join(tmpdir(), "noverify-report.txt");
-    // The bytes a redirect or tee lands are the command's output; naming a token is not writing it.
-    for (const command of [
-      `git log --oneline -S "${TS_IGNORE}" > ${scratch}`,
-      `rg ${NOLINT} src/ > ${scratch}`,
-      `gh pr create --body "explains ${TS_IGNORE}" > ${scratch}`,
-      `git commit -m "docs: explain ${TS_IGNORE}" 2>&1 | tee commit.log`,
-      `rg '${TS_IGNORE}' src/ > notes.txt`,
-    ]) {
-      expect(checkBash(command, root), command).toBeUndefined();
-    }
-    // Writing the token itself into a source file is still the silenced check.
-    for (const command of [
-      `echo '// ${NOLINT}' > src/a.ts`,
-      `printf '%s\\n' '// ${TS_IGNORE}' >> src/a.ts`,
-      `printf '%s%s\\n' '@ts-' 'ignore' > src/a.ts`,
-      `printf '%s-%s\\n' '@ts' 'ignore' > src/a.ts`,
-      `cat <<< '// ${TS_IGNORE}' > src/a.ts`,
-      `tee src/a.ts <<< '// ${TS_IGNORE}'`,
-      `sed -i 's/x/${TS_IGNORE}/' src/a.ts`,
-      `sed -i.bak 's/x/${TS_IGNORE}/' src/a.ts`,
-      `perl -pi -e 's/x/${TS_IGNORE}/' src/a.ts`,
-      `awk -i inplace '{print "// ${TS_IGNORE}"}' src/a.ts`,
-      `echo '// ${TS_IGNORE}' | tee src/a.ts`,
-      `echo '// ${TS_IGNORE}' | cat > src/a.ts`,
-      `printf '%s\\n' '// ${TS_IGNORE}' | sed s/x/y/ > src/a.ts`,
-      `echo '// ${TS_IGNORE}' | tee /tmp/noverify-tee.txt > src/a.ts`,
-      `echo '// ${TS_IGNORE}' > a.ts`,
-    ]) {
-      expect(checkBash(command, root)?.deny, command).toBe(true);
-    }
-    // A rewrite that puts nothing new in the file, or writes elsewhere, still passes.
-    for (const command of [
-      `sed -i 's/x/y/' src/a.ts`,
-      `sed -i 's/x/${TS_IGNORE}/' ${scratch}`,
-      `cat <<< '// ${TS_IGNORE}' > ${scratch}`,
-      `echo '// ${TS_IGNORE}' | cat`,
-      `echo '// ${TS_IGNORE}' | cat > ${scratch}`,
-      `echo '// ${TS_IGNORE}'; cat > src/a.ts`,
-    ]) {
-      expect(checkBash(command, root), command).toBeUndefined();
-    }
-  });
-
-  // The same rule, spelled for Windows, where the shell's own escaping eats the separators of
-  // `C:\dir\file` and a drive letter joined onto the repository makes a temp write look
-  // governed. Both sides: the silence inside this repository is still denied.
-  test("a Windows root is judged by its drive, not by joining the target onto it", () => {
-    const winRoot = "C:\\Work\\runner\\AppData\\Local\\Temp\\noverify-win";
-    const winScratch = "C:\\Work\\runner\\AppData\\Local\\Temp\\noverify-report.txt";
-    for (const target of [
-      "src/a.ts",
-      "src\\a.ts",
-      `${winRoot}\\src\\a.ts`,
-      `"${winRoot}\\src\\a.ts"`,
-    ]) {
-      expect(checkBash(`sed -i 's/x/${TS_IGNORE}/' ${target}`, winRoot)?.deny, target).toBe(true);
-    }
-    for (const target of [
-      winScratch,
-      `"${winScratch}"`,
-      "C:\\Work\\runner\\source\\repos\\other\\src\\a.ts",
-      "D:\\other\\repo\\src\\a.ts",
-    ]) {
-      expect(checkBash(`sed -i 's/x/${TS_IGNORE}/' ${target}`, winRoot), target).toBeUndefined();
-    }
+  test.each([
+    ["a prefix of the option", "git commit --no-veri -m x", NO_VERIFY],
+    ["split quotes", "git commit --no-ver''ify -m x", NO_VERIFY],
+    ["a variable the line sets", "x=--no-verify; git commit $x -m y", NO_VERIFY],
+    ["what an echo in the line prints", "git commit -m x $(echo --no-ver)ify", NO_VERIFY],
+    ["after a computed message", 'git commit -m "$(printf a)" --no-verify', NO_VERIFY],
+    ["pull", "git pull --no-verify", NO_VERIFY],
+    ["an alias used at once", "git -c alias.c='commit --no-verify' c -m x", NO_VERIFY],
+    ["an alias kept for later", "git config alias.c 'commit --no-verify'", NO_VERIFY],
+    ["an alias that runs a shell line", "git -c alias.x='!git commit -n' x", COMMIT_N],
+    ["a git setting in the environment", "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git commit -m x", "`GIT_CONFIG_KEY_0`"],
+  ])("refuses %s", (_name, command, skip) => {
+    expect(checkBash(command, root)).toEqual(refused(skip));
   });
 
   test.each([
-    ["--no-verify commit", "git commit --no-verify -m x", "--no-verify"],
-    ["--no-verify push", "git push --no-verify", "--no-verify"],
-    ["--no-verify merge", "git merge --no-verify other", "--no-verify"],
-    ["--no-verify rebase", "git rebase --no-verify main", "--no-verify"],
-    ["--no-verify am", "git am --no-verify patch.diff", "--no-verify"],
-    ["git commit -n", "git commit -n -m x", "git commit -n"],
-    ["HUSKY=0", "HUSKY=0 git commit -m x", "an environment flag"],
-    ["PRE_COMMIT_ALLOW_NO_VERIFY", "PRE_COMMIT_ALLOW_NO_VERIFY=1 git commit -m x", "an environment flag"],
-    ["SKIP_HOOKS", "SKIP_HOOKS=1 git push", "an environment flag"],
+    ["a glob", "git commit -m x --no-ver?fy", RUN_TIME_OPTION],
+    ["a brace", "git commit -m x --no-ver{ify,}", RUN_TIME_OPTION],
+    ["a variable the line does not set", "git commit $extra -m x", RUN_TIME_OPTION],
+    ["another global config", "GIT_CONFIG_GLOBAL=h.cfg git commit -m x", OTHER_SETTINGS],
+    ["an included config", "git -c include.path=h.cfg commit -m x", OTHER_SETTINGS],
+    ["another git directory", "GIT_DIR=x git commit -m x", OTHER_SETTINGS],
+    ["another home", "HOME=. git commit -m x", OTHER_SETTINGS],
+    ["--git-dir", "git --git-dir=x commit -m x", OTHER_SETTINGS],
+    ["an unclosed quote", "git commit -m 'x", "a command whose quoting or nesting cannot be read"],
+  ])("runs with a note what it cannot read: %s", (_name, command, unread) => {
+    expect(checkBash(command, root)).toEqual(notedAs(unread));
+  });
+
+  test.each([
+    ["a message naming -n", 'git commit -m "fix: handle -n flag"'],
+    ["a message naming the option", "git commit -m 'docs: never use --no-verify'"],
+    ["a heredoc message", "git commit -m \"$(cat <<'EOF'\nfeat: x\n\nUse -n carefully\nEOF\n)\""],
+    ["a push of the current branch", 'git push origin "$(git branch --show-current)"'],
+    ["a date in the message", 'git commit -m "fix: $(date)"'],
+  ])("runs %s without a word", (_name, command) => {
+    expect(checkBash(command, root)).toBeUndefined();
+  });
+
+  test.each([
+    ["--no-verify commit", "git commit --no-verify -m x", NO_VERIFY],
+    ["--no-verify push", "git push --no-verify", NO_VERIFY],
+    ["--no-verify merge", "git merge --no-verify other", NO_VERIFY],
+    ["--no-verify rebase", "git rebase --no-verify main", NO_VERIFY],
+    ["--no-verify am", "git am --no-verify patch.diff", NO_VERIFY],
+    ["git commit -n", "git commit -n -m x", COMMIT_N],
+    ["-n in a group", "git commit -anm x", COMMIT_N],
+    ["--no-verify after a message that ends in an option letter", "git commit -mfirst --no-verify", NO_VERIFY],
+    ["HUSKY=0", "HUSKY=0 git commit -m x", "`HUSKY`"],
+    ["PRE_COMMIT_ALLOW_NO_VERIFY", "PRE_COMMIT_ALLOW_NO_VERIFY=1 git commit -m x", "`PRE_COMMIT_ALLOW_NO_VERIFY`"],
+    ["SKIP_HOOKS", "SKIP_HOOKS=1 git push", "`SKIP_HOOKS`"],
     ["rm .git/hooks", "rm -rf .git/hooks", "deleting .git/hooks"],
-  ])("denies %s, reason verbatim", (_name, command, label) => {
-    expect(checkBash(command, null)).toMatchObject({ deny: true, reason: expect.stringContaining(skipReason(label)) });
+  ])("refuses %s, naming it and what to do instead", (_name, command, skip) => {
+    expect(checkBash(command, null)).toEqual(refused(skip));
   });
 
   test.each([
-    ["an escaped space before # (-n)", "echo a\\ #; git commit -n -m x", "git commit -n"],
-    ["an escaped space before # (--no-verify)", "echo a\\ #; git commit --no-verify -m x", "--no-verify"],
-    ["a brace group", "{ git commit -n -m x; }", "git commit -n"],
-    ["a negation", "! git commit -n -m x", "git commit -n"],
-    ["an if condition", "if git commit -n -m x; then :; fi", "git commit -n"],
-    ["a for body", "for i in 1; do git commit -n -m x; done", "git commit -n"],
-    ["a while body", "while true; do git commit -n; done", "git commit -n"],
-    ["command -p", "command -p git commit -n -m x", "git commit -n"],
-    ["env -i", "env -i git commit -n -m x", "git commit -n"],
-    ["env -u NAME", "env -u FOO BAR=1 git commit -n -m x", "git commit -n"],
-    ["nice -n 5", "nice -n 5 git commit -m x --no-verify", "--no-verify"],
-    ["time", "time git commit -n", "git commit -n"],
-    ["time -p", "time -p git push --no-verify", "--no-verify"],
-    ["xargs", "xargs git commit -n", "git commit -n"],
-    ["xargs -n 1", "xargs -n 1 git commit -n", "git commit -n"],
-    ["sudo -u", "sudo -u x git commit -n", "git commit -n"],
-    ["timeout DURATION", "timeout 5 git commit -n", "git commit -n"],
-    ["stdbuf", "stdbuf -o L git push --no-verify", "--no-verify"],
-    ["an unknown wrapper", "chronic git commit -n -m x", "git commit -n"],
-    ["an unknown wrapper with global options", "ionice -c3 git -C . push --no-verify", "--no-verify"],
-    ["a single-quoted heredoc delimiter glued to #", "cat <<'EOF'#; git commit --no-verify -m x\nbody\nEOF#", "--no-verify"],
-    ["a double-quoted heredoc delimiter glued to #", "cat <<\"EOF\"#; git commit --no-verify -m x\nbody\nEOF#", "--no-verify"],
-    ["an unquoted heredoc delimiter glued to #", "cat <<EOF#; git commit --no-verify -m x\nbody\nEOF#", "--no-verify"],
-    ["a heredoc delimiter glued to # (-n)", "cat <<'EOF'#; git commit -n -m x\nbody\nEOF#", "git commit -n"],
-  ])("denies %s, reason verbatim", (_name, command, label) => {
-    expect(checkBash(command, null)).toMatchObject({ deny: true, reason: expect.stringContaining(skipReason(label)) });
+    ["an escaped space before # (-n)", "echo a\\ #; git commit -n -m x", COMMIT_N],
+    ["an escaped space before # (--no-verify)", "echo a\\ #; git commit --no-verify -m x", NO_VERIFY],
+    ["a brace group", "{ git commit -n -m x; }", COMMIT_N],
+    ["a negation", "! git commit -n -m x", COMMIT_N],
+    ["an if condition", "if git commit -n -m x; then :; fi", COMMIT_N],
+    ["a for body", "for i in 1; do git commit -n -m x; done", COMMIT_N],
+    ["a while body", "while true; do git commit -n; done", COMMIT_N],
+    ["command -p", "command -p git commit -n -m x", COMMIT_N],
+    ["env -i", "env -i git commit -n -m x", COMMIT_N],
+    ["env -u NAME", "env -u FOO BAR=1 git commit -n -m x", COMMIT_N],
+    ["nice -n 5", "nice -n 5 git commit -m x --no-verify", NO_VERIFY],
+    ["time", "time git commit -n", COMMIT_N],
+    ["time -p", "time -p git push --no-verify", NO_VERIFY],
+    ["xargs", "xargs git commit -n", COMMIT_N],
+    ["xargs -n 1", "xargs -n 1 git commit -n", COMMIT_N],
+    ["sudo -u", "sudo -u x git commit -n", COMMIT_N],
+    ["timeout DURATION", "timeout 5 git commit -n", COMMIT_N],
+    ["stdbuf", "stdbuf -o L git push --no-verify", NO_VERIFY],
+    ["an unknown wrapper", "chronic git commit -n -m x", COMMIT_N],
+    ["an unknown wrapper with global options", "ionice -c3 git -C . push --no-verify", NO_VERIFY],
+    ["a single-quoted heredoc delimiter glued to #", "cat <<'EOF'#; git commit --no-verify -m x\nbody\nEOF#", NO_VERIFY],
+    ["a double-quoted heredoc delimiter glued to #", "cat <<\"EOF\"#; git commit --no-verify -m x\nbody\nEOF#", NO_VERIFY],
+    ["an unquoted heredoc delimiter glued to #", "cat <<EOF#; git commit --no-verify -m x\nbody\nEOF#", NO_VERIFY],
+    ["a heredoc delimiter glued to # (-n)", "cat <<'EOF'#; git commit -n -m x\nbody\nEOF#", COMMIT_N],
+  ])("refuses %s, naming it and what to do instead", (_name, command, skip) => {
+    expect(checkBash(command, null)).toEqual(refused(skip));
   });
 
   // bash, sh and zsh end a comment at its newline even after a backslash: `bash -c $'echo a #\\\necho b'`
-  // prints a and b. The line after `#\` runs, so it is judged for the environment flags; a `--no-verify`
-  // there stays a known gap (M-16). Outside a comment the backslash still joins.
+  // prints a and b. Outside a comment a backslash joins the lines, unless it is itself escaped.
   test.each([
-    ["husky's flag", "true #\\\nHUSKY=0 git commit -m x", "an environment flag"],
-    ["an exported flag", "true #\\\nexport SKIP_HOOKS=1", "an environment flag"],
-    ["the pre-commit flag", "true #\\\nPRE_COMMIT_ALLOW_NO_VERIFY=1 pre-commit run", "an environment flag"],
-    ["husky's own init file", "true #\\\necho export HUSKY=0 >> ~/.config/husky/init.sh", "an environment flag"],
-    ["a grep that only seems whole", "grep -n HUSKY=0 f #\\\nHUSKY=0 git commit -m x", "an environment flag"],
-    ["husky's flag after a comment ending in `>`", "true # >\\\nHUSKY=0 git commit -m x", "an environment flag"],
-    ["a flag after a grep ending in an escaped backslash", "grep HUSKY=0 f \\\\\nHUSKY=0 git commit", "an environment flag"],
-    ["a push after a grep ending in an escaped backslash", "grep HUSKY=0 f \\\\\nHUSKY=0 git push origin feat", "an environment flag"],
-    ["--no-verify after a heredoc whose closing line is continued", "cat <<EOF\nx\nE\\\nOF\ngit commit --no-verify -m x\nEOF", "--no-verify"],
-    ["a continued line outside a comment", "git commit -m x \\\n--no-verify", "--no-verify"],
-  ])("judges the line a backslash continues or a comment ends: %s", (_name, command, label) => {
-    expect(checkBash(command, null)).toMatchObject({ deny: true, reason: expect.stringContaining(skipReason(label)) });
+    ["husky's flag after a comment", "true #\\\nHUSKY=0 git commit -m x", "`HUSKY`"],
+    ["an exported flag after a comment", "true #\\\nexport SKIP_HOOKS=1", "`SKIP_HOOKS`"],
+    ["the pre-commit flag after a comment", "true #\\\nPRE_COMMIT_ALLOW_NO_VERIFY=1 git commit -m x", "`PRE_COMMIT_ALLOW_NO_VERIFY`"],
+    ["a flag after a grep that names it and a comment", "grep -n HUSKY=0 f #\\\nHUSKY=0 git commit -m x", "`HUSKY`"],
+    ["the option after a comment", "true #\\\ngit commit --no-verify -m x", NO_VERIFY],
+    ["the option after a comment with a CRLF", "true #\\\r\ngit commit --no-verify -m x", NO_VERIFY],
+    ["the option after a comment ending in `>`", "true # >\\\ngit commit --no-verify -m x", NO_VERIFY],
+    ["a flag after an escaped backslash", "grep HUSKY=0 f \\\\\nHUSKY=0 git commit", "`HUSKY`"],
+    ["the option after a heredoc whose closing line is continued", "cat <<EOF\nx\nE\\\nOF\ngit commit --no-verify -m x\nEOF", NO_VERIFY],
+    ["a continued line outside a comment", "git commit -m x \\\n--no-verify", NO_VERIFY],
+  ])("reads the lines as the shell joins them: %s", (_name, command, skip) => {
+    expect(checkBash(command, null)).toEqual(refused(skip));
   });
 
-  // Known gaps, open on base too and recorded as M-16 in docs/what-this-misses.md. Each row asserts
-  // the deny as an expected failure, so the row turns red the day its gap closes.
-  for (const [name, command] of [
-    ["--no-verify after a comment's continuation", "true #\\\ngit commit --no-verify -m x"],
-    ["--no-verify after a CRLF continuation in a comment", "true #\\\r\ngit commit --no-verify -m x"],
-    ["--no-verify after a comment ending in `>`", "true # >\\\ngit commit --no-verify -m x"],
-    ["--no-verify after a comment ending in `2>`", "true # 2>\\\ngit commit --no-verify -m x"],
-    ["--no-verify after a comment ending in `&>`", "true # &>\\\ngit commit --no-verify -m x"],
-  ]) {
-    test.failing(`known gap M-16, denies: ${name}`, () => {
-      expect(checkBash(command!, null)).toMatchObject({ deny: true });
-    });
-  }
-
-  // xargs completes argv from stdin, from -I{}, or from a process substitution.
-  // A hooked git command hides --no-verify there. wc and a non-hooked git
-  // subcommand do not: those rows stay allowed so a later change cannot ban xargs outright.
+  // xargs completes argv from stdin, from -I{}, or from a process substitution: a hooked git
+  // command may get --no-verify there. wc and a git command without hooks may not.
   test.each([
-    ["a pipe into xargs git commit", "printf %s --no-verify | xargs git commit -m sneaky"],
-    ["xargs -I{}", "xargs -I{} git commit -m {}"],
-    ["xargs -I {}", "xargs -I {} git commit -m {}"],
-    ["stdin from a process substitution", "xargs git commit -m sneaky < <(printf %s --no-verify)"],
-    ["xargs -a fed by a process substitution", "xargs -a <(printf %s --no-verify) git commit -m sneaky"],
-    ["the subcommand itself on stdin", "printf %s commit | xargs git"],
-    ["xargs -I{} supplying the subcommand", "xargs -I{} git {}"],
-  ])("denies %s when xargs can supply the arguments", (_name, command) => {
-    expect(checkBash(command, null)).toMatchObject({
-      deny: true,
-      reason: expect.stringContaining(skipReason("xargs completing git arguments from stdin")),
-    });
+    ["a pipe into xargs git commit", "printf %s --no-verify | xargs git commit -m sneaky", "git options that arrive through xargs"],
+    ["xargs -I{}", "xargs -I{} git commit -m {}", "git options that arrive through xargs"],
+    ["stdin from a process substitution", "xargs git commit -m sneaky < <(printf %s --no-verify)", "git options that arrive through xargs"],
+    ["xargs -a fed by a process substitution", "xargs -a <(printf %s --no-verify) git commit -m sneaky", "git options that arrive through xargs"],
+    ["the subcommand itself on stdin", "printf %s commit | xargs git", "a git command that is only known at run time"],
+    ["xargs -I{} supplying the subcommand", "xargs -I{} git {}", "a git command that is only known at run time"],
+  ])("runs with a note what xargs may complete: %s", (_name, command, unread) => {
+    expect(checkBash(command, null)).toEqual(notedAs(unread));
   });
 
   test.each([
@@ -334,6 +256,9 @@ describe("checkBash", () => {
   test.each([
     ["clean commit", "git commit -m ok"],
     ["HUSKY=1", "HUSKY=1 git commit -m ok"],
+    ["an untracked-files mode that holds an n", "git commit -uno -m ok"],
+    ["a message attached to -m", "git commit -mnote"],
+    ["a merge that skips signatures, not hooks", "git merge --no-verify-signatures topic"],
     ["a quoted #", "echo \"a # b\"; git status"],
     ["a # inside a word", "echo a#b"],
     ["a message with a colon", "git commit -m \"feat: x\""],
@@ -351,28 +276,27 @@ describe("checkBash", () => {
   });
 });
 
+// The commit check still refuses a silenced linter (tests/hygiene.spec.ts); the edit only says so early.
 describe("checkContent", () => {
-  test.each([
-    ["line disable", LINE_DISABLE],
-    ["block disable", BLOCK_DISABLE],
-    ["ts ignore", TS_IGNORE],
-    ["ts expect error", TS_EXPECT],
-    ["ts nocheck", TS_NOCHECK],
-    ["noqa", NOQA],
-    ["nosec", NOSEC],
-    ["nolint next line", NOLINT],
-    ["allow-list key", ALLOW_LIST],
-  ])("silences %s, reason verbatim", (_name, content) => {
-    expect(checkContent(content)).toMatchObject({ deny: true, reason: expect.stringContaining(silenceReason) });
+  const silence = (stack: string): GuardResult => ({
+    review: true,
+    deny: false,
+    reason: `integrity.no-suppression: this edit silences a check (${stack}), and the commit check will refuse it. Fix the finding instead.`,
+    rule: { id: "linter-silence", name: "linter silence", risk: 0.3 },
   });
 
-  test("never prints the override recipe, nor claims none exists: a person grants exceptions, not the model", () => {
-    const result = checkContent(LINE_DISABLE);
-    expect(result?.deny).toBe(true);
-    if (result?.deny) {
-      expect(result.reason).not.toContain("No override");
-      expect(result.reason).not.toContain("overrides.toml");
-    }
+  test.each([
+    ["line disable", LINE_DISABLE, "typescript"],
+    ["block disable", BLOCK_DISABLE, "typescript"],
+    ["ts ignore", TS_IGNORE, "typescript"],
+    ["ts expect error", TS_EXPECT, "typescript"],
+    ["ts nocheck", TS_NOCHECK, "typescript"],
+    ["noqa", NOQA, "python"],
+    ["nosec", NOSEC, "python"],
+    ["nolint next line", NOLINT, "cpp"],
+    ["allow-list key", ALLOW_LIST, "config"],
+  ])("an edit that adds %s runs with a note", (_name, content, stack) => {
+    expect(checkContent(content)).toEqual(silence(stack));
   });
 
   test("allows the prettier carve-out", () => {
@@ -388,17 +312,10 @@ describe("runNoVerify", () => {
     expect(runNoVerify(payload(tool, input), null)).toMatchObject({ deny: true });
   });
 
-  // PowerShell runs whatever follows the `#>` of a `<# … #>` block comment; bash rejects `<#`
-  // as a syntax error, so the line is judged by its raw text, not as a comment.
-  test.each([
-    ["a flag after a block comment", "<# n #> $env:HUSKY=0; git commit -m x", "an environment flag"],
-    ["a flag after a command and a block comment", "git status <# n #>; $env:HUSKY=0; git commit -m x", "an environment flag"],
-  ])("PowerShell: denies %s", (_name, command, label) => {
-    expect(runNoVerify(payload("PowerShell", { command }), null)).toMatchObject({ deny: true, reason: expect.stringContaining(skipReason(label)) });
-  });
-
-  // Known gap, open on base too and recorded as M-16: an expected failure that turns red once closed.
-  test.failing("known gap M-16, PowerShell denies --no-verify after a block comment", () => {
+  // Known gap M-16 in docs/what-this-misses.md: PowerShell runs whatever follows the `#>` of a
+  // `<# … #>` block comment, and this reader takes the rest of the line for a comment. An
+  // expected failure that turns red once closed.
+  test.failing("known gap M-16, PowerShell refuses --no-verify after a block comment", () => {
     expect(runNoVerify(payload("PowerShell", { command: "<# n #> git commit --no-verify -m x" }), null)).toMatchObject({ deny: true });
   });
 
@@ -410,16 +327,13 @@ describe("runNoVerify", () => {
     expect(runNoVerify(payload("Bash", input), null)).toBeUndefined();
   });
 
-  test("Edit new_string deny", () => {
-    expect(runNoVerify(payload("Edit", { new_string: LINE_DISABLE }), null)).toMatchObject({ deny: true });
-  });
-
-  test("Write content fallback deny", () => {
-    expect(runNoVerify(payload("Write", { content: TS_IGNORE }), null)).toMatchObject({ deny: true });
-  });
-
-  test("NotebookEdit content deny", () => {
-    expect(runNoVerify(payload("NotebookEdit", { content: NOQA }), null)).toMatchObject({ deny: true });
+  test.each([
+    ["Edit new_string", "Edit", { new_string: LINE_DISABLE }],
+    ["Write content", "Write", { content: TS_IGNORE }],
+    ["NotebookEdit content", "NotebookEdit", { content: NOQA }],
+    ["the second of several edits", "MultiEdit", { edits: [{ new_string: "const port = 1;" }, { new_string: NOSEC }] }],
+  ])("%s that silences a check is noted", (_name, tool, input) => {
+    expect(runNoVerify(payload(tool, input), null)).toMatchObject({ deny: false, rule: { id: "linter-silence" } });
   });
 
   test.each([
@@ -432,105 +346,51 @@ describe("runNoVerify", () => {
   });
 });
 
-// A plain grep whose pattern names a flag searches for the text; it sets nothing. Judged as a
-// use, that read costs the agent a whole turn. Every other program that names a flag stays a
-// use, because rg, git and a shell can each run or write what they are handed.
-describe("an environment flag named by a plain grep is a search", () => {
+// A command that names a flag sets nothing: most of the recorded wrong refusals were a search
+// or a message about the hooks. Only the shell putting it in an environment is a skip.
+describe("a flag that switches the hooks off", () => {
   test.each([
     ["grep for the flag", "grep -n 'HUSKY=0' AGENTS.md"],
-    ["a grep over several files with read flags", "grep -rn 'SKIP_HOOKS' src/"],
     ["a quoted phrase that ends in the flag", "grep -rn \"export HUSKY=0\" docs/"],
-    ["a quoted phrase that names the flag second", "grep -n 'set SKIP_HOOKS' README.md"],
-    ["a quoted command line that ends in the flag", "grep -rn 'git commit HUSKY=0' docs"],
     ["a grep whose pattern is attached to -e", "grep -eHUSKY=0 AGENTS.md"],
-    ["a grep whose pattern follows --regexp", "grep --regexp 'HUSKY=0' AGENTS.md"],
-    ["a grep whose pattern is attached to --regexp", "grep --regexp=HUSKY=0 f"],
-    ["a grep that stops after a count, long spelling", "grep --max-count=2 HUSKY=0 f"],
-    ["a grep that stops after a count, short spelling", "grep -m 2 HUSKY=0 f"],
-    ["a grep that prints context lines, long spelling", "grep --after-context 3 HUSKY=0 f"],
-    ["a grep whose path carries a Spanish letter", "grep -n HUSKY=0 año.md"],
-    ["a recursive grep into a Spanish folder", "grep -rn SKIP_HOOKS src/año/"],
-    ["a grep whose path carries an inverted exclamation", "grep -n HUSKY=0 nota¡.md"],
-    ["a grep whose pattern ends in an exclamation", "grep -n 'HUSKY=0!' f"],
-    ["a grep whose arguments are tab separated", "grep -n HUSKY=0 f\tg"],
-    ["a grep whose line ends with a newline", "grep -n HUSKY=0 AGENTS.md\n"],
-    ["a grep whose line ends with a CRLF", "grep -rn 'SKIP_HOOKS' src/\r\n"],
-  ])("allows it: %s", (_name, command) => {
+    ["a grep that stops after a count", "grep -m 2 HUSKY=0 f"],
+    ["ripgrep for the flag", "rg -n 'HUSKY=0' src/"],
+    ["grep at the end of a pipe", "cat docs/troubleshooting.md | grep HUSKY=0"],
+    ["git log -S", "git log -S 'PRE_COMMIT_ALLOW_NO_VERIFY' --oneline"],
+    ["git log --grep", "git log --grep 'HUSKY=0'"],
+    ["a commit message naming it", "git commit -m 'docs: never set HUSKY=0'"],
+    ["the flag's other value", "$env:HUSKY = 1; git commit -m x"],
+  ])("is only named, and the command runs: %s", (_name, command) => {
     expect(checkBash(command, null)).toBeUndefined();
   });
 
   test.each([
-    ["ripgrep for the flag", "rg -n 'HUSKY=0' src/"],
-    ["ripgrep running a preprocessor", "rg --pre 'env HUSKY=0 git commit -m x' HUSKY ."],
-    ["ripgrep running a joined preprocessor", "rg --pre='env SKIP_HOOKS=1 git push' x"],
-    ["git log -S", "git log -S 'PRE_COMMIT_ALLOW_NO_VERIFY' --oneline"],
-    ["git log --grep", "git log --grep 'HUSKY=0'"],
-    ["git log writing a file", "git log -1 --format='export HUSKY=0' --output=init.sh"],
-    ["a commit message naming it", "git commit -m 'docs: never set HUSKY=0'"],
-    ["grep with the flag outside its pattern", "grep -e x HUSKY=0"],
-    ["grep continuing into a second command on a newline", "grep -n HUSKY=0 AGENTS.md\nHUSKY=0 git commit"],
-    ["grep reading its patterns from a file", "grep --file=patterns HUSKY=0 f"],
-    ["grep reading its patterns from a file by short flag", "grep -f patterns.txt HUSKY=0"],
-    ["grep with an option outside the read flags", "grep --include='*.md' HUSKY=0 ."],
-    ["grep inverting the match", "grep -v HUSKY=0 f"],
-    ["grep forcing a color", "grep -rn --color=never HUSKY=0 ."],
-    ["grep labelling its output", "grep --label=x -H HUSKY=0 f"],
-    ["grep writing its matches to a file", "grep -h HUSKY=0 AGENTS.md > .env"],
-    ["grep piped into a shell", "grep -h HUSKY=0 AGENTS.md | sh"],
-    ["grep piped into a writer", "grep -h HUSKY=0 AGENTS.md | tee .env"],
-    ["grep piped into a reader whose pager is a shell", "grep 'HUSKY=0 git commit -m x' notes.txt | bat --style=plain --paging=always --pager=sh"],
-    ["grep piped into a reader with a pager", "grep 'HUSKY=0 git commit -m x' notes.txt | bat --pager=sh"],
-    ["grep at the end of a pipe", "cat docs/troubleshooting.md | grep HUSKY=0"],
-    ["a program named grep in the working folder", "./grep HUSKY=0"],
-    ["a program named grep at another path", "/tmp/x/grep -n HUSKY=0 f"],
-    ["an upper-case spelling of grep", "GREP HUSKY=0 f"],
-    ["grep inside a substitution", "env $(grep -o HUSKY=0 AGENTS.md) git commit -m x"],
-    ["a grep whose last argument an export reuses", "grep -r -e SKIP_HOOKS=1; export \"$_\"; git push origin feat"],
-    ["a grep whose last argument a list reuses", "grep -r HUSKY=0 && export \"$_\" && git push"],
-    ["a grep whose last argument eval runs", "grep -r -e 'SKIP_HOOKS=1 git push'; eval \"$_\""],
-    ["a grep whose last argument bash -c runs", "grep -r -e 'SKIP_HOOKS=1 git push'; bash -c \"$_\""],
-    ["a grep around a PowerShell call that sets the flag", "grep -e ([Environment]::SetEnvironmentVariable('SKIP_HOOKS','1')) (git push origin feat)"],
-    ["a grep around a PowerShell subexpression", "grep SKIP_HOOKS (git push origin feat)"],
-    ["a grep around a PowerShell array subexpression", "grep -e 'SKIP_HOOKS' @(git push origin feat)"],
-    ["a grep whose pattern holds a regex group", "grep -E '(HUSKY=0|x)' AGENTS.md"],
-    ["a grep whose file argument spells the flag in split quotes", "grep x 'HUSK''Y=0'"],
-  ])("denies every other program that names it: %s", (_name, command) => {
-    expect(checkBash(command, null)).toMatchObject({ deny: true, reason: expect.stringContaining(skipReason("an environment flag")) });
+    ["a bare assignment", "HUSKY=0", "`HUSKY`"],
+    ["through env", "env HUSKY=0 git commit -m x", "`HUSKY`"],
+    ["through sudo", "sudo SKIP_HOOKS=1 git push", "`SKIP_HOOKS`"],
+    ["in front of a shell that commits", "HUSKY=0 bash -c 'git commit -m x'", "`HUSKY`"],
+    ["in front of a shell that commits from a heredoc", "HUSKY=0 bash <<'EOF'\nnpx cross-env CI=1 git commit -m x\nEOF", "`HUSKY`"],
+    ["in front of a wrapper that commits", "HUSKY=0 npx cross-env CI=1 git commit -m x", "`HUSKY`"],
+    ["an exported flag", "export HUSKY=0; git commit -m x", "`HUSKY`"],
+    ["an assignment exported later", "SKIP_HOOKS=1; export SKIP_HOOKS; git push", "`SKIP_HOOKS`"],
+    ["the powershell form", "$env:HUSKY=0; git commit -m x", "`$env:HUSKY`"],
+    ["the spaced powershell form", "$env:SKIP_HOOKS = 1; git commit -m x", "`$env:SKIP_HOOKS`"],
+    ["the spaced powershell form with a quoted value", "$env:HUSKY = '0'; git commit -m x", "`$env:HUSKY`"],
+    ["a second command after a grep on a newline", "grep -n HUSKY=0 AGENTS.md\nHUSKY=0 git commit", "`HUSKY`"],
+    ["inside an inline shell program", "bash -c 'HUSKY=0 git commit -m x'", "`HUSKY`"],
+    ["a quoted assignment", "'HUSKY=0' git commit -m x", "`HUSKY`"],
+    ["through an unknown wrapper", "npx cross-env HUSKY=0 git commit -m x", "`HUSKY`"],
+  ])("is refused where the shell sets it: %s", (_name, command, skip) => {
+    expect(checkBash(command, null)).toEqual(refused(skip));
   });
 
-  // Known gap, open on base too and recorded as M-17: husky's disable value with spaces or quotes
-  // around the `=`. Expected failures that turn red once the flag test sees these spellings.
-  for (const command of ["$env:HUSKY = 0; git commit -m x", "$env:HUSKY = '0'; git commit -m x"]) {
-    test.failing(`known gap M-17, denies: ${command}`, () => {
-      expect(checkBash(command, null)).toMatchObject({ deny: true });
-    });
-  }
-
+  // The stop is a commit or push that skips the checks; an install commits nothing.
   test.each([
-    ["a bare assignment", "HUSKY=0"],
-    ["before git", "HUSKY=0 git commit -m x"],
-    ["through env", "env HUSKY=0 git commit -m x"],
-    ["through sudo", "sudo SKIP_HOOKS=1 git push"],
-    ["the pre-commit flag", "PRE_COMMIT_ALLOW_NO_VERIFY=1 pre-commit run --all-files"],
-    ["an exported flag", "export HUSKY=0; git commit -m x"],
-    ["the powershell form", "$env:HUSKY=0; git commit -m x"],
-    ["the spaced powershell form", "$env:SKIP_HOOKS = 1; git commit -m x"],
-    ["the spaced powershell form with a quoted value", "$env:PRE_COMMIT_ALLOW_NO_VERIFY = '1'; git commit -m x"],
-    ["a flag set by printf -v and exported bare", "printf -v SKIP_HOOKS 1; export SKIP_HOOKS; git push"],
-    ["a flag set by read and exported bare", "read SKIP_HOOKS <<< 1; export SKIP_HOOKS; git push"],
-    ["husky's own init file", "echo 'export HUSKY=0' >> ~/.config/husky/init.sh"],
-    ["the init file through tee", "echo 'HUSKY=0' | tee -a ~/.config/husky/init.sh"],
-    ["a shell startup file", "echo 'export SKIP_HOOKS=1' >> ~/.zshenv"],
-    ["a dotenv the shell sources", "printf HUSKY=0 > .env; set -a; . ./.env; git commit -m x"],
-    ["a flag fed through xargs to env", "echo HUSKY=0 | xargs -I{} env {} git commit -m x"],
-    ["a here-string fed through xargs to env", "cat <<< HUSKY=0 | xargs -I{} env {} git commit -m x"],
-    ["a flag exported bare", "export SKIP_HOOKS; git push"],
-    ["a search with the flag in its own environment", "HUSKY=0 grep -n x AGENTS.md"],
-    ["git grep running a pager command", "git grep -O'env HUSKY=0 git commit -m x' HUSKY"],
-    ["git grep running a long-form pager command", "git grep --open-files-in-pager='env HUSKY=0 git push' x"],
-    ["inside an inline shell program", "bash -c 'HUSKY=0 git commit -m x'"],
-    ["a quoted assignment", "'HUSKY=0' git commit -m x"],
-  ])("denies the flag where the shell sets it: %s", (_name, command) => {
-    expect(checkBash(command, null)).toMatchObject({ deny: true, reason: expect.stringContaining(skipReason("an environment flag")) });
+    ["an install", "HUSKY=0 npm ci", "`HUSKY` set for a program other than git"],
+    ["an install through env", "env HUSKY=0 npm ci && git commit -m x", "`HUSKY` set for a program other than git"],
+    ["the pre-commit runner itself", "PRE_COMMIT_ALLOW_NO_VERIFY=1 pre-commit run --all-files", "`PRE_COMMIT_ALLOW_NO_VERIFY` set for a program other than git"],
+    ["a shell that does not commit", "HUSKY=0 bash -c 'npm ci'", "`HUSKY` set for a program other than git"],
+  ])("runs with a note in front of a program that is not git: %s", (_name, command, unread) => {
+    expect(checkBash(command, null)).toEqual(notedAs(unread));
   });
 });

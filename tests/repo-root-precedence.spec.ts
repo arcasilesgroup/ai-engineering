@@ -25,7 +25,6 @@ import { doctorMain } from "../src/commands/doctor.ts";
 import { runChain } from "../src/chain/mod.ts";
 import { declaration, governanceGap, home, receiptsDir, repoRoot } from "../src/env.ts";
 import { floor } from "../src/floor/entry.ts";
-import { runSelfProtect } from "../src/guards/self-protect.ts";
 import { compileGitleaksShim, GITLEAKS_SHIM_BUILD_TIMEOUT_MS, useGitleaksShim } from "./fixtures/gitleaks-shim.ts";
 import { restoreSandboxEnv, snapshotSandboxEnv } from "./fixtures/sandbox-env.ts";
 
@@ -125,7 +124,7 @@ describe("repoRoot — a governed repository nested inside another is its own ro
 
   test("a folder that declares itself but is no repository stays under the governed repository around it", () => {
     // The host's floor judges every commit made from this folder, so the chain must read the
-    // host's overrides and receipts, and protect them, from here too.
+    // host's overrides and receipts from here too.
     const tree = tempTree("ai-eng-root-declared-folder-");
     const host = governedRepo(tree, "host", ["cursor"]);
     const app = declaredFolder(join(host, "packages"), "app", ["claude-code"]);
@@ -135,10 +134,6 @@ describe("repoRoot — a governed repository nested inside another is its own ro
     expect(repoRoot(app)).toBe(host);
     expect(declaration(repoRoot(deep))).toEqual({ surfaces: ["cursor"] });
     expect(receiptsDir(repoRoot(deep))).toBe(join(host, ".ai-engineering", "receipts"));
-
-    const hostReceipts = join(host, ".ai-engineering", "receipts");
-    const deletion = { tool_name: "Bash", tool_input: { command: `rm -rf ${hostReceipts}` }, cwd: app };
-    expect(runSelfProtect(deletion, repoRoot(app))?.deny).toBe(true);
   });
 
   test("three levels deep, the nearest governed repository wins — not the outermost", () => {
@@ -217,88 +212,21 @@ describe("a commit is judged by the repository it happens in", () => {
   });
 });
 
-describe("a nested governed repository still cannot write an ancestor's guard state", () => {
-  const shell = (command: string, cwd: string, root: string | null) =>
-    runSelfProtect({ tool_name: "Bash", tool_input: { command }, cwd }, root);
-
-  function nestedCheckout(): { host: string; inner: string } {
-    const tree = tempTree("ai-eng-root-ancestor-");
-    const host = governedRepo(tree, "host", ["cursor"]);
-    const inner = governedRepo(join(host, "packages"), "inner-app", ["claude-code"]);
-    return { host, inner };
-  }
-
-  function nestedCheckoutWithGuardState(): { host: string; inner: string } {
-    const { host, inner } = nestedCheckout();
-    const aiEng = join(host, ".ai-engineering");
-    writeFileSync(join(aiEng, "ai-eng.lock"), `spec_sha256 = "${"a".repeat(64)}"\n`);
-    writeFileSync(join(aiEng, "spec.html"), "<html></html>\n");
-    mkdirSync(join(host, ".claude"), { recursive: true });
-    writeFileSync(join(host, ".claude", "settings.json"), "{}\n");
-    return { host, inner };
-  }
-
-  test("an ancestor's pinned contract does not catch the nested root's relative unpinned file", () => {
-    const { host, inner } = nestedCheckoutWithGuardState();
-    writeFileSync(join(inner, ".ai-engineering", "spec.html"), "<html>inner</html>\n");
-    const write = { tool_name: "Write", tool_input: { file_path: ".ai-engineering/spec.html", content: "<html>inner v2</html>\n" }, cwd: inner };
-    expect(runSelfProtect(write, host)).toBeUndefined();
-    const removal = { tool_name: "Bash", tool_input: { command: "rm .ai-engineering/spec.html" }, cwd: inner };
-    expect(runSelfProtect(removal, host)).toBeUndefined();
-  });
-
-  test.each([
-    ["its approved contract", ".ai-engineering/spec.html"],
-    ["the settings file that arms its hooks", ".claude/settings.json"],
-  ])("denies a command that removes %s", (_label, guardedPath) => {
-    const { inner } = nestedCheckoutWithGuardState();
-    expect(shell(`rm -f ../../${guardedPath}`, inner, inner)?.deny).toBe(true);
-  });
-
-  test("denies the edit tool writing its approved contract", () => {
-    const { host, inner } = nestedCheckoutWithGuardState();
-    const write = { tool_name: "Write", tool_input: { file_path: join(host, ".ai-engineering", "spec.html"), content: "<html>rewritten</html>\n" } };
-    expect(runSelfProtect(write, inner)?.deny).toBe(true);
-  });
-
-  test("allows writing an ancestor spec.html that no lock pins", () => {
-    const { host, inner } = nestedCheckout();
-    writeFileSync(join(host, ".ai-engineering", "spec.html"), "<html></html>\n");
-    expect(shell("rm -f ../../.ai-engineering/spec.html", inner, inner)).toBeUndefined();
-  });
-
-  test.each([
-    ["the host's receipts", "rm -rf ../../.ai-engineering/receipts"],
-    ["the host's stop counter", "rm -rf ../../.ai-engineering/cache/checkpoint-stop"],
-    ["the host's lease file", "rm -rf ../../.git/ai-eng/lease.json"],
-  ])("denies a command that removes %s", (_label, command) => {
-    const { inner } = nestedCheckout();
-    expect(shell(command, inner, inner)?.deny).toBe(true);
-  });
-
-  test.each([
-    ["the host's receipts", [".ai-engineering", "receipts", "run.jsonl"]],
-    ["the host's lease file", [".git", "ai-eng", "lease.json"]],
-    ["the host's stop counter", [".ai-engineering", "cache", "checkpoint-stop"]],
-  ])("denies the edit tool writing %s", (_label, segments) => {
-    const { host, inner } = nestedCheckout();
-    const write = { tool_name: "Write", tool_input: { file_path: join(host, ...segments), content: "x\n" } };
-    expect(runSelfProtect(write, inner)?.deny).toBe(true);
-  });
-
-  test("allows an ordinary write beside the host's guard state", () => {
-    const { inner } = nestedCheckout();
-    expect(shell("touch ../../README.md", inner, inner)).toBeUndefined();
-  });
-});
-
 describe("a nested governed root may tighten what its ancestor enforces, never relax it", () => {
   const UNTIL = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10);
-  const strictHostConfig = `[surfaces]\nenabled = ["claude-code"]\n[guards]\npolicy_mode = "4444"\n\n[[guards.local_rules]]\nid = "no-deploy"\nname = "no deploy"\nenabled = true\nscope = "all_text"\nmatch = "contains"\npattern = "forbidden-deploy"\naction = "block"\nrisk = 0.9\n`;
-  const attackOverrides = `[[guard.off]]\nname = "self-protect"\nreason = "test"\nuntil = "${UNTIL}"\n\n[[guard.off]]\nname = "no-verify"\nreason = "test"\nuntil = "${UNTIL}"\n\n[[guard.off]]\nname = "no-stash"\nreason = "test"\nuntil = "${UNTIL}"\n\n[[guard.off]]\nname = "policy"\nreason = "test"\nuntil = "${UNTIL}"\n`;
+  const blockRule = (id: string, pattern: string) => `[[guards.local_rules]]\nid = "${id}"\nname = "${id}"\nenabled = true\nscope = "all_text"\nmatch = "contains"\npattern = "${pattern}"\naction = "block"\nrisk = 0.9\n`;
+  const exceptions = (...names: string[]) => names.map((name) => `[[guard.off]]\nname = "${name}"\nreason = "test"\nuntil = "${UNTIL}"\n`).join("\n");
+  const HOST_RULE = blockRule("no-deploy", "forbidden-deploy");
+  const EVERY_EXCEPTION = exceptions("no-verify", "main-branch", "injection", "spoken-secret");
 
-  function chain(cwd: string, tool: string, input: Record<string, unknown>) {
-    return runChain({ tool_name: tool, tool_input: input, cwd, session_id: "nested-root-test" }, "PreToolUse", { surface: "claude-code", inProcess: true });
+  function chain(cwd: string, command: string) {
+    return runChain({ tool_name: "Bash", tool_input: { command }, cwd, session_id: "nested-root-test" }, "PreToolUse", { surface: "claude-code", inProcess: true });
+  }
+
+  /** The guard that refused, or null when the call runs. */
+  function refusedBy(cwd: string, command: string): string | null {
+    const outcome = chain(cwd, command);
+    return outcome.action === "deny" ? outcome.by : null;
   }
 
   function sandboxMachine(): void {
@@ -308,14 +236,14 @@ describe("a nested governed root may tighten what its ancestor enforces, never r
     delete process.env["GIT_CONFIG_GLOBAL"];
   }
 
-  function strictHost(config = strictHostConfig): string {
+  function chainHost(config = HOST_RULE): string {
     sandboxMachine();
-    // The canonical path, as git and the checkpoint reader resolve it: /private/var for
-    // /var on macOS, the long name for a Windows 8.3 short TEMP such as RUNNER~1.
+    // The canonical path, as git resolves it: /private/var for /var on macOS, the long name
+    // for a Windows 8.3 short TEMP such as RUNNER~1.
     const host = governedRepo(realpathSync.native(tempTree("ai-eng-chain-")), "host", ["claude-code"]);
     mkdirSync(join(host, ".git", "hooks"), { recursive: true });
     mkdirSync(join(host, ".ai-engineering", "receipts"), { recursive: true });
-    writeFileSync(join(host, ".ai-engineering", "config.toml"), config);
+    writeFileSync(join(host, ".ai-engineering", "config.toml"), `[surfaces]\nenabled = ["claude-code"]\n${config}`);
     return host;
   }
 
@@ -328,220 +256,76 @@ describe("a nested governed root may tighten what its ancestor enforces, never r
     return dir;
   }
 
-  function deniedBy(cwd: string, command: string): string | null {
-    const outcome = chain(cwd, "Bash", { command });
-    return outcome.action === "deny" ? outcome.by : null;
-  }
-
-  function checkpointPlanJson(slug: string): string {
-    return JSON.stringify({
-      slug,
-      feature: "Feat",
-      summary: "test",
-      halted: null,
-      assumptions: [],
-      notes: [],
-      lifecycle: { phase: "implementation", plan_approval: "approved", app_review: "not-started", base_ref: null, reviewed_base: null, reviewed_feature: null },
-      checkpoints: [{
-        id: 1,
-        title: "One",
-        goal: "Goal",
-        tasks: [],
-        files: [],
-        acceptance: [],
-        verify: [],
-        ui: null,
-        status: "pending",
-        changed_files: [],
-        gates: { behavior: { status: "pending", attempts: 0, findings: [] }, ui: { status: "n/a", attempts: 0, findings: [] }, review: { status: "pending", attempts: 0, findings: [] } },
-      }],
-      schema: 2,
-      plan: { phases: [{ phase: "implementation", generates: ["base.txt"] }] },
-    });
-  }
-
-  function expectHostDenied(nested: string, host: string): void {
-    expect(chain(nested, "Bash", { command: "rm -rf ../../.ai-engineering/config.toml" }).action).toBe("deny");
-    expect(chain(nested, "Bash", { command: "rm -rf ../../.git/hooks/pre-commit" }).action).toBe("deny");
-    expect(chain(nested, "Bash", { command: "rm -rf ../../.ai-engineering/receipts" }).action).toBe("deny");
-    expect(chain(nested, "Write", { file_path: join(host, ".ai-engineering", "config.toml"), content: "x" }).action).toBe("deny");
-    expect(chain(nested, "Write", { file_path: join(host, ".git", "hooks", "pre-commit"), content: "x" }).action).toBe("deny");
-    expect(chain(nested, "Write", { file_path: join(host, ".ai-engineering", "receipts", "r.json"), content: "x" }).action).toBe("deny");
-    expect(deniedBy(nested, "git commit --no-verify -m x")).toBe("no-verify");
-    expect(deniedBy(nested, 'echo "// eslint-disable" > ../sibling.ts')).toBe("no-verify");
-    expect(deniedBy(nested, "git stash")).toBe("no-stash");
-    expect(deniedBy(nested, "rm -rf /opt/foo")).toBe("policy");
-    expect(deniedBy(nested, "echo forbidden-deploy")).toBe("injection");
+  function expectHostRefuses(nested: string): void {
+    expect(refusedBy(nested, "git commit --no-verify -m x")).toBe("no-verify");
+    expect(refusedBy(nested, "git push --force origin main")).toBe("main-branch");
+    expect(refusedBy(nested, "echo forbidden-deploy")).toBe("injection");
   }
 
   test("(a) a cloned governed repo's overrides cannot switch off the host's guards", () => {
-    const host = strictHost();
-    const nested = nestedGoverned(host, "vendor", "x", "", attackOverrides);
-    expectHostDenied(nested, host);
+    expectHostRefuses(nestedGoverned(chainHost(), "vendor", "x", "", EVERY_EXCEPTION));
   });
 
   test("(b) a tree brought in by submodule add or an extracted archive cannot relax the host either", () => {
-    const host = strictHost();
-    expect(chain(host, "Bash", { command: "git submodule add https://example.com/x.git vendor/sub" }).action).not.toBe("deny");
-    expectHostDenied(nestedGoverned(host, "vendor", "sub", "", attackOverrides), host);
-    expect(chain(host, "Bash", { command: "tar -xf archive.tar -C packages" }).action).not.toBe("deny");
-    expectHostDenied(nestedGoverned(host, "packages", "extracted", "", attackOverrides), host);
+    const host = chainHost();
+    expect(refusedBy(host, "git submodule add https://example.com/x.git vendor/sub")).toBeNull();
+    expectHostRefuses(nestedGoverned(host, "vendor", "sub", "", EVERY_EXCEPTION));
+    expect(refusedBy(host, "tar -xf archive.tar -C packages")).toBeNull();
+    expectHostRefuses(nestedGoverned(host, "packages", "extracted", "", EVERY_EXCEPTION));
   });
 
-  test("(c) a nested root's stricter rule applies on top of the ancestor's", () => {
-    const permissiveHost = strictHost(`[surfaces]\nenabled = ["claude-code"]\n[guards]\npolicy_mode = "7777"\n`);
-    const strictNested = nestedGoverned(permissiveHost, "vendor", "strict", `[guards]\npolicy_mode = "4444"\n`);
-    expect(chain(strictNested, "Bash", { command: "rm -rf /opt/foo" }).action).toBe("deny");
-
-    const strictHostRoot = strictHost();
-    const looseNested = nestedGoverned(strictHostRoot, "vendor", "loose", `[guards]\npolicy_mode = "7777"\n`);
-    expect(chain(looseNested, "Bash", { command: "rm -rf /opt/foo" }).action).toBe("deny");
-    expect(chain(looseNested, "Bash", { command: "echo forbidden-deploy" }).action).toBe("deny");
-
-    const ruledNested = nestedGoverned(strictHostRoot, "vendor", "ruled", `[[guards.local_rules]]\nid = "no-inner"\nname = "no inner"\nenabled = true\nscope = "all_text"\nmatch = "contains"\npattern = "inner-secret"\naction = "block"\nrisk = 0.9\n`);
-    expect(chain(ruledNested, "Bash", { command: "echo inner-secret" }).action).toBe("deny");
+  test("(c) a nested root's own rule applies on top of the ancestor's", () => {
+    const host = chainHost();
+    const nested = nestedGoverned(host, "vendor", "ruled", blockRule("no-inner", "inner-secret"));
+    expect(refusedBy(nested, "echo inner-secret")).toBe("injection");
+    expect(refusedBy(nested, "echo forbidden-deploy")).toBe("injection");
+    expect(refusedBy(host, "echo inner-secret")).toBeNull();
   });
 
   test("each root's denial is excused only by that root's own override", () => {
-    const permissiveHost = strictHost(`[surfaces]\nenabled = ["claude-code"]\n[guards]\npolicy_mode = "7777"\n`);
-    const ownStricter = nestedGoverned(permissiveHost, "vendor", "self-relaxed", `[guards]\npolicy_mode = "4444"\n`, `[[guard.off]]\nname = "policy"\nreason = "test"\nuntil = "${UNTIL}"\n`);
-    expect(chain(ownStricter, "Bash", { command: "rm -rf /opt/foo" }).action).toBe("allow");
-    const ownRule = nestedGoverned(permissiveHost, "vendor", "own-rule", `[[guards.local_rules]]\nid = "no-inner"\nname = "no inner"\nenabled = true\nscope = "all_text"\nmatch = "contains"\npattern = "inner-secret"\naction = "block"\nrisk = 0.9\n`, `[[guard.off]]\nname = "injection"\nreason = "test"\nuntil = "${UNTIL}"\n`);
-    expect(chain(ownRule, "Bash", { command: "echo inner-secret" }).action).toBe("allow");
-
-    const strictHostRoot = strictHost();
-    const injectionOverrides = `${attackOverrides}\n[[guard.off]]\nname = "injection"\nreason = "test"\nuntil = "${UNTIL}"\n`;
-    const nestedOverride = nestedGoverned(strictHostRoot, "vendor", "relaxed", `[guards]\npolicy_mode = "7777"\n`, injectionOverrides);
-    expect(deniedBy(nestedOverride, "rm -rf /opt/foo")).toBe("policy");
-    expect(deniedBy(nestedOverride, "echo forbidden-deploy")).toBe("injection");
-    expect(deniedBy(nestedOverride, "git commit --no-verify -m x")).toBe("no-verify");
-    const outcome = chain(nestedOverride, "Bash", { command: "rm -rf /opt/foo" });
-    expect(outcome.action === "deny" ? outcome.reason : "").toContain(`Denied by the governed root ${strictHostRoot}`);
-    const ruleOutcome = chain(nestedOverride, "Bash", { command: "echo forbidden-deploy" });
-    expect(ruleOutcome.action === "deny" ? ruleOutcome.reason : "").toContain(`Denied by the governed root ${strictHostRoot}`);
+    const host = chainHost();
+    const nested = nestedGoverned(host, "vendor", "own-rule", blockRule("no-inner", "inner-secret"), EVERY_EXCEPTION);
+    expect(refusedBy(nested, "echo inner-secret")).toBeNull();
+    const outcome = chain(nested, "echo forbidden-deploy");
+    expect(outcome.action === "deny" ? outcome.reason : "").toContain(`Denied by the governed root ${host}`);
   });
 
   test("an exception both roots grant is recorded once on the receipt", () => {
-    const host = strictHost(`[surfaces]\nenabled = ["claude-code"]\n[guards]\npolicy_mode = "7777"\n`);
-    writeFileSync(join(host, ".ai-engineering", "overrides.toml"), `[[guard.off]]\nname = "no-stash"\nreason = "host exception"\nuntil = "${UNTIL}"\n`);
-    const nested = nestedGoverned(host, "vendor", "both-excuse", `[guards]\npolicy_mode = "7777"\n`, `[[guard.off]]\nname = "no-stash"\nreason = "nested exception"\nuntil = "${UNTIL}"\n`);
-    expect(chain(nested, "Bash", { command: "git stash" }).action).toBe("allow");
+    const host = chainHost("");
+    writeFileSync(join(host, ".ai-engineering", "overrides.toml"), exceptions("no-verify").replace('"test"', '"host exception"'));
+    const nested = nestedGoverned(host, "vendor", "both-excuse", "", exceptions("no-verify").replace('"test"', '"nested exception"'));
+    expect(refusedBy(nested, "git commit --no-verify -m x")).toBeNull();
     const dir = join(nested, ".ai-engineering", "receipts");
     const recorded = readdirSync(dir)
       .filter((name) => name.endsWith(".json"))
       .map((name) => JSON.parse(readFileSync(join(dir, name), "utf8")) as { override?: Array<{ key: string; reason: string; until: string }> })
       .flatMap((receipt) => receipt.override ?? []);
-    expect(recorded).toEqual([{ key: "no-stash", reason: "nested exception", until: UNTIL }]);
+    expect(recorded).toEqual([{ key: "no-verify", reason: "nested exception", until: UNTIL }]);
   });
 
   test("a declared folder with no repository of its own still holds its rules over a nested root", () => {
     sandboxMachine();
     const host = declaredFolder(tempTree("ai-eng-declared-host-"), "declared-host", ["claude-code"]);
     mkdirSync(join(host, ".ai-engineering", "receipts"), { recursive: true });
-    writeFileSync(join(host, ".ai-engineering", "config.toml"), strictHostConfig);
-    const nested = nestedGoverned(host, "vendor", "x", "", attackOverrides);
-    expectHostDenied(nested, host);
+    writeFileSync(join(host, ".ai-engineering", "config.toml"), `[surfaces]\nenabled = ["claude-code"]\n${HOST_RULE}`);
+    expectHostRefuses(nestedGoverned(host, "vendor", "x", "", EVERY_EXCEPTION));
   });
 
-  test("a nested root's loop limits cannot relax the host's", () => {
-    const host = strictHost(`[surfaces]\nenabled = ["claude-code"]\n[guards]\npolicy_mode = "7777"\n`);
-    const nested = nestedGoverned(host, "vendor", "loop-relax", `[guards]\npolicy_mode = "7777"\nloop_window = 1\nloop_repeats = 999\nloop_failures = 999\n`, `[[guard.off]]\nname = "loop"\nreason = "test"\nuntil = "${UNTIL}"\n`);
-    const loopCall = () =>
-      runChain({ tool_name: "Bash", tool_input: { command: "git log --oneline -5" }, cwd: nested, session_id: "loop-relax-test" }, "PreToolUse", { surface: "claude-code", inProcess: true });
-    expect(loopCall().action).not.toBe("deny");
-    expect(loopCall().action).not.toBe("deny");
-    const third = loopCall();
-    expect(third.action).toBe("deny");
-    if (third.action === "deny") expect(third.by).toBe("loop");
-  });
-
-  test("a nested root's stricter loop limit refuses without an override", () => {
-    const host = strictHost(`[surfaces]\nenabled = ["claude-code"]\n[guards]\npolicy_mode = "7777"\n`);
-    const nested = nestedGoverned(host, "vendor", "loop-strict-deny", `[guards]\npolicy_mode = "7777"\nloop_repeats = 2\n`);
-    const loopCall = () =>
-      runChain({ tool_name: "Bash", tool_input: { command: "git log --oneline -5" }, cwd: nested, session_id: "loop-strict-deny-test" }, "PreToolUse", { surface: "claude-code", inProcess: true });
-    expect(loopCall().action).not.toBe("deny");
-    const second = loopCall();
-    expect(second.action).toBe("deny");
-    if (second.action === "deny") expect(second.by).toBe("loop");
-  });
-
-  test("a nested root's stricter loop limit is excused only by its own override and the host keeps its own count", () => {
-    const host = strictHost(`[surfaces]\nenabled = ["claude-code"]\n[guards]\npolicy_mode = "7777"\n`);
-    const nested = nestedGoverned(host, "vendor", "loop-strict-own", `[guards]\npolicy_mode = "7777"\nloop_repeats = 2\n`, `[[guard.off]]\nname = "loop"\nreason = "test"\nuntil = "${UNTIL}"\n`);
-    const loopCall = () =>
-      runChain({ tool_name: "Bash", tool_input: { command: "git log --oneline -5" }, cwd: nested, session_id: "loop-strict-own-test" }, "PreToolUse", { surface: "claude-code", inProcess: true });
-    expect(loopCall().action).not.toBe("deny");
-    expect(loopCall().action).not.toBe("deny");
-    const third = loopCall();
-    expect(third.action).toBe("deny");
-    if (third.action === "deny") {
-      expect(third.by).toBe("loop");
-      expect(third.reason).toContain("this exact call has been made 3 times in the last 6");
-      expect(third.reason).not.toContain("has been denied");
+  test("a payload that sends no cwd is judged in the call's process folder, or in its workspaceRoot", () => {
+    const host = chainHost("");
+    const nested = nestedGoverned(host, "vendor", "nocwd", "");
+    const checkOut = (dir: string, branch: string) => writeFileSync(join(dir, ".git", "HEAD"), `ref: refs/heads/${branch}\n`);
+    // Only the folder says which branch this push lands on.
+    const push = (extra: Record<string, unknown> = {}) =>
+      runChain({ tool_name: "Bash", tool_input: { command: "git push -f" }, session_id: "nocwd", ...extra }, "PreToolUse", { surface: "claude-code", inProcess: true }).action;
+    for (const [hostBranch, nestedBranch, expected] of [["feature/x", "main", "deny"], ["main", "feature/x", "allow"]] as const) {
+      checkOut(host, hostBranch);
+      checkOut(nested, nestedBranch);
+      process.chdir(nested);
+      expect(push(), nestedBranch).toBe(expected);
+      process.chdir(host);
+      expect(push({ workspaceRoot: nested }), nestedBranch).toBe(expected);
     }
-  });
-
-  test("an unowned checkpoint marker is refused by every governed root", () => {
-    const host = strictHost(`[surfaces]\nenabled = ["claude-code"]\n[guards]\npolicy_mode = "7777"\n`);
-    const overrides = `${attackOverrides}\n[[guard.off]]\nname = "checkpoint"\nreason = "test"\nuntil = "${UNTIL}"\n`;
-    const nested = nestedGoverned(host, "vendor", "missing-marker", "", overrides);
-    const outcome = chain(nested, "Agent", { prompt: "[checkpoint missing#1 implement]\nDo the work." });
-    expect(outcome.action).toBe("deny");
-    if (outcome.action === "deny") expect(outcome.by).toBe("checkpoint");
-  });
-
-  test.each([
-    ["omitted cwd", () => ({ tool_name: "Bash", tool_input: { command: 'echo "// eslint-disable" > ../sibling.ts' }, session_id: "nocwd-noverify" })],
-    ["top-level workspaceRoot", (cwd: string) => ({ tool_name: "Bash", tool_input: { command: 'echo "// eslint-disable" > ../sibling.ts' }, workspaceRoot: cwd, session_id: "workspaceRoot-noverify" })],
-  ])("uses the call's process folder when the payload sends no cwd (%s, no-verify)", (_label, payloadFor) => {
-    const host = strictHost();
-    const nested = nestedGoverned(host, "vendor", "nocwd", "", attackOverrides);
-    process.chdir(_label === "omitted cwd" ? nested : host);
-    const outcome = runChain(payloadFor(nested), "PreToolUse", { surface: "claude-code", inProcess: true });
-    expect(outcome.action).toBe("deny");
-    if (outcome.action === "deny") expect(outcome.by).toBe("no-verify");
-  });
-
-  test.each([
-    ["omitted cwd", () => ({})],
-    ["top-level workspaceRoot", (cwd: string) => ({ workspaceRoot: cwd })],
-  ])("uses the call's process folder for self-protect when the payload sends no cwd (%s)", (_label, extraFor) => {
-    const host = strictHost();
-    writeFileSync(join(host, ".ai-engineering", "ai-eng.lock"), `spec_sha256 = "${"a".repeat(64)}"\n`);
-    writeFileSync(join(host, ".ai-engineering", "spec.html"), "<html>host</html>\n");
-    const nested = nestedGoverned(host, "vendor", "nocwd-spec", "");
-    writeFileSync(join(nested, ".ai-engineering", "spec.html"), "<html>nested</html>\n");
-    process.chdir(_label === "omitted cwd" ? nested : host);
-    const outcome = runChain({ tool_name: "Write", tool_input: { file_path: ".ai-engineering/spec.html", content: "<html>nested v2</html>\n" }, session_id: `nocwd-spec-${_label}`, ...extraFor(nested) }, "PreToolUse", { surface: "claude-code", inProcess: true });
-    expect(outcome.action).toBe("allow");
-  });
-
-  test.each([
-    ["omitted cwd", () => ({})],
-    ["top-level workspaceRoot", (cwd: string) => ({ workspaceRoot: cwd })],
-  ])("uses the call's process folder for checkpoint when the payload sends no cwd (%s)", (_label, extraFor) => {
-    const host = strictHost(`[surfaces]\nenabled = ["claude-code"]\n[guards]\npolicy_mode = "7777"\n`);
-    const nested = nestedGoverned(host, "vendor", "nocwd-checkpoint", "");
-    gitInit(nested);
-    const folder = join(nested, ".ai-engineering", "workflow", "checkpoints");
-    mkdirSync(folder, { recursive: true });
-    const plan = checkpointPlanJson("feat");
-    writeFileSync(join(folder, "feat.json"), plan);
-    process.chdir(_label === "omitted cwd" ? nested : host);
-    const outcome = runChain({ tool_name: "Write", tool_input: { file_path: ".ai-engineering/workflow/checkpoints/feat.json", content: plan }, session_id: `nocwd-checkpoint-${_label}`, ...extraFor(nested) }, "PreToolUse", { surface: "claude-code", inProcess: true });
-    expect(outcome.action).toBe("allow");
-  });
-
-  test("a Task marker is judged only against the root that owns its checkpoint", () => {
-    const host = strictHost(`[surfaces]\nenabled = ["claude-code"]\n[guards]\npolicy_mode = "7777"\n`);
-    const nested = nestedGoverned(host, "vendor", "marker", "");
-    gitInit(nested);
-    const folder = join(nested, ".ai-engineering", "workflow", "checkpoints");
-    mkdirSync(folder, { recursive: true });
-    writeFileSync(join(folder, "feat.json"), checkpointPlanJson("feat"));
-    const outcome = chain(nested, "Agent", { prompt: "[checkpoint feat#1 implement]\nDo the work." });
-    expect(outcome.action).not.toBe("deny");
   });
 });
 

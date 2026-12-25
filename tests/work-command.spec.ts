@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { workMain } from "../src/commands/work.ts";
-import { readLease, runLease } from "../src/guards/lease.ts";
+import { readLease, recordLease } from "../src/guards/lease.ts";
 import { worktreeStatus } from "../src/git/worktree.ts";
 import { normalise } from "../src/payload.ts";
 
@@ -242,7 +242,7 @@ describe("ai-eng work park · resume · drop · release", () => {
   test("release frees a held folder, and says when nothing holds it", () => {
     const dir = repo();
     expect(work(dir, ["release"]).out).toContain("nothing to release");
-    runLease(normalise({ tool_name: "Edit", tool_input: { file_path: join(dir, "README.md"), old_string: "a", new_string: "b" }, cwd: dir, session_id: "session-a" }, undefined, "PreToolUse"), dir);
+    recordLease(normalise({ tool_name: "Edit", tool_input: { file_path: join(dir, "README.md"), old_string: "a", new_string: "b" }, cwd: dir, session_id: "session-a" }, undefined, "PreToolUse"), dir);
     expect(readLease(dir)?.session).toBe("session-a");
     const released = work(dir, ["release"]);
     expect(released.out).toContain("released — it was held by session session-");

@@ -582,7 +582,7 @@ describe("init · initMain, phase 1 and phase 2", () => {
     const { cwd } = sandboxed();
     mkdirSync(join(cwd, ".git"), { recursive: true });
     mkdirSync(join(cwd, ".ai-engineering"), { recursive: true });
-    writeFileSync(join(cwd, ".ai-engineering", "config.toml"), `[surfaces]\nenabled = ["claude-code"]\n[guards]\npolicy_mode = "4444"\n\n[[guards.local_rules]]\nid = "no-deploy"\nname = "no deploy"\nenabled = true\nscope = "all_text"\nmatch = "contains"\npattern = "forbidden-deploy"\naction = "block"\nrisk = 0.9\n`);
+    writeFileSync(join(cwd, ".ai-engineering", "config.toml"), `[surfaces]\nenabled = ["claude-code"]\n\n[[guards.local_rules]]\nid = "no-deploy"\nname = "no deploy"\nenabled = true\nscope = "all_text"\nmatch = "contains"\npattern = "forbidden-deploy"\naction = "block"\nrisk = 0.9\n`);
     const fresh = join(cwd, "packages", "fresh");
     mkdirSync(fresh, { recursive: true });
     process.chdir(fresh);
@@ -593,7 +593,6 @@ describe("init · initMain, phase 1 and phase 2", () => {
 
     const judged = (command: string) =>
       runChain({ tool_name: "Bash", tool_input: { command }, cwd: fresh, session_id: "init-subfolder-test" }, "PreToolUse", { surface: "claude-code", inProcess: true }).action;
-    expect(judged("rm -rf /opt/foo")).toBe("deny");
     expect(judged("echo forbidden-deploy")).toBe("deny");
   });
 

@@ -1487,7 +1487,7 @@ The report's earlier claim of "13 guards in `src/guards/`" counted files. Three 
 | `src/commands/` | 3,863 | the commands above | per the commands table | — |
 | the rest (`cli.ts`, `install.ts`, `payload.ts`, `embed.ts`, `env.ts`, `notice.ts`, `ui.ts`, `theme.ts`, `branding.ts`, `version.ts`, `shared-*.ts`) | 3,054 | CLI, payload embedding, environment, output | **keep**; `ui.ts` and `branding.ts` change to AXI output | 15.10 |
 
-**Guards.**
+**Guards.** Changed on 2026-12-25 by D-029 (`DECISIONS.md`): `self-protect`, `no-stash`, `policy`, `loop`, `lease` and `checkpoint` stop nothing any more, `injection` only labels, and a force push that overwrites the main branch is a guard of its own, `main-branch`. The table keeps the verdicts as they were first approved.
 
 | Guard | What it stops | v6 verdict |
 |---|---|---|
@@ -1631,7 +1631,7 @@ AI Engineering ships no agents in v6. An agent is a role of the orchestrator (17
 
 **Skills: 12.** `ai-explore`, `ai-research`, `ai-debug`, `ai-test-planner`, `ai-verify`, `ai-review-lens`, `ai-security`, `ai-stress-test`, `ai-write`, `ai-note`, `ai-refresh-project`, `ai-issue-report`. Each serves a role of 17.4 and works with any coding agent, with or without the orchestrator.
 
-**Guards: 9.** `self-protect`, `no-verify` (which grows into `build.settings-protected`), `no-stash`, `policy`, `injection`, `loop`, `lease`, `wrap`, `spoken-secret`. Stage 2 is not a guard: the Stop hook runs `check run --stage stop`.
+**Guards: 5** (D-029; 9 were approved first). Three stop a call: `spoken-secret`, `no-verify` and `main-branch`. `injection` labels a text and `wrap` shortens test output. Where another section names `self-protect`, `policy`, `no-stash`, `loop` or `lease` as the control, that control is gone and the system that starts the agent has to give it. Stage 2 is not a guard: the Stop hook runs `check run --stage stop`.
 
 **Templates: 18.** Three git shims, seven host carriers, two CI files, `config.toml`, `AGENTS.md`, `DECISIONS.md`, `LEARNINGS.md`, `.gitignore` and `docs/architecture.md`.
 

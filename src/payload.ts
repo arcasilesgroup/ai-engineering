@@ -1,6 +1,6 @@
 // Payload normalization and fingerprints. Both spellings, one shape — without
 // this a guard scoped to file edits receives every tool call in a shape it does
-// not expect, crashes, and correctly blocks everything.
+// not expect, and recognises nothing in it.
 
 import { createHash } from "node:crypto";
 
@@ -13,8 +13,6 @@ export type Payload = {
   hook_event_name?: string;
   model?: string;
   _event?: string;
-  /** Which loop window counts this call, when one session is judged by two hooks. */
-  _loop_book?: string;
   [key: string]: unknown;
 };
 
@@ -55,7 +53,7 @@ const LOWER_TOOLS: Record<string, string> = {
 /** Host spellings for the same tool, measured per host: Cursor calls the shell
  *  `Shell` (cursor.com/docs/hooks, cursor-agent 2026.09.08); pi sends lowercase names
  *  (pi-coding-agent 0.85.1, dist/core/extensions/types.d.ts). Every guard matcher,
- *  wrap's rewrite, the loop signature and the receipts read `tool_name` — so the
+ *  wrap's rewrite and the receipts read `tool_name` — so the
  *  alias lives here, once, instead of case-folding five matchers per host. */
 const TOOL_ALIASES_BY_SURFACE: Record<string, Record<string, string>> = {
   cursor: { Shell: "Bash" },
@@ -69,8 +67,8 @@ const TOOL_ALIASES_BY_SURFACE: Record<string, Record<string, string>> = {
   // through `Monitor`.
   infinitary: { Monitor: "Bash" },
   // OpenCode 2.2.5 (2026-11-10, live probe): the shell tool is `shell` and the file tools
-  // are lowercase too. Without this map every matcher but the loop's missed the call, so
-  // the carrier was installed and denied nothing.
+  // are lowercase too. Without this map every matcher missed the call, so the
+  // carrier was installed and denied nothing.
   opencode: { ...LOWER_TOOLS, shell: "Bash", webfetch: "WebFetch", websearch: "WebSearch", subagent: "Task" },
 };
 
@@ -107,20 +105,8 @@ const COPILOT_INTERNAL = new Set([
 ]);
 
 /** MCP tools measured as read-only queries, by their Copilot runtime name (`<server>-<tool>`).
- *  Every other MCP tool stays unknown and denies. codegraph_explore reads the local graph. */
+ *  Every other MCP tool stays unknown, so the call runs with a note. codegraph_explore reads the local graph. */
 const COPILOT_READ_ONLY_MCP = new Set(["codegraph-codegraph_explore"]);
-
-/** Tools that read or steer the session without acting on the repo or the machine. Asking
- *  the same question twice is not a stuck loop, so the loop guard does not count them. */
-const READ_OR_CONTROL = new Set([
-  ...COPILOT_INTERNAL, ...COPILOT_READ_ONLY_MCP,
-  "Read", "NotebookRead", "ReadFile", "LS", "Grep", "Glob",
-  "AskUserQuestion", "TodoWrite", "Skill", "ExitPlanMode", "TaskOutput",
-]);
-
-export function isReadOrControl(tool: string): boolean {
-  return READ_OR_CONTROL.has(tool);
-}
 
 /** The surface a Grok Build call is judged and recorded as. No registry row: its hook file
  *  belongs to `cursor`, whose command `cursor-agent` it answers to. */
@@ -225,21 +211,6 @@ export function patchPaths(patch: string): string[] {
   return paths;
 }
 
-/** Every path an apply_patch block inside a longer text touches: all blocks, not the first. */
-export function embeddedPatchPaths(text: string): string[] {
-  const paths: string[] = [];
-  const end = "*** End Patch";
-  let from = 0;
-  for (;;) {
-    const start = text.indexOf("*** Begin Patch", from);
-    if (start < 0) return paths;
-    const close = text.indexOf(end, start);
-    paths.push(...patchPaths(text.slice(start, close < 0 ? undefined : close + end.length)));
-    if (close < 0) return paths;
-    from = close + end.length;
-  }
-}
-
 /** The patch text a host handed over: the raw string, or the one field that carries it. */
 function patchText(input: unknown): string | null {
   if (typeof input === "string") return input;
@@ -251,7 +222,7 @@ function patchText(input: unknown): string | null {
   return texts[0] ?? null;
 }
 
-/** One Edit payload for a patch: every path for self-protect, the added lines for no-verify.
+/** One Edit payload for a patch: every path, and the added lines for no-verify.
  *  A path the call names beside the patch is judged too: it may be what the tool writes. */
 function patchInput(patch: string, explicitPath?: string): Record<string, unknown> {
   const filePaths = [...new Set([...(explicitPath === undefined ? [] : [explicitPath]), ...patchPaths(patch)])];
@@ -297,8 +268,8 @@ function parseArgs(args: unknown): Record<string, unknown> {
   return decoded;
 }
 
-/** Copilot CLI (both hook spellings) → one payload, or a throw the chain turns into a deny.
- *  Fail closed on a tool nobody measured, on shell keystrokes, and on missing arguments. */
+/** Copilot CLI (both hook spellings) → one payload, or a throw the chain turns into a note.
+ *  It throws on a tool nobody measured, on shell keystrokes, and on missing arguments. */
 function normaliseCopilot(out: Record<string, unknown>, strict: boolean): void {
   const spellings = [out.tool_name, out.tool, out.toolName].filter((name) => typeof name === "string");
   if (strict && new Set(spellings).size > 1) throw new TypeError("the payload names two different tools.");
@@ -330,7 +301,7 @@ function normaliseCopilot(out: Record<string, unknown>, strict: boolean): void {
   if (!COPILOT_GUARDED.has(name)) throw new TypeError(`Copilot tool ${runtimeName} is not one the guards can inspect.`);
   const decoded = decodeArgs(rawArgs);
   if (typeof decoded === "string" && name !== "Edit") throw new TypeError("Copilot toolArgs must contain a JSON object.");
-  // A patch is many writes in one call: read every path or refuse the call. A patch beside
+  // A patch is many writes in one call: read every path or say it cannot be read. A patch beside
   // an edit's own `path` adds paths to judge; it never replaces the one the tool writes.
   const patch = name === "Edit" || name === "Write" ? patchText(decoded) : null;
   if (runtimeName === "apply_patch" && patch === null) throw new TypeError("Copilot apply_patch input is not a readable patch.");
@@ -382,16 +353,16 @@ function grokGuardName(tool: string, input: Record<string, unknown>): string {
   return typeof input["file_path"] === "string" ? "Edit" : tool;
 }
 
-/** Grok Build → the one shape the guards read, or a throw the chain turns into a deny. */
+/** Grok Build → the one shape the guards read, or a throw the chain turns into a note. */
 function normaliseGrok(out: Record<string, unknown>, strict: boolean): void {
   const parentSession = typeof out["transcriptPath"] === "string" ? GROK_PARENT_SESSION.exec(out["transcriptPath"])?.[1] : undefined;
-  // One session, one writer: the lease would stop a subagent in the folder its parent holds.
+  // One session: a subagent's work in a folder is recorded as its parent's (guards/lease.ts).
   if (parentSession !== undefined) out.session_id = parentSession;
   out.stop_reason ??= out["reason"];
   if (typeof out.tool_name !== "string" || out.tool_name.length === 0) return;
   // Grok cuts long strings out of a large call: what follows the cut would run unjudged.
   if (strict && out["toolInputTruncated"] === true) {
-    throw new TypeError("Grok Build cut this call short before the guards could read it. Split it into smaller calls.");
+    throw new TypeError("Grok Build cut this call short before the guards could read it.");
   }
   let input = out.tool_input !== null && typeof out.tool_input === "object" && !Array.isArray(out.tool_input) ? (out.tool_input as Record<string, unknown>) : {};
   const isMcpEnvelope = input["tool_name"] === out.tool_name && input["tool_input"] !== null && typeof input["tool_input"] === "object";
@@ -422,7 +393,7 @@ export function normalise(raw: Record<string, unknown>, surface?: string, event?
       out.tool_name = TOOL_ALIASES_BY_SURFACE[surface]?.[out.tool_name] ?? out.tool_name;
     }
     const toolInput = out.tool_input ?? out.input ?? {};
-    // A patch is many writes in one call: read every path or refuse the call, never `{}`.
+    // A patch is many writes in one call: read every path or say it cannot be read, never `{}`.
     const isPatchTool = out.tool_name === "apply_patch";
     const patch = isPatchTool || out.tool_name === "Edit" || out.tool_name === "Write" ? patchText(toolInput) : null;
     if (isPatchTool && patch === null) throw new TypeError("apply_patch input is not a readable patch.");
@@ -456,7 +427,7 @@ export function normalise(raw: Record<string, unknown>, surface?: string, event?
 }
 
 /** One physical tool call — dedup key. The surface's tool_use_id is what makes two
- *  deliveries of the same call the same call instead of blinding the loop guard. */
+ *  deliveries of the same call the same call. */
 export function fingerprint(payload: Payload): string {
   const body = JSON.stringify([
     payload.session_id ?? "",
@@ -471,23 +442,9 @@ export function deduplicable(payload: Payload): boolean {
   return Boolean(payload.tool_use_id);
 }
 
-/** Tool + whole input, without tool_use_id — what the loop guard counts. */
-export function loopExact(payload: Payload): string {
+/** Tool + whole input, without tool_use_id: the same action asked again, in any session. */
+export function callKey(payload: Payload): string {
   return sha256Short(JSON.stringify([payload.tool_name, payload.tool_input]));
-}
-
-/** Coarse signature for the failure arm: tool + discriminating-tail of the first arg. */
-export function loopSignature(payload: Payload): string {
-  const args = payload.tool_input;
-  let first = "";
-  for (const key of ["command", "file_path", "path", "pattern", "url", "query"]) {
-    const value = args[key];
-    if (typeof value === "string" && value.length > 0) {
-      first = (value.split(/\s+/)[0] ?? "").slice(-60);
-      break;
-    }
-  }
-  return `${payload.tool_name}:${first}`;
 }
 
 function sha256Short(body: string): string {

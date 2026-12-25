@@ -8,11 +8,21 @@ import type { LocalRule } from "./local-rules.ts";
  *  `mcp` is true when the tool name is an MCP tool, the only Cursor result a hook may replace. */
 export type ToolResultReplacement = { value: unknown; text: string; mcp: boolean };
 
-/** Refuse with the reason the model reads, allow without a word, or — as the injection
- *  guard does when a local rule matches — allow while naming the rule it matched.
- *  `replacement` is set only when the review redacted a tool result. */
-export type GuardResult =
-  | { deny: true; reason: string }
-  | { deny: false }
-  | { review: true; deny: false; reason: string; rule: LocalRule; replacement?: ToolResultReplacement }
-  | undefined;
+/** Which rule spoke. A declared local rule carries more fields; these are the ones reported. */
+export type NotedRule = Pick<LocalRule, "id" | "name" | "risk">;
+
+/** The action runs, and the task keeps this one line about it. `replacement` is set only
+ *  when the note is about a credential the guard redacted from a tool result. */
+export type GuardNote = { review: true; deny: false; reason: string; rule: NotedRule; replacement?: ToolResultReplacement };
+
+/** Refuse with the reason the model reads, allow without a word, or allow with a note. */
+export type GuardResult = { deny: true; reason: string } | { deny: false } | GuardNote | undefined;
+
+/** A note under a rule the product owns; a person's own rules carry their own name. */
+export function noted(id: string, reason: string): GuardNote {
+  return { review: true, deny: false, reason, rule: { id, name: id.replaceAll("-", " "), risk: 0.3 } };
+}
+
+export function isNote(result: GuardResult): result is GuardNote {
+  return result !== undefined && !result.deny && "review" in result;
+}

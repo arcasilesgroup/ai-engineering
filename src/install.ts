@@ -78,20 +78,22 @@ function managedCommands(): Set<string> {
 
 const LEGACY_CHECKPOINT_HOOK = /^(?:\[ -f "\$HOME\/\.ai-engineering\/scripts\/checkpoint-gate\.py" \] \|\| exit 0; )?python3 "\$HOME\/\.ai-engineering\/scripts\/checkpoint-gate\.py" --surface [a-z0-9-]+$/;
 
-/** 3.0.0's two Copilot lines — the bare repo one and the machine one whose `|| exit 0`
- *  also swallowed a crashing chain — are still ours to replace and to take out. */
-const LEGACY_COPILOT_HOOK = /^(?:command -v ai-eng >\/dev\/null 2>&1 && )?ai-eng chain (?:PreToolUse|PostToolUse) --surface copilot-cli(?: \|\| exit 0)?$/;
+/** The Copilot lines earlier releases wrote — bare, with a probe in front, or with an
+ *  `|| exit 0` behind — are still ours to replace and to take out. */
+const LEGACY_COPILOT_HOOK = /^(?:command -v ai-eng >\/dev\/null 2>&1 (?:&&|\|\| exit 0;) )?ai-eng chain (?:PreToolUse|PostToolUse) --surface copilot-cli(?: \|\| exit 0)?$/;
 
 /** What a Windows render appends to a hook line whose host reads the exit status
  *  (adapters.ts withLauncher): `powershell -Command` would turn exit 2 into exit 1. */
 export const KEEP_EXIT_STATUS = "; exit $LASTEXITCODE";
 /** What a Windows render puts in front of the call that tail follows. A shim removed after
  *  install never runs, so PowerShell leaves `$LASTEXITCODE` unset and the tail would answer
- *  0 — no verdict, and Claude Code allows a call nothing judged. The default is the same
- *  text in the two shells the host may hand the line to: PowerShell's `set` alias writes the
- *  variable, and in Git Bash `set` only rebinds the positional parameters, so the tail still
- *  reports the chain's own status there. */
-export const EXIT_STATUS_DEFAULT = "set LASTEXITCODE 2; ";
+ *  0, a silence nobody notices. 1 is a hook error to Claude Code: the call runs, and the
+ *  session says the hook failed. The default is the same text in the two shells the host may
+ *  hand the line to: PowerShell's `set` alias writes the variable, and in Git Bash `set` only
+ *  rebinds the positional parameters, so the tail still reports the chain's own status there. */
+export const EXIT_STATUS_DEFAULT = "set LASTEXITCODE 1; ";
+/** The same default under any status: releases up to 5.1 wrote 2, which refused the call. */
+const ANY_EXIT_STATUS_DEFAULT = /set LASTEXITCODE \d; /g;
 // Only right after `chain <Event>`: Copilot's own PowerShell line ends in the same words.
 const KEEP_EXIT_STATUS_TAIL = new RegExp(`( chain [A-Za-z]+)${KEEP_EXIT_STATUS.replace(/[$]/g, "\\$&")}(?=$|")`, "g");
 
@@ -124,14 +126,14 @@ export const PACKAGED_BINARY_CALL = new RegExp(`${PACKAGED_BINARY_QUOTED} chain 
 const PACKAGED_BINARY_PROBE = new RegExp(`command -v ${PACKAGED_BINARY_QUOTED} `, "g");
 
 /** A hook text with this machine's launcher taken back out: the `.cmd`/`.exe` name, the
- *  packaged binary's path (both its call and any `command -v` probe), the fail-closed
- *  status default, the per-OS agy guard, and the exit-status tail a Windows render adds.
+ *  packaged binary's path (both its call and any `command -v` probe), the exit-status
+ *  default, the per-OS agy guard, and the exit-status tail a Windows render adds.
  *  The same line on every OS, so the same marker, and the same hash whichever shim PATH
  *  happens to put first. */
 export function portableHookText(text: string): string {
   return text
     .replace(AGY_FAIL_SOFT_WINDOWS_ANY, AGY_FAIL_SOFT_POSIX)
-    .replaceAll(EXIT_STATUS_DEFAULT, "")
+    .replace(ANY_EXIT_STATUS_DEFAULT, "")
     .replace(/ai-eng\.(?:cmd|exe) chain /g, "ai-eng chain ")
     .replace(PACKAGED_BINARY_PROBE, "command -v ai-eng ")
     .replace(PACKAGED_BINARY_CALL, "ai-eng chain ")

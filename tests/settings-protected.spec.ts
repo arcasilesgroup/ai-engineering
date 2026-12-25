@@ -1,17 +1,16 @@
 // build.settings-protected compares the lines of a changed file before and after the edit:
-// a protected line that was removed or changed, or a new weakening line, is refused.
-// One refused edit and one allowed near miss per table row. A patch or shell write is
-// compared with HEAD at Stop, and planted warnings are denied by the Stop handler too.
+// one that removes or changes a protected line, or adds a weakening one, runs with a note.
+// One noted edit and one silent near miss per table row. At the end of the turn the files are
+// compared with HEAD, and what is loosened goes back to the agent, as a planted warning does.
 import { describe, expect, spyOn, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { runChain } from "../src/chain/mod.ts";
-import { runCheckpointGuard } from "../src/guards/checkpoint.ts";
 import { runNoVerify } from "../src/guards/no-verify.ts";
+import { runStopChecks } from "../src/guards/stop-checks.ts";
 import { runStopStage } from "../src/stages/stop.ts";
-import type { GuardResult } from "../src/guards/result.ts";
+import { isNote, type GuardResult } from "../src/guards/result.ts";
 import { normalise, type Payload } from "../src/payload.ts";
 
 const PROPS = `<Project>
@@ -34,226 +33,226 @@ type Case = {
   readonly name: string;
   readonly file: string;
   readonly before: string;
-  readonly refused: readonly [string, string];
+  readonly loosened: readonly [string, string];
   readonly allowed: readonly [string, string];
 };
 
 const CASES: readonly Case[] = [
   {
-    name: "Directory.Build.props: adding NoWarn is refused, an unrelated property passes",
+    name: "Directory.Build.props: adding NoWarn is noted, an unrelated property passes",
     file: "Directory.Build.props",
     before: PROPS,
-    refused: ["<Nullable>enable</Nullable>", "<Nullable>enable</Nullable>\n    <NoWarn>CS8019</NoWarn>"],
+    loosened: ["<Nullable>enable</Nullable>", "<Nullable>enable</Nullable>\n    <NoWarn>CS8019</NoWarn>"],
     allowed: ["<Nullable>enable</Nullable>", "<Nullable>disable</Nullable>"],
   },
   {
-    name: "csproj: adding NoWarn is refused, a target framework change passes",
+    name: "csproj: adding NoWarn is noted, a target framework change passes",
     file: "src/App/App.csproj",
     before: CSPROJ,
-    refused: ["<TargetFramework>net11.0</TargetFramework>", "<TargetFramework>net11.0</TargetFramework>\n    <NoWarn>CS8019</NoWarn>"],
+    loosened: ["<TargetFramework>net11.0</TargetFramework>", "<TargetFramework>net11.0</TargetFramework>\n    <NoWarn>CS8019</NoWarn>"],
     allowed: ["<TargetFramework>net11.0</TargetFramework>", "<TargetFramework>net10.0</TargetFramework>"],
   },
   {
-    name: "Directory.Build.targets: adding NoWarn is refused, an unrelated property passes",
+    name: "Directory.Build.targets: adding NoWarn is noted, an unrelated property passes",
     file: "Directory.Build.targets",
     before: PROPS,
-    refused: ["<Nullable>enable</Nullable>", "<Nullable>enable</Nullable>\n    <NoWarn>CS8019</NoWarn>"],
+    loosened: ["<Nullable>enable</Nullable>", "<Nullable>enable</Nullable>\n    <NoWarn>CS8019</NoWarn>"],
     allowed: ["<Nullable>enable</Nullable>", "<Nullable>disable</Nullable>"],
   },
   {
-    name: "MSBuild: TreatWarningsAsErrors false is refused, a new stricter line passes",
+    name: "MSBuild: TreatWarningsAsErrors false is noted, a new stricter line passes",
     file: "Directory.Build.props",
     before: PROPS,
-    refused: ["<TreatWarningsAsErrors>true</TreatWarningsAsErrors>", "<TreatWarningsAsErrors>false</TreatWarningsAsErrors>"],
+    loosened: ["<TreatWarningsAsErrors>true</TreatWarningsAsErrors>", "<TreatWarningsAsErrors>false</TreatWarningsAsErrors>"],
     allowed: ["</PropertyGroup>", "  <CodeAnalysisTreatWarningsAsErrors>true</CodeAnalysisTreatWarningsAsErrors>\n  </PropertyGroup>"],
   },
   {
-    name: "MSBuild: unpinning AnalysisLevel is refused, an unrelated property passes",
+    name: "MSBuild: unpinning AnalysisLevel is noted, an unrelated property passes",
     file: "Directory.Build.props",
     before: PROPS.replace("  </PropertyGroup>", "    <AnalysisLevel>10</AnalysisLevel>\n  </PropertyGroup>"),
-    refused: ["<AnalysisLevel>10</AnalysisLevel>", "<AnalysisLevel>latest</AnalysisLevel>"],
+    loosened: ["<AnalysisLevel>10</AnalysisLevel>", "<AnalysisLevel>latest</AnalysisLevel>"],
     allowed: ["<Nullable>enable</Nullable>", "<Nullable>disable</Nullable>"],
   },
   {
-    name: ".editorconfig: lowering a severity is refused, an indent change passes",
+    name: ".editorconfig: lowering a severity is noted, an indent change passes",
     file: ".editorconfig",
     before: "root = true\n\n[*.cs]\nindent_size = 4\ndotnet_diagnostic.CA1000.severity = error\n",
-    refused: ["dotnet_diagnostic.CA1000.severity = error", "dotnet_diagnostic.CA1000.severity = suggestion"],
+    loosened: ["dotnet_diagnostic.CA1000.severity = error", "dotnet_diagnostic.CA1000.severity = suggestion"],
     allowed: ["indent_size = 4", "indent_size = 2"],
   },
   {
-    name: ".editorconfig: a new warning severity passes, a new suggestion is refused",
+    name: ".editorconfig: a new warning severity passes, a new suggestion is noted",
     file: ".editorconfig",
     before: "root = true\n\n[*.cs]\nindent_size = 4\n",
-    refused: ["indent_size = 4\n", "indent_size = 4\ndotnet_diagnostic.CA1000.severity = suggestion\n"],
+    loosened: ["indent_size = 4\n", "indent_size = 4\ndotnet_diagnostic.CA1000.severity = suggestion\n"],
     allowed: ["indent_size = 4\n", "indent_size = 4\ndotnet_diagnostic.CA1000.severity = warning\n"],
   },
   {
-    name: "tsconfig: loosening strictness is refused, changing the target passes",
+    name: "tsconfig: loosening strictness is noted, changing the target passes",
     file: "tsconfig.json",
     before: '{\n  "compilerOptions": {\n    "strict": true,\n    "noUnusedLocals": true,\n    "target": "es2022"\n  }\n}\n',
-    refused: ['"strict": true', '"strict": false'],
+    loosened: ['"strict": true', '"strict": false'],
     allowed: ['"target": "es2022"', '"target": "es2020"'],
   },
   {
-    name: "package.json: raising --max-warnings is refused, another script change passes",
+    name: "package.json: raising --max-warnings is noted, another script change passes",
     file: "package.json",
     before: '{\n  "scripts": {\n    "lint": "eslint src --max-warnings 0",\n    "build": "tsc"\n  }\n}\n',
-    refused: ["--max-warnings 0", "--max-warnings 10"],
+    loosened: ["--max-warnings 0", "--max-warnings 10"],
     allowed: ['"build": "tsc"', '"build": "tsc -p tsconfig.json"'],
   },
   {
-    name: "Cargo.toml: lowering a lint is refused, a version bump passes",
+    name: "Cargo.toml: lowering a lint is noted, a version bump passes",
     file: "Cargo.toml",
     before: '[package]\nname = "planted"\nversion = "0.1.0"\n\n[lints.rust]\nwarnings = "deny"\n',
-    refused: ['warnings = "deny"', 'warnings = "warn"'],
+    loosened: ['warnings = "deny"', 'warnings = "warn"'],
     allowed: ['version = "0.1.0"', 'version = "0.2.0"'],
   },
   {
-    name: "Cargo.toml: dropping workspace = true is refused, a version bump passes",
+    name: "Cargo.toml: dropping workspace = true is noted, a version bump passes",
     file: "Cargo.toml",
     before: '[package]\nname = "planted"\nversion = "0.1.0"\n\n[lints]\nworkspace = true\n',
-    refused: ["workspace = true\n", ""],
+    loosened: ["workspace = true\n", ""],
     allowed: ['version = "0.1.0"', 'version = "0.2.0"'],
   },
   {
-    name: "Cargo.toml: a new allow lint line is refused, a new warn line passes",
+    name: "Cargo.toml: a new allow lint line is noted, a new warn line passes",
     file: "Cargo.toml",
     before: '[package]\nname = "planted"\nversion = "0.1.0"\n\n[lints.clippy]\n',
-    refused: ["[lints.clippy]\n", "[lints.clippy]\nunwrap_used = \"allow\"\n"],
+    loosened: ["[lints.clippy]\n", "[lints.clippy]\nunwrap_used = \"allow\"\n"],
     allowed: ["[lints.clippy]\n", "[lints.clippy]\nunwrap_used = \"warn\"\n"],
   },
   {
-    name: "Cargo.toml: a single-quoted allow is refused, a single-quoted warn passes",
+    name: "Cargo.toml: a single-quoted allow is noted, a single-quoted warn passes",
     file: "Cargo.toml",
     before: '[package]\nname = "planted"\nversion = "0.1.0"\n\n[lints.clippy]\n',
-    refused: ["[lints.clippy]\n", "[lints.clippy]\nunwrap_used = 'allow'\n"],
+    loosened: ["[lints.clippy]\n", "[lints.clippy]\nunwrap_used = 'allow'\n"],
     allowed: ["[lints.clippy]\n", "[lints.clippy]\nunwrap_used = 'warn'\n"],
   },
   {
-    name: "Cargo.toml: a new inline level allow is refused, a new inline warn passes",
+    name: "Cargo.toml: a new inline level allow is noted, a new inline warn passes",
     file: "Cargo.toml",
     before: '[package]\nname = "planted"\nversion = "0.1.0"\n\n[lints.clippy]\n',
-    refused: ["[lints.clippy]\n", "[lints.clippy]\nunwrap_used = { level = \"allow\", priority = -1 }\n"],
+    loosened: ["[lints.clippy]\n", "[lints.clippy]\nunwrap_used = { level = \"allow\", priority = -1 }\n"],
     allowed: ["[lints.clippy]\n", "[lints.clippy]\nunwrap_used = { level = \"warn\", priority = -1 }\n"],
   },
   {
     name: "Cargo.toml: a commented [lints.rust] header still starts a lint section",
     file: "Cargo.toml",
     before: '[package]\nname = "planted"\nversion = "0.1.0"\n\n[lints.rust] # text\nwarnings = "deny"\n',
-    refused: ['warnings = "deny"', 'warnings = "warn"'],
+    loosened: ['warnings = "deny"', 'warnings = "warn"'],
     allowed: ['version = "0.1.0"', 'version = "0.2.0"'],
   },
   {
     name: "Cargo.toml: a spaced [ lints.rust ] header still starts a lint section",
     file: "Cargo.toml",
     before: '[package]\nname = "planted"\nversion = "0.1.0"\n\n[ lints.rust ]\nwarnings = "deny"\n',
-    refused: ['warnings = "deny"', 'warnings = "warn"'],
+    loosened: ['warnings = "deny"', 'warnings = "warn"'],
     allowed: ['version = "0.1.0"', 'version = "0.2.0"'],
   },
   {
     name: ".swiftlint.yml: a commented disabled_rules header still starts a list",
     file: ".swiftlint.yml",
     before: "disabled_rules: # text\n  - line_length\nstrict: true\nexcluded:\n  - Pods\n",
-    refused: ["  - line_length\n", "  - line_length\n  - force_cast\n"],
+    loosened: ["  - line_length\n", "  - line_length\n  - force_cast\n"],
     allowed: ["  - Pods\n", "  - Vendor\n"],
   },
   {
-    name: "Cargo.toml: a key after an array table is not a lint, a lint change is refused",
+    name: "Cargo.toml: a key after an array table is not a lint, a lint change is noted",
     file: "Cargo.toml",
     before: '[lints.rust]\nwarnings = "deny"\n\n[[bin]]\nname = "planted"\npath = "src/main.rs"\n',
-    refused: ['warnings = "deny"', 'warnings = "warn"'],
+    loosened: ['warnings = "deny"', 'warnings = "warn"'],
     allowed: ['path = "src/main.rs"', 'path = "src/bin.rs"'],
   },
   {
-    name: "deny.toml: removing a deny value is refused, changing an unrelated value passes",
+    name: "deny.toml: removing a deny value is noted, changing an unrelated value passes",
     file: "deny.toml",
     before: '[advisories]\nvulnerability = "deny"\nversion = 2\n',
-    refused: ['vulnerability = "deny"\n', ""],
+    loosened: ['vulnerability = "deny"\n', ""],
     allowed: ["version = 2\n", "version = 1\n"],
   },
   {
-    name: "deny.toml: a new warn level passes, adding an allow is refused",
+    name: "deny.toml: a new warn level passes, adding an allow is noted",
     file: "deny.toml",
     before: '[advisories]\nvulnerability = "deny"\n',
-    refused: ['vulnerability = "deny"\n', 'vulnerability = "deny"\nyanked = "allow"\n'],
+    loosened: ['vulnerability = "deny"\n', 'vulnerability = "deny"\nyanked = "allow"\n'],
     allowed: ['vulnerability = "deny"\n', 'vulnerability = "deny"\nyanked = "warn"\n'],
   },
   {
-    name: "clippy.toml: changing a threshold is refused, changing msrv passes",
+    name: "clippy.toml: changing a threshold is noted, changing msrv passes",
     file: "clippy.toml",
     before: 'too-many-arguments-threshold = 7\nmsrv = "1.75.0"\n',
-    refused: ["too-many-arguments-threshold = 7", "too-many-arguments-threshold = 10"],
+    loosened: ["too-many-arguments-threshold = 7", "too-many-arguments-threshold = 10"],
     allowed: ['msrv = "1.75.0"', 'msrv = "1.80.0"'],
   },
   {
-    name: "deny.toml: a single-quoted allow is refused, a single-quoted warn passes",
+    name: "deny.toml: a single-quoted allow is noted, a single-quoted warn passes",
     file: "deny.toml",
     before: '[advisories]\nvulnerability = "deny"\n',
-    refused: ['vulnerability = "deny"\n', 'vulnerability = "deny"\nyanked = \'allow\'\n'],
+    loosened: ['vulnerability = "deny"\n', 'vulnerability = "deny"\nyanked = \'allow\'\n'],
     allowed: ['vulnerability = "deny"\n', 'vulnerability = "deny"\nyanked = \'warn\'\n'],
   },
   {
-    name: "Gradle Kotlin: allWarningsAsErrors false is refused, another compiler option passes",
+    name: "Gradle Kotlin: allWarningsAsErrors false is noted, another compiler option passes",
     file: "build.gradle.kts",
     before: "kotlin {\n    compilerOptions {\n        allWarningsAsErrors = true\n        jvmTarget = JvmTarget.JVM_17\n    }\n}\n",
-    refused: ["allWarningsAsErrors = true", "allWarningsAsErrors = false"],
+    loosened: ["allWarningsAsErrors = true", "allWarningsAsErrors = false"],
     allowed: ["jvmTarget = JvmTarget.JVM_17", "jvmTarget = JvmTarget.JVM_21"],
   },
   {
-    name: "Gradle Android: abortOnError false is refused, another option passes",
+    name: "Gradle Android: abortOnError false is noted, another option passes",
     file: "app/build.gradle",
     before: "android {\n    lint {\n        abortOnError = true\n    }\n    compileSdk = 35\n}\n",
-    refused: ["abortOnError = true", "abortOnError = false"],
+    loosened: ["abortOnError = true", "abortOnError = false"],
     allowed: ["compileSdk = 35", "compileSdk = 36"],
   },
   {
-    name: "Gradle Android: abortOnError false without = is refused, another option passes",
+    name: "Gradle Android: abortOnError false without = is noted, another option passes",
     file: "app/build.gradle",
     before: "android {\n    lint {\n        abortOnError true\n    }\n    compileSdk = 35\n}\n",
-    refused: ["abortOnError true", "abortOnError false"],
+    loosened: ["abortOnError true", "abortOnError false"],
     allowed: ["compileSdk = 35", "compileSdk = 36"],
   },
   {
-    name: "Gradle Android: a false setting later on the line is refused",
+    name: "Gradle Android: a false setting later on the line is noted",
     file: "app/build.gradle",
     before: "android {\n    lint {\n        compileSdk = 35\n    }\n}\n",
-    refused: ["compileSdk = 35", "compileSdk = 35\n        warningsAsErrors = true; abortOnError = false"],
+    loosened: ["compileSdk = 35", "compileSdk = 35\n        warningsAsErrors = true; abortOnError = false"],
     allowed: ["compileSdk = 35", "compileSdk = 35\n        warningsAsErrors = true; abortOnError = true"],
   },
   {
-    name: "verification-metadata.xml: changing a checksum by hand is refused, a comment passes",
+    name: "verification-metadata.xml: changing a checksum by hand is noted, a comment passes",
     file: "gradle/verification-metadata.xml",
     before: '<verification-metadata>\n  <verify-metadata>true</verify-metadata>\n  <verify-signatures>true</verify-signatures>\n  <components>\n    <component group="com.example" name="lib" version="1.0.0">\n      <artifact name="lib-1.0.0.jar">\n        <sha256 value="aaa" />\n      </artifact>\n    </component>\n  </components>\n</verification-metadata>\n',
-    refused: ['value="aaa"', 'value="bbb"'],
+    loosened: ['value="aaa"', 'value="bbb"'],
     allowed: ["</verification-metadata>", "<!-- regenerated by Gradle -->\n</verification-metadata>"],
   },
   {
-    name: ".swiftlint.yml: adding a disabled rule is refused, changing an excluded path passes",
+    name: ".swiftlint.yml: adding a disabled rule is noted, changing an excluded path passes",
     file: ".swiftlint.yml",
     before: "disabled_rules:\n  - line_length\nwarning_threshold: 10\nopt_in_rules:\n  - empty_count\nstrict: true\nexcluded:\n  - Pods\n",
-    refused: ["  - line_length\n", "  - line_length\n  - force_cast\n"],
+    loosened: ["  - line_length\n", "  - line_length\n  - force_cast\n"],
     allowed: ["  - Pods\n", "  - Vendor\n"],
   },
   {
-    name: ".swiftlint.yml: shortening flow-style opt_in_rules is refused, another key passes",
+    name: ".swiftlint.yml: shortening flow-style opt_in_rules is noted, another key passes",
     file: ".swiftlint.yml",
     before: "opt_in_rules: [empty_count, force_cast]\nexcluded:\n  - Pods\n",
-    refused: ["opt_in_rules: [empty_count, force_cast]", "opt_in_rules: [empty_count]"],
+    loosened: ["opt_in_rules: [empty_count, force_cast]", "opt_in_rules: [empty_count]"],
     allowed: ["  - Pods", "  - Vendor"],
   },
   {
-    name: ".xcconfig: SWIFT_TREAT_WARNINGS_AS_ERRORS NO is refused, another key passes",
+    name: ".xcconfig: SWIFT_TREAT_WARNINGS_AS_ERRORS NO is noted, another key passes",
     file: "Config.xcconfig",
     before: "SWIFT_TREAT_WARNINGS_AS_ERRORS = YES\nOTHER_CFLAGS = -Wall\n",
-    refused: ["SWIFT_TREAT_WARNINGS_AS_ERRORS = YES", "SWIFT_TREAT_WARNINGS_AS_ERRORS = NO"],
+    loosened: ["SWIFT_TREAT_WARNINGS_AS_ERRORS = YES", "SWIFT_TREAT_WARNINGS_AS_ERRORS = NO"],
     allowed: ["OTHER_CFLAGS = -Wall", "OTHER_CFLAGS = -Wextra"],
   },
   {
-    name: ".shellcheckrc: adding a disabled check is refused, another setting passes",
+    name: ".shellcheckrc: adding a disabled check is noted, another setting passes",
     file: ".shellcheckrc",
     before: "disable=SC2086\n",
-    refused: ["disable=SC2086", "disable=SC2086,SC2154"],
+    loosened: ["disable=SC2086", "disable=SC2086,SC2154"],
     allowed: ["disable=SC2086\n", "disable=SC2086\nshell=bash\n"],
   },
 ];
@@ -279,11 +278,12 @@ function edit(
   }, root);
 }
 
-function expectDenied(result: GuardResult): void {
-  expect(result?.deny).toBe(true);
-  if (result?.deny !== true) return;
-  expect(result.reason).toContain("guardrail.denied");
-  expect(result.reason).toContain("build.settings-protected");
+/** The note's reason, once the edit is known to run with the protected-settings note. */
+function expectNoted(result: GuardResult): string {
+  if (!isNote(result)) throw new Error(`expected a note, got ${JSON.stringify(result)}`);
+  expect(result.rule.id).toBe("protected-settings");
+  expect(result.reason).toStartWith("build.settings-protected: ");
+  return result.reason;
 }
 
 function gitRepo(): string {
@@ -302,10 +302,9 @@ function commitTree(root: string, message = "base"): void {
 }
 
 function stopDenied(root: string, session: string): string {
-  const result = runCheckpointGuard({ ...STOP, session_id: session }, root);
+  const result = runStopChecks({ ...STOP, session_id: session }, root);
   expect(result?.deny).toBe(true);
   if (result?.deny !== true) return "";
-  expect(result.reason).toContain("build.settings-protected");
   return result.reason;
 }
 
@@ -356,7 +355,7 @@ describe("build.settings-protected", () => {
     test(entry.name, () => {
       const root = scratch();
       try {
-        expectDenied(edit(root, entry.file, entry.before, ...entry.refused));
+        expectNoted(edit(root, entry.file, entry.before, ...entry.loosened));
         expect(edit(root, entry.file, entry.before, ...entry.allowed)).toBeUndefined();
       } finally {
         rmSync(root, { recursive: true, force: true });
@@ -364,7 +363,7 @@ describe("build.settings-protected", () => {
     });
   }
 
-  test("verification-metadata.xml: every hand edit is refused, with the Gradle remedy", () => {
+  test("verification-metadata.xml: every hand edit is noted, with the Gradle remedy", () => {
     const root = scratch();
     const before = '<verification-metadata>\n  <verify-metadata>true</verify-metadata>\n  <verify-signatures>true</verify-signatures>\n  <components>\n    <component group="com.example" name="lib" version="1.0.0">\n      <artifact name="lib-1.0.0.jar">\n        <sha256 value="aaa" />\n      </artifact>\n    </component>\n  </components>\n</verification-metadata>\n';
     try {
@@ -374,8 +373,7 @@ describe("build.settings-protected", () => {
         ["</components>", '  <component group="evil" name="x" version="1.0" />\n  </components>'],
       ] as const) {
         const result = edit(root, "gradle/verification-metadata.xml", before, from, to);
-        expectDenied(result);
-        if (result?.deny === true) expect(result.reason).toContain("--write-verification-metadata");
+        expect(expectNoted(result)).toContain("--write-verification-metadata");
       }
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -424,54 +422,25 @@ describe("build.settings-protected", () => {
           replace_all: true,
         },
       }, root);
-      expectDenied(result);
+      expectNoted(result);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
   });
 
-  test("a no-verify entry in overrides.toml allows the edit, a trailer in the payload does not", () => {
-    const root = gitRepo();
-    const home = scratch();
-    const previousHome = process.env.AI_ENG_HOME;
+  test("a protected line is found through a link and through `..` after a folder link", () => {
+    const root = scratch();
+    const before = `${JSON.stringify({ scripts: { lint: "eslint --max-warnings=0" } }, null, 2)}\n`;
     try {
-      writeTree(root, {
-        ".ai-engineering/config.toml": '[surfaces]\nenabled = ["claude-code"]\n',
-        "Directory.Build.props": PROPS,
-      });
-      process.env.AI_ENG_HOME = home;
-      const payload = {
-        tool_name: "Edit",
-        tool_input: {
-          file_path: "Directory.Build.props",
-          old_string: "<Nullable>enable</Nullable>",
-          new_string: "<Nullable>enable</Nullable>\n    <NoWarn>CS8019</NoWarn>",
-          trailer: "Governance-Override: build.settings-protected (until 2099-01-01) — ok",
-        },
-        cwd: root,
-        session_id: "settings-override",
-      };
-      const typed = runChain(payload, "PreToolUse", { inProcess: true });
-      expect(typed.action).toBe("deny");
-      if (typed.action === "deny") {
-        expect(typed.reason).toContain("guardrail.denied");
-        expect(typed.reason).toContain("no-verify exception");
+      writeTree(root, { "package.json": before, "packages/checkout/package.json": before });
+      symlinkSync(join(root, "package.json"), join(root, "linked-package.json"), "file");
+      symlinkSync(join(root, "packages", "checkout"), join(root, "linked-package"), "dir");
+      for (const file_path of ["linked-package.json", "linked-package/package.json", "linked-package/../checkout/package.json"]) {
+        const loosened = { file_path, old_string: "--max-warnings=0", new_string: "--max-warnings=50" };
+        expectNoted(runNoVerify({ tool_name: "Edit", tool_input: loosened }, root));
       }
-      const until = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
-      writeFileSync(
-        join(root, ".ai-engineering", "overrides.toml"),
-        `[[guard.off]]\nname = "no-verify"\nreason = "owner approved this warning"\nuntil = "${until}"\n`,
-      );
-      const approved = {
-        ...payload,
-        tool_input: { ...payload.tool_input, new_string: "<Nullable>enable</Nullable>\n    <NoWarn>CS0168</NoWarn>" },
-      };
-      expect(runChain(approved, "PreToolUse", { inProcess: true }).action).toBe("allow");
     } finally {
-      if (previousHome === undefined) delete process.env.AI_ENG_HOME;
-      else process.env.AI_ENG_HOME = previousHome;
       rmSync(root, { recursive: true, force: true });
-      rmSync(home, { recursive: true, force: true });
     }
   });
 });
@@ -492,8 +461,6 @@ describe("build.settings-protected compares uncommitted settings with HEAD at St
       expect(reason).toContain(".editorconfig");
       expect(reason).toContain("restore the line");
       expect(reason).toContain("ask a person");
-      expect(reason).toContain("checkpoint exception");
-      expect(reason).not.toContain("no-verify exception");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -570,7 +537,7 @@ describe("build.settings-protected compares uncommitted settings with HEAD at St
       writeTree(root, { ".editorconfig": "root = true\n\n[*.cs]\nindent_size = 4\n" });
       commitTree(root);
       writeFileSync(join(root, ".editorconfig"), "root = true\n\n[*.cs]\nindent_size = 4\ndotnet_diagnostic.CA1000.severity = warning\n");
-      expect(runCheckpointGuard({ ...STOP, session_id: "settings-stop-stricter" }, root)).toEqual({ deny: false });
+      expect(runStopChecks({ ...STOP, session_id: "settings-stop-stricter" }, root)).toBeUndefined();
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -585,7 +552,7 @@ describe("build.settings-protected compares uncommitted settings with HEAD at St
     }) as never);
     try {
       writeTree(root, { ".editorconfig": "root = true\n\n[*.cs]\ndotnet_diagnostic.CA1000.severity = suggestion\n" });
-      expect(runCheckpointGuard({ ...STOP, session_id: "settings-stop-unborn" }, root)).toEqual({ deny: false });
+      expect(runStopChecks({ ...STOP, session_id: "settings-stop-unborn" }, root)).toBeUndefined();
       expect(warnings.join("\n")).toContain("build.settings-protected was not run");
       expect(warnings.join("\n")).toContain("no commit");
     } finally {
@@ -616,13 +583,11 @@ describe("planted warnings cannot end the turn", () => {
         withPath([bin, process.env.PATH ?? ""].join(delimiter), () => {
           const report = runStopStage(root);
           expect(report.problems.join("\n")).toContain(fixture.signal);
-          const stop = runCheckpointGuard({ ...STOP, session_id: `settings-${fixture.name}` }, root);
+          const stop = runStopChecks({ ...STOP, session_id: `settings-${fixture.name}` }, root);
           expect(stop?.deny).toBe(true);
           if (stop?.deny === true) {
             expect(stop.reason).toContain(fixture.signal);
-            expect(stop.reason).toContain("build.settings-protected");
-            expect(stop.reason).toContain("fix the warning");
-            expect(stop.reason).not.toContain("Checkpoint cannot pass");
+            expect(stop.reason).toEndWith(". Fix this before you finish.");
           }
         });
       } finally {
@@ -639,9 +604,9 @@ describe("planted warnings cannot end the turn", () => {
       writeTree(root, { "tsconfig.json": "{}\n", "planted.ts": "export const planted = 0;\n" });
       withPath([bin, process.env.PATH ?? ""].join(delimiter), () => {
         const session = { ...STOP, session_id: "settings-limit" };
-        expect(runCheckpointGuard({ ...session, stop_reason: "user_interrupt" }, root)).toEqual({ deny: false });
-        for (let block = 1; block <= 3; block++) expect(runCheckpointGuard(session, root)?.deny).toBe(true);
-        expect(runCheckpointGuard(session, root)).toEqual({ deny: false });
+        expect(runStopChecks({ ...session, stop_reason: "user_interrupt" }, root)).toBeUndefined();
+        for (let block = 1; block <= 3; block++) expect(runStopChecks(session, root)?.deny).toBe(true);
+        expect(runStopChecks(session, root)).toBeUndefined();
       });
     } finally {
       rmSync(bin, { recursive: true, force: true });
@@ -672,8 +637,8 @@ describe("planted warnings cannot end the turn", () => {
           expect(report.problems).toEqual([]);
           expect(report.skipped.join("\n")).toContain("eslint is not installed");
           const session = { ...STOP, session_id: "settings-missing" };
-          expect(runCheckpointGuard(session, root)).toEqual({ deny: false });
-          expect(runCheckpointGuard(session, root)).toEqual({ deny: false });
+          expect(runStopChecks(session, root)).toBeUndefined();
+          expect(runStopChecks(session, root)).toBeUndefined();
         });
       } finally {
         spy.mockRestore();
@@ -824,7 +789,7 @@ describe("planted warnings cannot end the turn", () => {
       expect(spawnSync("git", ["add", "planted.sh"], { cwd: root }).status).toBe(0);
       withPath([bin, process.env.PATH ?? ""].join(delimiter), () => {
         expect(runStopStage(root).problems.join("\n")).toContain("planted.sh:1:1 SC2086 planted");
-        expect(runCheckpointGuard({ ...STOP, session_id: "settings-unborn" }, root)?.deny).toBe(true);
+        expect(runStopChecks({ ...STOP, session_id: "settings-unborn" }, root)?.deny).toBe(true);
       });
     } finally {
       rmSync(bin, { recursive: true, force: true });
@@ -857,7 +822,7 @@ describe("planted warnings cannot end the turn", () => {
         const report = runStopStage(root);
         expect(report.problems).toEqual([]);
         expect(report.skipped.join("\n")).toContain("couldn't find an eslint.config");
-        expect(runCheckpointGuard({ ...STOP, session_id: "settings-config" }, root)).toEqual({ deny: false });
+        expect(runStopChecks({ ...STOP, session_id: "settings-config" }, root)).toBeUndefined();
       });
     } finally {
       rmSync(bin, { recursive: true, force: true });

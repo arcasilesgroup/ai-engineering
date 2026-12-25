@@ -9,8 +9,6 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { azurePulls, classify, forgeOf, forgePulls, laneSummary, lanes, type BranchFacts } from "../src/git/lanes.ts";
-import { runNoStash } from "../src/guards/no-stash.ts";
-import { normalise } from "../src/payload.ts";
 
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = Date.UTC(2026, 10, 19, 12);
@@ -477,23 +475,5 @@ describe("tidy — archive first, then close; the base catches up", () => {
     writeFileSync(join(dir, "README.md"), "local edit\n");
     expect(ai(dir, ["work", "tidy"]).out).not.toContain("fast-forwarded");
     expect(existsSync(join(dir, "later.txt"))).toBe(false);
-  });
-});
-
-describe("no-stash — work never leaves its branch for the stash", () => {
-  const verdict = (command: string) => runNoStash(normalise({ tool_name: "Bash", tool_input: { command } }, undefined, "PreToolUse"));
-
-  test("making a stash is denied, with the two alternatives", () => {
-    for (const command of ["git stash", "git stash push -m wip", "git stash -u", "git -C repo stash save x", "cd repo && git stash"]) {
-      const result = verdict(command);
-      expect(result?.deny, command).toBe(true);
-      expect(result?.deny === true ? result.reason : "").toContain("ai-eng work park");
-    }
-  });
-
-  test("reading or restoring a stash, and every other git command, passes", () => {
-    for (const command of ["git stash list", "git stash show -p stash@{0}", "git stash pop", "git stash apply", "git stash branch rescue", "git status", "echo git stash"]) {
-      expect(verdict(command)?.deny ?? false, command).toBe(false);
-    }
   });
 });

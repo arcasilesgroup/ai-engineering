@@ -1,8 +1,8 @@
 // tests/chain-deny-tool.spec.ts — G1: a deny receipt names the tool that was denied.
 //
 // Before this, denyOutcome hardcoded tool: "unknown" for every deny while runChain
-// held the real one — per-tool analysis of the historical denies was a lie. The two
-// fail-closed payload-illegible calls keep "unknown" as their own honest bucket.
+// held the real one — per-tool analysis of the historical denies was a lie. A call whose
+// payload cannot be read has no tool to name: it runs, and its receipt says "unknown".
 
 import { describe, expect, test, afterAll, beforeEach } from "bun:test";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readdirSync, readFileSync } from "node:fs";
@@ -11,12 +11,18 @@ import { join } from "node:path";
 import { runChain } from "../src/chain/mod.ts";
 
 let scratch: string;
+let machineHome: string;
 let cwdBefore: string;
+const homeBefore = process.env.AI_ENG_HOME;
 beforeEach(() => {
   if (!scratch) {
     scratch = mkdtempSync(join(tmpdir(), "ai-eng-denytool-"));
     cwdBefore = process.cwd();
     process.chdir(scratch);
+    // A refusal of the same call id is counted once per machine home, so a run needs its own,
+    // outside the scratch repo: a home inside it would be ignored.
+    machineHome = mkdtempSync(join(tmpdir(), "ai-eng-denytool-home-"));
+    process.env.AI_ENG_HOME = machineHome;
   }
   rmSync(join(scratch, ".ai-engineering"), { recursive: true, force: true });
   mkdirSync(join(scratch, ".ai-engineering"), { recursive: true });
@@ -24,7 +30,9 @@ beforeEach(() => {
 });
 afterAll(() => {
   if (cwdBefore) process.chdir(cwdBefore);
-  if (scratch) rmSync(scratch, { recursive: true, force: true });
+  if (homeBefore === undefined) delete process.env.AI_ENG_HOME;
+  else process.env.AI_ENG_HOME = homeBefore;
+  for (const folder of [scratch, machineHome]) if (folder) rmSync(folder, { recursive: true, force: true });
 });
 
 const receipts = (): Record<string, unknown>[] => {
@@ -52,12 +60,12 @@ describe("G1 — deny receipts carry the real tool", () => {
     expect((rs[0]!.guards as Record<string, unknown>).denied_by).toBe("no-verify");
   });
 
-  test("the unreadable-payload fail-closed keeps its own honest bucket: tool unknown", () => {
-    const outcome = runChain(null as unknown as Record<string, unknown>, "PreToolUse", { inProcess: true });
-    expect(outcome.action).toBe("deny");
+  test("a payload nobody can read runs, and its receipt says unknown instead of a guess", () => {
+    const outcome = runChain(null, "PreToolUse", { inProcess: true });
+    expect(outcome.action).toBe("review");
     const rs = receipts();
     expect(rs.length).toBe(1);
     expect(rs[0]!.tool).toBe("unknown");
-    expect(outcome.action === "deny" && outcome.by).toBe("chain");
+    expect((rs[0]!.guards as Record<string, unknown>).denied_by).toBeNull();
   });
 });

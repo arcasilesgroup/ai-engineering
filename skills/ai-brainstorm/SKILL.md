@@ -283,8 +283,7 @@ they finish at `ai-verify`. The grounding duty in step 3 applies on every lane.
    `ai-orchestrator` reads it for the whole build. Git integration closes the
    feature; `brainstorm.html` and an optional `recap.html` remain local evidence.
    The recap is optional and never a prerequisite to integrate. Write it with the file
-   tools, or with a redirect: `rm`, `mv` and `tee` into `.ai-engineering/` are denied,
-   because a verb that can act on several paths is judged as a whole command.
+   tools.
    Render it with the artifact design system —
    [references/artifact-design.md](references/artifact-design.md).
    Copy `templates/brainstorm.html.tpl` and fill its sections; write no CSS and no script.

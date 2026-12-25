@@ -10,8 +10,8 @@ import { delimiter, dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import * as archRulesModule from "../src/guards/arch-rules.ts";
 import { archRulesFile } from "../src/guards/arch-rules.ts";
-import { runCheckpointGuard } from "../src/guards/checkpoint.ts";
 import { runNoVerify } from "../src/guards/no-verify.ts";
+import { runStopChecks } from "../src/guards/stop-checks.ts";
 import { runStopStage } from "../src/stages/stop.ts";
 import { ciEntries } from "../src/commands/init-shared.ts";
 import type { GuardResult } from "../src/guards/result.ts";
@@ -305,7 +305,7 @@ describe("a planted layer violation stops the turn, and its clean copy passes", 
         expect(problem).toContain("no-infra-from-domain");
         expect(problem.toLowerCase()).toContain("remove");
         expect(report.problems.every((line) => !line.includes("\n"))).toBe(true);
-        const stop = runCheckpointGuard(STOP, root);
+        const stop = runStopChecks(STOP, root);
         expect(stop?.deny).toBe(true);
         if (stop?.deny === true) expect(stop.reason).toContain("src/domain/c.js");
       });
@@ -387,7 +387,7 @@ describe("a planted layer violation stops the turn, and its clean copy passes", 
           expect(report.problems).toEqual([]);
           expect(report.skipped.join("\n")).toContain("depcruise");
           expect(report.skipped.join("\n")).toContain("not run");
-          expect(runCheckpointGuard(STOP, root)).toEqual({ deny: false });
+          expect(runStopChecks(STOP, root)).toBeUndefined();
         });
       } finally {
         spy.mockRestore();
@@ -497,7 +497,7 @@ describe("a planted layer violation stops the turn, and its clean copy passes", 
         const report = runStopStage(root);
         expect(report.problems).toEqual([]);
         expect(report.skipped.join("\n")).not.toContain("depcruise");
-        expect(runCheckpointGuard(STOP, root)).toEqual({ deny: false });
+        expect(runStopChecks(STOP, root)).toBeUndefined();
       });
     } finally {
       rmSync(bin, { recursive: true, force: true });
@@ -584,18 +584,15 @@ describe("the rule files are protected settings", () => {
     }, root);
   }
 
-  function expectDenied(result: GuardResult): void {
-    expect(result?.deny).toBe(true);
-    if (result?.deny !== true) return;
-    expect(result.reason).toContain("guardrail.denied");
-    expect(result.reason).toContain("build.settings-protected");
+  function expectNoted(result: GuardResult): void {
+    expect(result).toMatchObject({ review: true, deny: false, rule: { id: "protected-settings" } });
   }
 
-  test("removing a dependency-cruiser rule is refused, adding a stricter rule passes", () => {
+  test("removing a dependency-cruiser rule is noted, adding a stricter rule passes", () => {
     const root = scratch("arch-guard-js-");
     try {
       const rule = '      name: "no-infra-from-domain",\n';
-      expectDenied(edit(root, ".dependency-cruiser.cjs", DEPCRUISER_CONFIG, rule, ""));
+      expectNoted(edit(root, ".dependency-cruiser.cjs", DEPCRUISER_CONFIG, rule, ""));
       expect(
         edit(
           root,
@@ -641,20 +638,20 @@ describe("the rule files are protected settings", () => {
     }
   });
 
-  test("lowering a dependency-cruiser rule to warn is refused", () => {
+  test("lowering a dependency-cruiser rule to warn is noted", () => {
     const root = scratch("arch-guard-js-warn-");
     try {
-      expectDenied(edit(root, ".dependency-cruiser.cjs", DEPCRUISER_CONFIG, 'severity: "error"', 'severity: "warn"'));
+      expectNoted(edit(root, ".dependency-cruiser.cjs", DEPCRUISER_CONFIG, 'severity: "error"', 'severity: "warn"'));
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
   });
 
-  test("removing a cargo-deny wrappers ban is refused, changing an unrelated setting passes", () => {
+  test("removing a cargo-deny wrappers ban is noted, changing an unrelated setting passes", () => {
     const root = scratch("arch-guard-rust-");
     try {
       const ban = '  { crate = "infra-db", wrappers = ["app"], reason = "only the app layer may use infrastructure" },\n';
-      expectDenied(edit(root, "deny.toml", DENY_TOML, ban, ""));
+      expectNoted(edit(root, "deny.toml", DENY_TOML, ban, ""));
       expect(
         edit(root, "deny.toml", `${DENY_TOML}[advisories]\nvulnerability = "deny"\n`, "[advisories]\nvulnerability = \"deny\"\n", "[advisories]\nvulnerability = \"deny\"\nversion = 2\n"),
       ).toBeUndefined();
@@ -663,11 +660,11 @@ describe("the rule files are protected settings", () => {
     }
   });
 
-  test("dropping the ArchUnitNET package reference is refused, another package passes", () => {
+  test("dropping the ArchUnitNET package reference is noted, another package passes", () => {
     const root = scratch("arch-guard-dotnet-ref-");
     try {
       const reference = '    <PackageReference Include="TngTech.ArchUnitNET.xUnit" Version="0.13.5" />\n';
-      expectDenied(edit(root, "tests/Shop.ArchitectureTests/Shop.ArchitectureTests.csproj", ARCHUNIT_PROJECT, reference, ""));
+      expectNoted(edit(root, "tests/Shop.ArchitectureTests/Shop.ArchitectureTests.csproj", ARCHUNIT_PROJECT, reference, ""));
       expect(
         edit(
           root,
@@ -682,7 +679,7 @@ describe("the rule files are protected settings", () => {
     }
   });
 
-  test("removing an ArchUnitNET assertion is refused, another test line passes", () => {
+  test("removing an ArchUnitNET assertion is noted, another test line passes", () => {
     const root = scratch("arch-guard-dotnet-assert-");
     try {
       const before = `using ArchUnitNET.Domain;
@@ -702,8 +699,8 @@ public class DomainLayerTests
 }
 `;
       const assertion = '            .Should().NotDependOnAny(Types().That().ResideInNamespace("Shop.Infrastructure"))\n';
-      expectDenied(edit(root, "tests/ArchitectureTests/DomainLayerTests.cs", before, assertion, ""));
-      expectDenied(edit(root, "tests/ArchitectureTests/DomainLayerTests.cs", before, "using ArchUnitNET.Domain;\n", ""));
+      expectNoted(edit(root, "tests/ArchitectureTests/DomainLayerTests.cs", before, assertion, ""));
+      expectNoted(edit(root, "tests/ArchitectureTests/DomainLayerTests.cs", before, "using ArchUnitNET.Domain;\n", ""));
       expect(
         edit(root, "tests/ArchitectureTests/DomainLayerTests.cs", before, "public class DomainLayerTests", "public sealed class DomainLayerTests"),
       ).toBeUndefined();
@@ -729,23 +726,23 @@ public class DomainLayerTests
 }
 `;
 
-  test("deleting the test attribute from an ArchUnitNET file is refused", () => {
+  test("deleting the test attribute from an ArchUnitNET file is noted", () => {
     const root = scratch("arch-guard-dotnet-fact-");
     try {
-      expectDenied(edit(root, "tests/ArchitectureTests/DomainLayerTests.cs", ARCHUNIT_WITH_FACT, "    [Fact]\n", ""));
+      expectNoted(edit(root, "tests/ArchitectureTests/DomainLayerTests.cs", ARCHUNIT_WITH_FACT, "    [Fact]\n", ""));
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
   });
 
-  test("skipping an ArchUnitNET test with Skip or Ignore is refused", () => {
+  test("skipping an ArchUnitNET test with Skip or Ignore is noted", () => {
     const root = scratch("arch-guard-dotnet-skip-");
     try {
       const header = "public class DomainLayerTests\n{\n";
-      expectDenied(
+      expectNoted(
         edit(root, "tests/ArchitectureTests/DomainLayerTests.cs", ARCHUNIT_WITH_FACT, header, `${header}    [Fact(Skip = "later")]\n    public void Later() { }\n\n`),
       );
-      expectDenied(
+      expectNoted(
         edit(root, "tests/ArchitectureTests/DomainLayerTests.cs", ARCHUNIT_WITH_FACT, header, `${header}    [Ignore]\n    public void Later() { }\n\n`),
       );
     } finally {
@@ -753,11 +750,11 @@ public class DomainLayerTests
     }
   });
 
-  test("excluding modules from dependency-cruiser is refused", () => {
+  test("excluding modules from dependency-cruiser is noted", () => {
     const root = scratch("arch-guard-js-exclude-");
     try {
       const tail = '  options: { doNotFollow: { path: "node_modules" } },\n};\n';
-      expectDenied(
+      expectNoted(
         edit(
           root,
           ".dependency-cruiser.cjs",
@@ -766,7 +763,7 @@ public class DomainLayerTests
           '  options: { doNotFollow: { path: "node_modules" } },\n  exclude: { path: "^src/legacy" },\n};\n',
         ),
       );
-      expectDenied(
+      expectNoted(
         edit(
           root,
           ".dependency-cruiser.cjs",
@@ -780,11 +777,11 @@ public class DomainLayerTests
     }
   });
 
-  test("skipping a banned crate in deny.toml is refused", () => {
+  test("skipping a banned crate in deny.toml is noted", () => {
     const root = scratch("arch-guard-rust-skip-");
     try {
-      expectDenied(edit(root, "deny.toml", DENY_TOML, "[bans]\n", '[bans]\nskip = ["infra-db"]\n'));
-      expectDenied(edit(root, "deny.toml", DENY_TOML, "[bans]\n", '[bans]\nskip-tree = ["infra-*"]\n'));
+      expectNoted(edit(root, "deny.toml", DENY_TOML, "[bans]\n", '[bans]\nskip = ["infra-db"]\n'));
+      expectNoted(edit(root, "deny.toml", DENY_TOML, "[bans]\n", '[bans]\nskip-tree = ["infra-*"]\n'));
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

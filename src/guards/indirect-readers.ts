@@ -5,6 +5,8 @@
 // ponytail: names that are written out, not computed. A path the program builds at run time,
 // and a whole tree that merely holds a `.env` file, are recorded in docs/what-this-misses.md.
 
+import { GIT_VALUE_OPTIONS } from "./shell-steps.ts";
+
 /** A program another command runs: `find -exec cat {} +`. */
 export type InnerCommand = { readonly verb: string; readonly args: readonly string[] };
 
@@ -26,11 +28,13 @@ const FIND_EXEC = new Set(["-exec", "-execdir", "-ok", "-okdir"]);
 const FIND_NAME_TEST = /^-i?(?:name|path|wholename)$/;
 const FIND_LINK_OPTION = /^-[HLP]$/;
 
-/** The patterns `find` keeps files by; a negated one leaves the file out, so it names nothing. */
+/** The patterns `find` keeps files by; one that leaves the file out names nothing. `-prune`
+ *  only leaves it out for what follows an `-o`: without one, the file goes on to `-exec`. */
 function findNames(args: readonly string[]): string[] {
   return args.flatMap((arg, at) => {
     const isNegated = args[at - 1] === "!" || args[at - 1] === "-not";
-    return FIND_NAME_TEST.test(arg) && !isNegated ? [args[at + 1] ?? ""] : [];
+    const isPruned = args[at + 2] === "-prune" && /^-or?$/.test(args[at + 3] ?? "");
+    return FIND_NAME_TEST.test(arg) && !isNegated && !isPruned ? [args[at + 1] ?? ""] : [];
   });
 }
 
@@ -113,7 +117,6 @@ function tarRead(args: readonly string[]): IndirectRead {
   return { ...base, files: members, named: [], tree: { roots: members, names: [] } };
 }
 
-const GIT_VALUE_OPTIONS = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"]);
 /** Options of the printing subcommands whose next word is not a path. */
 const GIT_NOT_A_PATH = new Set(["-S", "-G", "-n", "-e", "--grep", "--author", "--committer", "--format", "--pretty", "--since", "--until"]);
 const GIT_SUMMARY_OPTION = /^(?:--stat(?:=.*)?|--numstat|--shortstat|--name-only|--name-status|--summary|--quiet|--no-patch|-s)$/;
@@ -131,7 +134,7 @@ function gitPrintsContent(subcommand: string, options: readonly string[]): boole
 type GitCall = { readonly folder?: string; readonly subcommand: string; readonly options: string[]; readonly operands: string[] };
 
 /** Splits what follows the subcommand into its options and the words that may be paths. */
-function gitArguments(args: readonly string[]): Pick<GitCall, "options" | "operands"> {
+function gitArguments(subcommand: string, args: readonly string[]): Pick<GitCall, "options" | "operands"> {
   const options: string[] = [];
   const operands: string[] = [];
   let isAfterSeparator = false;
@@ -141,7 +144,8 @@ function gitArguments(args: readonly string[]): Pick<GitCall, "options" | "opera
     else if (arg === "--") isAfterSeparator = true;
     else {
       options.push(arg);
-      if (GIT_NOT_A_PATH.has(arg)) at += 1;
+      // `git grep -n` prints line numbers; everywhere else `-n` counts commits.
+      if (GIT_NOT_A_PATH.has(arg) && !(arg === "-n" && subcommand === "grep")) at += 1;
       // `-L start,end:file` carries its path inside the value.
       if (arg.startsWith("-L")) operands.push(arg === "-L" ? (args[++at] ?? "") : arg.slice(2));
     }
@@ -157,16 +161,49 @@ function gitCall(args: readonly string[]): GitCall {
     if (GIT_VALUE_OPTIONS.has(args[at]!)) at += 1;
   }
   const subcommand = args[at] ?? "";
-  return { ...(folder === undefined ? {} : { folder }), subcommand, ...gitArguments(args.slice(at + 1)) };
+  return { ...(folder === undefined ? {} : { folder }), subcommand, ...gitArguments(subcommand, args.slice(at + 1)) };
+}
+
+// The path a git operand names, or null for a pathspec that leaves files out: `:!.env`,
+// `:^.env`, `:(exclude,glob)**/.env*`. `rev:path` and `:(top)path` name it after the last colon.
+function gitOperandPath(operand: string): string | null {
+  const [magic = "", names = ""] = /^:(?:\(([^)]*)\)|[!^/]*)/.exec(operand) ?? [];
+  if (names.split(",").includes("exclude") || /^:[/]*[!^]/.test(magic)) return null;
+  const path = operand.slice(magic.length);
+  return path.slice(path.lastIndexOf(":") + 1);
 }
 
 function gitRead(args: readonly string[]): IndirectRead {
   const { folder, subcommand, options, operands } = gitCall(args);
   if (!gitPrintsContent(subcommand, options)) return NOTHING;
   const searched = subcommand === "grep" && !options.includes("-e") ? operands.slice(1) : operands;
-  // `rev:path` and `:(top)path` name the file after the last colon.
-  const paths = searched.map((operand) => operand.slice(operand.lastIndexOf(":") + 1)).filter((path) => path !== "");
+  const paths = searched.flatMap((operand) => gitOperandPath(operand) || []);
   return { ...(folder === undefined ? {} : { folder }), files: paths, named: paths };
+}
+
+const GREP_LEAVES_OUT = /^--exclude(?:-dir|-from)?$/;
+const TAR_LEAVES_OUT = /^--exclude(?:-from)?$/;
+/** The options whose value a program leaves out of what it prints. Any other program reads the
+ *  word after `--exclude` as a file, or refuses the option. */
+const LEAVE_OUT_OPTIONS: ReadonlyMap<string, RegExp> = new Map([
+  ["grep", GREP_LEAVES_OUT],
+  ["egrep", GREP_LEAVES_OUT],
+  ["fgrep", GREP_LEAVES_OUT],
+  ["ag", /^--ignore(?:-dir)?$/],
+  ["diff", /^(?:-x|--exclude(?:-from)?)$/],
+  ["tar", TAR_LEAVES_OUT],
+  ["bsdtar", TAR_LEAVES_OUT],
+  ["gtar", TAR_LEAVES_OUT],
+]);
+
+/** `args` without what the command is told to leave out, so `--exclude .env` names no read.
+ *  After a `--` every word is a file or a pattern. */
+export function withoutExclusions(verb: string, args: readonly string[]): readonly string[] {
+  const option = LEAVE_OUT_OPTIONS.get(verb);
+  if (option === undefined) return args;
+  const optionsEnd = args.includes("--") ? args.indexOf("--") : args.length;
+  const isLeaveOut = (at: number): boolean => at < optionsEnd && option.test(args[at] ?? "");
+  return args.filter((_, at) => !isLeaveOut(at) && !isLeaveOut(at - 1));
 }
 
 const INTERPRETER = /^(?:python(?:\d+(?:\.\d+)?)?|node|nodejs|deno|bun|ruby|perl|php)$/;

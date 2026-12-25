@@ -7,14 +7,17 @@ default. You edit it by hand; the chain reads it and never writes it.
 |---|---|
 | `[surfaces]` | the agents this repository is governed on (`ai-eng config` rewrites `[surfaces].enabled` in place) |
 | `[ci]` | the CI provider (`ai-eng config --ci` rewrites `[ci].provider` in place) |
-| `[guards]` | the loop thresholds, the command-scope policy and your own injection rules |
+| `[guards]` | your own rules, each a note or a stop |
 | `[gc]` | what `ai-eng doctor --gc` keeps, and how long receipts live |
 | `[git]`, `[work]`, `[notices]` | commented out: worktree folder, lane limits, update notice |
 | `customer`, `[facts]` | what the tree cannot prove, read by [`ai-eng detect`](cli.md#ai-eng-detect---json): `customer = "<id>"` and `"project.has-bff" = true` |
 
-The **command-scope policy** is four octal digits: system, external, network and workspace.
-Each digit adds read (4), write (2) and execute (1). The default, `4667`, allows system
-reads, external and network reads and writes, and everything in the workspace.
+`[[guards.local_rules]]` adds a **rule of your own**: a text to look for in a call, and what to
+do when it is there. `action = "review"` lets the call run with a note, `action = "block"` refuses
+it. A block rule is the only way to add a stop to the three that ship.
+
+Four settings of earlier releases do nothing now: `policy_mode`, `loop_window`, `loop_repeats`
+and `loop_failures`. You can delete them.
 
 ## Environment variables
 
@@ -25,8 +28,8 @@ reads, external and network reads and writes, and everything in the workspace.
 | `AI_ENG_REGISTRY_URL` | Source runs in a checkout and tests only: points the update check at another URL. The released `ai-eng` ignores it. |
 | `AI_ENG_OPENCODE_MAJOR` | Source runs in a checkout and tests only: pins the OpenCode major version for its carrier. The released `ai-eng` probes the installed host instead. |
 
-A change an agent proposes to these files is applied by a person, outside the agent session:
-`self-protect` denies the agent's own write. A governed repository nested inside another resolves
+Nothing here stops an agent from writing these files: a change to them shows in the diff, and a
+person reviews it there. A governed repository nested inside another resolves
 its own `config.toml` and may tighten what any governed ancestor enforces, never relax it
 ([D-020](../DECISIONS.md#d-020-a-governed-repository-nested-in-another-resolves-its-own-root)).
 
@@ -66,37 +69,32 @@ Infinitary is not a surface a repo declares: its guard is set up once per machin
 
 ## Exceptions
 
-`.ai-engineering/overrides.toml` is the one way to turn a guard off, and only a person writes
-it: `self-protect` denies the agent's own write. Each entry names one guard by its key, says
-why, and ends on a date:
+`.ai-engineering/overrides.toml` is the one way to turn a guard off. It is a person's file: an
+agent asks for an exception and does not write one, and nothing stops a write, so review the diff
+of this file. Each entry names one guard by its key, says why, and ends on a date:
 
 ```toml
 [[guard.off]]
-name   = "loop"
-reason = "batch migration: 400 identical failures expected this week"
+name   = "main-branch"
+reason = "main is rewritten once, to take a leaked file out of its history"
 until  = "2026-12-20"
 ```
 
 | Key | What the exception lets through |
 |---|---|
-| `self-protect` | a write to `arch.rules.json` |
-| `no-verify` | a skipped hook, a silenced check, an added-line hygiene finding at commit or in the CI scan, or an edit that weakens a protected setting (a warning setting or a layer rule) |
-| `no-stash` | `git stash` |
-| `policy` | a command outside the command-scope policy |
-| `injection` | a read the injection scan refuses |
-| `loop` | a repeated call, or a tool failing again |
-| `spoken-secret` | a prompt that carries a credential, or a shell command, file read or content search whose purpose is to show a secret, private keys and `.env` values included, or a write of an AWS access key into a file |
-| `checkpoint` | a checkpoint gate: a plan write, a stop with work open, or a stop with a planted warning, a layer-rule violation or a weakened protected setting |
-| `lease` | a write in a folder another session holds |
+| `no-verify` | a commit or push that skips the project's checks, or an added-line hygiene finding at commit or in the CI scan |
+| `main-branch` | a force push that overwrites the main branch |
+| `spoken-secret` | a prompt that carries a credential, or a shell command, file read or content search whose purpose is to show a secret, private keys and `.env` values included |
+| `injection` | a call one of your own `block` rules refuses |
+| `stop-checks` | the end of a turn with a planted warning, a layer-rule violation or a weakened protected setting |
 
 The chain refuses an entry that has no reason, no `until`, an `until` more than 30 days
-after today, a key not in the table, or a wildcard such as `*`. A refused entry is silent no
-longer: the denial it would have excused names the entry and why it excuses nothing, so an
-old loop entry dated years out has to be rewritten with a nearer date before it applies
-again. A `self-protect` exception reaches only `arch.rules.json`: `config.toml`,
-`overrides.toml`, `ai-eng.lock` and its pinned `spec.html`, the git hooks, the surface
-settings, the machine canon, the checkpoint stop counter, the one-writer lease, the receipts
-and the secrets gate's files all stay denied. The `wrap` rewrite and the git floor take no
+after today, a key not in the table, or a wildcard such as `*`. The denial a refused entry
+would have excused names the entry and why it excuses nothing, so an entry dated years out has
+to be rewritten with a nearer date before it applies again. An entry for a guard that earlier
+releases had (`self-protect`, `no-stash`, `policy`, `loop`, `checkpoint`, `lease`) excuses
+nothing, because that guard stops nothing any more: `ai-eng doctor` asks you to remove it. The
+`wrap` rewrite and the git floor take no
 exception, except the added-line hygiene scan: a `no-verify` entry turns its findings into
 warnings and records the use in the receipt like any other guard.
 
