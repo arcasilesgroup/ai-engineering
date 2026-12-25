@@ -27,8 +27,8 @@ export const PRE_TOOL_COMMAND =
  *  tell a repeated test run that made progress from a stuck one. */
 export const POST_TOOL_COMMAND = `ai-eng chain PostToolUse ${MARKER}`;
 
-/** Longer than Claude Code's own 5 s: Infinitary refuses the call when the limit passes, and
- *  the first call after an update starts cold. */
+/** Infinitary refuses the call when the limit passes, and the first call after an update
+ *  starts cold. */
 const TIMEOUT_SECONDS = 10;
 
 const HOOKS = {

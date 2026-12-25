@@ -450,6 +450,29 @@ describe("updateMain · rewriting this repo's assets from the binary", () => {
     expect(all.filter((hook) => hook["command"] === "my-own-audit.sh")).toEqual([mine]);
   });
 
+  test("an install with 5 s hook limits gets 30 s on update, so a cold Windows PowerShell start fits", async () => {
+    const home = join(SANDBOX, "home-old-timeouts");
+    mkdirSync(join(home, ".claude"), { recursive: true });
+    process.env.AI_ENG_HOME = home;
+    const repo = governedRepo("repo-old-timeouts");
+    process.chdir(repo);
+    type Settings = { hooks: Record<string, Array<{ matcher?: string; hooks: Array<Record<string, unknown>> }>> };
+    const older = JSON.parse(carrierFiles("claude-code")!.main) as Settings;
+    for (const matchers of Object.values(older.hooks)) for (const matcher of matchers) for (const hook of matcher.hooks) hook["timeout"] = 5;
+    const mine = { type: "command", command: "my-own-audit.sh", timeout: 5 };
+    older.hooks["PreToolUse"]!.push({ matcher: "Bash", hooks: [mine] });
+    writeFileSync(join(home, ".claude", "settings.json"), `${JSON.stringify(older, null, 2)}\n`);
+
+    const run = await captured(() => updateMain({ yes: true }));
+
+    expect(run.value).toBe(0);
+    const updated = JSON.parse(readFileSync(join(home, ".claude", "settings.json"), "utf8")) as Settings;
+    const limits = Object.fromEntries(Object.entries(updated.hooks).map(([event, matchers]) =>
+      [event, matchers.flatMap((matcher) => matcher.hooks).filter(isOurs).map((hook) => hook["timeout"])]));
+    expect(limits).toEqual({ PreToolUse: [30], PostToolUse: [30], UserPromptSubmit: [30], SessionStart: [30], SessionEnd: [5], Stop: [30] });
+    expect(updated.hooks["PreToolUse"]!.flatMap((matcher) => matcher.hooks)).toContainEqual(mine);
+  });
+
   for (const { name, bytes } of [
     { name: "absent", bytes: '[surfaces]\nenabled = ["claude-code"]\n' },
     { name: "empty", bytes: '[surfaces]\nenabled = ["claude-code"]\n\n[canon]\npacks = []\n' },
