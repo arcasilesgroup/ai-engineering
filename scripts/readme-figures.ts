@@ -91,7 +91,7 @@ function node(spec: NodeSpec): string {
 
 type Direction = "h" | "v";
 // `turn` is where along the gap the curve does its turning, 0 to 1. Two edges that share both
-// anchors (the deny path and the dashed crash path in figure 1) take different turns, so the
+// anchors (the annotate path and the dashed crash path in figure 1) take different turns, so the
 // dashed one stays visible beside the solid one instead of hiding under it.
 type EdgeSpec = { from: Point; to: Point; direction?: Direction; isCheck?: boolean; turn?: number };
 
@@ -167,10 +167,10 @@ export type Figure = {
 // ---------------------------------------------------------------------------
 
 function toolCallFigure(): string {
-  const agent: NodeSpec = { x: 24, y: 170, w: 170, title: "agent", lines: ["proposes a tool call", "before it runs"], kind: "source" };
-  const chain: NodeSpec = { x: 250, y: 161, w: 250, title: "ai-eng chain", lines: ["the host sends it the call", "guards judge it in a fixed", "order; the first deny wins"], kind: "ok" };
+  const agent: NodeSpec = { x: 24, y: 118, w: 170, title: "agent", lines: ["proposes a tool call", "before it runs"], kind: "source" };
+  const chain: NodeSpec = { x: 250, y: 109, w: 250, title: "ai-eng chain", lines: ["the host sends it the call", "guards judge it in a fixed", "order; the first deny wins"], kind: "ok" };
   const allow: NodeSpec = { x: 550, y: 40, w: 170, title: "allow", lines: ["the call goes ahead; a", "test run is rewritten"] };
-  const annotate: NodeSpec = { x: 550, y: 170, w: 170, title: "annotate", lines: ["the call goes ahead,", "a review note rides along"] };
+  const annotate: NodeSpec = { x: 550, y: 170, w: 170, title: "annotate", lines: ["the call goes ahead,", "a note rides along"] };
   const deny: NodeSpec = { x: 550, y: 300, w: 170, title: "deny", lines: ["the call is refused,", "with the reason"], kind: "deny" };
   const toolRuns: NodeSpec = { x: 770, y: 105, w: 166, title: "tool runs", lines: ["git, the editor", "or the shell"] };
   const toolNeverRuns: NodeSpec = { x: 770, y: 300, w: 166, title: "tool never runs", lines: ["the agent reads why", "and what to do"], kind: "deny" };
@@ -180,16 +180,16 @@ function toolCallFigure(): string {
     edge({ from: anchor(agent, "right"), to: anchor(chain, "left") }),
     fanOut(anchor(chain, "right"), [
       { at: anchor(allow, "left") },
-      { at: anchor(annotate, "left") },
-      { at: anchor(deny, "left"), turn: 0.3 },
-      { at: anchor(deny, "left"), isCheck: true, turn: 0.75 },
+      { at: anchor(annotate, "left"), turn: 0.3 },
+      { at: anchor(annotate, "left"), isCheck: true, turn: 0.75 },
+      { at: anchor(deny, "left") },
     ]),
     fanIn([{ at: anchor(allow, "right") }, { at: anchor(annotate, "right") }], anchor(toolRuns, "left")),
     edge({ from: anchor(deny, "right"), to: anchor(toolNeverRuns, "left") }),
     edge({ from: anchor(chain, "bottom"), to: anchor(receipts, "top"), direction: "v" }),
     label(388, 345, "every verdict"),
     label(770, 286, "denied before it runs", " is-key"),
-    legend(24, 28, "a step", "a crash or an unsure guard ends in deny"),
+    legend(24, 28, "a step", "a crash or an unsure guard: the call runs, with a note"),
   ].join("");
 }
 
@@ -266,26 +266,23 @@ export type ShellGuard = ShellQuestion & { name: string };
  *  it reads that model, so the list below is the prose each guard owes, never the roster: the
  *  roster is derived by `shellGuards()` from the guard table and the modules themselves. */
 const SHELL_QUESTIONS: Record<string, ShellQuestion> = {
-  "self-protect": { asks: "is a rule edited?", clause: "asks whether a rule is edited" },
-  "no-verify": { asks: "is a hook skipped?", clause: "asks whether a hook is skipped" },
-  "no-stash": { asks: "is a stash created?", clause: "asks whether a stash is created" },
-  policy: { asks: "is it inside the scope?", clause: "asks whether the call is inside the scope" },
+  "no-verify": { asks: "is a check skipped?", clause: "asks whether a check is skipped" },
+  "main-branch": { asks: "is main overwritten?", clause: "asks whether the main branch is overwritten" },
   injection: { asks: "does it carry orders?", clause: "asks whether the text carries orders for the model" },
-  checkpoint: { asks: "is a checkpoint broken?", clause: "asks whether the write breaks the active checkpoint" },
-  lease: { asks: "is another session here?", clause: "asks whether another session is writing there" },
   "spoken-secret": { asks: "would it print a secret?", clause: "asks whether the command or read would print a secret" },
 };
 
-/** A guard reads the model when its module imports a value from `./shell.ts`: `import type`
- *  declares no value, so a module that only names the model's types is not a reader. */
+/** A guard reads the model when its module imports a value from `./shell.ts`, or from
+ *  `./shell-steps.ts`, which walks the same model command by command: `import type` declares no
+ *  value, so a module that only names the model's types is not a reader. */
 function importsShellModel(source: string): boolean {
-  return [...source.matchAll(/import\b((?:(?!;)[\s\S])*?)from\s+"\.\/shell\.ts"/g)].some((match) => !(match[1] as string).trimStart().startsWith("type "));
+  return [...source.matchAll(/import\b((?:(?!;)[\s\S])*?)from\s+"\.\/shell(?:-steps)?\.ts"/g)].some((match) => !(match[1] as string).trimStart().startsWith("type "));
 }
 
 /**
  * The guards that read the one shell model, in the order the chain runs them: every event in
  * the guard table names its guards in the order it runs them, and a guard reads the model when
- * its own module imports `src/guards/shell.ts` directly. A direct import is all a scan of the
+ * its own module imports it directly. A direct import is all a scan of the
  * source can promise, and all this figure claims: a guard that starts reading the model that
  * way fails here until its question is written, and a question whose guard stopped reading it
  * fails too, so neither a stale count nor a missing name can ship. A guard that reaches the
@@ -309,10 +306,13 @@ export const SHELL_GUARDS: readonly ShellGuard[] = shellGuards();
 const GUARD_TOP = 38;
 const GUARD_STEP = 76;
 
-/** The legend sits just under the last guard row, and the canvas ends 24 px below it, so the
- *  roster decides both instead of a constant tuned to today's roster: a new reader lands
- *  inside the drawing rather than past the bottom edge. */
-const singleParseLegendY = (guardCount: number): number => GUARD_TOP + (guardCount - 1) * GUARD_STEP + nodeHeight(1) - 4;
+const CONTRACT: NodeSpec = { x: 246, y: 340, w: 452, title: "the check on the one reader", lines: ["tests/shell-guard-contract.spec.ts pins what every guard", "reads. A reader that splits or decodes one character", "differently from the shell fails."], kind: "gate" };
+
+/** The legend sits under the last guard row or under the check, whichever ends lower, and the
+ *  canvas ends 24 px below it, so the roster decides both instead of a constant tuned to
+ *  today's roster: a new reader lands inside the drawing rather than past the bottom edge. */
+const singleParseLegendY = (guardCount: number): number =>
+  Math.max(GUARD_TOP + (guardCount - 1) * GUARD_STEP + nodeHeight(1) - 4, CONTRACT.y + nodeHeight(3) + 28);
 const singleParseHeight = (guardCount: number): number => singleParseLegendY(guardCount) + 24;
 
 /** Figure 5 drawn for an exact roster, so a test can hand it a count it must grow to fit. */
@@ -320,15 +320,14 @@ export function singleParseFigure(roster: readonly ShellGuard[]): string {
   const command: NodeSpec = { x: 24, y: 179, w: 180, title: "one command", lines: ["git commit -n -m fix"], kind: "source" };
   const parse: NodeSpec = { x: 246, y: 161, w: 200, title: "one shell parse", lines: ["src/guards/shell.ts", "reads quotes, escapes,", "substitutions, heredocs"], kind: "ok" };
   const model: NodeSpec = { x: 488, y: 170, w: 210, title: "typed command model", lines: ["segments and their words", "what is code, what is data"], kind: "ok" };
-  const contract: NodeSpec = { x: 246, y: 340, w: 452, title: "the check on the one reader", lines: ["tests/shell-guard-contract.spec.ts pins what every guard", "reads. A reader that splits or decodes one character", "differently from the shell fails."], kind: "gate" };
   const guards: NodeSpec[] = roster.map(({ name, asks }, index) => ({ x: 744, y: GUARD_TOP + index * GUARD_STEP, w: 192, title: name, lines: [asks] }));
   return [
-    ...[command, parse, model, ...guards, contract].map(node),
+    ...[command, parse, model, ...guards, CONTRACT].map(node),
     edge({ from: anchor(command, "right"), to: anchor(parse, "left") }),
     edge({ from: anchor(parse, "right"), to: anchor(model, "left") }),
     fanOut(anchor(model, "right"), guards.map((guard) => ({ at: anchor(guard, "left") }))),
     label(744, 26, "guards, each a predicate", " is-key"),
-    fanOut(anchor(contract, "top"), [{ at: anchor(parse, "bottom"), isCheck: true }, { at: anchor(model, "bottom"), isCheck: true }], "v"),
+    fanOut(anchor(CONTRACT, "top"), [{ at: anchor(parse, "bottom"), isCheck: true }, { at: anchor(model, "bottom"), isCheck: true }], "v"),
     legend(24, singleParseLegendY(roster.length), "a step", "a test, not a step"),
   ].join("");
 }
@@ -382,8 +381,8 @@ function surfacesFigure(): string {
   const secondColumnChips = ENFORCED_UNVERIFIED.map((host, index) => chip(450, 124 + index * 42, 204, host)).join("");
   const thirdColumnChips = ADVISORY.map((host, index) => chip(698, 124 + index * 42, 222, host)).join("");
   return [
-    column(24, 396, "ok", `enforced, verified: ${ENFORCED_VERIFIED.length}`, ["a denial blocks the call, tested on this machine"], firstColumnChips, ["copilot-cli and copilot-vscode fail open on a timeout", "or when ai-eng is not on PATH; the matrix has the rest"]),
-    column(434, 236, "gate", `enforced, unverified: ${ENFORCED_UNVERIFIED.length}`, ["wired to deny; the CLI was", "not installed on the test Mac"], secondColumnChips, ["codex fails open", "on a hook error"]),
+    column(24, 396, "ok", `enforced, verified: ${ENFORCED_VERIFIED.length}`, ["a denial blocks the call, tested on this machine"], firstColumnChips, ["a guard that is missing, slow or broken stops nobody:", "the call runs, on every host"]),
+    column(434, 236, "gate", `enforced, unverified: ${ENFORCED_UNVERIFIED.length}`, ["wired to deny; the CLI was", "not installed on the test Mac"], secondColumnChips, ["no denial seen live yet"]),
     column(682, 254, "plain", `advisory: ${ADVISORY.length}`, ["the host gives it no", "synchronous deny"], thirdColumnChips, ["zed has no hook API.", "agy's hook file is hand-enabled", "and judges nothing yet."]),
     node({ x: 24, y: 380, w: 912, title: "src/surfaces/surfaces.json", lines: [`can.deny and each host's verified date (${VERIFIED_ON}, macOS arm64) place every host above.`], kind: "gate" }),
     legend(24, 476, null, "the source of the counts"),
@@ -400,13 +399,13 @@ export const FIGURES: readonly Figure[] = [
     slug: "tool-call",
     height: 480,
     alt: "Figure 1. The agent proposes a tool call. The ai-eng chain judges it before it runs. The verdict is allow, annotate or deny. On allow or annotate the tool runs; on deny the tool never runs and the agent is told why. Every verdict writes a receipt file in .ai-engineering/receipts/.",
-    caption: "Figure 1. One tool call. The refusal arrives before the tool runs, so the call never starts. The dashed line is a check, not a step: a guard that crashes or cannot decide also ends in a refusal.",
+    caption: "Figure 1. One tool call. The refusal arrives before the tool runs, so the call never starts. The dashed line is a check, not a step: when a guard crashes or cannot decide, the call goes ahead with a note.",
     textVersion: [
       "The agent proposes a tool call: a command, an edit or a read.",
       "The host sends the call to `ai-eng chain`, which runs the guards in a fixed order. The first refusal wins.",
-      "The verdict is allow (a recognised test command is rewritten to show only failures), annotate (the call goes ahead with a review note) or deny (the call is refused, with the reason).",
+      "The verdict is allow (a recognised test command is rewritten to show only failures), annotate (the call goes ahead with a note) or deny (the call is refused, with the reason).",
       "On allow or annotate the tool runs. On deny it never runs, and the agent is told why and what to do instead.",
-      "A guard that crashes or cannot decide ends in a refusal.",
+      "When a guard crashes or cannot decide, the call goes ahead with a note.",
       "Every verdict writes one JSON file to `.ai-engineering/receipts/`.",
     ],
     svg: toolCallFigure,
@@ -446,11 +445,11 @@ export const FIGURES: readonly Figure[] = [
     n: 4,
     slug: "surfaces",
     height: 508,
-    alt: `Figure 4. ${capitalised(numberWord(HOST_TOTAL))} agent hosts by what ai-eng can do on each, verified on ${VERIFIED_ON}. Enforced and verified, ${numberWord(ENFORCED_VERIFIED.length)}: ${spokenList(ENFORCED_VERIFIED)}. Enforced but unverified, ${numberWord(ENFORCED_UNVERIFIED.length)}: ${spokenList(ENFORCED_UNVERIFIED)}. Advisory, ${numberWord(ADVISORY.length)}: ${spokenList(ADVISORY)}. Copilot fails open on a timeout or when ai-eng is missing from PATH; codex fails open on a hook error.`,
+    alt: `Figure 4. ${capitalised(numberWord(HOST_TOTAL))} agent hosts by what ai-eng can do on each, verified on ${VERIFIED_ON}. Enforced and verified, ${numberWord(ENFORCED_VERIFIED.length)}: ${spokenList(ENFORCED_VERIFIED)}. Enforced but unverified, ${numberWord(ENFORCED_UNVERIFIED.length)}: ${spokenList(ENFORCED_UNVERIFIED)}. Advisory, ${numberWord(ADVISORY.length)}: ${spokenList(ADVISORY)}. On every host a guard that is missing, slow or broken lets the call run.`,
     caption: `Figure 4. Which hosts are enforced, which advise, which are unverified. Counts come from src/surfaces/surfaces.json, verified ${VERIFIED_ON}. The dashed box names the source.`,
     textVersion: [
-      `Enforced and verified, ${ENFORCED_VERIFIED.length}: ${spokenHostsInCode(ENFORCED_VERIFIED)}. A denial blocks the call, seen by a live probe on the measuring machine. The two Copilot hosts fail open on a timeout or when \`ai-eng\` is not on \`PATH\`.`,
-      `Enforced but unverified, ${ENFORCED_UNVERIFIED.length}: ${spokenHostsInCode(ENFORCED_UNVERIFIED)}. It is wired to deny, but the CLI was not installed on the measuring machine. It fails open on a hook error.`,
+      `Enforced and verified, ${ENFORCED_VERIFIED.length}: ${spokenHostsInCode(ENFORCED_VERIFIED)}. A denial blocks the call, seen by a live probe on the measuring machine.`,
+      `Enforced but unverified, ${ENFORCED_UNVERIFIED.length}: ${spokenHostsInCode(ENFORCED_UNVERIFIED)}. It is wired to deny, but the CLI was not installed on the measuring machine.`,
       `Advisory, ${ADVISORY.length}: ${spokenHostsInCode(ADVISORY)}. \`zed\` has no hook API. \`agy\` gets its hook file only from a hand-edited \`[surfaces] enabled = ["agy"]\` plus \`ai-eng update\`, and nothing of ours judges its calls yet. They offer skills and advice, never a refusal.`,
       `The source of every count is \`src/surfaces/surfaces.json\`: \`can.deny\` and each host's \`verified\` date, ${VERIFIED_ON} on macOS arm64. \`docs/surface-capability-matrix.md\` holds the probes behind them.`,
     ],

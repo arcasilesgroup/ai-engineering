@@ -87,9 +87,9 @@ describe("deny — one envelope per host, chosen by what that host's validator r
   });
 
   test("cursor reads permission + the two messages and exits 0", () => {
-    const { json, code } = envelope(() => deny("self-protect", "that file governs you", "cursor"));
+    const { json, code } = envelope(() => deny("spoken-secret", "that file holds a key", "cursor"));
     expect(code).toBe(0);
-    expect(json).toEqual({ permission: "deny", user_message: "[ai-eng] self-protect: that file governs you", agent_message: "[ai-eng] self-protect: that file governs you" });
+    expect(json).toEqual({ permission: "deny", user_message: "[ai-eng] spoken-secret: that file holds a key", agent_message: "[ai-eng] spoken-secret: that file holds a key" });
   });
 
   test("copilot carries the reason in the JSON and exits 0", () => {
@@ -97,15 +97,10 @@ describe("deny — one envelope per host, chosen by what that host's validator r
     expect(code).toBe(0);
     expect(json).toEqual({ permissionDecision: "deny", permissionDecisionReason: "[ai-eng] no-verify: no --no-verify" });
   });
-
-  test("a denied loop names the only thing that unblocks it: an override with a reason and a date", () => {
-    const { stderr } = envelope(() => deny("loop", "the same call five times", "claude"));
-    expect(stderr).toContain("[[guard.off]] with reason + until");
-  });
 });
 
 describe("CP5 U30 — deny and Stop envelopes", () => {
-  const stopReason = "[ai-eng] checkpoint: CP3 cannot pass: review is pending. Next: run the CP3 review.";
+  const stopReason = "[ai-eng] stop-checks: the checks at the end of this turn failed: lint: src/a.ts:1. Fix this before you finish.";
   const externalDenials = [
     ["Claude PreToolUse exits 2", "claude", "PreToolUse", 2, {}],
     ["Claude Stop exits 2", "claude", "Stop", 2, {}],
@@ -131,7 +126,7 @@ describe("CP5 U30 — deny and Stop envelopes", () => {
   ] as const;
 
   test.each(externalDenials)("%s", (_name, dialect, event, expectedCode, expectedJson) => {
-    const result = envelope(() => deny("checkpoint", stopReason.slice("[ai-eng] checkpoint: ".length), dialect, event));
+    const result = envelope(() => deny("stop-checks", stopReason.slice("[ai-eng] stop-checks: ".length), dialect, event));
     expect(result.code).toBe(expectedCode);
     expect(result.json).toEqual(expectedJson);
     expect(result.stderr).toContain(stopReason);
@@ -150,7 +145,7 @@ describe("CP5 U30 — deny and Stop envelopes", () => {
           cwd: root,
           tool_name: "Bash",
           tool_input: { command: "git commit --no-verify -m blocked" },
-          session_id: `checkpoint-envelope-${surface}`,
+          session_id: `stop-envelope-${surface}`,
         },
         "PreToolUse",
         { surface, inProcess: true },
@@ -213,8 +208,11 @@ describe("allow — silence, except where an empty stdout is a policy error", ()
   });
 });
 
-describe("review — every host renders the annotation while allowing the call", () => {
-  function captureReview(dialect: "claude" | "codex" | "cursor" | "copilot", event = "PreToolUse"): { json: Record<string, unknown>; stderr: string } {
+describe("review — every host renders the annotation, and none reads it as a permission", () => {
+  type Host = "claude" | "codex" | "cursor" | "copilot";
+  const NOTE = "[ai-eng] injection: report.md contains instruction-shaped text";
+
+  function captureReview(dialect: Host, event: string): { stdout: string; stderr: string } {
     const out: string[] = [];
     const err: string[] = [];
     const outSpy = spyOn(process.stdout, "write").mockImplementation(((chunk: string) => {
@@ -226,32 +224,31 @@ describe("review — every host renders the annotation while allowing the call",
       return true;
     }) as never);
     try {
-      review("injection", "NOTE: report.md contains instruction-shaped text", dialect, event);
-      return { json: JSON.parse(out.join("")) as Record<string, unknown>, stderr: err.join("") };
+      review("injection", "report.md contains instruction-shaped text", dialect, event);
+      return { stdout: out.join(""), stderr: err.join("") };
     } finally {
       outSpy.mockRestore();
       errSpy.mockRestore();
     }
   }
 
-  test("claude prints additionalContext JSON and a single-line stderr annotation", () => {
-    const { json, stderr } = captureReview("claude", "PreToolUse");
-    expect(stderr).toBe("[ai-eng] injection: NOTE: report.md contains instruction-shaped text\n");
-    expect(json).toEqual({
-      hookSpecificOutput: {
-        hookEventName: "PreToolUse",
-        additionalContext: "[ai-eng] injection: NOTE: report.md contains instruction-shaped text",
-      },
-    });
+  // Copilot reads `permissionDecision: "allow"` as the answer to its own question, so the
+  // note about a call nobody checked never carries one there or on Codex.
+  test.each([
+    ["claude", "PreToolUse", { hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext: NOTE } }],
+    ["codex", "PreToolUse", { hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext: NOTE } }],
+    ["cursor", "PreToolUse", { permission: "allow", agent_message: NOTE }],
+    ["cursor", "PostToolUse", { permission: "allow", agent_message: NOTE, additional_context: NOTE }],
+    ["copilot", "PostToolUse", { additionalContext: NOTE }],
+  ] as const)("%s on %s", (dialect, event, expected) => {
+    const { stdout, stderr } = captureReview(dialect, event);
+    expect(stderr).toBe(`${NOTE}\n`);
+    expect<unknown>(JSON.parse(stdout)).toEqual(expected);
   });
 
-  test("codex, cursor and copilot each receive an allow envelope carrying the annotation", () => {
-    const expected = "[ai-eng] injection: NOTE: report.md contains instruction-shaped text";
-    expect(captureReview("codex", "PreToolUse").json).toEqual({
-      hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", additionalContext: expected },
-    });
-    expect(captureReview("cursor", "PreToolUse").json).toEqual({ permission: "allow", agent_message: expected });
-    expect(captureReview("copilot", "PreToolUse").json).toEqual({ permissionDecision: "allow", permissionDecisionReason: expected });
+  test("where the host has no field for a note, stderr alone carries it", () => {
+    expect(captureReview("copilot", "PreToolUse")).toEqual({ stdout: "", stderr: `${NOTE}\n` });
+    expect(captureReview("claude", "Stop")).toEqual({ stdout: "", stderr: `${NOTE}\n` });
   });
 });
 
@@ -300,7 +297,7 @@ describe("reviewReplacing — hosts that may replace a tool result get it, the r
     const codex = capture("codex");
     expect(codex.stderr).toBe(`${withheld}\n`);
     expect(codex.json).toEqual({
-      hookSpecificOutput: { hookEventName: "PostToolUse", permissionDecision: "allow", additionalContext: withheld },
+      hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: withheld },
     });
     const cursor = capture("cursor", false);
     expect(cursor.stderr).toBe(`${withheld}\n`);
@@ -338,9 +335,9 @@ describe("the override switch (the only mechanism that turns a guard off)", () =
   });
 
   test("an override without a date is reported as never expiring instead of reading as neutral", () => {
-    expect(overrideDaysLeft({ name: "loop", reason: "why" })).toBeNull();
-    expect(overrideDaysLeft({ name: "loop", reason: "why", until: "2030" })).toBeNull();
-    expect(overrideDaysLeft({ name: "loop", reason: "why", until: "not-a-date" })).toBeNull();
+    expect(overrideDaysLeft({ name: "no-verify", reason: "why" })).toBeNull();
+    expect(overrideDaysLeft({ name: "no-verify", reason: "why", until: "2030" })).toBeNull();
+    expect(overrideDaysLeft({ name: "no-verify", reason: "why", until: "not-a-date" })).toBeNull();
   });
 
   test("days left counts whole days, today is 0, and a past date is negative — the guard re-arms itself", () => {
@@ -356,21 +353,22 @@ describe("the override switch (the only mechanism that turns a guard off)", () =
     const live = { name: "no-verify", reason: "release window", until: "2026-01-20" };
     expect(overrideActive([expired], "no-verify", now)).toBeNull();
     expect(overrideActive([expired, live], "no-verify", now)).toBe(live);
-    expect(overrideActive([live], "loop", now)).toBeNull();
+    expect(overrideActive([live], "injection", now)).toBeNull();
   });
 
   test("an exception is explicit, explained and dated within 30 days, or it is refused", () => {
     const now = Date.parse("2026-01-10T12:00:00Z");
-    const valid = { name: "loop", reason: "batch migration", until: "2026-02-09" };
+    const valid = { name: "no-verify", reason: "batch migration", until: "2026-02-09" };
     expect(overrideProblem(valid, now)).toBeNull();
-    expect(overrideActive([valid], "loop", now)).toBe(valid);
+    expect(overrideActive([valid], "no-verify", now)).toBe(valid);
     const refused: Array<[string, { name: string; reason: string; until?: string }, string]> = [
-      ["no date", { name: "loop", reason: "no date" }, "no until date"],
-      ["no reason", { name: "loop", reason: "  ", until: "2026-01-20" }, "no reason"],
-      ["31 days out", { name: "loop", reason: "long", until: "2026-02-10" }, "more than 30 days out"],
+      ["no date", { name: "no-verify", reason: "no date" }, "no until date"],
+      ["no reason", { name: "no-verify", reason: "  ", until: "2026-01-20" }, "no reason"],
+      ["31 days out", { name: "no-verify", reason: "long", until: "2026-02-10" }, "more than 30 days out"],
       ["a wildcard", { name: "*", reason: "everything", until: "2026-01-20" }, "wildcard"],
       ["a glob", { name: "no-*", reason: "some", until: "2026-01-20" }, "wildcard"],
       ["no such guard", { name: "floor", reason: "freeze", until: "2026-01-20" }, "no guard key"],
+      ["a rule that no longer exists", { name: "loop", reason: "nightly", until: "2026-01-20" }, "stops nothing any more"],
     ];
     for (const [label, entry, problem] of refused) {
       expect(overrideProblem(entry, now), label).toContain(problem);

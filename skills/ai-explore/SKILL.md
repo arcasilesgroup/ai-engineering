@@ -32,8 +32,8 @@ guess.
    that exists:
 
    ```
-settings.json ──> src/chain/mod.ts ──> self-protect ──> exit 2
-                       └────────> loop guard (src/guards/loop.ts)
+settings.json ──> src/chain/mod.ts ──> no-verify (src/guards/no-verify.ts) ──> exit 2
+                       └────────> injection (src/guards/injection.ts) ──> a label
    ```
 6. Explain what is here, not the pattern in general. If a textbook name applies, one clause
    is enough; the reader came for this codebase.

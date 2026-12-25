@@ -37,10 +37,10 @@ import type { GuardResult } from "./result.ts";
 import { responseText } from "./local-rules.ts";
 import { MAX_BYTES } from "./injection.ts";
 import { ENV_SECRET_NAMES, JWT_THREE_PART, PEM_BEGIN, PEM_END, RAW_TOKEN_PATTERNS, URL_CREDS, URL_TRAILING_PUNCTUATION, URL_WITH_CREDS } from "../redact.ts";
-import { awsKeyWriteDenial } from "./aws-key-write.ts";
-import { resolveParentSegments } from "./policy.ts";
+import { awsKeyWriteNote } from "./aws-key-write.ts";
+import { resolveParentSegments } from "./real-path.ts";
 import { keyFoldersUnder, landingPath, namedFileKind, privateFileKind, type PrivateFileKind } from "./private-files.ts";
-import { indirectRead, isInterpreter, searchToolRead, type IndirectRead, type InnerCommand } from "./indirect-readers.ts";
+import { indirectRead, isInterpreter, searchToolRead, withoutExclusions, type IndirectRead, type InnerCommand } from "./indirect-readers.ts";
 import {
   COMMAND_PREFIXES,
   GLOB_CHARS,
@@ -433,7 +433,7 @@ function programName(word: string): string {
 }
 
 function secretDumpResult(denial: SecretDumpDenial): GuardResult {
-  return { deny: true, reason: `spoken-secret: ${denial.what}\n${denial.safe}` };
+  return { deny: true, reason: `${denial.what} ${denial.safe}` };
 }
 
 function normaliseCommandText(command: string, isPowerShell: boolean): string {
@@ -961,10 +961,11 @@ function isContentPrinter({ verb, args }: InnerCommand): boolean {
 
 function privateTargetsDenial(
   verb: string,
-  args: readonly string[],
+  written: readonly string[],
   reads: readonly string[],
   bases: Bases,
 ): SecretDumpDenial | undefined {
+  const args = withoutExclusions(verb, written);
   if (isSilentSearch(verb, args)) return undefined;
   for (const target of [...readTargets(verb, args, reads), ...privatePrinterTargets(verb, args, reads)]) {
     const denial = privateFileDenial(target, bases);
@@ -1102,6 +1103,7 @@ function isContainerShown(commands: readonly ShellCommand[], structure: ShellStr
   if (frame === undefined) return true;
   const outerIndex = frame.outerSegment;
   if (outerIndex === null) return true;
+  if (frame.kind === "array") return false;
   if (frame.kind === "substitution") {
     return substitutionPrinted(commands, structure, outerIndex, frame.placeholderOrdinal ?? 0, isShownByFilters);
   }
@@ -1217,10 +1219,8 @@ export function runSpokenSecret(payload: Payload): GuardResult {
   const event = payload._event;
   if (event === "PreToolUse" || (event === undefined && typeof payload["prompt"] !== "string")) {
     const cwd = typeof payload["cwd"] === "string" && payload["cwd"].length > 0 ? payload["cwd"] : process.cwd();
-    const written = awsKeyWriteDenial(payload, cwd);
-    if (written !== undefined) return { deny: true, reason: written };
     const denial = preToolSecretDenial(payload);
-    return denial === undefined ? undefined : secretDumpResult(denial);
+    return denial === undefined ? awsKeyWriteNote(payload, cwd) : secretDumpResult(denial);
   }
   const prompt = payload["prompt"];
   if (typeof prompt !== "string" || prompt.length === 0) return undefined;
@@ -1230,7 +1230,7 @@ export function runSpokenSecret(payload: Payload): GuardResult {
   return {
     deny: true,
     reason:
-      `spoken-secret: the prompt carries ${auto.length} probable credential${auto.length > 1 ? "s" : ""} ` +
+      `the prompt carries ${auto.length} probable credential${auto.length > 1 ? "s" : ""} ` +
       `(label${auto.length > 1 ? "s" : ""}: ${labels}). ` +
       "Do not write the value into code, .env or a commit: put it in a gitignored file (or the user's secret store) and refer to it by label. " +
       "The prompt text itself is the leak surface: treat every value it carried as something to keep out of the repo.",

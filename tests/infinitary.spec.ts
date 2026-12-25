@@ -1,6 +1,6 @@
 // The guard inside Infinitary. Intent: the person's ask that ai-engineering's guard stops any
-// Infinitary model through its hooks, set up and removed with one command, with nothing
-// passing unchecked when the guard is missing.
+// Infinitary model through its hooks, set up and removed with one command; and the owner's
+// answer of 2026-12-25, that a missing or broken guard stops nobody and says so.
 //
 // Infinitary's contract, read from 0.8.20 (docs/hooks.md): a hook gets Claude Code's input
 // without a call id, exit 2 stops the call, any other exit lets it run.
@@ -89,41 +89,24 @@ describe.skipIf(process.platform === "win32")("the installed hook line", () => {
     expect(hook(PRE_TOOL_COMMAND, { repo, tool: "Grep", input: { pattern: "age" } }).status).toBe(0);
   });
 
-  test("stops every action and names the fix when the program is missing", () => {
+  test("lets the action run and names the fix when the program is missing", () => {
     const run = hook(PRE_TOOL_COMMAND, { repo: governedRepo("missing"), tool: "Bash", input: { command: "ls" } }, pathWith("none", null));
-    expect(run.status).toBe(2);
+    expect(run.status).toBe(0);
+    expect(run.stderr).toContain("could not check this action, so it ran unchecked");
     expect(run.stderr).toContain("npm i -g ai-engineering");
     expect(run.stderr).toContain("Settings, General, Hooks");
   });
 
-  test("stops the action when the program breaks with an exit Infinitary would let pass", () => {
+  test("lets the action run and says so when the program breaks", () => {
     const run = hook(PRE_TOOL_COMMAND, { repo: governedRepo("broken"), tool: "Bash", input: { command: "ls" } }, pathWith("broken", "exit 1"));
-    expect(run.status).toBe(2);
-    expect(run.stderr).toContain("could not check this action");
+    expect(run.status).toBe(0);
+    expect(run.stderr).toContain("could not check this action, so it ran unchecked");
   });
 
   test("judges a command a Claude agent runs through Monitor", () => {
     const run = hook(PRE_TOOL_COMMAND, { repo: governedRepo("monitor"), tool: "Monitor", input: { command: "git commit --no-verify -m x" } });
     expect(run.status).toBe(2);
     expect(run.stderr).toContain("no-verify");
-  });
-
-  test("lets a test run repeat while its output changes", () => {
-    const repo = governedRepo("repeat");
-    const call = { repo, tool: "Bash", input: { command: "make check" }, session: "repeat" };
-    for (let attempt = 1; attempt <= 4; attempt += 1) {
-      expect(hook(PRE_TOOL_COMMAND, call).status).toBe(0);
-      expect(hook(POST_TOOL_COMMAND, { ...call, response: { stdout: `${attempt} failures left` } }).status).toBe(0);
-    }
-  });
-
-  test("keeps its own loop count beside Claude Code's hook in the same session", () => {
-    const repo = governedRepo("books");
-    const call = { repo, tool: "Bash", input: { command: "make build" }, session: "books" };
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      expect(hook("ai-eng chain PreToolUse", call, sourcePath, { tool_use_id: `use-${attempt}`, permission_mode: "default" }).status).toBe(0);
-      expect(hook(PRE_TOOL_COMMAND, call).status).toBe(0);
-    }
   });
 
   test("never claims it redacted a result, which Infinitary cannot replace", () => {

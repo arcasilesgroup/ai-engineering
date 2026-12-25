@@ -167,6 +167,7 @@ describe("token budgets", () => {
   });
 
   test("chain denies retain the reason and exit contract within three lines", () => {
+    const call = JSON.stringify({ tool_name: "Bash", tool_input: { command: "git commit --no-verify -m x" } });
     const surfaces: Array<[string, number]> = [
       ["claude-code", 2],
       ["codex", 0],
@@ -174,21 +175,21 @@ describe("token budgets", () => {
       ["copilot-cli", 0],
     ];
     for (const [surface, status] of surfaces) {
-      const denied = runAiEng(["chain", "PreToolUse", "--surface", surface], { input: "{" });
+      const denied = runAiEng(["chain", "PreToolUse", "--surface", surface], { input: call });
       expect(denied.status).toBe(status);
       expect(outputLineCount(denied)).toBeLessThanOrEqual(3);
-      expect(`${denied.stdout}${denied.stderr}`).toContain("hook payload could not be read");
+      expect(`${denied.stdout}${denied.stderr}`).toContain("skips the git hooks");
     }
 
     const dialect = pathToFileURL(join(ROOT, "src", "chain", "dialect.ts")).href;
-    const loopDeny = spawnSync(
+    const spokenDeny = spawnSync(
       process.execPath,
-      ["-e", `import { deny } from ${JSON.stringify(dialect)}; deny("loop", "loop reason retained", "claude");`],
+      ["-e", `import { deny } from ${JSON.stringify(dialect)}; deny("no-verify", "whole reason retained", "claude");`],
       { cwd: ROOT, env: BASE_ENV, encoding: "utf8" },
     );
-    expect(loopDeny.status).toBe(2);
-    expect(outputLineCount({ stdout: loopDeny.stdout ?? "", stderr: loopDeny.stderr ?? "" })).toBeLessThanOrEqual(3);
-    expect(loopDeny.stderr).toContain("loop reason retained");
+    expect(spokenDeny.status).toBe(2);
+    expect(outputLineCount({ stdout: spokenDeny.stdout ?? "", stderr: spokenDeny.stderr ?? "" })).toBeLessThanOrEqual(3);
+    expect(spokenDeny.stderr).toContain("whole reason retained");
   });
 
   test("floor denies retain the reason and exit code within three lines", () => {

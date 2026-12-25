@@ -222,20 +222,6 @@ export function ciProvider(root?: string | null): CiProvider | { unknown: string
   return isCiProvider(declared) ? declared : { unknown: String(declared) };
 }
 
-export function guardLimits(root?: string | null): { window: number; repeats: number; failures: number } {
-  const g = loadConfig(root).guards ?? {};
-  return {
-    window: intOr(g["loop_window"], 6),
-    repeats: intOr(g["loop_repeats"], 3),
-    failures: intOr(g["loop_failures"], 5),
-  };
-}
-
-function intOr(value: TomlValue | undefined, fallback: number): number {
-  const n = typeof value === "number" ? value : Number.parseInt(String(value ?? ""), 10);
-  return Number.isFinite(n) && n > 0 ? n : fallback;
-}
-
 /** Print control characters out of a denial: a path that ends in a newline must not eat the message. */
 export function printable(text: string): string {
   return text.replace(/[\p{C}]/gu, "").slice(0, 200);

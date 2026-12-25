@@ -1,5 +1,5 @@
 /**
- * Workflow kit checkpoint 5 — checkpoint guard runs in the chain, without Python.
+ * Every carrier runs the one chain, and nothing is left of the Python checkpoint hook.
  */
 import { describe, test, expect } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -19,7 +19,7 @@ function carrierTemplatesOnDisk(): string[] {
   return readdirSync(TEMPLATES).filter((name) => /^(?:settings|plugin)\..+\.tpl$/.test(name));
 }
 
-describe("workflow kit — TypeScript checkpoint guard in chain carriers", () => {
+describe("workflow kit — every carrier runs the chain, without Python", () => {
   test("every carrier template keeps the chain", () => {
     const problems: string[] = [];
     for (const name of carrierTemplatesOnDisk()) {

@@ -3,21 +3,20 @@
 
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { shellSteps, type ShellStep } from "./command-writes.ts";
-import { SUBSTITUTION } from "./shell.ts";
+import type { Payload } from "../payload.ts";
+import { noted, type GuardResult } from "./result.ts";
+import { GIT_VALUE_OPTIONS, pathFrom, readSteps, type ShellStep } from "./shell-steps.ts";
 
 const MAIN_BRANCHES = new Set(["main", "master"]);
-/** git's own options, before the subcommand, that take the next word as their value. */
-const GIT_VALUE_OPTIONS = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"]);
 /** `git push` options that take the next word, which is then no remote and no branch. */
 const PUSH_VALUE_OPTIONS = new Set(["-o", "--push-option", "--receive-pack", "--exec"]);
-/** The substitutions that spell "the branch I am on". */
-const CURRENT_BRANCH_QUERY = /^git\s+(?:branch\s+--show-current|rev-parse\s+--abbrev-ref\s+HEAD|symbolic-ref\s+--short\s+HEAD)$/;
 
 export const FORCE_PUSH_REASON =
-  "a force push to the main branch erases what others merged there. Push to a branch of your own and open a pull request; a person rewrites main, outside the agent session.";
-const UNREADABLE_BRANCH_REASON =
-  "this force push names a branch computed at run time, which could be main. Write the branch name out.";
+  "this force push would erase what others merged into the main branch. Push a branch of your own and open a pull request instead.";
+const UNREADABLE_BRANCH_NOTE =
+  "nothing here can tell which branch this force push lands on, because the line only computes it when it runs. Write the branch name out next time.";
+
+type Finding = "main" | "unreadable" | null;
 
 /** The branch a git folder has checked out, read from git's own HEAD file. */
 function headBranch(gitFolder: string): string | null {
@@ -39,18 +38,17 @@ function checkedOutBranch(folder: string): string | null {
   }
 }
 
-/** `gitDir` is the repository `--git-dir` names, which the folder then says nothing about. */
-type GitCall = { readonly subcommand: string; readonly args: readonly string[]; readonly folder: string; readonly gitDir: string | undefined };
+/** `gitDir` is the repository `--git-dir` names, which the folder then says nothing about.
+ *  Either is null when the line does not show it. */
+type GitCall = { readonly subcommand: string; readonly args: readonly string[]; readonly folder: string | null; readonly gitDir: string | null | undefined };
 
-function gitCall({ name, args, folders }: ShellStep): GitCall | null {
+function gitCall({ name, args, folder }: ShellStep): GitCall | null {
   if (name !== "git") return null;
-  let folder = folders.at(-1)!;
-  let gitDir: string | undefined;
+  let gitDir: string | null | undefined;
   let index = 0;
   while (index < args.length && args[index]!.startsWith("-")) {
-    if (args[index] === "-C") folder = resolve(folder, args[index + 1] ?? "");
-    if (args[index] === "--git-dir") gitDir = resolve(folder, args[index + 1] ?? "");
-    if (args[index]!.startsWith("--git-dir=")) gitDir = resolve(folder, args[index]!.slice("--git-dir=".length));
+    if (args[index] === "--git-dir") gitDir = pathFrom(folder, args[index + 1] ?? "");
+    if (args[index]!.startsWith("--git-dir=")) gitDir = pathFrom(folder, args[index]!.slice("--git-dir=".length));
     index += GIT_VALUE_OPTIONS.has(args[index]!) ? 2 : 1;
   }
   const subcommand = args[index];
@@ -83,42 +81,41 @@ function readPush(args: readonly string[]): Push {
 }
 
 function currentBranch({ folder, gitDir }: GitCall): string | null {
-  if (gitDir === undefined) return checkedOutBranch(folder);
+  if (gitDir === undefined) return folder === null ? null : checkedOutBranch(folder);
   try {
-    return headBranch(gitDir);
+    return gitDir === null ? null : headBranch(gitDir);
   } catch {
     return null;
   }
 }
 
-/** The branch a refspec writes on the server, or null when it cannot be read. */
-function destinationOf(refspec: string, current: () => string | null): string | null {
-  const spec = refspec.replace(/^\+/, "");
-  const colon = spec.indexOf(":");
-  const written = colon < 0 ? spec : spec.slice(colon + 1);
-  if (/[$`*]/.test(written) || written.includes(SUBSTITUTION)) return null;
-  const branch = written === "HEAD" || written === "@" ? current() : written;
-  return branch?.replace(/^(?:refs\/)?heads\//, "") ?? null;
+/** Whether a branch name, or a pattern of them such as `*`, covers the main branch. */
+function coversMain(branch: string): boolean {
+  const [start = "", end] = branch.toLowerCase().split("*", 2);
+  if (end === undefined) return MAIN_BRANCHES.has(start);
+  return [...MAIN_BRANCHES].some((main) => main.startsWith(start) && main.endsWith(end));
 }
 
-function denialOf(call: GitCall, current: () => string | null, substitutions: readonly string[]): string | null {
-  const push = readPush(call.args);
-  const isForced = push.isForced || push.refspecs.some((refspec) => refspec.startsWith("+"));
-  if (!isForced || push.isTagsOnly) return null;
-  if (push.isEveryBranch) return FORCE_PUSH_REASON;
-  if (push.refspecs.length === 0) return MAIN_BRANCHES.has(current() ?? "") ? FORCE_PUSH_REASON : null;
+/** Where one forced refspec lands, by what it writes on the server. */
+function refspecFinding(refspec: string, current: () => string | null): Finding {
+  const spec = refspec.replace(/^\+/, "");
   // `:` alone pushes every branch both sides have, main among them.
-  if (push.refspecs.some((refspec) => refspec.replace(/^\+/, "") === ":")) return FORCE_PUSH_REASON;
-  // A word that is only a substitution asking git for the current branch reads as HEAD, when
-  // every substitution of the command asks that: which one filled which word is not known.
-  const isAskingForCurrentBranch = substitutions.length > 0 && substitutions.every((text) => CURRENT_BRANCH_QUERY.test(text.trim()));
-  for (const refspec of push.refspecs) {
-    if (!push.isForced && !refspec.startsWith("+")) continue;
-    const branch = destinationOf(isAskingForCurrentBranch && refspec.includes(SUBSTITUTION) ? "HEAD" : refspec, current);
-    if (branch === null) return UNREADABLE_BRANCH_REASON;
-    if (MAIN_BRANCHES.has(branch.toLowerCase())) return FORCE_PUSH_REASON;
-  }
-  return null;
+  if (spec === ":") return "main";
+  const colon = spec.indexOf(":");
+  const written = colon < 0 ? spec : spec.slice(colon + 1);
+  const branch = written === "HEAD" || written === "@" ? current() : written;
+  if (branch === null || /[$`]/.test(branch)) return "unreadable";
+  return coversMain(branch.replace(/^(?:refs\/)?heads\//, "")) ? "main" : null;
+}
+
+function pushFinding(call: GitCall, current: () => string | null): Finding {
+  const push = readPush(call.args);
+  const forced = push.refspecs.filter((refspec) => push.isForced || refspec.startsWith("+"));
+  if (push.isTagsOnly || (!push.isForced && forced.length === 0)) return null;
+  if (push.isEveryBranch) return "main";
+  const findings = (push.refspecs.length === 0 ? ["HEAD"] : forced).map((refspec) => refspecFinding(refspec, current));
+  if (findings.includes("main")) return "main";
+  return findings.includes("unreadable") ? "unreadable" : null;
 }
 
 /** The branch a `git switch` or `git checkout` moves to, or null when it moves to none. */
@@ -129,24 +126,34 @@ function branchSwitchedTo({ subcommand, args, folder }: GitCall): string | null 
   if (branch === undefined || others.length > 0) return null;
   if (subcommand === "switch" || MAIN_BRANCHES.has(branch)) return branch;
   // `git checkout <file>` only restores that file.
-  return args.includes("--") || existsSync(resolve(folder, branch)) ? null : branch;
+  return args.includes("--") || (folder !== null && existsSync(resolve(folder, branch))) ? null : branch;
 }
 
-/** Why this shell line may not run, or null when it force pushes nothing onto main. */
-export function mainForcePushReason(line: string, cwd: string): string | null {
+/** Whether this shell line force pushes onto main. */
+function lineFinding(line: string, cwd: string): Finding {
   // The branch a `git switch` earlier in the line moves each repository to, before git records it.
-  const switchedTo = new Map<string, string>();
-  for (const step of shellSteps(line, cwd)) {
+  const switchedTo = new Map<string | null, string>();
+  let finding: Finding = null;
+  for (const step of readSteps(line, cwd).steps) {
     const call = gitCall(step);
     if (call === null) continue;
-    const repository = call.gitDir ?? call.folder;
+    const repository = call.gitDir === undefined ? call.folder : call.gitDir;
     if (call.subcommand === "switch" || call.subcommand === "checkout") {
       const branch = branchSwitchedTo(call);
       if (branch !== null) switchedTo.set(repository, branch);
     }
     if (call.subcommand !== "push") continue;
-    const reason = denialOf(call, () => switchedTo.get(repository) ?? currentBranch(call), step.command.segment.substitutions);
-    if (reason !== null) return reason;
+    finding = pushFinding(call, () => switchedTo.get(repository) ?? currentBranch(call)) ?? finding;
+    if (finding === "main") return finding;
   }
-  return null;
+  return finding;
+}
+
+export function runMainBranch(payload: Payload): GuardResult {
+  const command = payload.tool_input["command"];
+  if (typeof command !== "string") return undefined;
+  const cwd = typeof payload["cwd"] === "string" && payload["cwd"].length > 0 ? payload["cwd"] : process.cwd();
+  const finding = lineFinding(command, cwd);
+  if (finding === "main") return { deny: true, reason: FORCE_PUSH_REASON };
+  return finding === "unreadable" ? noted("unreadable-force-push", UNREADABLE_BRANCH_NOTE) : undefined;
 }

@@ -1,12 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   assertCheckpointTransition,
-  brainstormApprovalProblem,
-  parseBrainstormApproval,
   readCheckpoint,
   serializeCheckpoint,
   type Checkpoint,
@@ -153,15 +151,6 @@ function readPlan(
     checkpointFile(gitFixture.repoPath, fileSlug, value),
     contextFor(gitFixture),
   );
-}
-
-function brainstorm(slug: string, date: string, status = `complete · ${date}`): string {
-  return [
-    "<!doctype html><html><head>",
-    `<meta name="ai-feature" content="${slug}">`,
-    `<meta name="ai-approved" content="${date}">`,
-    `</head><body><p class="meta">${status}</p></body></html>`,
-  ].join("");
 }
 
 describe("workflow checkpoint state (CP4)", () => {
@@ -356,6 +345,20 @@ describe("workflow checkpoint state (CP4)", () => {
     expect(() => readPlan(fixture, { ...valid, slug: "another-slug" })).toThrow(/slug/i);
   });
 
+  // Kept from the removed checkpoint guard's spec: `ai-eng worktree merge` still reads the plan
+  // block, so a malformed one must not pass for a plan.
+  test("refuses a plan block that names an unsupported field, an outside path or no artifact", () => {
+    const declaring = (plan: unknown) => ({ ...checkpoint(fixture.slug, "implementation"), schema: 2, plan });
+    const artifact = { phase: "ready-to-merge", requires: ["src/added.ts"] };
+
+    expect(readPlan(fixture, declaring({ phases: [artifact] })).plan).toEqual({ phases: [artifact] });
+    expect(() => readPlan(fixture, declaring({ phases: [artifact], must_haves: [] }))).toThrow("must_haves is not supported");
+    expect(() => readPlan(fixture, declaring({ phases: [{ phase: "ready-to-merge", requires: ["../elsewhere.ts"] }] })))
+      .toThrow("must be a path inside the repository");
+    expect(() => readPlan(fixture, declaring({ phases: [{ phase: "implementation" }] }))).toThrow("at least one artifact");
+    expect(() => readPlan(fixture, declaring(undefined))).toThrow("plan: is required when schema is 2");
+  });
+
   test("accepts only full known commit SHAs with reviewed-feature ancestry", () => {
     const unrelated = git(
       ["commit-tree", `${fixture.base}^{tree}`, "-m", "unrelated root"],
@@ -526,43 +529,5 @@ describe("workflow checkpoint state (CP4)", () => {
     expect(() => assertCheckpointTransition(review, pendingApproval, context)).toThrow(/app_review/i);
     expect(() => assertCheckpointTransition(implementation, complete, context)).toThrow(/phase/i);
     expect(() => assertCheckpointTransition(review, unchangedBase, context)).toThrow(/base|CAS|invalidate/i);
-  });
-
-  test("parses fresh brainstorm approval only for the matching slug and exact single status line", () => {
-    const now = new Date("2026-10-27T12:00:00.000Z");
-    expect(parseBrainstormApproval(brainstorm("checkpoint-fixture", "2026-10-27"), "checkpoint-fixture", now))
-      .toEqual({ slug: "checkpoint-fixture", approvedOn: "2026-10-27" });
-    expect(parseBrainstormApproval(brainstorm("checkpoint-fixture", "2026-10-13"), "checkpoint-fixture", now))
-      .toEqual({ slug: "checkpoint-fixture", approvedOn: "2026-10-13" });
-    for (const input of [
-      [brainstorm("checkpoint-fixture", "2026-10-12"), "checkpoint-fixture"],
-      [brainstorm("another-slug", "2026-10-27"), "checkpoint-fixture"],
-      [brainstorm("checkpoint-fixture", "2026-10-27", "draft · 2026-10-27"), "checkpoint-fixture"],
-      [brainstorm("checkpoint-fixture", "2026-10-27", "complete · 2026-10-26"), "checkpoint-fixture"],
-      [brainstorm("checkpoint-fixture", "2026-10-27").replace("</body>", '<p class="meta">complete · 2026-10-27</p></body>'), "checkpoint-fixture"],
-      [brainstorm("checkpoint-fixture", "2026-02-30"), "checkpoint-fixture"],
-      ["<html><body></body></html>", "checkpoint-fixture"],
-    ] as const) {
-      expect(parseBrainstormApproval(input[0], input[1], now)).toBeNull();
-    }
-  });
-
-  test("the brainstorm template keeps the status alone on the first line of .meta", () => {
-    const now = new Date("2026-11-22T12:00:00.000Z");
-    const filled = readFileSync(join(import.meta.dir, "..", "templates", "brainstorm.html.tpl"), "utf8")
-      .replaceAll("{{status}}", "complete · 2026-11-22")
-      .replaceAll("{{meta}}", "lane: full · approved by the owner")
-      .replace(/\{\{\w+\}\}/g, "x")
-      .replace("</head>", '<meta name="ai-feature" content="brand"><meta name="ai-approved" content="2026-11-22"></head>');
-    expect(brainstormApprovalProblem(filled, "brand", now)).toBeNull();
-  });
-
-  test("a status line that is not alone names the line it read and the line it expected", () => {
-    const now = new Date("2026-11-22T12:00:00.000Z");
-    expect(brainstormApprovalProblem(brainstorm("brand", "2026-11-22", "complete · 2026-11-22 · lane: full"), "brand", now))
-      .toBe('brainstorm status line reads "complete · 2026-11-22 · lane: full"; expected "complete · 2026-11-22" alone on the first line of .meta');
-    const twoBlocks = brainstorm("brand", "2026-11-22").replace("</body>", '<p class="meta">complete · 2026-11-22</p></body>');
-    expect(brainstormApprovalProblem(twoBlocks, "brand", now))
-      .toBe('brainstorm has 2 .meta blocks; expected one whose first line is "complete · 2026-11-22"');
   });
 });

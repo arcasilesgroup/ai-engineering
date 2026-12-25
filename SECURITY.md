@@ -28,25 +28,23 @@ and unsupported: upgrade to 5.x to get fixes.
 
 ## Scope
 
-- **Bypass of a protection guard** — critical. The five protection guards are
-  `self-protect`, `no-verify`, `policy`, `injection` and `loop`. The separate
-  `wrap` rewrite filters test output to reduce context use; it is not a
-  protection guard. The `spoken-secret` guard refuses, before a shell command, a
-  file read or a content search, a short list of credential-printing commands, environment dumps,
-  credential-only files, private SSH and GnuPG keys and `.env` files that hold values,
-  refuses a write of an AWS access key into a file, and denies likely credential
-  disclosures in a prompt on surfaces that support prompt hooks.
-- **Checkpoint-gate bypass** that permits a workflow action before its required
-  approval or gate — high.
+- **Bypass of a stop** — critical. The chain refuses three things before they run:
+  - `spoken-secret`: a command, a file read or a content search that shows a secret. It
+    knows a short list of credential-printing commands, environment dumps, credential-only
+    files, private SSH and GnuPG keys and `.env` files that hold values. On surfaces with a
+    prompt hook it also refuses a prompt that carries a likely credential.
+  - `no-verify`: a commit or a push that skips the project's checks.
+  - `main-branch`: a force push that overwrites the main branch.
+- A failed check at the end of a turn that `stop-checks` does not give back to the agent — high.
 - Lockfile/canon tampering that survives without a `doctor` FAIL — high.
 - Receipt forgery that survives `Receipt-Id` correlation — high.
 - An `ai-eng` command that fetches install assets from the network — critical.
   `init` and `update` materialize assets shipped in the installed package. The
   optional version notice reads registry metadata only; it does not fetch assets.
 
-Out of scope: social engineering of human approvals, and vulnerabilities in
-the surfaces ai-engineering governs (Claude Code, OpenCode, …) — report those
-upstream.
+Out of scope: the ways past listed in [What this misses](docs/what-this-misses.md), social
+engineering of human approvals, and vulnerabilities in the surfaces ai-engineering governs
+(Claude Code, OpenCode, …) — report those upstream.
 
 ## Hardening notes
 
@@ -54,9 +52,13 @@ upstream.
 - gitleaks missing under a governed repo is a HARD FAIL, never silent degradation.
 - `update` reinstalls packaged assets locally. The optional registry notice is
   separate from installation.
-- The checkpoint guard rejects workflow writes that violate the checkpoint
-  phase, approval or gate contract.
-- The chain dispatcher is fail-closed: any guard crash denies the tool call.
+- `injection` labels text that reads like instructions to the model, and `no-verify` notes a
+  silenced linter or a weakened warning setting. Neither stops the call.
+- A guard that is missing, slow or broken, and a call the chain cannot read, stop nothing: the
+  action runs, and the receipt and the note to the agent say it ran unchecked.
+- The chain is not a lock. It does not protect system folders, its own settings, or the hooks
+  on disk. Use the operating system, a container or a VM for that, and protect the main branch
+  on the forge.
 
 ## Disclosure policy
 

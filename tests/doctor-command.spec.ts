@@ -171,14 +171,6 @@ function blockingHook(mark: string): void {
   hookStandIn(`echo started >> "${mark}"\ncat > /dev/null`);
 }
 
-/** A `claude` the test owns, first on PATH: the kill test reads the host version, so no case
- *  may depend on the developer's real Claude Code. `null` is a host that answers nothing. */
-function claudeHost(version: string | null): void {
-  const dir = tempDir("ai-eng-doc-claude-");
-  writeFakeCommand(dir, "claude", version === null ? { exitCode: 1 } : { exitCode: 0, stdout: version });
-  process.env.PATH = `${dir}${delimiter}${process.env.PATH ?? ""}`;
-}
-
 function receipt(latency: number, outcome: "allow" | "deny", event = "PreToolUse"): string {
   return JSON.stringify({
     schema: "urn:ai-eng:receipt:2",
@@ -256,7 +248,7 @@ describe("doctor · a repo where everything is green", () => {
     expect(detail(run, "assets")).toBe(`installed by ${VERSION}`);
     expect(detail(run, "git floor")).toBe("marker hooks in .git/hooks/ · gitleaks present");
     expect(detail(run, "chain test")).toMatch(/^adversarial payload \(git commit -n\) → DENY in \d+ms$/);
-    expect(detail(run, "receipts")).toMatch(/^last 14d: \d+ runs · \d+ denies · p50 \d+ms · p95 \d+ms \(ceiling 50\)( · top [^ ]+)?$/);
+    expect(detail(run, "receipts")).toMatch(/^last 14d: \d+ runs · \d+ denies · p50 \d+ms · p95 \d+ms \(ceiling 50\) · refused by no-verify 1$/);
     expect(detail(run, "friction")).toBe("0 denies/1000 (0/0 calls · 0 false positives)");
     expect(detail(run, "overrides")).toBe("none active");
     expect(detail(run, "arch")).toBe("layer rules in .dependency-cruiser.cjs");
@@ -717,12 +709,12 @@ describe("doctor · receipts and overrides", () => {
     writeFileSync(join(receipts, "fast.json"), receipt(2, "allow"));
     let run = await doctor();
     expect(row(run, "receipts")).toContain("✓");
-    expect(detail(run, "receipts")).toMatch(/^last 14d: 2 runs · 1 denies · p50 \d+ms · p95 \d+ms \(ceiling 50\) · top no-verify\/Bash$/);
+    expect(detail(run, "receipts")).toMatch(/^last 14d: 2 runs · 1 denies · p50 \d+ms · p95 \d+ms \(ceiling 50\) · refused by no-verify 1$/);
 
     writeFileSync(join(receipts, "slow.json"), receipt(400, "deny"));
     run = await doctor();
     expect(row(run, "receipts")).toContain("▲");
-    expect(detail(run, "receipts")).toMatch(/^last 14d: \d+ runs · \d+ denies · p50 \d+ms · p95 400ms \(ceiling 50\)( · top .*)?$/);
+    expect(detail(run, "receipts")).toMatch(/^last 14d: \d+ runs · \d+ denies · p50 \d+ms · p95 400ms \(ceiling 50\) · refused by no-verify 2, chain 1 · repeats 1$/);
   });
 
   test("deviation: the receipts row WARNs with the spike named when 7-day denies pass 3x the prior week", async () => {
@@ -770,7 +762,7 @@ describe("doctor · receipts and overrides", () => {
     writeFileSync(join(root, ".ai-engineering", "config.toml"), GOVERNED);
     writeFileSync(join(root, ".ai-engineering", "receipts", "x.json"), JSON.stringify({
       schema: "urn:ai-eng:receipt:2", operation_id: "deadbe01", event: "PreToolUse", surface: "claude-code",
-      tool: "Write", guards: { ran: [], denied_by: "self-protect\n│  ✗ CANARY-injected-row" },
+      tool: "Write", guards: { ran: [], denied_by: "no-verify\n│  ✗ CANARY-injected-row" },
       outcome: "deny", latency_ms: 1, ts: new Date().toISOString(),
     }));
     const chunks: string[] = [];
@@ -891,7 +883,7 @@ describe("doctor · receipts and overrides", () => {
         `until = "${future}"`,
         "",
         "[[guard.off]]",
-        'name = "loop"',
+        'name = "main-branch"',
         'reason = "long refactor"',
         "",
         "[[guard.off]]",
@@ -904,7 +896,7 @@ describe("doctor · receipts and overrides", () => {
     run = await doctor();
     expect(row(run, "overrides")).toContain("▲");
     expect(detail(run, "overrides")).toContain("no-verify — migration window (expires in ");
-    expect(detail(run, "overrides")).toContain("loop — long refactor (refused: no until date — add an until)");
+    expect(detail(run, "overrides")).toContain("main-branch — long refactor (refused: no until date — add an until)");
     expect(detail(run, "overrides")).toContain(`injection — expired ${past} → remove it from .ai-engineering/overrides.toml`);
     expect(run.code).toBe(0);
   });
@@ -1209,71 +1201,46 @@ describe("doctor · surface carriers", () => {
     expect(detail(run, "surface claude-code")).toBe("machine carrier ~/.claude/settings.json carries the ai-eng entries · enforced");
   });
 
-  test("the kill test kills a running Claude Code hook and reports that the host refuses the call", async () => {
+  // Intent: a guard that breaks lets the action run (D-028), so the row proves the killed hook
+  // left no verdict, and warns about a settings file that would still stop every action.
+  test("the kill test kills a running Claude Code hook and reports that the action runs", async () => {
     healthy();
-    claudeHost("2.1.330");
     const mark = join(tempDir("ai-eng-doc-kill-"), "started");
     if (process.platform !== "win32") blockingHook(mark);
     const run = await doctor();
     expect(row(run, "kill test")).toContain("✓");
-    const refuses = "Claude Code refuses the call (the PreToolUse hook sets onFailure: block)";
-    const host = "Claude Code 2.1.330 reads it";
     if (process.platform === "win32") {
-      expect(detail(run, "kill test")).toBe(`${refuses} · the Windows line answers non-zero when the shim cannot start: 2 under PowerShell, 127 in Git Bash · ${host}; the kill itself is a live-host follow-up`);
+      expect(detail(run, "kill test")).toBe("the Windows line answers an error when the guard cannot start (1 under PowerShell, 127 in Git Bash), and Claude Code runs the action · the kill itself is a live-host follow-up");
       return;
     }
     expect(readFileSync(mark, "utf8")).toBe("started\n");
-    expect(detail(run, "kill test")).toBe(`killed ai-eng chain PreToolUse mid-call → no verdict · ${refuses} · ${host}`);
+    expect(detail(run, "kill test")).toBe("killed ai-eng chain PreToolUse mid-call → no verdict · Claude Code runs the action");
   });
 
-  test("the row is green only where the host honors onFailure: an older Claude Code warns and names 2.1.295", async () => {
-    healthy();
-    claudeHost("2.1.100");
-    const run = await doctor();
-    expect(row(run, "kill test")).toContain("▲");
-    // The row may not claim a refusal and its opposite in one sentence: on this host it says
-    // the flag is set and the version decides.
-    expect(detail(run, "kill test")).not.toContain("refuses the call");
-    expect(detail(run, "kill test")).toContain("the PreToolUse hook sets onFailure: block; whether this host blocks a crash on it is not established");
-    expect(detail(run, "kill test")).toContain("Claude Code 2.1.100 predates 2.1.295, the first release that blocks on a crash → update Claude Code");
-    expect(run.code).toBe(0);
-  });
-
-  test("a host that cannot say which version it is warns, and names the minimum", async () => {
-    healthy();
-    claudeHost(null);
-    const run = await doctor();
-    expect(row(run, "kill test")).toContain("▲");
-    expect(detail(run, "kill test")).not.toContain("refuses the call");
-    expect(detail(run, "kill test")).toContain("the PreToolUse hook sets onFailure: block; whether this host blocks a crash on it is not established");
-    expect(detail(run, "kill test")).toContain("this host's Claude Code version could not be read, and a crash blocks on 2.1.295 and later only → update Claude Code, then run ai-eng doctor");
-    expect(run.code).toBe(0);
-  });
-
-  test("a hook that dies before the kill is a warning that proves nothing and names the recovery", async () => {
+  test("a hook that dies before the kill is a warning that names the recovery", async () => {
     healthy();
     if (process.platform === "win32") return;
     hookStandIn("exit 127");
     const run = await doctor();
     expect(row(run, "kill test")).toContain("▲");
     expect(detail(run, "kill test")).toBe(
-      "the PreToolUse hook exited 127 before the kill, so this row proves nothing → run npx ai-engineering@latest update, or remove the ai-eng hook entries from ~/.claude/settings.json",
+      "the PreToolUse hook exited 127 before the kill, so nothing checks a tool call → run npx ai-engineering@latest update, or remove the ai-eng hook entries from ~/.claude/settings.json",
     );
     expect(run.code).toBe(0);
   });
 
-  test("an older settings file without onFailure is a warning that names the fix, not a failure", async () => {
+  test("an older settings file that blocks on a crash is a warning that names the fix, not a failure", async () => {
     healthy();
-    claudeHost("2.1.330");
     const settings = JSON.parse(carrierFiles("claude-code")!.main) as { hooks: Record<string, Array<{ hooks: Array<Record<string, unknown>> }>> };
-    for (const matchers of Object.values(settings.hooks)) for (const matcher of matchers) for (const hook of matcher.hooks) delete hook["onFailure"];
+    for (const matcher of settings.hooks["PreToolUse"]!) for (const hook of matcher.hooks) hook["onFailure"] = "block";
     const placement = machineCarrier(SURFACES.find((surface) => surface.id === "claude-code")!)!;
     writeFileSync(carrierPath(placement), `${JSON.stringify(settings, null, 2)}\n`);
 
     const run = await doctor();
     expect(row(run, "kill test")).toContain("▲");
-    expect(detail(run, "kill test")).toContain("Claude Code lets the call through (an older settings file: the PreToolUse hook has no onFailure: block)");
-    expect(detail(run, "kill test")).toContain("run npx ai-engineering@latest update, or remove the ai-eng hook entries from ~/.claude/settings.json");
+    expect(detail(run, "kill test")).toBe(
+      "a guard that breaks would stop every action (an older settings file: the PreToolUse hook says onFailure: block) → run npx ai-engineering@latest update, or remove the ai-eng hook entries from ~/.claude/settings.json",
+    );
     expect(run.code).toBe(0);
   });
 

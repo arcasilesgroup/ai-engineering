@@ -19,23 +19,24 @@ follow from it.
   (async notification), the host denies through its own permissions with no judge of ours
   in the path (`zed`), or the carrier ships but nothing of ours maps the host's tool calls
   yet, and it fails open with a stated reason rather than deny (`agy`).
-- **Fail closed** — a crashed or non-zero-exiting guard denies the call.
-- **Fail open** — a crashed guard (or one that times out) lets the call proceed.
+- **Broken guard** — what happens to the call when the hook is missing, crashes or runs out of
+  time. ai-eng wants the call to run on every host, and to say so where it can. A guard that
+  crashes inside a running chain is caught there: the call runs with a note, on every host.
 
 ## Matrix
 
 | Surface | Host CLI (measured) | Hook mechanism | Denial | Denied call really denied | Broken guard | Prompt hook | Enforced? |
 |---|---|---|---|---|---|---|---|
-| `claude-code` | claude 2.1.330 | sync pre-tool (`PreToolUse`) in `.claude/settings.json` | exit 2 + stderr | yes (verified in `tests/surfaces.spec.ts`) | fail closed: a throwing guard exits 2, and the `PreToolUse` line sets `onFailure: "block"`, so a crash, a start failure or a timeout blocks the call too (Claude Code 2.1.295+; older hosts fail open there). Every Claude Code line but `SessionEnd` allows 30 s, so a first, cold Windows PowerShell start (2.3 to 7.6 s measured on fresh runners) fits inside the limit. The other event lines carry no flag, so a broken binary cannot block a session's start or end; Claude Code ignores the flag on `Stop` and ends the turn when that hook times out, so the `Stop` line allows 30 s, more than the 20 s its checks share; `ai-eng doctor` kills the `PreToolUse` hook to show it, and its warning names the recovery that works without the binary: `npx ai-engineering@latest update`, or removing the ai-eng hook entries from `~/.claude/settings.json`. On Windows the rendered line sets `$LASTEXITCODE` to 2 before the call, so a shim that cannot start answers non-zero instead of answering nothing — 2 under PowerShell, 127 in Git Bash, and `onFailure: block` refuses the call on either; the kill itself is proven on POSIX hosts only, so there the doctor row reads the flag and that default (a live Windows kill test is a follow-up), and it reports `ok` only when `claude --version` is 2.1.295 or later — an older or unreadable host warns | `UserPromptSubmit` blocks via exit 2 | **enforced** |
-| `oh-my-pi` | omp 19.1.0 | in-process module (`.omp/agent/hooks/pre/ai-eng.ts`) | throw in-process | yes | fail closed (throw) | none (no prompt-submit event) | **enforced** |
-| `opencode` | opencode v2.2.7 | in-process plugin (`.config/opencode/plugins/ai-eng.ts`) | throw in-process | yes | fail closed (throw) | none | **enforced** |
-| `cursor` | Cursor's own cursor-agent 2026.11.22 | sync pre-tool (`preToolUse`) in `.cursor/hooks.json` | stdout JSON `permission: deny`, exit 0 | yes | fail closed (`failClosed: true`). On `stop` the flag blocks nothing: Cursor answers a timed-out hook with an empty reply and ends the turn, so the `stop` line allows 30 s, more than the 20 s its checks share | `beforeSubmitPrompt` not wired | **enforced** |
-| `cursor`, when `cursor-agent` is Grok Build | grok 2.0.13, measured 2026-12-23 | sync pre-tool (`PreToolUse`) in `~/.grok/hooks/ai-eng.json`; it runs nothing of `.cursor/hooks.json` by default | exit 2 + stderr | yes (see [below](#cursor-agent-that-is-grok-build)) | fail closed (`failClosed: true`): a crash and a missing `ai-eng` both block the call. The `Stop` line allows 30 s, more than the 20 s its checks share | `UserPromptSubmit` blocks via exit 2 | **enforced** |
-| `codex` | **not installed** | sync pre-tool (`PreToolUse`) in `.codex/hooks.json` | stdout JSON `hookSpecificOutput.permissionDecision: deny` | not verified here (CLI absent) | fail open on hook error ("hook fails, tool proceeds") | `UserPromptSubmit` blocks: the same hook command runs `ai-eng chain UserPromptSubmit --surface codex` | **enforced** (unverified) |
-| `copilot-cli` | copilot 1.0.115-7 | sync pre-tool (`preToolUse`) in `.github/hooks/ai-eng.json` + `~/.copilot/hooks/ai-eng.json` | stdout JSON `permissionDecision: deny`, exit 0 | yes | fail **closed** on crash/non-zero exit; fail **open** on timeout and when `ai-eng` missing | `userPromptSubmitted` output ignored → advisory | **enforced** (tool calls) |
+| `claude-code` | claude 2.1.330 | sync pre-tool (`PreToolUse`) in `.claude/settings.json` | exit 2 + stderr | yes (verified in `tests/surfaces.spec.ts`) | the call runs, and Claude Code shows the hook's error. The line carries no `onFailure: "block"`: releases 5.0 and 5.1 wrote it, and `ai-eng update` takes it out. Every Claude Code line but `SessionEnd` allows 30 s, so a first, cold Windows PowerShell start (2.3 to 7.6 s measured on fresh runners) fits inside the limit. Claude Code ends the turn when the `Stop` hook times out, so 30 s is also more than the 20 s its checks share. `ai-eng doctor` kills the `PreToolUse` hook in its `kill test` row and warns while the old flag is there. On Windows the rendered line sets `$LASTEXITCODE` to 1 before the call, so a shim that cannot start answers an error instead of nothing — 1 under PowerShell, 127 in Git Bash; the kill itself is proven on POSIX hosts only (a live Windows kill test is a follow-up) | `UserPromptSubmit` blocks via exit 2 | **enforced** |
+| `oh-my-pi` | omp 19.1.0 | in-process module (`.omp/agent/hooks/pre/ai-eng.ts`) | throw in-process | yes | a guard that crashes: the call runs with a note; a missing chain file: the host reports the load error | none (no prompt-submit event) | **enforced** |
+| `opencode` | opencode v2.2.7 | in-process plugin (`.config/opencode/plugins/ai-eng.ts`) | throw in-process | yes | same as `oh-my-pi` | none | **enforced** |
+| `cursor` | Cursor's own cursor-agent 2026.11.22 | sync pre-tool (`preToolUse`) in `.cursor/hooks.json` | stdout JSON `permission: deny`, exit 0 | yes | the call runs (`failClosed: false`). Cursor answers a timed-out `stop` hook with an empty reply and ends the turn, so that line allows 30 s, more than the 20 s its checks share | `beforeSubmitPrompt` not wired | **enforced** |
+| `cursor`, when `cursor-agent` is Grok Build | grok 2.0.13, measured 2026-12-23 | sync pre-tool (`PreToolUse`) in `~/.grok/hooks/ai-eng.json`; it runs nothing of `.cursor/hooks.json` by default | exit 2 + stderr | yes (see [below](#cursor-agent-that-is-grok-build)) | the call runs: the file sets no `failClosed`, and only exit 2 blocks (from Grok's documentation, not measured since the flag went). The `Stop` line allows 30 s, more than the 20 s its checks share | `UserPromptSubmit` blocks via exit 2 | **enforced** |
+| `codex` | **not installed** | sync pre-tool (`PreToolUse`) in `.codex/hooks.json` | stdout JSON `hookSpecificOutput.permissionDecision: deny` | not verified here (CLI absent) | the call runs ("hook fails, tool proceeds") | `UserPromptSubmit` blocks: the same hook command runs `ai-eng chain UserPromptSubmit --surface codex` | **enforced** (unverified) |
+| `copilot-cli` | copilot 1.0.115-7 | sync pre-tool (`preToolUse`) in `.github/hooks/ai-eng.json` + `~/.copilot/hooks/ai-eng.json` | stdout JSON `permissionDecision: deny`, exit 0 | yes | the call runs. Copilot itself refuses on any non-zero exit, so the line passes on exit 2, the guard's own refusal, and turns every other exit into 0 | `userPromptSubmitted` output ignored → advisory | **enforced** (tool calls) |
 | `copilot-vscode` | VS Code Copilot harness (shared) | same harness and hook files as the CLI | same as above | yes | same as above | same advisory prompt hook | **enforced** (tool calls) |
-| `pi` | pi 1.6.0 | in-process extension (`.pi/agent/extensions/ai-eng.ts`) | return `{ block, reason }` | yes | fail closed (block) | none | **enforced** |
-| `agy` | agy 1.5.14 | sync pre-tool (`PreToolUse`) in `~/.gemini/config/hooks.json` — **a template in the binary, not an installed hook**: nothing writes it (init and config refuse the surface), so only a hand-edited `[surfaces] enabled = ["agy"]` plus `ai-eng update` puts the file on disk | stdout JSON `decision: deny`, exit 0 (probed live; no mapping of ours judges an agy call yet) | no: the chain has nothing to judge — no tool mapping, and the payload names no repository | fail **closed** on a call it judges; a call it cannot read on a host with no judge of ours is **allowed with a reason**, because agy turns one non-zero exit into a lockout (the carrier's own guard covers the missing binary the same way) | none (`PreInvocation` can terminate, does not inspect the prompt) | **advisory** |
+| `pi` | pi 1.6.0 | in-process extension (`.pi/agent/extensions/ai-eng.ts`) | return `{ block, reason }` | yes | same as `oh-my-pi` | none | **enforced** |
+| `agy` | agy 1.5.14 | sync pre-tool (`PreToolUse`) in `~/.gemini/config/hooks.json` — **a template in the binary, not an installed hook**: nothing writes it (init and config refuse the surface), so only a hand-edited `[surfaces] enabled = ["agy"]` plus `ai-eng update` puts the file on disk | stdout JSON `decision: deny`, exit 0 (probed live; no mapping of ours judges an agy call yet) | no: the chain has nothing to judge — no tool mapping, and the payload names no repository | the call runs, with a reason on stderr. agy itself refuses on any non-zero exit, so the line answers 0 when `ai-eng` is missing | none (`PreInvocation` can terminate, does not inspect the prompt) | **advisory** |
 | `zed` | zed 1.28.1 | none (WASM extension API cannot intercept a tool call) | — | — | — | — | **advisory** (skills only) |
 
 ## Copilot, CLI and VS Code separately
@@ -50,9 +51,9 @@ the same files.
   and the same `preToolUse` command hook denies a call in both. `--surface copilot-cli`,
   `--surface copilot`, `--surface copilot-vscode` and `--surface vscode` all select it.
 - What each **can** enforce today:
-  - Both: `preToolUse` is synchronous and **fails closed on a crash or non-zero exit**, but
-    **fails open on timeout**; the template also exits 0 (allows) when `ai-eng` is not on
-    `PATH`, so a machine without it is not locked out.
+  - Both: `preToolUse` is synchronous. Copilot refuses the call on **any non-zero exit** and
+    lets it run on a timeout. The template passes on only the guard's own refusal (exit 2)
+    and answers 0 for everything else, a missing `ai-eng` included.
   - Both: `userPromptSubmitted` command-hook output is **ignored** — the spoken-secret
     prompt guard does not run on Copilot; prompt rewriting is SDK-only.
 - What is **CLI-only** (not VS Code): the `permissionRequest` hook (fires before the
@@ -134,12 +135,9 @@ when the carrier is written** — next to the launcher rewrite, never chosen at 
   is whether the editor still works. The surface already advertises itself as advisory, so
   failing open costs no guarantee that was ever claimed.
 - **A call the chain cannot read takes the same road.** agy's payload names
-  `toolCall.name`, and no mapping of ours reads it, so `tool_name` arrives empty — the
-  shape every governed surface denies as *no tool name*. On a surface whose `can.deny` is
-  `host-only` (nothing of ours judges it) that deny would land as exit 2 on **every** call,
-  which is the same lockout one layer deeper. So an unreadable payload there is allowed
-  with the same one-line reason on stderr, while a surface the chain CAN govern keeps the
-  fail-closed boundary unchanged: the deny means something only where a mapping exists.
+  `toolCall.name`, and no mapping of ours reads it, so `tool_name` arrives empty. The chain
+  lets such a call run on every host. On a surface whose `can.deny` is `host-only` the
+  one-line reason goes to stderr alone, because agy reads any text on stdout as its decision.
 - **What would change the verdict:** a measured mapping of agy's other tool names and
   argument keys (only `run_command` / `CommandLine` were ever probed) and a payload that
   carries the repository the call belongs to. Until then the chain has nothing to judge,
@@ -168,9 +166,6 @@ surface alone, and when the program was started as `grok`:
 | The model asks for | Before | Now |
 |---|---|---|
 | `git commit --no-verify` in the shell | the commit landed | blocked by `no-verify` |
-| Write or edit a governed file | the file changed | blocked by `self-protect` |
-| Delete a governed file | the file was gone | blocked by `self-protect` |
-| Read a file with planted instructions, with the read tool or `cat` | the model got the text | blocked by `injection` |
 | End the turn with a shell script that `shellcheck` fails | the turn ended | the model gets the failure as a message and keeps working |
 | Read an ordinary file | the model got the text | the same |
 
@@ -178,23 +173,24 @@ More live runs of the same date:
 
 | Case | Result |
 |---|---|
-| `ai-eng` crashes, or is not on `PATH`, with either surface | the call is blocked |
-| A call so long that Grok cuts it before the hook reads it | the call is blocked, and the reason says to split it |
 | A token in the result of a read, a shell command or an MCP tool | the model gets `<redacted>` |
 | A token in the user's prompt | the prompt is blocked |
-| A subagent, then its parent, write in the same folder | both writes run |
 | A command inside an `Execute` cell | judged like a shell command |
 | `GROK_CURSOR_HOOK_ENTRIES=1`, which also runs Cursor's shell hook | still blocked |
 | A headless run in a folder nobody trusted | still blocked |
 
+Two answers changed after that probe and were not measured on Grok Build again. A read of planted
+instructions gets a label instead of a refusal, and a missing or crashing `ai-eng` no longer blocks
+a call, because the hook file sets no `failClosed`.
+
 - **A tool name nobody measured is judged by what the call carries.** A `command` is judged as
   a shell command, a file path as a write. A call with neither runs. Grok updates itself, and
-  a renamed tool must not slip past the guards ([D-027](../DECISIONS.md)). Copilot refuses a
-  name we did not map; on the other hosts it still runs unjudged.
+  a renamed tool must not slip past the guards ([D-027](../DECISIONS.md)). On the
+  other hosts a name we did not map runs unjudged, on Copilot with a note that names it.
 - **An interactive session needs your trust first.** Grok holds back every hook, also the ones
   in your home folder, until you trust the folder. A headless run (`-p`) does not wait.
-- **A person can switch a hook off** in Grok's `/hooks` list. An agent cannot: `self-protect`
-  refuses a write to `~/.grok/disabled-hooks` and to the hook file.
+- **A hook can be switched off** in Grok's `/hooks` list, which it keeps in
+  `~/.grok/disabled-hooks`. Nothing of ours stops an agent from writing that file.
 - **Not covered:** a rewritten command (Grok ignores the rewrite, so a test run prints its
   whole output), what an `Execute` cell or a search prints, and a command a person types after
   `!`.

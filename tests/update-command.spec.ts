@@ -423,7 +423,7 @@ describe("updateMain · rewriting this repo's assets from the binary", () => {
     expect(second.out).not.toInclude("machine carrier · written");
   });
 
-  test("an install from before onFailure gains it on update: the PreToolUse line blocks on a crash, and your own hook keeps its bytes", async () => {
+  test("an install whose line blocked on a crash loses that on update, and your own hook keeps its bytes", async () => {
     const home = join(SANDBOX, "home-old-onfailure");
     mkdirSync(join(home, ".claude"), { recursive: true });
     process.env.AI_ENG_HOME = home;
@@ -431,8 +431,9 @@ describe("updateMain · rewriting this repo's assets from the binary", () => {
     process.chdir(repo);
     type Settings = { hooks: Record<string, Array<{ matcher?: string; hooks: Array<Record<string, unknown>> }>> };
     const older = JSON.parse(carrierFiles("claude-code")!.main) as Settings;
-    for (const matchers of Object.values(older.hooks)) for (const matcher of matchers) for (const hook of matcher.hooks) delete hook["onFailure"];
-    const mine = { type: "command", command: "my-own-audit.sh", timeout: 5 };
+    // What releases up to 5.1 wrote on the tool-call line.
+    older.hooks["PreToolUse"]![0]!.hooks[0]!["onFailure"] = "block";
+    const mine = { type: "command", command: "my-own-audit.sh", timeout: 5, onFailure: "block" };
     older.hooks["PreToolUse"]!.push({ matcher: "Bash", hooks: [mine] });
     writeFileSync(join(home, ".claude", "settings.json"), `${JSON.stringify(older, null, 2)}\n`);
 
@@ -445,7 +446,7 @@ describe("updateMain · rewriting this repo's assets from the binary", () => {
     );
     const ours = hooks.filter((entry) => isOurs(entry.hook));
     expect(ours).toHaveLength(6);
-    expect(ours.filter((entry) => entry.hook["onFailure"] === "block").map((entry) => entry.event)).toEqual(["PreToolUse"]);
+    expect(ours.filter((entry) => "onFailure" in entry.hook)).toEqual([]);
     const all = Object.values(updated.hooks).flatMap((matchers) => matchers.flatMap((matcher) => matcher.hooks));
     expect(all.filter((hook) => hook["command"] === "my-own-audit.sh")).toEqual([mine]);
   });

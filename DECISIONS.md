@@ -683,3 +683,38 @@ A pull request waits for typecheck, lint, the layer test, build, one full Linux 
 
 - **Run a system whenever a changed file mentions it anywhere:** 37 of the last 46 code changes would have run one. Rejected.
 - **Keep the scans on pull requests as optional checks:** an optional check is still waited for. Rejected.
+||||||| parent of 524c8b92 (feat(guards)!: stop an agent for three things)
+
+## D-029: The guard stops three things, and a guard that cannot decide stops nothing
+
+Status: Accepted · Date: 2026-12-25 · Supersedes D-011 and D-026 · Amends D-004, D-017, D-020, D-025 and D-027
+
+### Context
+
+A replay of 33,450 tool calls from real work showed 4,720 refusals, about one call in seven. Nearly all of them were ordinary work: a read of the settings folder, a command the shell reader could not follow, a repeated check, a document that quotes an attack. An agent that is refused tries another spelling, so each false refusal cost several calls and stopped nothing.
+
+### Decision
+
+A call is refused only when a guard recognises one of three things:
+
+1. `spoken-secret`: it shows a secret.
+2. `no-verify`: it skips the project's checks on a commit or a push.
+3. `main-branch`: a force push that overwrites the main branch.
+
+Everything else runs. `self-protect`, `policy`, `loop`, `no-stash`, `lease` and `checkpoint` no longer refuse anything and their code is gone, except the lease's record of who worked where, which `ai-eng work` shows. `injection` puts a label on the text and never stops a read. A silenced linter, a weakened warning setting and an AWS key in an edit get a note before the edit; the commit check still refuses the silenced linter and the key, and the end of the turn sends the weakened setting back.
+
+A guard that is missing, slow or broken, a call the chain cannot read and a command the guard cannot follow all run, with a note to the agent and a receipt. `[[guards.local_rules]]` with `action = "block"` is the way a person adds a stop of their own.
+
+### Consequences
+
+- The same replay refuses 4 calls of 33,450.
+- ai-eng no longer protects its own settings, the git hooks on disk or the system folders from an agent. Whatever starts the agent has to do that: the operating system, a container or a sandbox. `docs/what-this-misses.md` (row M-08) says so.
+- Each refusal is one line that says what to do instead. `ai-eng doctor` counts refusals per 1,000 calls from the receipts and warns above 50.
+- D-017's single reader and D-020's nested roots stand; only the guards that asked have changed. D-025's sentence "a guard that throws denies" and D-027's "Copilot refuses an unknown name" no longer hold.
+- An exception in `overrides.toml` for a guard that is gone excuses nothing, and `ai-eng doctor` asks for its removal.
+
+### Alternatives considered
+
+- **Keep the guards behind a switch:** every guard kept is code to maintain and a refusal to explain, and the default is what people run. Rejected.
+- **Refuse what the guard cannot read:** most of those commands are ordinary shell, and the refusal taught agents to hide less readable ones. Rejected.
+- **Ask a second model about unclear commands:** it adds seconds to a call, and its answer changes from one run to the next. Rejected.

@@ -15,7 +15,8 @@ export type Receipt = {
   event: string;
   surface: string;
   tool: string;
-  guards: { ran: string[]; denied_by: string | null };
+  /** `noted`: the rules that put a note on the action instead of refusing it. */
+  guards: { ran: string[]; denied_by: string | null; noted?: string[] };
   latency_ms: number;
   outcome: "allow" | "deny" | "error";
   ts: string;
@@ -140,8 +141,11 @@ export type ReceiptSummary = {
   false_positives: number;
   /** Denies per 1000 real chain calls (0 when friction_calls is 0). */
   denies_per_1000: number;
-  /** deny counts by guards.denied_by, by tool, by surface — the "unknown" tool of the
-   *  unreadable-payload deny is its own honest bucket, never merged into a real one. */
+  /** Real chain calls that ran with a note (excluding doctor's own synthetic probe). */
+  noted: number;
+  /** Notes by rule: one call can carry several. */
+  per_note: Record<string, number>;
+  /** deny counts by guards.denied_by, by tool, by surface. */
   per_guard: Record<string, number>;
   per_tool: Record<string, number>;
   per_surface: Record<string, number>;
@@ -262,9 +266,20 @@ interface ReceiptTally {
   friction_calls: number;
   friction_denies: number;
   false_positives: number;
+  noted: number;
   latencies: number[];
-  per: Record<"per_guard" | "per_tool" | "per_surface", Record<string, number>>;
+  per: Record<"per_guard" | "per_tool" | "per_surface" | "per_note", Record<string, number>>;
   daily: Record<string, DailyPoint>;
+}
+
+/** The file is repo-controlled, so a rule name is read only when it is text, and stripped
+ *  like the deny keys below. */
+function tallyNotes(receipt: Receipt, tally: ReceiptTally): void {
+  const written: unknown = receipt.guards?.noted;
+  const rules = Array.isArray(written) ? written.filter((rule): rule is string => typeof rule === "string") : [];
+  if (rules.length === 0) return;
+  tally.noted += 1;
+  for (const rule of rules.map(printable)) tally.per.per_note[rule] = (tally.per.per_note[rule] ?? 0) + 1;
 }
 
 /** Fold one receipt into the tally. The deny buckets and the daily series are
@@ -289,6 +304,7 @@ function tallyReceipt(receipt: Receipt, tally: ReceiptTally): void {
     tally.friction_calls += 1;
     if (receipt.outcome === "deny") tally.friction_denies += 1;
     if (receipt.false_positive === true) tally.false_positives += 1;
+    tallyNotes(receipt, tally);
   }
   const day = typeof receipt.ts === "string" ? printable(receipt.ts.slice(0, 10)) : "";
   if (day !== "") {
@@ -359,7 +375,7 @@ export function readReceipts(dir: string): Receipt[] {
 }
 
 function emptyTally(): ReceiptTally {
-  return { total: 0, denies: 0, friction_calls: 0, friction_denies: 0, false_positives: 0, latencies: [], per: { per_guard: {}, per_tool: {}, per_surface: {} }, daily: {} };
+  return { total: 0, denies: 0, friction_calls: 0, friction_denies: 0, false_positives: 0, noted: 0, latencies: [], per: { per_guard: {}, per_tool: {}, per_surface: {}, per_note: {} }, daily: {} };
 }
 
 function summaryOf(tally: ReceiptTally): ReceiptSummary {
@@ -376,6 +392,7 @@ function summaryOf(tally: ReceiptTally): ReceiptSummary {
     friction_denies: tally.friction_denies,
     false_positives: tally.false_positives,
     denies_per_1000: deniesPer1000,
+    noted: tally.noted,
     ...tally.per,
     daily: tally.daily,
   };

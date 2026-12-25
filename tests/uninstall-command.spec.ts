@@ -419,7 +419,7 @@ describe("uninstall · this project (the lock is the ownership register)", () =>
     // The template's own top-level scalars stay, on purpose: a key whose value happens to
     // equal ours could be one the user wrote (a `version` their host requires), and telling
     // the two apart would need a ledger of what each merge added (install.ts:73-77).
-    expect(restored).toMatchObject({ failClosed: true });
+    expect(restored).toMatchObject({ failClosed: false });
     expect(existsSync(join(cwd, ".cursor"))).toBe(true); // their file keeps the dir
     expect(out).toContain("✓ updated    .cursor/hooks.json · ai-eng entries removed, yours kept");
   });

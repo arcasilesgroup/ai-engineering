@@ -229,24 +229,15 @@ describe("integrity.no-suppression: the marker table", () => {
 
 describe("integrity.no-suppression: the agent guard", () => {
   test.each(PLANTED_MARKERS.map((marker) => [marker.stack, marker.example] as const))(
-    "[REQ-SEC-002] refuses a %s marker in an edit",
-    (_stack, example) => {
+    "[REQ-SEC-002] an edit with a %s marker runs with a one-line note that names the rule and the fix",
+    (stack, example) => {
       expect(checkContent(`const before = 1;\n${example}\nconst after = 2;\n`)).toMatchObject({
-        deny: true,
-        reason: expect.stringContaining(INTEGRITY_NO_SUPPRESSION),
+        deny: false,
+        rule: { id: "linter-silence" },
+        reason: `integrity.no-suppression: this edit silences a check (${stack}), and the commit check will refuse it. Fix the finding instead.`,
       });
     },
   );
-
-  test("[REQ-SEC-002] carries the rule and the fix in its one-line denial", () => {
-    const result = checkContent(MARKER_PER_STACK[0]!.example);
-    expect(result?.deny).toBe(true);
-    if (result?.deny) {
-      expect(result.reason).not.toContain("\n");
-      expect(result.reason).toContain(INTEGRITY_NO_SUPPRESSION);
-      expect(result.reason).toContain("Fix the finding, not silence it.");
-    }
-  });
 
   test("[REQ-SEC-003] leaves home-directory paths alone, in edits and in commands", () => {
     expect(checkContent(`const source = "${MAC_PATH}";`)).toBeUndefined();

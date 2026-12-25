@@ -55,26 +55,21 @@ src/                             The governor: the CLI, the chain of guards, the
   guards/                        The guards, each a predicate over the payload or over the shared shell model
     arch-rules.ts                The one place that finds a project's layer rules: dependency-cruiser, import-linter, depguard, cargo-deny wrappers and ArchUnitNET
     aws-key-write.ts             The edits and commands that write an AWS access key into a file
-    checkpoint.ts                The workflow gate: checkpoint schema, lifecycle, gate order and Stop enforcement in the chain
-    command-writes.ts            The files a shell line writes, and where each lands once its links are followed
     computed-ref.ts              Which computed words of a git command are taken as refs, from what their own line shows
-    force-push.ts                Whether a shell line force pushes onto the main or master branch
     indirect-readers.ts          What find -exec, tar, git, interpreters and the search tool would print without naming the file as a reader does
-    injection.ts                 Instruction-shaped text in whatever the agent is about to consume, judged by where it came from
-    lease.ts                     One folder, one writer: a second session's write in a folder written in the last fifteen minutes
+    injection.ts                 The label on text that reads like instructions to the agent, and a project's own block rules
+    lease.ts                     Which session wrote in a folder last, so no lane is tidied away under one that is still working
     local-rules.ts               The declarative local rules the injection guard matches against a scope of the input
-    loop.ts                      The same call repeated, or the same failure retried with the arguments tweaked each time
-    no-stash.ts                  Work never leaves its branch for the stash, which belongs to no branch and shows on no board
-    no-verify.ts                 Anything that skips .git/hooks, and every comment that silences a linter or type checker
-    policy-files.ts              Which files hold the person's policies, which an agent proposes changes to and never writes
-    policy.ts                    Command-scope policy: the classification core of bash-guard, ported and verified against the original
+    main-branch.ts               Whether a shell line force pushes onto the main or master branch
+    no-verify.ts                 A command that skips the git hooks, and the note on a comment that silences a linter or type checker
     private-files.ts             Which paths hold private keys or environment values, as written and as the file a link lands on
     real-path.ts                 Where a path really lands, following links that exist or are about to
     result.ts                    The verdict union every guard answers with, declared once so a new member lands in all of them
-    self-protect.ts              Writes against the things that govern the agent, and nothing else
     settings-protected.ts        The settings guard: one table of protected line patterns, and the end-of-turn comparison with HEAD
+    shell-steps.ts               The commands a shell line runs, in order, with the folder each one runs in and the files it writes
     shell.ts                     Just enough POSIX shell grammar to read a command the way the shell will
     spoken-secret.ts             The spoken-secret guard: a submitted prompt, a command or read whose purpose is to show a secret, or a tool result that carries a credential of a known shape
+    stop-checks.ts               The checks at the end of a turn, handed back to the agent that made the change
     wrap.ts                      Test-command detector and the rewrite to `ai-eng wrap test` before the command runs
   install.ts                     The installer behind init, update and uninstall: templates to disk, idempotent, one rule per file
   notice.ts                      Two signals decided in one place: a newer release on the registry, and a repo installed by an older binary

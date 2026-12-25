@@ -8,7 +8,7 @@ import { VERSION, versionLine } from "./version.ts";
 import { showLogo } from "./branding.ts";
 import { noticeNow, refreshVersionCache, REFRESH_ENV } from "./notice.ts";
 import { info, warn } from "./ui.ts";
-import { chainMain } from "./chain/mod.ts";
+import { chainMain, failedOutcome, speakAllowed, type ChainOptions } from "./chain/mod.ts";
 import { surfaceDialect, surfaceHasNoJudge } from "./surfaces/adapters.ts";
 import { canonicalSurfaceId } from "./env.ts";
 import { doctorMain } from "./commands/doctor.ts";
@@ -164,6 +164,14 @@ async function main(): Promise<number> {
   return 2;
 }
 
+/** The host a hook line names. The typed token may be an alias (`copilot`, `vscode`):
+ *  resolve it here, at the same boundary init and config resolve theirs, so the hook never
+ *  answers in the claude dialect just because of how the host spells its id. */
+function hookHost(): ChainOptions {
+  const surface = canonicalSurfaceId(surfaceList[0] ?? "claude-code");
+  return { surface, dialect: surfaceDialect(surface), hasNoJudge: surfaceHasNoJudge(surface) };
+}
+
 /** One handler per verb. The verb list is ALL_VERBS; a verb added there without
  *  a handler here crashes on boot instead of answering "unknown verb". */
 const verbMain: Record<string, () => number | Promise<number>> = {
@@ -173,12 +181,12 @@ const verbMain: Record<string, () => number | Promise<number>> = {
       process.stderr.write("usage: ai-eng chain <event> < payload-json\n");
       return 2;
     }
-    const raw = await readStdin();
-    // The typed token may be an alias (`copilot`, `vscode`): resolve it here, at the same
-    // boundary init and config resolve theirs, so the hook never silently answers in the
-    // claude dialect just because the id was spelled the way the host is installed.
-    const surface = canonicalSurfaceId(surfaceList[0] ?? "claude-code");
-    chainMain(event, raw, { surface, dialect: surfaceDialect(surface), hasNoJudge: surfaceHasNoJudge(surface) });
+    // The hosts refuse on a non-zero exit, and a guard that broke has recognised nothing.
+    try {
+      chainMain(event, await readStdin(), hookHost());
+    } catch (error) {
+      speakAllowed(failedOutcome(error), event, hookHost());
+    }
     return 0; // chainMain exits on its own when it denies
   },
   git: () => floor(String(flags._[1] ?? ""), flags._[2] != null ? String(flags._[2]) : undefined),
@@ -220,16 +228,5 @@ main()
   .then((code) => process.exit(code))
   .catch((error) => {
     process.stderr.write(`ai-eng: ${error instanceof Error ? error.message : String(error)}\n`);
-    // A crash inside a hook is the one failure that can lock a session out: Claude Code turns
-    // a guard that cannot answer into a refusal (onFailure: block), and the fix must work
-    // without the binary that just crashed. Only Claude reads that settings file, so only a
-    // Claude Code hook names it.
-    if (verb === "chain") {
-      process.stderr.write(
-        canonicalSurfaceId(surfaceList[0] ?? "claude-code") === "claude-code"
-          ? "ai-eng: to recover from a hook that keeps crashing, run `npx ai-engineering@latest update`, or remove the ai-eng hook entries from ~/.claude/settings.json.\n"
-          : "ai-eng: to recover from a hook that keeps crashing, run `npx ai-engineering@latest update`.\n",
-      );
-    }
     process.exit(2);
   });

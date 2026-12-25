@@ -381,6 +381,37 @@ describe(".env files", () => {
     }
   });
 
+  test("a file named through a variable is found as bash expands it", () => {
+    const cases: ReadonlyArray<readonly [command: string, isShown: boolean]> = [
+      ['f=.env; cat "$f"; f=.env.example', true],
+      ['f=.env; f=.env.example cat "$f"', true],
+      ['f=.env.example; f=.env cat "$f"', false],
+      ['f=.env.example; printf -v f %s .env; cat "$f"', true],
+      ["f=.env.example; printf -v f '%b' '\\56env'; cat \"$f\"", true],
+      ['f=.e; f+=nv; cat "$f"', true],
+      ['f=.env; (f=.env.example); cat "$f"', true],
+      ['f=.env; f=.env.example | true; cat "$f"', true],
+      ['f=.env; f=.env.example & cat "$f"', true],
+      ['f=.env.example; { f=.env; }; cat "$f"', true],
+      ['f=.env; { f=.env.example; }; cat "$f"', false],
+      ['f=.env; { f=.env.example; } | cat; cat "$f"', true],
+      ['f=.env; { f=.env.example; } >/dev/null; cat "$f"', false],
+      ['f=.env.example; { f=.env; } & cat "$f"', false],
+      ['f=.env; coproc { f=.env.example; }; cat "$f"', true],
+      ['f=.env.example; time { f=.env; }; cat "$f"', true],
+      ['f=.env; time { f=.env.example; }; cat "$f"', false],
+      ['f=.env; cat "$f"; echo $(date)', true],
+      ["\\cat .env", true],
+      ["env cat .env", true],
+      ['env -iS "cat .env"', true],
+      ['echo env -S "cat .env"', false],
+    ];
+    for (const [command, isShown] of cases) {
+      const verdict = runSpokenSecret({ _event: "PreToolUse", tool_name: "Bash", tool_input: { command }, cwd: repo });
+      expect(verdict?.deny ?? false, command).toBe(isShown);
+    }
+  });
+
   test("allows uses that print no value", () => {
     for (const command of [
       "grep -q '^DB_PASSWORD=' .env",
@@ -427,10 +458,10 @@ describe("the refusal says what was refused and what to do instead", () => {
   ];
   for (const [command, what, instead] of cases) {
     test(command, () => {
-      // In process: the hook's stderr joins the two lines into one.
+      // In process, because the hook's stderr would hide a line break.
       const verdict = runSpokenSecret({ _event: "PreToolUse", tool_name: "Bash", tool_input: { command }, cwd: repo });
       const reason = verdict !== undefined && "reason" in verdict ? verdict.reason : "";
-      expect(reason.split("\n")).toHaveLength(2);
+      expect(reason).not.toContain("\n");
       expect(reason).toContain(what);
       expect(reason).toContain(instead);
       expect(reason).not.toContain("hunter2");

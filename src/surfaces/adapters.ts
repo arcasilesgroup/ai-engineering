@@ -197,8 +197,8 @@ export function packagedHookBinary(
 /** The launcher a hook line must call on this machine. On POSIX: the packaged binary by
  *  its quoted path when there is one, `ai-eng` otherwise. On Windows a bare `ai-eng`
  *  resolves, in PowerShell, to npm's `ai-eng.ps1` — and the Restricted execution policy a
- *  fresh Windows laptop ships with refuses to load it, so every hook errors and the
- *  fail-closed hosts deny every tool call. The `.exe` (bun) or `.cmd` (npm) shim beside it
+ *  fresh Windows laptop ships with refuses to load it, so every hook errors and
+ *  nothing is judged. The `.exe` (bun) or `.cmd` (npm) shim beside it
  *  runs under any policy, in PowerShell, cmd and Git Bash alike. First hit in PATH order,
  *  the way the shell will resolve it; `.cmd` when nothing is on PATH yet (npm's shim).
  *  Windows keeps the shim even beside a packaged binary: PowerShell and cmd.exe quote a
@@ -245,8 +245,8 @@ export function retireNpmPowerShellShim(platform: NodeJS.Platform = process.plat
 
 /** `powershell -Command` turns a native exit 2 into exit 1, and Claude reads exit 1 as a
  *  non-blocking error: the denial becomes an allow (first-install probe, windows-latest).
- *  Passing the status on by hand keeps it 2, and the default in front of the tool-call line
- *  keeps a shim that never started from answering 0 there (EXIT_STATUS_DEFAULT). Git Bash
+ *  Passing the status on by hand keeps it 2, and the default in front of the call
+ *  makes a shim that never started a hook error the session shows (EXIT_STATUS_DEFAULT). Git Bash
  *  reads the same text the same way: `$LASTEXITCODE` is unset there, so `exit` returns the
  *  chain's own status. */
 
@@ -267,11 +267,8 @@ export function withLauncher(template: string, launcher: string = hookLauncher()
   const guarded = template.replaceAll(AGY_FAIL_SOFT_POSIX, agyFailSoftWindows(launcher));
   const renamed = guarded.replaceAll("ai-eng chain ", `${launcher} chain `);
   if (!isExitStatusRead) return renamed;
-  // Only the line that judges a tool call may block: Stop and UserPromptSubmit treat exit 2 as
-  // "refuse the turn" and "erase the prompt", so the same missing shim must not answer 2 there.
   return renamed
-    .replace(/"command": "([^"]+ chain PreToolUse)"/g, `"command": "${EXIT_STATUS_DEFAULT}$1"`)
-    .replace(/"command": "([^"]+ chain [A-Za-z]+)"/g, `"command": "$1${KEEP_EXIT_STATUS}"`);
+    .replace(/"command": "([^"]+ chain [A-Za-z]+)"/g, `"command": "${EXIT_STATUS_DEFAULT}$1${KEEP_EXIT_STATUS}"`);
 }
 
 /** The definition machine.json records for a carrier: its hash with this machine's launcher
@@ -331,11 +328,9 @@ export function surfaceCanGovern(surface: Surface): boolean {
 }
 
 /** True when nothing of ours judges this host's calls: its `can.deny` is `host-only`, so
- *  the host denies through its own permissions and the payload names no tool of ours. A
- *  payload the chain cannot read there must be ALLOWED, not denied, because the host
- *  denies on any non-zero exit: one unreadable payload would otherwise deny every tool
- *  call of a person who enabled the surface (see "Where the agent still can" in README.md
- *  and docs/surface-capability-matrix.md). */
+ *  the host denies through its own permissions and the payload names no tool of ours. The
+ *  chain says nothing on stdout there, because the host reads any text as its decision
+ *  (docs/surface-capability-matrix.md). */
 export function surfaceHasNoJudge(id: string | undefined): boolean {
   const surface = SURFACES.find((candidate) => candidate.id === id);
   return surface !== undefined && !surfaceCanGovern(surface);
@@ -346,7 +341,7 @@ export function surfaceHasNoJudge(id: string | undefined): boolean {
  *  own permissions (advisory)? A surface is advisory when it has no synchronous pre-tool
  *  deny we can reach — its `can.deny` is `host-only` or absent — or declares no carrier to
  *  put one in. The capability matrix (docs/surface-capability-matrix.md) records the same
- *  split, with the fail-open / fail-closed nuance per host. */
+ *  split, with what each host does when the guard itself is missing or breaks. */
 export function surfaceEnforcement(surface: Surface): "enforced" | "advisory" {
   return surfaceCanGovern(surface) && surface.carriers.length > 0 ? "enforced" : "advisory";
 }

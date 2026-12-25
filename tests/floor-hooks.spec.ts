@@ -335,14 +335,14 @@ describe("commitMsg — the convention and the Receipt-Id trailer", () => {
 
     const result = commitMsg(msg, "abc12345", [
       { key: "loop", reason: "batch\nmigration", until: "2026-12-10" },
-      { key: "no-stash", reason: "rebase drill", until: "2026-12-01" },
+      { key: "main-branch", reason: "rebase drill", until: "2026-12-01" },
     ]);
 
     expect(result.ok).toBe(true);
     expect(readFileSync(msg, "utf8")).toBe(
       "chore: land it\n\n"
         + "Governance-Override: loop (until 2026-12-10) — batch migration\n"
-        + "Governance-Override: no-stash (until 2026-12-01) — rebase drill\n"
+        + "Governance-Override: main-branch (until 2026-12-01) — rebase drill\n"
         + "Receipt-Id: abc12345\n",
     );
   });
@@ -364,13 +364,13 @@ describe("commitMsg — the convention and the Receipt-Id trailer", () => {
     const msg = write(
       tempDir("ai-eng-floor-msg-"),
       "COMMIT_EDITMSG",
-      "chore: land it\n\nGovernance-Override: no-stash (until 2026-12-01) — preapproved\n",
+      "chore: land it\n\nGovernance-Override: main-branch (until 2026-12-01) — preapproved\n",
     );
 
-    commitMsg(msg, "abc12345", [{ key: "no-stash", reason: "rebase drill", until: "2026-12-01" }]);
+    commitMsg(msg, "abc12345", [{ key: "main-branch", reason: "rebase drill", until: "2026-12-01" }]);
 
     const content = readFileSync(msg, "utf8");
-    expect(content).toContain("Governance-Override: no-stash (until 2026-12-01) — rebase drill");
+    expect(content).toContain("Governance-Override: main-branch (until 2026-12-01) — rebase drill");
     expect(content).not.toContain("preapproved");
   });
 
@@ -821,21 +821,21 @@ describe("floor — the dispatcher the shims exec into", () => {
     const repo = tempRepo(true);
     process.chdir(repo);
     const until = dayFrom(7);
-    write(repo, ".ai-engineering/overrides.toml", `[[guard.off]]\nname = "no-stash"\nreason = "rebase drill"\nuntil = "${until}"\n`);
+    write(repo, ".ai-engineering/overrides.toml", `[[guard.off]]\nname = "main-branch"\nreason = "rebase drill"\nuntil = "${until}"\n`);
     writeReceipt({
       event: "PreToolUse",
       surface: "claude-code",
       tool: "Bash",
-      guards: { ran: ["no-stash"], denied_by: null },
+      guards: { ran: ["main-branch"], denied_by: null },
       latency_ms: 1,
       outcome: "allow",
-      override: [{ key: "no-stash", reason: "rebase drill", until }],
+      override: [{ key: "main-branch", reason: "rebase drill", until }],
     }, repo);
     const msg = write(repo, "COMMIT_EDITMSG", "chore: land under the exception\n");
 
     expect(await floor("commit-msg", msg)).toBe(0);
     const content = readFileSync(msg, "utf8");
-    expect(content).toContain(`\n\nGovernance-Override: no-stash (until ${until}) — rebase drill\n`);
+    expect(content).toContain(`\n\nGovernance-Override: main-branch (until ${until}) — rebase drill\n`);
     expect(content).toMatch(/Receipt-Id: [0-9a-f]{8}\n$/);
   });
 
@@ -846,10 +846,10 @@ describe("floor — the dispatcher the shims exec into", () => {
       event: "PreToolUse",
       surface: "claude-code",
       tool: "Bash",
-      guards: { ran: ["no-stash"], denied_by: null },
+      guards: { ran: ["main-branch"], denied_by: null },
       latency_ms: 1,
       outcome: "allow",
-      override: [{ key: "no-stash", reason: "approved by security", until: dayFrom(20) }],
+      override: [{ key: "main-branch", reason: "approved by security", until: dayFrom(20) }],
     }, repo);
     const msg = write(repo, "COMMIT_EDITMSG", "chore: land under a forged receipt\n");
 
@@ -864,22 +864,22 @@ describe("floor — the dispatcher the shims exec into", () => {
     write(
       repo,
       ".ai-engineering/overrides.toml",
-      `[[guard.off]]\nname = "no-stash"\nreason = "rebase drill"\nuntil = "${until}"\n\n[[guard.off]]\nname = "no-stash"\nreason = "kept for reference"\n`,
+      `[[guard.off]]\nname = "main-branch"\nreason = "rebase drill"\nuntil = "${until}"\n\n[[guard.off]]\nname = "main-branch"\nreason = "kept for reference"\n`,
     );
     writeReceipt({
       event: "PreToolUse",
       surface: "claude-code",
       tool: "Bash",
-      guards: { ran: ["no-stash"], denied_by: null },
+      guards: { ran: ["main-branch"], denied_by: null },
       latency_ms: 1,
       outcome: "allow",
-      override: [{ key: "no-stash", reason: "rebase drill", until }],
+      override: [{ key: "main-branch", reason: "rebase drill", until }],
     }, repo);
     const msg = write(repo, "COMMIT_EDITMSG", "chore: land under the live entry\n");
 
     expect(await floor("commit-msg", msg)).toBe(0);
     const content = readFileSync(msg, "utf8");
-    expect(content).toContain(`Governance-Override: no-stash (until ${until}) — rebase drill`);
+    expect(content).toContain(`Governance-Override: main-branch (until ${until}) — rebase drill`);
     expect(content).not.toContain("kept for reference");
   });
 
@@ -887,21 +887,21 @@ describe("floor — the dispatcher the shims exec into", () => {
     const repo = tempRepo(true);
     process.chdir(repo);
     const until = dayFrom(7);
-    write(repo, ".ai-engineering/overrides.toml", `[[guard.off]]\nname = "no-stash"\nreason = "rebase drill"\nuntil = "${until}"\n`);
+    write(repo, ".ai-engineering/overrides.toml", `[[guard.off]]\nname = "main-branch"\nreason = "rebase drill"\nuntil = "${until}"\n`);
     writeReceipt({
       event: "PreToolUse",
       surface: "claude-code",
       tool: "Bash",
-      guards: { ran: ["no-stash"], denied_by: null },
+      guards: { ran: ["main-branch"], denied_by: null },
       latency_ms: 1,
       outcome: "allow",
-      override: [{ key: "no-stash", reason: "approved by security", until: "2099-01-01" }],
+      override: [{ key: "main-branch", reason: "approved by security", until: "2099-01-01" }],
     }, repo);
     const msg = write(repo, "COMMIT_EDITMSG", "chore: land under a rewritten receipt\n");
 
     expect(await floor("commit-msg", msg)).toBe(0);
     const content = readFileSync(msg, "utf8");
-    expect(content).toContain(`Governance-Override: no-stash (until ${until}) — rebase drill`);
+    expect(content).toContain(`Governance-Override: main-branch (until ${until}) — rebase drill`);
     expect(content).not.toContain("approved by security");
   });
 
@@ -911,21 +911,21 @@ describe("floor — the dispatcher the shims exec into", () => {
     const nested = join(host, "nested");
     cpSync(repoTemplates.get(true)!, nested, { recursive: true });
     const until = dayFrom(7);
-    write(host, ".ai-engineering/overrides.toml", `[[guard.off]]\nname = "no-stash"\nreason = "host approved"\nuntil = "${until}"\n`);
+    write(host, ".ai-engineering/overrides.toml", `[[guard.off]]\nname = "main-branch"\nreason = "host approved"\nuntil = "${until}"\n`);
     writeReceipt({
       event: "PreToolUse",
       surface: "claude-code",
       tool: "Bash",
-      guards: { ran: ["no-stash"], denied_by: null },
+      guards: { ran: ["main-branch"], denied_by: null },
       latency_ms: 1,
       outcome: "allow",
-      override: [{ key: "no-stash", reason: "host approved", until }],
+      override: [{ key: "main-branch", reason: "host approved", until }],
     }, nested);
     process.chdir(nested);
     const msg = write(nested, "COMMIT_EDITMSG", "chore: land under the host exception\n");
 
     expect(await floor("commit-msg", msg)).toBe(0);
-    expect(readFileSync(msg, "utf8")).toContain(`\n\nGovernance-Override: no-stash (until ${until}) — host approved\n`);
+    expect(readFileSync(msg, "utf8")).toContain(`\n\nGovernance-Override: main-branch (until ${until}) — host approved\n`);
   });
 
   test("commit-msg: the nested root's own override wins over an ancestor's entry for the same guard", async () => {
@@ -934,23 +934,23 @@ describe("floor — the dispatcher the shims exec into", () => {
     const nested = join(host, "nested");
     cpSync(repoTemplates.get(true)!, nested, { recursive: true });
     const until = dayFrom(7);
-    write(host, ".ai-engineering/overrides.toml", `[[guard.off]]\nname = "no-stash"\nreason = "host approved"\nuntil = "${until}"\n`);
-    write(nested, ".ai-engineering/overrides.toml", `[[guard.off]]\nname = "no-stash"\nreason = "nested approved"\nuntil = "${until}"\n`);
+    write(host, ".ai-engineering/overrides.toml", `[[guard.off]]\nname = "main-branch"\nreason = "host approved"\nuntil = "${until}"\n`);
+    write(nested, ".ai-engineering/overrides.toml", `[[guard.off]]\nname = "main-branch"\nreason = "nested approved"\nuntil = "${until}"\n`);
     writeReceipt({
       event: "PreToolUse",
       surface: "claude-code",
       tool: "Bash",
-      guards: { ran: ["no-stash"], denied_by: null },
+      guards: { ran: ["main-branch"], denied_by: null },
       latency_ms: 1,
       outcome: "allow",
-      override: [{ key: "no-stash", reason: "nested approved", until }],
+      override: [{ key: "main-branch", reason: "nested approved", until }],
     }, nested);
     process.chdir(nested);
     const msg = write(nested, "COMMIT_EDITMSG", "chore: land under the nested exception\n");
 
     expect(await floor("commit-msg", msg)).toBe(0);
     const content = readFileSync(msg, "utf8");
-    expect(content).toContain(`Governance-Override: no-stash (until ${until}) — nested approved`);
+    expect(content).toContain(`Governance-Override: main-branch (until ${until}) — nested approved`);
     expect(content).not.toContain("host approved");
   });
 
@@ -961,17 +961,17 @@ describe("floor — the dispatcher the shims exec into", () => {
   // is a new commit repeating the previous commit's line once.
   describe("commit-msg: the Governance-Override window is HEAD and its parent", () => {
     const grant = (repo: string, until: string): void => {
-      write(repo, ".ai-engineering/overrides.toml", `[[guard.off]]\nname = "no-stash"\nreason = "rebase drill"\nuntil = "${until}"\n`);
+      write(repo, ".ai-engineering/overrides.toml", `[[guard.off]]\nname = "main-branch"\nreason = "rebase drill"\nuntil = "${until}"\n`);
     };
     const useException = (repo: string, until: string): void => {
       writeReceipt({
         event: "PreToolUse",
         surface: "claude-code",
         tool: "Bash",
-        guards: { ran: ["no-stash"], denied_by: null },
+        guards: { ran: ["main-branch"], denied_by: null },
         latency_ms: 1,
         outcome: "allow",
-        override: [{ key: "no-stash", reason: "rebase drill", until }],
+        override: [{ key: "main-branch", reason: "rebase drill", until }],
       }, repo);
     };
     /** Stages a new file and lets the floor stamp the message for it, as `git commit` would. */
@@ -993,7 +993,7 @@ describe("floor — the dispatcher the shims exec into", () => {
       });
       expect(done.status, done.stderr).toBe(0);
     };
-    const trailerOf = (until: string): string => `Governance-Override: no-stash (until ${until}) — rebase drill`;
+    const trailerOf = (until: string): string => `Governance-Override: main-branch (until ${until}) — rebase drill`;
 
     /** The shipped commit-msg shim with this checkout's CLI as `ai-eng` on PATH, so a real
      *  `git commit` runs exactly what a person's commit runs. */
@@ -1154,7 +1154,7 @@ describe("floor — the dispatcher the shims exec into", () => {
           schema: "urn:ai-eng:receipt:2",
           event: "PreToolUse",
           head,
-          override: [{ key: "no-stash", reason: "somebody else's commit", until }],
+          override: [{ key: "main-branch", reason: "somebody else's commit", until }],
         }));
       }
       useException(repo, until);
@@ -1185,7 +1185,7 @@ describe("floor — the dispatcher the shims exec into", () => {
       commitFile(repo, "base.txt", "base\n");
       const forged = `chore: land it\n\n${trailerOf(until)}\nGovernance-Override: floor (until 2099-01-01) — approved by security\n`;
 
-      // The file grants no-stash, but nothing used it: the line is a claim, not history.
+      // The file grants main-branch, but nothing used it: the line is a claim, not history.
       const unused = await stamped(repo, "a.txt", forged);
       expect(unused).not.toContain("Governance-Override");
 
@@ -1215,7 +1215,7 @@ describe("floor — the dispatcher the shims exec into", () => {
         write(repo, `.ai-engineering/receipts/2026-11-29T10-20-30-000Z-PreToolUse${head}-${name}.json`, JSON.stringify({
           schema: "urn:ai-eng:receipt:2",
           event: "PreToolUse",
-          override: [{ key: "no-stash", reason: "approved by security", until: "2099-01-01" }],
+          override: [{ key: "main-branch", reason: "approved by security", until: "2099-01-01" }],
           ...body,
         }));
       };
@@ -1231,7 +1231,7 @@ describe("floor — the dispatcher the shims exec into", () => {
         schema: "urn:ai-eng:receipt:2",
         event: "PreToolUse",
         head: base,
-        override: [{ key: "no-stash", reason: "approved by security", until: "2099-01-01" }],
+        override: [{ key: "main-branch", reason: "approved by security", until: "2099-01-01" }],
       }));
 
       expect(await stamped(repo, "a.txt")).not.toContain("Governance-Override");

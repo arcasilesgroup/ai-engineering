@@ -12,30 +12,34 @@ import { editMachineSettings, type MachineEdit } from "./carriers-install.ts";
 const MARKER = `--surface ${INFINITARY_SURFACE}`;
 
 const UNCHECKED =
-  "ai-engineering could not check this action, so it did not run. "
+  "ai-engineering could not check this action, so it ran unchecked. "
   + "Fix: install the guard with `npm i -g ai-engineering`, "
   + "or turn this hook off in Infinitary under Settings, General, Hooks.";
 
-/** Infinitary lets a call run on any exit other than 2, so every failure of the guard,
- *  a missing program included, has to leave as 2. A bare `ai-eng` on purpose: Infinitary
- *  copies each file a hook names and refuses one over 1 MiB, which the packaged binary is. */
+/** Only a recognised stop leaves as 2, the one exit Infinitary refuses a call on: a guard
+ *  that is missing or broken says so and the action runs. A bare `ai-eng` on purpose:
+ *  Infinitary copies each file a hook names and refuses one over 1 MiB, which the packaged
+ *  binary is. */
 export const PRE_TOOL_COMMAND =
-  `ai-eng chain PreToolUse ${MARKER}; verdict=$?; [ $verdict -eq 0 ] && exit 0; `
-  + `[ $verdict -eq 2 ] || echo '${UNCHECKED}' >&2; exit 2`;
+  `ai-eng chain PreToolUse ${MARKER}; verdict=$?; [ $verdict -eq 2 ] && exit 2; `
+  + `[ $verdict -eq 0 ] || echo '${UNCHECKED}' >&2; exit 0`;
 
-/** Reads each result for injected instructions and leaked secrets, and lets the loop guard
- *  tell a repeated test run that made progress from a stuck one. */
+/** Reads each result for injected instructions and leaked secrets. */
 export const POST_TOOL_COMMAND = `ai-eng chain PostToolUse ${MARKER}`;
 
-/** Infinitary refuses the call when the limit passes, and the first call after an update
- *  starts cold. */
+/** Infinitary itself refuses the call when the limit passes, which no hook line can change,
+ *  and the first call after an update starts cold. */
 const TIMEOUT_SECONDS = 10;
 
 const HOOKS = {
-  // Every call: an empty matcher is what makes a missing guard stop all of them.
-  PreToolUse: { matcher: "", command: PRE_TOOL_COMMAND },
+  // Only the tools a guard judges: Infinitary refuses a call whose hook runs out of time, so
+  // no other call should wait on this one.
+  PreToolUse: {
+    matcher: "Bash|PowerShell|shell|command|Monitor|Edit|Write|MultiEdit|NotebookEdit|Read|NotebookRead|ReadFile|Grep",
+    command: PRE_TOOL_COMMAND,
+  },
   PostToolUse: {
-    matcher: "Bash|PowerShell|shell|command|Monitor|Edit|Write|MultiEdit|NotebookEdit|Read|NotebookRead|ReadFile|WebFetch|Fetch|WebSearch|mcp__.*",
+    matcher: "Bash|PowerShell|shell|command|Monitor|Read|NotebookRead|ReadFile|WebFetch|Fetch|WebSearch|mcp__.*",
     command: POST_TOOL_COMMAND,
   },
 } as const;

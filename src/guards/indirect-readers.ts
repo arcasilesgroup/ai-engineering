@@ -26,11 +26,11 @@ const FIND_EXEC = new Set(["-exec", "-execdir", "-ok", "-okdir"]);
 const FIND_NAME_TEST = /^-i?(?:name|path|wholename)$/;
 const FIND_LINK_OPTION = /^-[HLP]$/;
 
-/** The patterns `find` keeps files by; a negated one leaves the file out, so it names nothing. */
+/** The patterns `find` keeps files by; a negated or pruned one leaves the file out, so it names nothing. */
 function findNames(args: readonly string[]): string[] {
   return args.flatMap((arg, at) => {
-    const isNegated = args[at - 1] === "!" || args[at - 1] === "-not";
-    return FIND_NAME_TEST.test(arg) && !isNegated ? [args[at + 1] ?? ""] : [];
+    const isLeftOut = args[at - 1] === "!" || args[at - 1] === "-not" || args[at + 2] === "-prune";
+    return FIND_NAME_TEST.test(arg) && !isLeftOut ? [args[at + 1] ?? ""] : [];
   });
 }
 
@@ -131,7 +131,7 @@ function gitPrintsContent(subcommand: string, options: readonly string[]): boole
 type GitCall = { readonly folder?: string; readonly subcommand: string; readonly options: string[]; readonly operands: string[] };
 
 /** Splits what follows the subcommand into its options and the words that may be paths. */
-function gitArguments(args: readonly string[]): Pick<GitCall, "options" | "operands"> {
+function gitArguments(subcommand: string, args: readonly string[]): Pick<GitCall, "options" | "operands"> {
   const options: string[] = [];
   const operands: string[] = [];
   let isAfterSeparator = false;
@@ -141,7 +141,8 @@ function gitArguments(args: readonly string[]): Pick<GitCall, "options" | "opera
     else if (arg === "--") isAfterSeparator = true;
     else {
       options.push(arg);
-      if (GIT_NOT_A_PATH.has(arg)) at += 1;
+      // `git grep -n` prints line numbers; everywhere else `-n` counts commits.
+      if (GIT_NOT_A_PATH.has(arg) && !(arg === "-n" && subcommand === "grep")) at += 1;
       // `-L start,end:file` carries its path inside the value.
       if (arg.startsWith("-L")) operands.push(arg === "-L" ? (args[++at] ?? "") : arg.slice(2));
     }
@@ -157,16 +158,34 @@ function gitCall(args: readonly string[]): GitCall {
     if (GIT_VALUE_OPTIONS.has(args[at]!)) at += 1;
   }
   const subcommand = args[at] ?? "";
-  return { ...(folder === undefined ? {} : { folder }), subcommand, ...gitArguments(args.slice(at + 1)) };
+  return { ...(folder === undefined ? {} : { folder }), subcommand, ...gitArguments(subcommand, args.slice(at + 1)) };
+}
+
+// The path a git operand names, or null for a pathspec that leaves files out: `:!.env`,
+// `:^.env`, `:(exclude,glob)**/.env*`. `rev:path` and `:(top)path` name it after the last colon.
+function gitOperandPath(operand: string): string | null {
+  const [magic = "", names = ""] = /^:(?:\(([^)]*)\)|[!^/]*)/.exec(operand) ?? [];
+  if (names.split(",").includes("exclude") || /^:[/]*[!^]/.test(magic)) return null;
+  const path = operand.slice(magic.length);
+  return path.slice(path.lastIndexOf(":") + 1);
 }
 
 function gitRead(args: readonly string[]): IndirectRead {
   const { folder, subcommand, options, operands } = gitCall(args);
   if (!gitPrintsContent(subcommand, options)) return NOTHING;
   const searched = subcommand === "grep" && !options.includes("-e") ? operands.slice(1) : operands;
-  // `rev:path` and `:(top)path` name the file after the last colon.
-  const paths = searched.map((operand) => operand.slice(operand.lastIndexOf(":") + 1)).filter((path) => path !== "");
+  const paths = searched.flatMap((operand) => gitOperandPath(operand) || []);
   return { ...(folder === undefined ? {} : { folder }), files: paths, named: paths };
+}
+
+/** The options whose value is left out of the search, the copy or the archive (grep, rsync,
+ *  tar, fd, diff). `--ignore` is not one: `uniq --ignore .env` reads the file. */
+const LEAVE_OUT_OPTION = /^--exclude(?:-dir|-from)?$/;
+
+/** `args` without what the command is told to leave out, so `--exclude .env` names no read. */
+export function withoutExclusions(verb: string, args: readonly string[]): readonly string[] {
+  const leavesOut = (arg: string | undefined): boolean => arg !== undefined && (LEAVE_OUT_OPTION.test(arg) || (verb === "diff" && arg === "-x"));
+  return args.filter((arg, at) => !leavesOut(arg) && !leavesOut(args[at - 1]));
 }
 
 const INTERPRETER = /^(?:python(?:\d+(?:\.\d+)?)?|node|nodejs|deno|bun|ruby|perl|php)$/;

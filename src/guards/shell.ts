@@ -99,9 +99,10 @@ export type ShellSegment = {
   isConditional: boolean;
 };
 
-/** One syntactic container of segments: a substitution, a subshell or a compound command. */
+/** One syntactic container of segments: a substitution, a subshell, a compound command, or
+ *  the words of an array (`args=(env -u HOME)`), which the shell keeps and does not run. */
 export type ShellFrame = {
-  kind: "substitution" | "subshell" | "compound";
+  kind: "substitution" | "subshell" | "compound" | "array";
   parent: number | null;
   /** The segment in the enclosing container that carries this frame's output: the command
    *  holding the substitution placeholder, or the closing segment of a subshell or compound. */
@@ -188,28 +189,20 @@ function isReadableParameter(body: string, isInDoubleQuotes: boolean): boolean {
   return !(isInDoubleQuotes ? /["`\\(){}]/ : /[\s<>|;&'"`\\(){}]/).test(body);
 }
 
-/** The words of `text` as written, split only where the shell splits them: quotes,
- *  escapes and `${…}` stay inside their word, so `"a b">x` is one word, not two. */
-export function rawShellWords(text: string): string[] {
-  const words: string[] = [];
-  let start = -1;
-  for (let at = 0; at < text.length; at++) {
-    if (/\s/.test(text[at]!)) {
-      if (start >= 0) words.push(text.slice(start, at));
-      start = -1;
-      continue;
-    }
-    if (start < 0) start = at;
-    const end = quotedSpanEnd(text, at);
-    if (end >= 0) at = end;
-  }
-  if (start >= 0) words.push(text.slice(start));
-  return words;
-}
-
 /** What a `$(…)`, backtick or `<(…)` leaves in the command that contains it: a word whose
  *  value the shell computes. It starts with `$` so every "computed at run time" test sees it. */
 export const SUBSTITUTION = "$__SUB__";
+
+/** A line whose first `#` opens a comment, with nothing quoted before it. */
+const COMMENT_LINE = /^(?:[^'"`\\]*?[\s;&|()])?#/;
+
+/** The line with each `\` + newline removed, as the shell joins it. An escaped backslash and a
+ *  comment both end at their newline, so the next line stays a command of its own. */
+function joinContinuedLines(command: string): string {
+  return command
+    .replace(/^.*\\$/gm, (line) => (COMMENT_LINE.test(line) ? line.replace(/\\+$/, "") : line))
+    .replace(/\\(\\|\r?\n)/g, (pair) => (pair === "\\\\" ? pair : ""));
+}
 
 /** Shell segments outside quotes, or null when the quoting cannot be read (the shell would
  *  refuse it too, so nothing legitimate is lost). The code inside `$(…)`, backticks and
@@ -354,8 +347,9 @@ function readShell(command: string): {
     heredocs = [];
   };
   const openSubshell = (): void => {
+    const isArray = /(?:^|\s)[A-Za-z_]\w*\+?=$/.test(current);
     cut();
-    const step = openStructureFrame("subshell");
+    const step = openStructureFrame(isArray ? "array" : "subshell");
     const childScope = ++nextScope;
     scopeParents.set(childScope, scope);
     nesting.push({ kind: "subshell", ...step, parentSubstitutionFrames: [], quote: null, closer: ")", parent: "", parentIsAfterPipe: false, parentSubstitutions: [], parentHeredocs: [], parentScope: scope, innerStart: segments.length, frameScope: childScope, isIsolated: false, isConditionalBase: currentConditional(), isConditionalBody: false });
@@ -406,7 +400,7 @@ function readShell(command: string): {
     substitutions = [...frame.parentSubstitutions, isSingleCommand ? segments[frame.innerStart]!.text.trim() : ""];
     substitutionFrames = [...frame.parentSubstitutionFrames, frame.id];
   };
-  const source = command.replace(/\\\r?\n/g, "");
+  const source = joinContinuedLines(command);
   // Whether the next character begins a word: only there does `#` open a comment, so the
   // `#` of `a\ #` (an escaped space, still inside the word) is a character, as in bash.
   let isWordStart = true;
@@ -531,7 +525,7 @@ function readShell(command: string): {
           nextScope += maxInner;
         }
       }
-    } else if (wasWordStart && isCommandStart() && compoundTokenAt(source, index) !== null) {
+    } else if (wasWordStart && compoundTokenAt(source, index) !== null && isCommandStart()) {
       const token = compoundTokenAt(source, index)!;
       const closer = COMPOUND_CLOSERS[token];
       if (BODY_WORDS.has(token)) {
@@ -775,23 +769,6 @@ const ANSI_ESCAPES: Record<string, string> = { n: "\n", t: "\t", r: "\r", "\\": 
 
 /** The words of one segment as the shell hands them to the program: quotes removed,
  *  escapes applied, `$'…'` decoded, and `<`/`>` runs split off as operators. */
-/** The operands of `python3 -m json.tool …`, or null for any other command. A bare `-`
- *  is an operand (stdin), everything after `--` is an operand, and `--indent` takes the
- *  next word as its value. With one operand json.tool only reads it; a second is written. */
-export function jsonToolOperands(words: readonly string[]): string[] | null {
-  const [name, flag, module, ...rest] = words;
-  if (!/^(?:.*\/)?python3?$/.test(name ?? "") || flag !== "-m" || module !== "json.tool") return null;
-  const operands: string[] = [];
-  for (let index = 0; index < rest.length; index += 1) {
-    const word = rest[index]!;
-    if (word === "--") return [...operands, ...rest.slice(index + 1)];
-    const isOption = word.length > 1 && word.startsWith("-");
-    if (!isOption) operands.push(word);
-    if (word === "--indent") index += 1;
-  }
-  return operands;
-}
-
 export function shellWords(text: string): ShellWord[] {
   const words: ShellWord[] = [];
   let value = "";
@@ -877,19 +854,6 @@ export function stripRedirectWords(words: readonly ShellWord[]): ShellWord[] {
     kept.push(words[at]!);
   }
   return kept;
-}
-
-/** Every redirection form, one spelling. `<>`, `<<<`, `<<-`, `&>>`, `2>f`, `{fd}>`, `>|`
- *  and `>&` are all this grammar, and a guard that has a word it never parsed asks here
- *  instead of carrying a regular expression of its own. */
-const REDIRECT_FORM = /(?:\{\w+\}|\d+)?(?:&>>?|>>?[|!&]?|<>|<{1,3}|<&)(?!\()/;
-
-/** Where a redirection starts in `word` the guard has not parsed, and the part of the word
- *  it covers: `f>x` is a word and a redirect, `>f` is an operator and its file. */
-export function findRedirect(word: string): { index: number; operator: string; attached: string } | null {
-  const found = REDIRECT_FORM.exec(word);
-  if (found === null) return null;
-  return { index: found.index, operator: found[0], attached: word.slice(found.index + found[0].length) };
 }
 
 /** One redirection the shell reads: the operator as written, the target file descriptor
@@ -1045,48 +1009,23 @@ export function argumentWords(text: string): ShellWord[] {
   return stripRedirectWords(sharedWords(text));
 }
 
-/** The words an output redirect writes to as a file: not `2>&1` or `>&-`, which copy or
- *  close a descriptor (the `&` stays on the target word), and not a `/dev/` device. */
-export function fileRedirectTargets(words: readonly ShellWord[]): ShellWord[] {
-  const targets: ShellWord[] = [];
-  for (let index = 0; index < words.length; index++) {
-    const word = words[index]!;
-    if (!word.isOperator || !word.value.includes(">") || word.value.includes("&")) continue;
-    const target = words[index + 1];
-    if (target === undefined || target.isOperator) continue;
-    if (/^\d+$/.test(target.value) || target.value === "-" || target.value.startsWith("&") || target.value.startsWith("/dev/")) continue;
-    targets.push(target);
-  }
-  return targets;
-}
-
-/** The command with quoting and escapes removed, for pattern checks that must not be
- *  defeated by `--no-ver''ify` or `\-\-no-verify`. */
-export function unquoteShell(command: string): string {
-  return sharedWords(command.replace(/\\\r?\n/g, "")).map((word) => word.value).join(" ");
-}
-
 /** What `$(echo …)` or `$(printf …)` with literal words prints, or null when that cannot be
- *  known from the text. Lets `sort -o "$(printf .git/hooks/x)"` be judged by its real target. */
-function staticOutput(inner: string): string | null {
+ *  known from the text. Lets `git push -f origin "$(echo main)"` be judged by its real target. */
+export function staticOutput(inner: string): string | null {
   const words = sharedWords(inner);
   if (words.length === 0 || words.some((word) => word.isOperator || /[$`]/.test(word.value))) return null;
   const [verb, ...args] = words.map((word) => word.value);
-  let output: string;
+  let output: string | null = null;
   if (verb === "echo") {
     while (/^-[neE]+$/.test(args[0] ?? "")) args.shift();
     output = args.join(" ");
-  } else if (verb === "printf" && args.length > 0) {
-    const [format, ...values] = args;
-    output = values.length === 0 ? format! : format!.replace(/%s/g, () => values.shift() ?? "");
-    output = output.replace(/\\n$/, "");
-  } else {
-    return null;
+  } else if (verb === "printf") {
+    output = staticPrintfValue(args)?.replace(/\n+$/, "") ?? null;
   }
-  return /["'\\$`\n]/.test(output) ? null : output;
+  return output === null || /["'\\$`\n]/.test(output) ? null : output;
 }
 
-const INLINE_SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "mksh", "ash", "fish"]);
+export const INLINE_SHELLS: ReadonlySet<string> = new Set(["sh", "bash", "zsh", "dash", "ksh", "mksh", "ash", "fish"]);
 /** Verbs whose words are a program of their own: PowerShell and cmd spell the flag their
  *  own way, and `eval` takes its whole remainder as the program. */
 const PROGRAM_VERBS = new Set(["pwsh", "powershell", "cmd", "eval"]);
@@ -1107,22 +1046,24 @@ function inlineProgram(name: string, rest: readonly string[]): string | null {
   return program === undefined || program.length === 0 ? null : program;
 }
 
-/** Every program `command` hands to an interpreter (`sh -c '…'`, `pwsh -Command '…'`,
- *  `cmd /c '…'`, `eval '…'`), including ones nested inside those programs. The words come
- *  from the same reader the guards already share, so a quoted program is one word and not a
- *  second grammar. Empty when the line cannot be read. */
+/** The program one command hands to an interpreter (`sh -c '…'`, `pwsh -Command '…'`,
+ *  `cmd /c '…'`, `eval '…'`), or null when its words carry none. */
+export function inlineProgramOf(command: ShellCommand): string | null {
+  const words = command.plain.map((word) => word.value);
+  const at = commandIndex(words);
+  const name = basename(words[at] ?? "").replace(/\.exe$/i, "").toLowerCase();
+  return INLINE_SHELLS.has(name) || PROGRAM_VERBS.has(name) ? inlineProgram(name, words.slice(at + 1)) : null;
+}
+
+/** Every program `command` hands to an interpreter, including ones nested inside those
+ *  programs. The words come from the same reader the guards already share, so a quoted
+ *  program is one word and not a second grammar. Empty when the line cannot be read. */
 export function inlineShellPrograms(command: string): string[] {
   const found: string[] = [];
   const visit = (text: string, depth: number): void => {
     if (depth > 3) return;
-    const segments = shellSegments(text);
-    if (segments === null) return;
-    for (const segment of segments) {
-      const words = commandOf(segment).plain.map((word) => word.value);
-      const at = commandIndex(words);
-      const name = basename(words[at] ?? "").replace(/\.exe$/i, "").toLowerCase();
-      if (!INLINE_SHELLS.has(name) && !PROGRAM_VERBS.has(name)) continue;
-      const body = inlineProgram(name, words.slice(at + 1));
+    for (const inner of readCommands(text) ?? []) {
+      const body = inlineProgramOf(inner);
       if (body === null) continue;
       found.push(body);
       visit(body, depth + 1);
@@ -1138,7 +1079,7 @@ function isSafeExpansion(value: string): boolean {
 }
 
 /** `$name` and `${name}` outside single quotes, using `variables` as they stand now. */
-function expandDollars(text: string, variables: ReadonlyMap<string, string | null>): string {
+export function expandVariables(text: string, variables: ReadonlyMap<string, string | null>): string {
   let out = "";
   let quote: "'" | '"' | null = null;
   for (let index = 0; index < text.length; index++) {
@@ -1292,14 +1233,17 @@ function printfEscapes(text: string, isArgument = false): string | null {
 
 const PRINTF_ESCAPES: Record<string, string> = { a: "\x07", b: "\b", e: "\x1b", E: "\x1b", f: "\f", n: "\n", r: "\r", t: "\t", v: "\v", "\\": "\\", '"': '"' };
 
-/** What `printf -v name format args` stores. The format is read the way bash reads it: its
- *  escapes expand, `%s` takes the argument as written, `%b` expands the argument's escapes,
- *  and the format repeats while arguments are left over. Null when that cannot be known. */
+/** What `printf format args` prints, or `printf -v name format args` stores. The format is
+ *  read the way bash reads it: its escapes expand, `%s` takes the argument as written, `%b`
+ *  expands the argument's escapes, and the format repeats while arguments are left over. Null
+ *  when that cannot be known. */
 export function staticPrintfValue(args: readonly string[]): string | null {
-  if (args.length === 0 || args.some((arg) => /[$`]/.test(arg))) return null;
-  const format = printfEscapes(args[0]!);
+  const hasOptionsEnd = args[0] === "--";
+  const [spelledFormat, ...values] = hasOptionsEnd ? args.slice(1) : args;
+  if (spelledFormat === undefined || (spelledFormat.startsWith("-") && !hasOptionsEnd)) return null;
+  if (args.some((arg) => /[$`]/.test(arg))) return null;
+  const format = printfEscapes(spelledFormat);
   if (format === null || /%(?![%sb])/.test(format)) return null;
-  const values = args.slice(1);
   let isUnknown = false;
   let out = "";
   let index = 0;
@@ -1368,15 +1312,9 @@ export function expandedSegments(command: string): string[] {
   const scopes = createVariableScope();
   return segments.map((segment) => {
     const variables = variablesForSegment(scopes, segment);
-    const expanded = expandDollars(segment.text, variables);
+    const expanded = expandVariables(segment.text, variables);
     applySegmentAssignments(segment.text, variables, true, segment.isConditional);
     applySegmentMutations(segment.text, variables, true, segment.isConditional);
     return expanded;
   });
-}
-
-/** A segment's text with each simple echo/printf substitution replaced by what it prints. */
-export function resolveSubstitutions(segment: ShellSegment): string {
-  let index = 0;
-  return segment.text.replace(/\$__SUB__/g, () => staticOutput(segment.substitutions[index++] ?? "") ?? SUBSTITUTION);
 }

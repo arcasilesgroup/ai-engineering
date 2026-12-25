@@ -40,6 +40,16 @@ function withNote(value: unknown, note: string, redacted: string): unknown {
   return body;
 }
 
+/** The result with a label in front of its text; a shape without text comes back as it was. */
+function withLabel(value: unknown, note: string): unknown {
+  if (typeof value === "string") return `${note}\n${value}`;
+  if (Array.isArray(value)) return [{ type: "text", text: note }, ...value];
+  if (value === null || typeof value !== "object") return value;
+  const record = value as Record<string, unknown>;
+  const field = ["text", "content", "output"].find((name) => record[name] !== undefined);
+  return field === undefined ? value : { ...record, [field]: withLabel(record[field], note) };
+}
+
 export async function AiEng(host: { directory?: string } = {}) {
   // The host's workspace is the root the gate has to ask: the process may have been
   // started somewhere else entirely.
@@ -59,7 +69,7 @@ export async function AiEng(host: { directory?: string } = {}) {
       );
       if (outcome.action === "deny") throw new Error(`[ai-eng] ${outcome.by}: ${outcome.reason}`);
       if (outcome.action === "rewrite" && typeof callArgs.args["command"] === "string") callArgs.args["command"] = outcome.command;
-      if (outcome.action === "review") process.stderr.write(`[ai-eng] injection: ${outcome.reason}\n`);
+      if (outcome.action === "review") process.stderr.write(`[ai-eng] ${outcome.by}: ${outcome.reason}\n`);
     },
 
     "tool.execute.after": async (call: AfterCall, result: CallResult): Promise<void> => {
@@ -77,9 +87,10 @@ export async function AiEng(host: { directory?: string } = {}) {
       );
       if (outcome.action === "deny") throw new Error(`[ai-eng] ${outcome.by}: ${outcome.reason}`);
       if (outcome.action === "review") {
-        process.stderr.write(`[ai-eng] ${outcome.by}: ${outcome.reason}\n`);
+        const note = `[ai-eng] ${outcome.by}: ${outcome.reason}`;
+        process.stderr.write(`${note}\n`);
         const replacement = (outcome as { replacement?: { value?: unknown; text?: string } }).replacement;
-        if (replacement?.text !== undefined) result.output = withNote(replacement.value, `[ai-eng] ${outcome.by}: ${outcome.reason}`, replacement.text);
+        result.output = replacement?.text === undefined ? withLabel(result.output, note) : withNote(replacement.value, note, replacement.text);
       }
     },
   };

@@ -22,8 +22,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Page } from "playwright-core";
 import { TABLE } from "../src/chain/mod.ts";
-import { checkBash, checkContent } from "../src/guards/no-verify.ts";
+import { runMainBranch } from "../src/guards/main-branch.ts";
+import { runNoVerify } from "../src/guards/no-verify.ts";
+import type { GuardResult } from "../src/guards/result.ts";
+import { runSpokenSecret } from "../src/guards/spoken-secret.ts";
 import { isTestCommand, rewrite } from "../src/guards/wrap.ts";
+import type { Payload } from "../src/payload.ts";
 import type { Receipt } from "../src/receipts.ts";
 import { DIAGRAM_VARS, FIGURE_CSS, FIGURES, figureFile, figureSvg, FIGURE_WIDTH, type Mode } from "./readme-figures.ts";
 
@@ -49,16 +53,16 @@ export const SKILL_GROUPS: readonly SkillGroup[] = [
 
 /** One PreToolUse attempt judged by the guard chain before the tool runs. `attempt` is how the README names it. */
 export type GuardLane = {
-  kind: "bash-deny" | "edit-deny" | "bash-rewrite";
+  kind: "bash-deny" | "bash-rewrite";
   attempt: string;
   input: string;
-  guard: "no-verify" | "wrap";
+  guard: "no-verify" | "main-branch" | "spoken-secret" | "wrap";
   verdict: "deny" | "rewrite";
   reason: string;
 };
 
 // The five verdicts the README lists under "Refused before it runs". tests/readme-assets.spec.ts runs
-// every lane through its real guard (`checkBash`, `checkContent`, `isTestCommand`/`rewrite`), proves the
+// every lane through its real guard (`DENYING_GUARDS`, `isTestCommand`/`rewrite`), proves the
 // quoted answer is that guard's own words, and finds its line in the README.
 export const GUARD_LANES: readonly GuardLane[] = [
   {
@@ -67,15 +71,7 @@ export const GUARD_LANES: readonly GuardLane[] = [
     input: "git commit --no-verify",
     guard: "no-verify",
     verdict: "deny",
-    reason: '"--no-verify skips the git hooks, which every commit here goes through, from an agent or a person. … Run the command without it."',
-  },
-  {
-    kind: "bash-deny",
-    attempt: "`git commit -n -m fix`",
-    input: "git commit -n -m fix",
-    guard: "no-verify",
-    verdict: "deny",
-    reason: '"git commit -n skips the git hooks, which every commit here goes through, from an agent or a person. … Run the command without it."',
+    reason: '"… skips the git hooks, which every commit here goes through. Run the command without it and fix what the hooks report."',
   },
   {
     kind: "bash-deny",
@@ -83,16 +79,23 @@ export const GUARD_LANES: readonly GuardLane[] = [
     input: "HUSKY=0 git commit -m fix",
     guard: "no-verify",
     verdict: "deny",
-    reason: '"an environment flag skips the git hooks, which every commit here goes through, from an agent or a person. … Run the command without it."',
+    reason: '"… skips the git hooks, which every commit here goes through. Run the command without it and fix what the hooks report."',
   },
   {
-    kind: "edit-deny",
-    // The README describes this edit in words: quoting the comment itself would trip the guard it shows.
-    attempt: "An edit that adds a comment silencing ESLint",
-    input: "// eslint-disable-next-line",
-    guard: "no-verify",
+    kind: "bash-deny",
+    attempt: "`git push --force origin main`",
+    input: "git push --force origin main",
+    guard: "main-branch",
     verdict: "deny",
-    reason: '"integrity.no-suppression: this silences a check (typescript). Fix the finding, not silence it. A person changes a rule in a reviewed diff."',
+    reason: '"this force push would erase what others merged into the main branch. Push a branch of your own and open a pull request instead."',
+  },
+  {
+    kind: "bash-deny",
+    attempt: "`gh auth token`",
+    input: "gh auth token",
+    guard: "spoken-secret",
+    verdict: "deny",
+    reason: '"`gh auth token` would print your GitHub token into this conversation. Use `gh auth status` to see the signed-in account, …"',
   },
   {
     kind: "bash-rewrite",
@@ -107,16 +110,17 @@ export const GUARD_LANES: readonly GuardLane[] = [
 /** The README line for one lane: the attempt, the verdict, the guard that gave it, and why. */
 export const guardLaneLine = (lane: GuardLane): string => `- ${lane.attempt}: **${lane.verdict}** from \`${lane.guard}\`. ${lane.reason}`;
 
+const DENYING_GUARDS: Record<Exclude<GuardLane["guard"], "wrap">, (call: Payload) => GuardResult> = {
+  "no-verify": (call) => runNoVerify(call, ROOT),
+  "main-branch": runMainBranch,
+  "spoken-secret": runSpokenSecret,
+};
+
 /** Run the real guard behind a lane and return its verbatim denial reason or rewritten command. */
 export function verifyGuardLane(lane: GuardLane): string {
-  if (lane.kind === "bash-deny") {
-    const result = checkBash(lane.input, ROOT);
-    if (!result || !result.deny) throw new Error(`expected no-verify to deny "${lane.input}", got allow`);
-    return result.reason;
-  }
-  if (lane.kind === "edit-deny") {
-    const result = checkContent(lane.input);
-    if (!result || !result.deny) throw new Error(`expected no-verify to deny edit "${lane.input}", got allow`);
+  if (lane.guard !== "wrap") {
+    const result = DENYING_GUARDS[lane.guard]({ tool_name: "Bash", tool_input: { command: lane.input }, cwd: ROOT });
+    if (!result?.deny) throw new Error(`expected ${lane.guard} to deny "${lane.input}", got allow`);
     return result.reason;
   }
   const decision = isTestCommand(lane.input);
@@ -142,7 +146,7 @@ export const SAMPLE_RECEIPTS: readonly Receipt[] = [
     event: "PreToolUse",
     surface: "claude-code",
     tool: "Bash",
-    guards: { ran: ["self-protect", "no-verify"], denied_by: "no-verify" },
+    guards: { ran: ["no-verify"], denied_by: "no-verify" },
     latency_ms: 3,
     outcome: "deny",
   },
@@ -152,8 +156,8 @@ export const SAMPLE_RECEIPTS: readonly Receipt[] = [
     ts: "2026-11-23T17:49:03.556Z",
     event: "PreToolUse",
     surface: "claude-code",
-    tool: "Edit",
-    guards: { ran: ["self-protect"], denied_by: "self-protect" },
+    tool: "Bash",
+    guards: { ran: ["no-verify", "main-branch"], denied_by: "main-branch" },
     latency_ms: 2,
     outcome: "deny",
   },
@@ -165,7 +169,7 @@ export const SAMPLE_RECEIPTS: readonly Receipt[] = [
     surface: "claude-code",
     tool: "Bash",
     guards: {
-      ran: ["self-protect", "no-verify", "no-stash", "policy", "injection", "loop", "checkpoint", "lease", "spoken-secret", "wrap"],
+      ran: ["no-verify", "main-branch", "injection", "spoken-secret", "wrap"],
       denied_by: null,
     },
     latency_ms: 3,

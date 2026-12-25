@@ -12,10 +12,9 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import {
   BUILT_IN_ALIASES,
+  callKey,
   deduplicable,
   fingerprint,
-  loopExact,
-  loopSignature,
   normalise,
   type Payload,
 } from "../src/payload.ts";
@@ -285,21 +284,9 @@ describe("fingerprint / deduplicable / loop signatures", () => {
     expect(deduplicable({ ...base, tool_use_id: "" })).toBe(false);
   });
 
-  test("loopExact covers tool and whole input but not identity", () => {
-    expect(loopExact(base)).toBe(loopExact({ ...base, session_id: "other", tool_use_id: "other" }));
-    expect(loopExact(base)).not.toBe(loopExact({ tool_name: "Bash", tool_input: { command: "rm" } }));
-  });
-
-  test("loopSignature takes tool plus the head of the first discriminating argument", () => {
-    expect(loopSignature({ tool_name: "Bash", tool_input: { command: "git commit -m x" } })).toBe("Bash:git");
-    expect(loopSignature({ tool_name: "Read", tool_input: { file_path: "/tmp/a b.txt" } })).toBe("Read:/tmp/a");
-    expect(loopSignature({ tool_name: "WebFetch", tool_input: { url: "https://x.example/a" } })).toBe("WebFetch:https://x.example/a");
-    expect(loopSignature({ tool_name: "Grep", tool_input: {} })).toBe("Grep:");
-  });
-
-  test("loopSignature truncates a long first token to 60 characters", () => {
-    const long = "x".repeat(100);
-    expect(loopSignature({ tool_name: "Bash", tool_input: { command: long } })).toBe(`Bash:${long.slice(-60)}`);
+  test("callKey covers tool and whole input but not identity", () => {
+    expect(callKey(base)).toBe(callKey({ ...base, session_id: "other", tool_use_id: "other" }));
+    expect(callKey(base)).not.toBe(callKey({ tool_name: "Bash", tool_input: { command: "rm" } }));
   });
 });
 
@@ -325,12 +312,6 @@ describe("deny / allowRewrite / allow — the claude wire is the default", () =>
     expect((r.json["updatedInput"] as Record<string, unknown>)["command"]).toBe(command);
   });
 
-  test("the loop guard carries the override pointer in its denial", () => {
-    const r = envelope(() => deny("loop", "reason", "claude", "PreToolUse"));
-    expect(r.stderr).toContain("overrides.toml [[guard.off]]");
-    const other = envelope(() => deny("no-verify", "reason", "claude", "PreToolUse"));
-    expect(other.stderr).not.toContain("[[guard.off]]");
-  });
   test("cursor allow is spoken; every other host stays silent on an allow", () => {
     // allow() returns instead of exiting, so the envelope helper does not apply:
     // capture stdout directly around the plain call.

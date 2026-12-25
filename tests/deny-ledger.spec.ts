@@ -1,13 +1,7 @@
-// tests/deny-ledger.spec.ts — G8..G12: the cross-session deny ledger.
-//
-// One small file (.ai-engineering/receipts/denies.json) keyed by loopExact — the
-// same tool + same input, whoever sends it, whichever session. A second denial of
-// the same exact call gains one clause on the human message; the verdict itself is
-// never changed by the ledger, and a broken ledger never changes anything either.
-//
-// Test names are load-bearing: spec.html's -t filters name them exactly
-// ("clause", "never touch", "broken ledger"; "sweep" and "prunes the ledger" are
-// added with the doctor gc wiring in step 4).
+// The cross-session ledger of refusals: one small file (.ai-engineering/receipts/denies.json)
+// keyed by the action itself, the same tool with the same input, whoever sends it and in
+// whichever session. A second refusal of the same call gains one clause on the message; the
+// ledger never changes a verdict, and neither does a broken one.
 
 import { describe, expect, test, afterAll, beforeEach } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
@@ -26,10 +20,8 @@ beforeEach(() => {
     scratch = mkdtempSync(join(tmpdir(), "ai-eng-ledger-"));
     cwdBefore = process.cwd();
     homeBefore = process.env.AI_ENG_HOME;
-    // The loop guard's session state lives in the machine home: unisolated, a
-    // repeated test call turns "harmless" into a loop-deny for the NEXT run of the
-    // suite (and pollutes the developer's real home). Same sandbox discipline as
-    // tests/doctor-command.spec.ts.
+    // The verdict cache lives in the machine home: unisolated, a second run of this suite
+    // would replay the first one's verdicts.
     process.env.AI_ENG_HOME = mkdtempSync(join(tmpdir(), "ai-eng-ledger-home-"));
     process.chdir(scratch);
   }
@@ -47,26 +39,24 @@ afterAll(() => {
 const LEDGER = (): string => join(scratch!, ".ai-engineering", "receipts", "denies.json");
 const readLedger = (): DenyLedger => JSON.parse(readFileSync(LEDGER(), "utf8")) as DenyLedger;
 
-/** A call self-protect denies on sight, in any session: an Edit onto the config the fence owns. */
-const guardedEdit = (sessionId: string) => ({
-  tool_name: "Edit",
-  tool_input: { file_path: join(scratch, ".ai-engineering", "config.toml"), old_string: "a", new_string: "b" },
+/** A call the guard refuses in any session. */
+const refusedCommit = (sessionId: string) => ({
+  tool_name: "Bash",
+  tool_input: { command: "git commit --no-verify -m x" },
   tool_use_id: `u-${sessionId}`,
   session_id: sessionId,
 });
 const RUN = (payload: Record<string, unknown>) => runChain(payload, "PreToolUse", { inProcess: true });
 
-describe("deny ledger — the repeat clause (G8)", () => {
+describe("deny ledger — the repeat clause", () => {
   test("the clause appears only on the second denial of the exact call, with the count before it", () => {
-    const first = RUN(guardedEdit("ledger-s1"));
+    const first = RUN(refusedCommit("ledger-s1"));
     expect(first.action).toBe("deny");
     if (first.action === "deny") expect(first.reason).not.toContain("denied");
     expect(existsSync(LEDGER())).toBe(true);
     expect(Object.values(readLedger())[0]).toMatchObject({ n: 1 });
 
-    // Same tool + same input, a different session: loopExact matches where
-    // fingerprint (session-keyed) would not.
-    const second = RUN(guardedEdit("ledger-s2"));
+    const second = RUN(refusedCommit("ledger-s2"));
     expect(second.action).toBe("deny");
     if (second.action === "deny") {
       expect(second.reason.endsWith(" · this exact call has been denied 1 times before")).toBe(true);
@@ -75,34 +65,33 @@ describe("deny ledger — the repeat clause (G8)", () => {
   });
 });
 
-describe("deny ledger — signal, never verdict (G9-G10)", () => {
-  test("allows, rewrites and the unreadable-payload fail-closed never touch the ledger", () => {
+describe("deny ledger — signal, never verdict", () => {
+  test("allows, rewrites and an unreadable payload never touch the ledger", () => {
     RUN({ tool_name: "Read", tool_input: { file_path: "harmless.md" }, tool_use_id: "a1", session_id: "ledger-a" });
     RUN({ tool_name: "Bash", tool_input: { command: "bun test" }, tool_use_id: "w1", session_id: "ledger-w" }); // wrap rewrites
-    const denied = RUN(null as unknown as Record<string, unknown>); // fail-closed: no payload to key
-    expect(denied.action).toBe("deny");
+    expect(RUN(null as unknown as Record<string, unknown>).action).toBe("review");
     expect(existsSync(LEDGER())).toBe(false);
   });
 
   test("a broken ledger — torn content or an unwritable file — changes no verdict and no reason byte", () => {
     mkdirSync(join(scratch, ".ai-engineering", "receipts"), { recursive: true });
     writeFileSync(LEDGER(), "{ not json");
-    const first = RUN(guardedEdit("ledger-x1"));
+    const first = RUN(refusedCommit("ledger-x1"));
     expect(first.action).toBe("deny");
     if (first.action === "deny") {
-      expect(first.by).toBe("self-protect"); // the torn file read as no prior: guard's own words stand
+      expect(first.by).toBe("no-verify"); // the torn file read as no prior: guard's own words stand
       expect(first.reason).not.toContain("times before");
     }
 
     chmodSync(LEDGER(), 0o444); // the chain cannot write its state at all
-    const second = RUN(guardedEdit("ledger-x2"));
+    const second = RUN(refusedCommit("ledger-x2"));
     expect(second.action).toBe("deny");
     if (second.action === "deny") expect(second.reason).not.toContain("times before");
     chmodSync(LEDGER(), 0o644);
   });
 });
 
-describe("deny ledger — the gc that owns its life (G11-G12)", () => {
+describe("deny ledger — the gc that owns its life", () => {
   test("prunes the ledger: last_seen past 90 days falls off and the file caps at the newest 500", () => {
     mkdirSync(join(scratch, ".ai-engineering", "receipts"), { recursive: true });
     const fresh = new Date().toISOString();
@@ -125,7 +114,7 @@ describe("deny ledger — the gc that owns its life (G11-G12)", () => {
     const plant: DenyLedger = {};
     for (let i = 0; i < 600; i++) plant[`pad-${i}-${"x".repeat(60)}`] = { n: 1, last_seen: new Date().toISOString() };
     writeFileSync(LEDGER(), JSON.stringify(plant));
-    const out = RUN(guardedEdit("ledger-cap"));
+    const out = RUN(refusedCommit("ledger-cap"));
     expect(out.action).toBe("deny");
     expect(Object.keys(readLedger()).length).toBeLessThanOrEqual(500);
   });

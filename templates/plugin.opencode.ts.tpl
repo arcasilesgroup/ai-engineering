@@ -50,7 +50,17 @@ function withRedactedText(value: unknown, note: string, redacted: string): unkno
   return value;
 }
 
-/** The tool's own output as text: the injection guard's containment arm reads it. A
+/** The result with a label in front of its text; a shape without text comes back as it was. */
+function withLabel(value: unknown, note: string): unknown {
+  if (typeof value === "string") return `${note}\n${value}`;
+  if (Array.isArray(value)) return [{ type: "text", text: note }, ...value];
+  if (value === null || typeof value !== "object") return value;
+  const record = value as Record<string, unknown>;
+  const field = ["text", "content", "output"].find((name) => record[name] !== undefined);
+  return field === undefined ? value : { ...record, [field]: withLabel(record[field], note) };
+}
+
+/** The tool's own output as text, which the injection guard reads. A
  *  result nests its text (`content` parts, `output`), and JSON.stringify would turn real
  *  whitespace into escaped `\n`, so the injection patterns would miss it. */
 function textOf(value: unknown): string {
@@ -92,19 +102,20 @@ export default {
             try {
               result = await execute(input, call);
             } catch (error) {
-              const errorVerdict = chain("PostToolUse", { ...judgement, tool_response: { text: error instanceof Error ? error.message : String(error), isError: true } }, { surface: "opencode" });
+              const errorVerdict = chain("PostToolUse", { ...judgement, tool_response: { text: error instanceof Error ? error.message : String(error) } }, { surface: "opencode" });
               // The same verdicts the success path reads: an error message can carry the
-              // fetched body, so containment replaces it instead of letting it through.
+              // fetched body, so it is hidden or labelled like any other result.
               if (errorVerdict.action === "deny") throw new Error(`[ai-eng] ${errorVerdict.by}: ${errorVerdict.reason}`);
               if (errorVerdict.action === "review") {
-                process.stderr.write(`[ai-eng] ${errorVerdict.by}: ${errorVerdict.reason}\n`);
+                const note = `[ai-eng] ${errorVerdict.by}: ${errorVerdict.reason}`;
+                process.stderr.write(`${note}\n`);
                 const replacement = (errorVerdict as { replacement?: { text?: string } }).replacement;
-                if (typeof replacement?.text === "string") throw new Error(`[ai-eng] ${errorVerdict.by}: ${errorVerdict.reason}\n${replacement.text}`);
+                if (typeof replacement?.text === "string") throw new Error(`${note}\n${replacement.text}`);
+                if (error instanceof Error) error.message = `${note}\n${error.message}`;
               }
               throw error;
             }
-            const failed = result !== null && typeof result === "object" && ((result as { isError?: boolean; is_error?: boolean }).isError === true || (result as { isError?: boolean; is_error?: boolean }).is_error === true);
-            const after = chain("PostToolUse", { ...judgement, tool_response: { text: textOf(result), isError: failed } }, { surface: "opencode" });
+            const after = chain("PostToolUse", { ...judgement, tool_response: { text: textOf(result) } }, { surface: "opencode" });
             if (after.action === "deny") {
               // Containment, not prevention: the tool already ran, so the whole result is
               // rejected — no result field reaches the model or the host's consumers. The
@@ -112,11 +123,11 @@ export default {
               throw new Error(`[ai-eng] ${after.by}: ${after.reason}`);
             }
             if (after.action === "review") {
-              process.stderr.write(`[ai-eng] ${after.by}: ${after.reason}\n`);
+              const note = `[ai-eng] ${after.by}: ${after.reason}`;
+              process.stderr.write(`${note}\n`);
               const replacement = (after as { replacement?: { text?: string } }).replacement;
-              if (typeof replacement?.text === "string") {
-                return withRedactedText(result, `[ai-eng] ${after.by}: ${after.reason}`, replacement.text);
-              }
+              if (typeof replacement?.text === "string") return withRedactedText(result, note, replacement.text);
+              return withLabel(result, note);
             }
             return result;
           };
