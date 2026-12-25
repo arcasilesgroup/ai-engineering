@@ -56,8 +56,15 @@ describe("the systems a pull request runs", () => {
     expect(changeSince(repo, "base")).toEqual([]);
   });
 
-  test("the system workflows and the pinned versions run every system", () => {
-    for (const path of [".github/workflows/platforms.yml", ".github/workflows/first-install.yml", "bun.lock"]) {
+  test("what the system runs are made of runs every system", () => {
+    for (const path of [
+      ".github/workflows/platforms.yml",
+      ".github/workflows/first-install.yml",
+      "scripts/first-install-probe.ts",
+      "scripts/test-shard.ts",
+      "scripts/proof-bare-folder.sh",
+      "bun.lock",
+    ]) {
       expect({ path, systems: touchedSystems([path], []) }).toEqual({ path, systems: ["windows", "macos"] });
     }
   });

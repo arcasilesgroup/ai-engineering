@@ -11,8 +11,17 @@ const SYSTEMS: System[] = ["windows", "macos"];
 /** Where code lives. A sentence about Windows in a document runs nothing. */
 const CODE_ROOTS = ["src", "bin", "scripts", "tests", "packages", "templates"];
 
-/** The workflows and pinned versions every system run is made of. */
-const SHARED_PATHS = /^(\.github\/workflows\/(platforms|first-install)\.yml|package\.json|bun\.lock)$/;
+/** What every system run is made of: its workflows, the scripts they call and the pinned
+ *  versions. None has to name a system to change what a system runs. */
+const SHARED_PATHS = new RegExp(
+  [
+    "^\\.github/workflows/(platforms|first-install)\\.yml$",
+    "^scripts/(agy-hook-proof|first-install-probe|system-scope|test-shard)\\.ts$",
+    "^scripts/proof-bare-folder\\.sh$",
+    "^tests/fixtures/test-shards/",
+    "^(package\\.json|bun\\.lock)$",
+  ].join("|"),
+);
 
 const PATH_NAMES: Record<System, RegExp> = {
   windows: /windows|win32|powershell|\.ps1$|\.cmd$/i,

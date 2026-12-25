@@ -54,7 +54,7 @@ describe.skipIf(process.platform === "win32")("a failed scheduled run", () => {
   test("opens one issue carrying the run and its log", () => {
     const { status, calls, body } = report("");
     expect(status).toBe(0);
-    expect(calls).toContain("issue create");
+    expect(calls.match(/^issue create/gm)).toHaveLength(1);
     expect(body).toContain(RUN_URL);
     expect(body).toContain(LOG_LINE);
   });

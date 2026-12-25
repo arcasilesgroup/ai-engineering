@@ -671,7 +671,7 @@ A pull request ran the whole suite five times (the Linux check, this repository'
 
 ### Decision
 
-A pull request waits for typecheck, lint, the layer test, build, one full Linux run and the secret scan (`check.yml`). It also waits for Windows or macOS when its changed lines name that system (`scripts/system-scope.ts`, required check `systems`). Every system, the speed gates, the browser gate and the dependency and code scans run each night (`scheduled.yml`), mutation on its own nightly, and `release.yml` runs both on the revision it ships. A failed night opens one issue with its log. No test is removed.
+A pull request waits for typecheck, lint, the layer test, build, one full Linux run and the secret scan (`check.yml`). It also waits for Windows or macOS when a changed line or code path names that system; a change to the system workflows, their scripts or the pinned versions runs both (`scripts/system-scope.ts`, required check `systems`). Every system, the speed gates, the browser gate and the dependency and code scans run each night (`scheduled.yml`), mutation on its own nightly, and `release.yml` runs both on the revision it ships. A failed night opens one issue with its log. No test is removed.
 
 ### Consequences
 
