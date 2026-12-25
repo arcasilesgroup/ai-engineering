@@ -248,7 +248,7 @@ describe("doctor · a repo where everything is green", () => {
     expect(detail(run, "assets")).toBe(`installed by ${VERSION}`);
     expect(detail(run, "git floor")).toBe("marker hooks in .git/hooks/ · gitleaks present");
     expect(detail(run, "chain test")).toMatch(/^adversarial payload \(git commit -n\) → DENY in \d+ms$/);
-    expect(detail(run, "receipts")).toMatch(/^last 14d: \d+ runs · \d+ denies · p50 \d+ms · p95 \d+ms \(ceiling 50\) · refused by no-verify 1$/);
+    expect(detail(run, "receipts")).toMatch(/^last 14d: \d+ runs · 0 denies · p50 \d+ms · p95 \d+ms \(ceiling 50\)$/);
     expect(detail(run, "friction")).toBe("0 denies/1000 (0/0 calls · 0 false positives)");
     expect(detail(run, "overrides")).toBe("none active");
     expect(detail(run, "arch")).toBe("layer rules in .dependency-cruiser.cjs");
@@ -709,12 +709,12 @@ describe("doctor · receipts and overrides", () => {
     writeFileSync(join(receipts, "fast.json"), receipt(2, "allow"));
     let run = await doctor();
     expect(row(run, "receipts")).toContain("✓");
-    expect(detail(run, "receipts")).toMatch(/^last 14d: 2 runs · 1 denies · p50 \d+ms · p95 \d+ms \(ceiling 50\) · refused by no-verify 1$/);
+    expect(detail(run, "receipts")).toMatch(/^last 14d: 2 runs · 0 denies · p50 \d+ms · p95 \d+ms \(ceiling 50\)$/);
 
     writeFileSync(join(receipts, "slow.json"), receipt(400, "deny"));
     run = await doctor();
     expect(row(run, "receipts")).toContain("▲");
-    expect(detail(run, "receipts")).toMatch(/^last 14d: \d+ runs · \d+ denies · p50 \d+ms · p95 400ms \(ceiling 50\) · refused by no-verify 2, chain 1 · repeats 1$/);
+    expect(detail(run, "receipts")).toMatch(/^last 14d: 4 runs · 1 denies · p50 \d+ms · p95 400ms \(ceiling 50\) · refused by chain 1 · repeats 1$/);
   });
 
   test("deviation: the receipts row WARNs with the spike named when 7-day denies pass 3x the prior week", async () => {
@@ -730,8 +730,8 @@ describe("doctor · receipts and overrides", () => {
     for (let i = 0; i < 4; i++) writeFileSync(join(receipts, `d${i}.json`), denyReceipt("injection"));
     const run = await doctor();
     expect(row(run, "receipts")).toContain("▲");
-    // last7 counts the fixture's 4 plus this doctor run's own adversarial deny.
-    expect(detail(run, "receipts")).toMatch(/spike [2-9]\d* vs 1 the week before \(injection\)/);
+    // The fixture's 4: the call doctor makes to test the chain is refused too, and is not one of them.
+    expect(detail(run, "receipts")).toContain("spike 4 vs 1 the week before (injection)");
   });
 
   test("deviation: a forged summary.json can neither silence nor fake the spike the way receipts can", async () => {

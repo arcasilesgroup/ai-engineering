@@ -130,6 +130,7 @@ export type DailyPoint = { runs: number; denies: number };
 
 export type ReceiptSummary = {
   total: number;
+  /** Refusals by any gate (excluding doctor's own synthetic probe), like every deny count below. */
   denies: number;
   p50: number;
   p95: number;
@@ -286,8 +287,11 @@ function tallyNotes(receipt: Receipt, tally: ReceiptTally): void {
  *  independent of each other, and the latency is independent of both: a receipt
  *  with no `ts` still counts its latency. */
 function tallyReceipt(receipt: Receipt, tally: ReceiptTally): void {
+  const isProbe = isSyntheticProbe(receipt);
+  // doctor's probe is refused on purpose at every run: counting it would invent refusals.
+  const isRefusal = receipt.outcome === "deny" && !isProbe;
   tally.total += 1;
-  if (receipt.outcome === "deny") {
+  if (isRefusal) {
     tally.denies += 1;
     // Keys come from files an adversary inside the repo may write — they reach
     // doctor's HUMAN line as-is. printable() (env.ts) is the repo's own strip of
@@ -300,9 +304,9 @@ function tallyReceipt(receipt: Receipt, tally: ReceiptTally): void {
     tally.per.per_tool[tool] = (tally.per.per_tool[tool] ?? 0) + 1;
     tally.per.per_surface[surface] = (tally.per.per_surface[surface] ?? 0) + 1;
   }
-  if (isChainReceipt(receipt.event) && !isSyntheticProbe(receipt)) {
+  if (isChainReceipt(receipt.event) && !isProbe) {
     tally.friction_calls += 1;
-    if (receipt.outcome === "deny") tally.friction_denies += 1;
+    if (isRefusal) tally.friction_denies += 1;
     if (receipt.false_positive === true) tally.false_positives += 1;
     tallyNotes(receipt, tally);
   }
@@ -310,7 +314,7 @@ function tallyReceipt(receipt: Receipt, tally: ReceiptTally): void {
   if (day !== "") {
     const point = tally.daily[day] ?? { runs: 0, denies: 0 };
     point.runs += 1;
-    if (receipt.outcome === "deny") point.denies += 1;
+    if (isRefusal) point.denies += 1;
     tally.daily[day] = point;
   }
   if (typeof receipt.latency_ms === "number" && isChainReceipt(receipt.event)) tally.latencies.push(receipt.latency_ms);
