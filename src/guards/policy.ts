@@ -53,6 +53,8 @@ const RE_EXTERNAL_PATH = /(^|[\s"'`])(~|\$home)(\/|[\s"'`]|$)|(^|[\s"'`])\/[A-Za
 const RE_DEVICE_WRITE =
   /(^|[\s])(of=|>|1>|>>|1>>)\s*\/dev\/(sd[a-z][0-9]*|disk[0-9]+|rdisk[0-9]+|nvme[0-9]+n[0-9]+(p[0-9]+)?|vd[a-z][0-9]*|xvd[a-z][0-9]*|hd[a-z][0-9]*)([\s]|$)/i;
 
+const RE_ROOT_OR_SYSTEM_FOLDER = /^\/(?:$|\*|(?:etc|usr|bin|sbin|var|library|system|dev|private)(?:\/|$))/;
+
 // A win32 drive (`c:/…`) or a UNC share (`//server/share`): after backslash
 // normalisation these are the spellings the POSIX root rules cannot name, so a
 // path carrying one is never silently read as the workspace.
@@ -66,14 +68,16 @@ const DESCRIPTOR_TARGET = /^\/dev\/fd\/(?:\d+|-)$/;
  *  otherwise swallow — so the same skip covers both tmpdir spellings. Paths
  *  arrive lowercased (classification normalises), so the roots compare in
  *  lowercase too. */
-const TEMP_ROOTS = [...new Set([tmpdir(), realpathSync(tmpdir())].map((r) => withoutPrivate(r.replace(/\/$/, "").replaceAll("\\", "/").toLowerCase())))];
+const TEMP_ROOTS = [...new Set([tmpdir(), realpathSync(tmpdir())].map((r) => plainSpelling(r.replace(/\/$/, "").replaceAll("\\", "/").toLowerCase())))];
 
-/** On macOS `/private/etc`, `/private/tmp` and `/private/var` are `/etc`, `/tmp` and `/var`,
- *  so both spellings are judged under one name. It has to happen before `..` is resolved:
- *  `/private/tmp/../etc` lands in `/etc`. `/private/./etc` and `/private//etc` are the same
- *  folder too; a leading `//` is a network share and stays. */
-function withoutPrivate(path: string): string {
-  return path.replace(/^\/private(?:\/\.?)*\/(?=(?:etc|tmp|var)(?:\/|$))/, "/");
+/** One folder, one name, so every spelling is judged alike: `/./etc`, `//etc` and, on macOS,
+ *  `/private/etc` are all `/etc`. It has to happen before `..` is resolved:
+ *  `/private/tmp/../etc` lands in `/etc`. A leading `//` otherwise names a network share and
+ *  stays, unless what follows is a system folder or the root itself. */
+function plainSpelling(path: string): string {
+  const collapsed = path.replace(/(?<=\/)(?:\.?\/)+|(?<=\/)\.$/g, "");
+  if (path.startsWith("//") && !RE_ROOT_OR_SYSTEM_FOLDER.test(collapsed)) return `/${collapsed}`;
+  return collapsed.replace(/^\/private\/(?=(?:etc|tmp|var)(?:\/|$))/, "/");
 }
 
 function isTempPath(resolved: string): boolean {
@@ -255,7 +259,7 @@ function addMode(mask: Mask, scopes: number, permissions: number, cause: string)
  *  unresolved and lands in external — the original's rule, and the one that
  *  classifies `go test ./...` as external read+write. */
 function resolvePath(rawPath: string, cwd: string): string {
-  const path = withoutPrivate(
+  const path = plainSpelling(
     rawPath
       .replace(/^["']+|["']+$/g, "")
       .replace(/^of=/, "")
@@ -305,9 +309,10 @@ const SCOPE_PATH_WORDS: Record<number, string> = {
 /** `subject` is how the cause names the path. */
 function addPath(mask: Mask, rawPath: string, permissions: number, cwd: string, subject: () => string): void {
   // Resolved here too: a relative target joined to `/tmp/../etc` would still read as temporary.
-  const workspace = cwd.startsWith("/") && !RE_WIN32_ROOT.test(cwd) ? posix.normalize(withoutPrivate(cwd)) : cwd;
+  const plainCwd = plainSpelling(cwd);
+  const workspace = plainCwd.startsWith("/") && !RE_WIN32_ROOT.test(plainCwd) ? posix.normalize(plainCwd) : cwd;
   // Again on the result: `/x/../private/tmp` only takes that spelling once resolved.
-  const resolved = withoutPrivate(resolvePath(rawPath, workspace));
+  const resolved = plainSpelling(resolvePath(rawPath, workspace));
   if (resolved.length === 0 || isTempPath(resolved) || resolved === "/dev/null" || resolved.startsWith("&")) {
     return;
   }
@@ -707,7 +712,7 @@ function maskToMode(mask: number): string {
 function landingSpelling(lands: string, cwd: string): string {
   const realCwd = realDestination(cwd);
   if (lands === realCwd || lands.startsWith(`${realCwd}/`)) return `${cwd}${lands.slice(realCwd.length)}`;
-  return withoutPrivate(lands);
+  return plainSpelling(lands);
 }
 
 /** A write through a symbolic link costs what the file it lands on costs, on top of what

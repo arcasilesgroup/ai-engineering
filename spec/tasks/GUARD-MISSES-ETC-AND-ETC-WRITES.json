@@ -1,0 +1,28 @@
+{
+  "id": "GUARD-MISSES-ETC-AND-ETC-WRITES",
+  "title": "Judge //etc and /./etc as /etc",
+  "milestone": "GUARD",
+  "role": "implementer",
+  "why": "The guard allowed system writes spelled with repeated slashes or `.` segments, because it judged them as external paths.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": ["7.8", "11.2"],
+    "files": ["src/guards/policy.ts"],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      ".changeset/dotted-system-paths.md",
+      "spec/tasks/GUARD-MISSES-ETC-AND-ETC-WRITES.json",
+      "src/guards/policy.ts",
+      "tests/policy-guard.spec.ts"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "a system path spelled with repeated slashes or `.` segments needs the same mode as its plain spelling",
+    "a network share spelled with a leading // stays external"
+  ],
+  "depends_on": [],
+  "done_when": "tests/policy-guard.spec.ts passes and conformance.traceability maps branch inf/guard-misses-etc-and-etc-writes-26d4 to task GUARD-MISSES-ETC-AND-ETC-WRITES"
+}
