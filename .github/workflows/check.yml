@@ -25,7 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The traceability gate diffs the change against its base commit.
+          # Diff hygiene reads the change against its base commit.
           fetch-depth: 0
       # bun comes from npm, not from `oven-sh/setup-bun`: this repository's action
       # policy allows GitHub-owned actions plus nine org patterns, and a workflow that
@@ -41,7 +41,7 @@ jobs:
           set -euo pipefail
           sh scripts/toolchain.sh actionlint shellcheck
           cp templates/ci.yml.tpl "$RUNNER_TEMP/ci-tpl.yml"
-          actionlint .github/workflows/{check,mutation,platforms,platforms-deep,release,version,ai-eng-check,first-install,scheduled,report-failure}.yml "$RUNNER_TEMP/ci-tpl.yml"
+          actionlint .github/workflows/{check,mutation,platforms,platforms-deep,release,version,ai-eng-check,first-install,scheduled,report-failure,record-list}.yml "$RUNNER_TEMP/ci-tpl.yml"
       - run: bun install --frozen-lockfile
       - name: Typecheck
         run: bun run typecheck
@@ -53,95 +53,6 @@ jobs:
         run: sh scripts/proof-cli-ux.sh
       - name: Architecture
         run: bun run arch
-      # conformance.traceability (design 26.3): the seven refusals and the design-lock
-      # SHA-256. Refusal 5 runs only with both --task and --base. On a pull request the
-      # branch must name its task id on a word boundary (v2-100 never binds V2-10 and
-      # v1-01b never binds V1-01), except automated release and dependency pull requests
-      # from the same repository whose branch and both author and actor match the trusted
-      # bot (changeset-release/* with github-actions[bot], dependabot/* with
-      # dependabot[bot], renovate/* with renovate[bot] or app/renovate), which run
-      # changed-scope without --task; fork pull requests and any other branch that maps to
-      # no task fail rather than silently skipping --task. The gate is scoped to that
-      # task's requirements plus every requirement the change touches (design 26.7)
-      # against the pull request's base sha, failing closed when no base commit other than
-      # HEAD resolves. A push to the default branch runs the full-scope gate (no
-      # --base/--task) so the whole seeded requirement set is checked. A push to any other
-      # branch measures against the merge-base with the default branch, never HEAD itself.
-      # The change-touched scope covers requirements cited by changed tests, requirements
-      # added or edited in spec/requirements.json in the diff, and requirements whose
-      # checked_by test: path changed. Refusal 5 treats the task record as the authority:
-      # an existing record on the base cannot be widened, while a record brought by the
-      # change may authorize its own declared files, with test: paths still taken from the
-      # base commit's requirements. The artefact is uploaded whether the gate passes or
-      # refuses, because a refusal is evidence too.
-      - name: Traceability gate (conformance.traceability)
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          BASE_REF: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
-          HEAD_REF: ${{ github.event_name == 'pull_request' && github.head_ref || github.ref_name }}
-          PR_AUTHOR: ${{ github.event_name == 'pull_request' && github.event.pull_request.user.login || '' }}
-          ACTOR: ${{ github.actor }}
-          HEAD_REPO: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name || '' }}
-          REPOSITORY: ${{ github.repository }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        run: |
-          set -euo pipefail
-          head="$(printf '%s' "$HEAD_REF" | tr '[:upper:]' '[:lower:]')"
-          # Map every non-alphanumeric character to '-' and pad the ends so a task id only
-          # matches on word boundaries, then prefer the longest matching id.
-          normalized="-$(printf '%s' "$head" | tr -c 'a-z0-9' '-')-"
-          task=""
-          for file in spec/tasks/*.json; do
-            [ -e "$file" ] || continue
-            id="$(basename "$file" .json)"
-            lower_id="$(printf '%s' "$id" | tr '[:upper:]' '[:lower:]')"
-            case "$normalized" in
-              *"-${lower_id}-"*)
-                if [ "${#id}" -gt "${#task}" ]; then task="$id"; fi
-                ;;
-            esac
-          done
-          args=(check run --json)
-          merge_base="$(git merge-base "origin/$DEFAULT_BRANCH" HEAD 2>/dev/null || git rev-parse --verify -q "origin/${DEFAULT_BRANCH}^{commit}" 2>/dev/null || true)"
-          if [ "$EVENT_NAME" = "pull_request" ]; then
-            is_automated=0
-            if [ -n "$REPOSITORY" ] && [ "$HEAD_REPO" = "$REPOSITORY" ]; then
-              case "$head" in
-                changeset-release/*)
-                  if [ "$PR_AUTHOR" = "github-actions[bot]" ] && [ "$ACTOR" = "github-actions[bot]" ]; then is_automated=1; fi
-                  ;;
-                dependabot/*)
-                  if [ "$PR_AUTHOR" = "dependabot[bot]" ] && [ "$ACTOR" = "dependabot[bot]" ]; then is_automated=1; fi
-                  ;;
-                renovate/*)
-                  case "$PR_AUTHOR:$ACTOR" in
-                    "renovate[bot]:renovate[bot]"|"renovate[bot]:app/renovate"|"app/renovate:renovate[bot]"|"app/renovate:app/renovate") is_automated=1 ;;
-                  esac
-                  ;;
-              esac
-            fi
-            if [ -z "$task" ] && [ "$is_automated" -eq 0 ]; then
-              echo "error: branch '$HEAD_REF' maps to no task in spec/tasks/*.json; rename the branch to include its task id (for example fm/aie-v1-11-...)" >&2
-              exit 1
-            fi
-            base="$BASE_REF"
-            if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ] || ! git rev-parse --verify -q "$base^{commit}" >/dev/null; then
-              base="$merge_base"
-            fi
-            if [ -z "$base" ] || [ "$base" = "$(git rev-parse HEAD)" ]; then
-              echo "error: cannot resolve a pull request base commit other than HEAD against origin/$DEFAULT_BRANCH" >&2
-              exit 1
-            fi
-            args+=(--base "$base")
-            if [ -n "$task" ]; then args+=(--task "$task"); fi
-          elif [ "$HEAD_REF" != "$DEFAULT_BRANCH" ]; then
-            base="$merge_base"
-            if [ -n "$base" ] && [ "$base" != "$(git rev-parse HEAD)" ]; then
-              args+=(--base "$base")
-              if [ -n "$task" ]; then args+=(--task "$task"); fi
-            fi
-          fi
-          bun src/cli.ts "${args[@]}" conformance.traceability
       # integrity.no-suppression and privacy.no-machine-paths (design 10.10): judge only
       # the lines the change adds, against the pull request base or the pushed range.
       - name: Diff hygiene (integrity.no-suppression, privacy.no-machine-paths)
@@ -169,13 +80,6 @@ jobs:
             exit 1
           fi
           bun src/cli.ts check run --base "$base" hygiene.diff
-      - name: Upload conformance.json
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: conformance
-          path: .ai-engineering/cache/conformance.json
-          if-no-files-found: ignore
       # Without the build, `bun dist/ai-eng` dies with "Script not found"
       # (dist/ is gitignored).
       - name: Build the binary the contract runner executes

@@ -77,6 +77,8 @@ To test the CLI against real repos: `bun link`, then run `ai-eng` anywhere.
   Commit messages must carry the `Receipt-Id` trailer
   when the git hooks require it (the hook enforces this).
 - PR title: `<area>: <imperative summary>` (e.g. `chain: cache verdicts per tool_use_id`).
+- No pull request needs a spec or a task file. A weekly run lists merged changes without a
+  complete record in one issue and blocks nothing (design 0.10).
 - Local flow: create a feature worktree with `ai-eng worktree new <branch>`,
   synchronize with native `git rebase <detected base>` when needed, publish the
   reviewed merge with `ai-eng worktree merge <slug>`, then remove the worktree

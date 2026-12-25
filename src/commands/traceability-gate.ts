@@ -647,7 +647,7 @@ function readChanges(root: string, baseRef: string | undefined): ChangeRead {
   };
 }
 
-function uncoveredFiles(taskId: string, task: TaskRecord, requirements: readonly RequirementChecks[], changed: readonly string[]): readonly GateFinding[] {
+export function uncoveredFiles(taskId: string, task: TaskRecord, requirements: readonly RequirementChecks[], changed: readonly string[]): readonly GateFinding[] {
   const allowed = allowedTaskPatterns(taskId, task, requirements);
   return changed
     .filter((file) => !allowed.some((pattern) => patternMatches(pattern, file)))
