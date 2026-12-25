@@ -12,7 +12,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-const CHECK = resolve(import.meta.dir, "..", ".github", "workflows", "check.yml");
+const CHECK = resolve(import.meta.dir, "..", ".github", "workflows", "scheduled.yml");
 
 type Step = { run?: string };
 type Job = { steps?: Step[] };

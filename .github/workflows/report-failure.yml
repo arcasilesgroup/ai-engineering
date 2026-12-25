@@ -1,0 +1,35 @@
+name: report-failure
+# A scheduled run that fails opens one issue with its log, and further failures add to it.
+# It gates nothing.
+on:
+  workflow_run:
+    workflows: [scheduled, mutation, platforms-deep]
+    types: [completed]
+
+permissions:
+  contents: read
+
+# One report at a time, or two failures of one night would each open an issue.
+concurrency:
+  group: report-scheduled-failure
+
+jobs:
+  report:
+    if: >-
+      github.event.workflow_run.event == 'schedule' &&
+      !contains(fromJSON('["success", "skipped", "cancelled", "neutral"]'), github.event.workflow_run.conclusion)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Open the issue, or add to the open one
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_NAME: ${{ github.event.workflow_run.name }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+        run: sh scripts/report-scheduled-failure.sh

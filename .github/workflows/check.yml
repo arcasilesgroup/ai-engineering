@@ -1,7 +1,14 @@
 name: check
-# CI gate — build · lint · typecheck · test · arch · security · SonarCloud · Snyk (§17).
+# What a pull request waits for (§17): typecheck · lint · arch · build · one full Linux run of
+# the suite, and the secret scan. What costs more, or can fail without a code change, runs in
+# scheduled.yml and mutation.yml: each night and before every release. Code for one system is
+# covered by platforms.yml. A branch is checked through its pull request only, so one change
+# never runs twice.
 # Every action is pinned by commit SHA: a tag is mutable, a SHA is not.
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
 
 # One suite at a time per ref: a pushed-over PR run is dead weight. On main nothing is
 # cancelled — every result a branch reaches is recorded.
@@ -34,26 +41,14 @@ jobs:
           set -euo pipefail
           sh scripts/toolchain.sh actionlint shellcheck
           cp templates/ci.yml.tpl "$RUNNER_TEMP/ci-tpl.yml"
-          actionlint .github/workflows/{check,e2e,mutation,platforms,platforms-deep,release,version,ai-eng-check,first-install}.yml "$RUNNER_TEMP/ci-tpl.yml"
+          actionlint .github/workflows/{check,mutation,platforms,platforms-deep,release,version,ai-eng-check,first-install,scheduled,report-failure}.yml "$RUNNER_TEMP/ci-tpl.yml"
       - run: bun install --frozen-lockfile
       - name: Typecheck
         run: bun run typecheck
       - name: Lint (oxlint)
         run: bun run lint
       - name: Unit + adversarial tests
-        run: |
-          set -euo pipefail
-          # Keep the check's single serial suite run as the coverage source for Sonar.
-          # Line and function coverage only. Branch coverage is blocked on
-          # oven-sh/bun#46534 and arrives with that upstream change: this
-          # config has no switch for it, and no second coverage tool is added.
-          trap 'rm -f .bunfig.coverage.toml' EXIT
-          printf '[test]\ncoverage = true\ncoverageReporter = ["lcov"]\ncoverageDir = "coverage"\npreload = ["./tests/preload.ts"]\n' > .bunfig.coverage.toml
-          bun --config=.bunfig.coverage.toml test --parallel=1
-          # Ignore carrier copies materialized outside the source tree; Sonar cannot map them.
-          awk '/^SF:/{keep = ($0 ~ /^SF:src\//)} keep' coverage/lcov.info > coverage/lcov.src.info
-          mv coverage/lcov.src.info coverage/lcov.info
-          test -s coverage/lcov.info
+        run: bun test --parallel=1
       - name: CLI sandbox proofs (NO_COLOR, six init paths, update idempotence, uninstall)
         run: sh scripts/proof-cli-ux.sh
       - name: Architecture
@@ -185,19 +180,15 @@ jobs:
       # (dist/ is gitignored).
       - name: Build the binary the contract runner executes
         run: bun run build
-      # The hook's budget, as a gate and not a printout, on CPU time because wall clock
-      # failed the suite whenever the machine was busy. The required job blocks on what
-      # this change controls: the chain in process (10 ms CPU p95) and the chain's own
-      # overhead over bare process start (12 ms CPU p95 at the reference runner's speed,
-      # D-025) on the staged npm binary. The total installed-path ceiling (35 ms, process
-      # start included) runs in its own non-required job below so runner startup variance
-      # never blocks PRs or releases.
-      - name: Speed gate — the chain's CPU budget
-        run: bun run bench
-      - name: Stage this runner's binary for the bench
-        run: bun scripts/pack-binary.ts
-      - name: Speed gate — chain over bare start (12 ms CPU budget)
-        run: bun run bench --binary prebuilt/ai-eng-linux-x64 --overhead-only
+      # The pipeline `ai-eng init` installs, run against the binary this commit builds: the
+      # channel is ephemeral on purpose (§17), and clients pin the release.
+      - name: Prove the installed pipeline — templates/ci.yml.tpl, machine side, workflow, fail-closed gate, pins
+        env:
+          # absolute: the proof script changes directory between proofs
+          AI_ENG_BIN: ${{ github.workspace }}/dist/ai-eng
+        run: sh scripts/proof-installed-ci.sh
+      - name: init, doctor and uninstall on a bare folder (§18 H2 acceptance)
+        run: sh scripts/proof-bare-folder.sh
       # After update installs init.templateDir, any later `git init` in this job
       # (including G20's re-run of bun test) inherits floor shims that look up
       # `ai-eng` on PATH. The binary lives at dist/ai-eng — put that directory on
@@ -216,12 +207,6 @@ jobs:
         run: ./dist/ai-eng update --yes
       - name: Doctor (canon drift · lock version · spec pin · receipts)
         run: ./dist/ai-eng doctor
-      - name: Upload check coverage for SonarCloud
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: check-coverage
-          path: coverage/lcov.info
-          if-no-files-found: error
 
   security:
     runs-on: ubuntu-latest
@@ -234,8 +219,8 @@ jobs:
       # names anything else never starts (startup_failure, no logs). Node is on every
       # hosted runner, and the registry pins the version's integrity itself.
       - run: npm install -g bun@1.4.4
-      - name: The scanners (version + sha256, no action, no unpinned download)
-        run: sh scripts/toolchain.sh gitleaks trivy
+      - name: The secret scanner (version + sha256, no action, no unpinned download)
+        run: sh scripts/toolchain.sh gitleaks
       # The check job has no gitleaks, so the fixture-list proofs run here, where it is.
       - name: Fixture allow-list through the real gates
         run: |
@@ -245,174 +230,3 @@ jobs:
       # this job red. Nothing lands unscanned: every ref is scanned on its own PR and
       # at pre-push.
       - run: gitleaks detect --redact -v --no-banner -c .gitleaksrc.toml --log-opts=HEAD
-      # --config p/ci, never `auto`: auto refuses to run with metrics off, and a
-      # governance gate that phones home is not a governance gate.
-      - name: semgrep (pinned, no telemetry)
-        run: |
-          pipx install semgrep==1.172.0
-          semgrep scan --error --config p/ci --metrics=off
-      # trivy comes from scripts/toolchain.sh, where the digest lives in this
-      # repository: an action that installs trivy by version carries no checksum
-      # (audit SC-06).
-      - name: trivy (filesystem, HIGH+CRITICAL)
-        run: trivy fs --scanners vuln,misconfig --severity HIGH,CRITICAL --exit-code 1 --quiet .
-      # `npm audit` cannot read bun.lock (ENOLOCK: it wants a package-lock.json).
-      # `bun audit` is the same check for the lockfile this repository actually has,
-      # and it fails the step on a finding instead of discarding the result.
-      - name: bun audit (a result that is discarded is decoration)
-        run: bun audit --audit-level=high
-
-
-  # The browser half of the accessibility gate, on its own job: `bun test` must still
-  # pass on a machine with no Chrome, and this job's failure should read "a page broke
-  # in a browser" without hiding the rest of the suite. Chrome is preinstalled on the
-  # hosted runner; the gate drives it through `channel: "chrome"` and downloads nothing.
-  a11y:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: npm install -g bun@1.4.4
-      - run: bun install --frozen-lockfile
-      - name: axe-core, the tab keyboard pattern, reflow and the no-script reading
-        run: bun run a11y
-      # The reusable engine, proven on its own fixtures: a misaligned row, a small touch
-      # target, low contrast, overlapping text, a layout shift and a missing alt. Its
-      # suite is not part of `bun test` for the same reason the gate above is not.
-      - name: web-floor, measured on one sound page and one page per defect
-        run: bun run web-floor:test
-
-  # The installed hook path's total CPU ceiling (35 ms p95, process start included), on
-  # its own non-required job so runner startup variance never blocks PRs or releases while
-  # still printing and asserting the full breakdown (D-020).
-  installed-speed:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: npm install -g bun@1.4.4
-      - run: bun install --frozen-lockfile
-      - name: Stage this runner's binary for the bench
-        run: bun scripts/pack-binary.ts
-      - name: Speed gate — installed hook path (35 ms CPU p95 ceiling)
-        run: bun run bench --binary prebuilt/ai-eng-linux-x64
-
-  # The two gates that need an external account (SONAR_TOKEN, SNYK_TOKEN). A fork PR is
-  # handed no secret, and a job-level `if` cannot read one, so the tokens are probed in
-  # a step and the jobs are SKIPPED when they are absent — never run green as if they
-  # had checked something.
-  tokens:
-    runs-on: ubuntu-latest
-    outputs:
-      sonar: ${{ steps.probe.outputs.sonar }}
-      snyk: ${{ steps.probe.outputs.snyk }}
-    steps:
-      - id: probe
-        env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
-        run: |
-          set -euo pipefail
-          [ -n "$SONAR_TOKEN" ] && echo "sonar=true" >> "$GITHUB_OUTPUT" || echo "sonar=false" >> "$GITHUB_OUTPUT"
-          [ -n "$SNYK_TOKEN" ] && echo "snyk=true" >> "$GITHUB_OUTPUT" || echo "snyk=false" >> "$GITHUB_OUTPUT"
-
-  sonarcloud:
-    name: SonarCloud
-    needs: [tokens, check]
-    if: needs.tokens.outputs.sonar == 'true'
-    runs-on: ubuntu-latest
-    # Three scans plus their cool-downs must fit inside the ceiling.
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # Sonar cannot tell new code from old without the history.
-          fetch-depth: 0
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: check-coverage
-          path: coverage
-      # SonarCloud's own wait for the report's CE task dies more often from the SaaS's
-      # side than ours ("CE Task finished abnormally", run 42825697352): infra, not
-      # code. A dead CE task can only be waited on again by re-submitting the analysis,
-      # so the scan is the retry unit — three attempts, a minute apart, and only the
-      # final attempt decides the job (the first two are marked tolerated).
-      - name: SonarCloud scan (1/3)
-        id: scan-1
-        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
-        continue-on-error: true
-        env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-      - name: Cool down, then retry the wait (attempts 2 and 3)
-        run: sleep 60
-        if: steps.scan-1.outcome == 'failure'
-      - name: SonarCloud scan (2/3)
-        id: scan-2
-        if: steps.scan-1.outcome == 'failure'
-        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
-        continue-on-error: true
-        env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-      - name: Cool down before the final attempt
-        run: sleep 60
-        if: steps.scan-2.outcome == 'failure'
-      - name: SonarCloud scan (3/3, final — this attempt decides)
-        id: scan-3
-        if: steps.scan-2.outcome == 'failure'
-        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
-        env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-
-  snyk:
-    name: Snyk
-    needs: [tokens]
-    if: needs.tokens.outputs.snyk == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # The CLI, not `snyk/actions`: the snyk pattern is not in this repository's action
-      # policy, and a workflow naming an action outside that list never starts at all.
-      # 1.1307.1 is the newest stable older than the 7-day floor bunfig.toml sets.
-      - name: Snyk CLI (pinned, no install scripts)
-        run: npm install -g snyk@1.1307.1 --ignore-scripts
-      # Snyk's npm plugin reads a package-lock.json, and this repository installs from
-      # bun.lock, which Snyk does not parse. The lock is generated from package.json, so
-      # the dependency SET is what Snyk tests against its database; `bun audit` in the
-      # security job stays the lockfile-accurate gate, and this one adds SAST.
-      - name: The lockfile Snyk reads (generated, never committed)
-        run: npm install --package-lock-only --ignore-scripts
-      - name: Snyk open source (high and critical)
-        env:
-          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
-        run: snyk test --file=package-lock.json --severity-threshold=high
-      - name: Snyk Code, SAST (high and critical)
-        env:
-          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
-        run: |
-          # The runner's shell is `bash -e`, and a failing command substitution in an
-          # assignment (`out=$(cmd)`) makes -e exit the step on the spot: the first
-          # version of this gate died 59s in with the reason unprinted. Collect through
-          # `if`, which -e does not short-circuit, and print before deciding.
-          if out=$(snyk code test --severity-threshold=high 2>&1); then
-            printf '%s\n' "$out"
-            exit 0
-          else
-            code=$?
-          fi
-          printf '%s\n' "$out"
-          echo "snyk code test exited ${code}"
-          # A plan out of tests, or a Snyk Code that is not provisioned for this org, is
-          # not a vulnerability: name what was skipped and let semgrep keep its verdict.
-          # grep -q in a pipe races under the runner's pipefail (shellcheck SC2337).
-          # The here-string feeds the same text without a pipe.
-          if grep -qiE 'test limit|increase your tests|rate.?limit|429|too many requests|authentication (error|failed)|not authori|quota|not enabled|not provisioned|unsupported' <<< "$out"; then
-            echo "::warning title=Snyk Code non-blocking::snyk code test unavailable — non-blocking; semgrep covers SAST."
-            exit 0
-          fi
-          exit "$code"
-      - name: Monitor (main only)
-        if: github.ref == 'refs/heads/main'
-        env:
-          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
-        run: snyk monitor --file=package-lock.json || echo "::warning title=Snyk monitor non-blocking::snyk monitor failed — the badge keeps the last good report."

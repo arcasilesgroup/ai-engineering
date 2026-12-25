@@ -1,0 +1,57 @@
+{
+  "id": "RUN-THE-WHOLE-SUITE-ONCE-PER-PULL-REQUEST",
+  "title": "Run the whole suite once per pull request",
+  "milestone": "RUN",
+  "role": "implementer",
+  "why": "A pull request ran the whole suite five times and waited for checks that can fail with no code change.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": [
+      "17",
+      "18"
+    ],
+    "files": [
+      ".github/workflows/check.yml",
+      ".github/workflows/platforms.yml",
+      ".github/workflows/release.yml"
+    ],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      ".github/workflows/ai-eng-check.yml",
+      ".github/workflows/check.yml",
+      ".github/workflows/e2e.yml",
+      ".github/workflows/first-install.yml",
+      ".github/workflows/mutation.yml",
+      ".github/workflows/platforms.yml",
+      ".github/workflows/release.yml",
+      ".github/workflows/report-failure.yml",
+      ".github/workflows/scheduled.yml",
+      "CONTRIBUTING.md",
+      "DECISIONS.md",
+      "FILEMAP.md",
+      "docs/web-floor.md",
+      "scripts/filemap.ts",
+      "scripts/proof-bare-folder.sh",
+      "scripts/report-scheduled-failure.sh",
+      "scripts/system-scope.ts",
+      "sonar-project.properties",
+      "tests/mutation-workflow.spec.ts",
+      "tests/pull-request-checks.spec.ts",
+      "tests/report-scheduled-failure.spec.ts",
+      "tests/snyk-code-availability.spec.ts",
+      "tests/system-scope.spec.ts",
+      "spec/tasks/RUN-THE-WHOLE-SUITE-ONCE-PER-PULL-REQUEST.json"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "a pull request waits for types, lint, layers, build, one Linux run of the suite and the secret scan",
+    "a change to code for one system still runs that system's suite",
+    "the other checks run each night and before every release, and a failed night opens one issue with its log",
+    "no test is removed"
+  ],
+  "depends_on": [],
+  "done_when": "a pull request's checks run the suite once on Linux and conformance.traceability maps branch inf/run-the-whole-suite-once-per-pull-request-72f1 to this task"
+}

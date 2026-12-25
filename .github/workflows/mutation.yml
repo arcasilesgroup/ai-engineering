@@ -1,10 +1,10 @@
 name: mutation
 # The mutation tier (§17.1) — it asks whether the core's own tests would notice a guard
-# that stopped denying. Off the fast path by construction: nightly, on demand, and on a
-# pull request that touches the governance core. Never on an ordinary push.
+# that stopped denying. Off the fast path by construction: nightly, before every release
+# (release.yml calls it) and on demand. No pull request waits for it.
 #
-# Two campaigns, because they answer different questions and cannot share one job: a pull
-# request asks "does the file I just changed still deny what it denied", the nightly asks
+# Two campaigns, because they answer different questions and cannot share one job: a
+# dispatch on a branch asks "does the file I just changed still deny what it denied", the nightly asks
 # "does the whole core still score". They differ in the surface they mutate, in how the
 # nightly is split over shards, and in the planning rate the preflight is given.
 #
@@ -28,21 +28,26 @@ on:
   schedule:
     # 03:17 UTC — off-peak and fixed, the way scheduled runs should be. Nobody waits.
     - cron: "17 3 * * *"
+  workflow_call:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - "src/guards/**"
-      - "src/chain/**"
-      - "src/floor/**"
+    inputs:
+      scope:
+        description: "full, or changed: only the governance files the branch touches"
+        type: choice
+        options: [full, changed]
+        default: full
+      base:
+        description: "Branch the changed scope compares against"
+        default: main
 
 permissions:
   contents: read
 
 jobs:
-  # The governance files a pull request touches, and only those. A full campaign here
+  # The governance files a branch touches, and only those. A full campaign here
   # would cost hours for a three-line change, so the surface is the diff.
   changed-files:
-    if: github.event_name == 'pull_request'
+    if: inputs.scope == 'changed'
     runs-on: ubuntu-latest
     # 150 minutes. At the conservative 60 mutants a minute the plan uses (see
     # scripts/mutation-plan.ts for the measurement behind that rate), the largest
@@ -84,7 +89,7 @@ jobs:
       - name: The governance files this pull request touches
         id: surface
         env:
-          BASE_REF: ${{ github.base_ref }}
+          BASE_REF: ${{ inputs.base }}
         run: |
           set -euo pipefail
           # One diff, split by status: a modified or added file is a surface, a removed one
@@ -150,7 +155,7 @@ jobs:
   # minute a cold shard of a sixth takes about 143 minutes, so a night with nothing to reuse
   # still fits. The preflight refuses a shard that outgrows the ceiling: add one then.
   full:
-    if: github.event_name != 'pull_request'
+    if: inputs.scope != 'changed'
     runs-on: ubuntu-latest
     timeout-minutes: 240
     strategy:
@@ -216,7 +221,7 @@ jobs:
 
   # The one score of the whole core, and the baseline both campaigns restore.
   score:
-    if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+    if: ${{ !cancelled() && inputs.scope != 'changed' }}
     needs: full
     runs-on: ubuntu-latest
     timeout-minutes: 15

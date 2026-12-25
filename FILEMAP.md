@@ -121,6 +121,7 @@ scripts/                         Maintenance and release tooling, none of it on 
   pack-binary.ts                 Stage the host binary and, when the release job left it, the signed macOS binary, into prebuilt/
   package-consumer-smoke.ts      Pack or take a tarball, install it in temp npm and Bun consumers, run `ai-eng --version`
   packed-binary.ts               What the packed tarball may carry, and the hook line a shipped target must name: prebuilt/ai-eng-<target>
+  proof-bare-folder.sh           The compiled binary on a folder nothing governs: init, doctor, uninstall, on a throwaway runner
   proof-cli-ux.sh                Sandbox proofs for the CLI experience gates: EVIDENCE lines, exit 0 only when all hold
   proof-cli.sh                   Every human verb and lane flow end to end, against a real binary in a bare repo
   proof-installed-ci.sh          The pipeline the governor installs into a repo, exercised on this commit's code: machine side, workflow, gate, pins
@@ -131,8 +132,10 @@ scripts/                         Maintenance and release tooling, none of it on 
   release-policy.ts              Release gate: a signed annotated tag on the dispatched SHA by an allowlisted key, NOTICE.md rights
   release-sbom.ts                Runtime-only CycloneDX SBOM for a packed tarball, named by its sha256
   release-version.ts             Release test for design 24.2 S10: package and changelog agree, the platform-contracts envelope matches its pin, and a schema field removed since the base commit needs a major bump
+  report-scheduled-failure.sh    One open issue for failed scheduled runs, with the end of each log
   surface-docs.ts                `bun scripts/surface-docs.ts`: writes docs/configuration.md's standing table and the README's host lines from src/surfaces/surfaces.json
   sync-ci-template-pins.ts       `bun run version-packages` step: rewrite AI_ENG_VERSION in both CI templates from package.json
+  system-scope.ts                Which systems platforms.yml runs: those whose code a pull request touches, all on a night or a release
   test-shard.ts                  One time-balanced shard of the test suite, for the four Windows pull-request runners
   tokens.ts                      `bun run tokens`: skill-frontmatter and AGENTS-template byte counts
   toolchain.sh                   The CI toolchain, installed only by download with bytes checked against the publisher
@@ -271,6 +274,9 @@ tests/
   release-workflow.spec.ts     release.yml builds from the dispatched SHA, packs once and publishes that tarball
   release-policy.spec.ts       Tag, signer and NOTICE.md refusals of the release policy
   check-workflow.spec.ts       check.yml's update step syncs with this checkout's binary, never a release installed behind it
+  pull-request-checks.spec.ts  What a pull request and a release wait for, read from the workflows
+  system-scope.spec.ts         A pull request runs the Windows or macOS suite when its changed lines name that system
+  report-scheduled-failure.spec.ts  A failed scheduled run opens one issue with its log, or adds to the open one
   chain-contract.spec.ts       Dispatcher receipts, repo resolution, verdict cache and malformed-payload denial
   repo-root-precedence.spec.ts Which root a call belongs to: a governed repo nested in another wins, an undeclared one still inherits
   checkpoint-guard-contract.spec.ts  Exact checkpoint-guard refusals and allowed writes
