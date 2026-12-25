@@ -389,20 +389,21 @@
     },
     {
       "id": "REQ-DEC-037",
-      "statement": "conformance.traceability refuses a merge when a blocking requirement has no citing test.",
+      "statement": "A merged change without a complete task record is listed each week in one issue, and never refuses a merge.",
       "level": "blocking",
       "source": {
         "sections": [
-          "22",
-          "26.2",
-          "26.3"
+          "0.10",
+          "22"
         ],
         "decisions": [
-          "DV37"
+          "DV62"
         ],
         "tests": []
       },
-      "checked_by": [],
+      "checked_by": [
+        "test:tests/record-list.spec.ts"
+      ],
       "applies_to": [
         "ai-engineering"
       ],
@@ -513,13 +514,16 @@
       "level": "blocking",
       "source": {
         "sections": [
+          "0.10",
           "25.1"
         ],
-        "decisions": [],
+        "decisions": [
+          "DV62"
+        ],
         "tests": []
       },
       "checked_by": [
-        "test:tests/requirement-record.spec.ts"
+        "test:tests/record-list.spec.ts"
       ],
       "applies_to": [
         "ai-engineering"

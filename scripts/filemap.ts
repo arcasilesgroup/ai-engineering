@@ -137,6 +137,7 @@ const TREE_DESCRIPTIONS: Record<string, string> = {
   "scripts/quickstart-video.ts": "Analyze the real VHS quickstart recording, then render the brand cards, captions and highlights",
   "scripts/readme-assets.ts": "Render the README's five figures, dark and light, from the repository, with no image model",
   "scripts/readme-figures.ts": "The README's five figures as data and drawing: nodes, one-anchor edges, captions, text versions",
+  "scripts/record-list.ts": "The weekly list of merged changes without a complete task record, kept in one issue; never a gate",
   "scripts/release-flags.ts": "The version decides the release flags: a prerelease never claims Latest",
   "scripts/release-policy.ts": "Release gate: a signed annotated tag on the dispatched SHA by an allowlisted key, NOTICE.md rights",
   "scripts/release-sbom.ts": "Runtime-only CycloneDX SBOM for a packed tarball, named by its sha256",
