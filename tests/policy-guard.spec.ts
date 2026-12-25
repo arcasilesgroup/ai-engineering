@@ -155,6 +155,43 @@ describe("classification — a /private path is the path without it", () => {
   });
 });
 
+describe("classification — a system path is judged alike however it is spelled", () => {
+  test("repeated slashes and `.` segments need the mode of the plain path", () => {
+    for (const template of ["echo x > @/hosts", "cat @/hosts", "rm -rf @", "rm ./hosts && ls @"]) {
+      for (const folder of ["/etc", "/var"]) {
+        const plain = classifyRequiredMode(template.replaceAll("@", folder), CWD);
+        for (const spelling of [`/${folder}`, `//${folder}`, `/.${folder}`, `//.${folder}`, `//private${folder}`, `/./private${folder}`]) {
+          assertClassification([[template.replaceAll("@", spelling), plain]]);
+        }
+      }
+    }
+    for (const cwd of ["//etc", "/./etc", "/etc/."]) {
+      expect(classifyRequiredMode("rm ./hosts", cwd)).toBe(classifyRequiredMode("rm ./hosts", "/etc"));
+    }
+  });
+
+  test("the root and raw disks are caught under the same spellings", () => {
+    for (const [spelled, plain] of [
+      ["rm -rf //", "rm -rf /"],
+      ["rm -rf /.", "rm -rf /"],
+      ["rm -rf //*", "rm -rf /*"],
+      ["dd if=a of=//dev/disk0", "dd if=a of=/dev/disk0"],
+    ] as const) {
+      expect(classifyRequiredMode(spelled, CWD)).toBe(classifyRequiredMode(plain, CWD));
+    }
+  });
+
+  test("a network share stays external", () => {
+    assertClassification([
+      ["echo x > //server/share/notes.txt", "0200"],
+      ["echo x > //tmp/notes.txt", "0200"],
+      ["echo x > //private/share/notes.txt", "0200"],
+      ["echo x > //private/tmp/notes.txt", "0200"],
+      ["echo x > //*/notes.txt", "0200"],
+    ]);
+  });
+});
+
 describe("refusal of a write through a link", () => {
   const folder = mkdtempSync(join(tmpdir(), "ai-eng-link-refusal-"));
   // A secret-named target counts as sensitive on every platform; `/etc` is a system path only on POSIX.
