@@ -267,7 +267,7 @@ Want the figure for your repo? `ai-eng doctor` counts refusals per 1,000 real to
 
 The guards stop an agent's mistakes. They are not a sandbox.
 
-The Copilot adapter (CLI and VS Code) shares one hook runner and one hook file set for both hosts. Copilot refuses a call when its `preToolUse` hook exits with an error, so the line ai-eng writes passes on only the guard's own refusal. The prompt hook is advisory on Copilot: `userPromptSubmitted` command output is ignored.
+The Copilot adapter (CLI and VS Code) shares one hook runner and one hook file set for both hosts. Copilot refuses a call when its `preToolUse` hook exits with an error, so the line ai-eng writes passes on only the guard's own refusal. It fails open in every other case: when the guard is missing, slow or broken, the call runs. The prompt hook is advisory on Copilot: `userPromptSubmitted` command output is ignored.
 
 The command `cursor-agent` is sometimes Grok Build instead of Cursor's own CLI. Grok Build skips the hooks in `.cursor/hooks.json`, so with the `cursor` surface on, ai-eng gives it a hook file of its own, `~/.grok/hooks/ai-eng.json`. Grok Build also runs the hooks ai-eng writes for Claude Code. With either file, shell commands, edits, reads and the end of a turn are checked there too. An interactive session runs these hooks only after you trust the folder. `ai-eng doctor` tells you which program you have, and the [capability matrix](docs/surface-capability-matrix.md#cursor-agent-that-is-grok-build) has the measurement.
 

@@ -1,7 +1,7 @@
 {
   "id": "CUT-THE-GUARD-TO-ITS-THREE-STOPS",
   "title": "Stop an agent for three things only",
-  "milestone": "GUARD",
+  "milestone": "CUT",
   "role": "implementer",
   "why": "A replay of 33,450 tool calls from real work was refused 4,720 times, nearly always for ordinary work, and each false refusal cost several more calls.",
   "spec_ids": [],
