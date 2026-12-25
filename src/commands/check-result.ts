@@ -1,12 +1,10 @@
 // The check-result record every check emits (design 17.3).
 //
-// Schema source: `platform-contracts` v1, `schemas/records/check-result.schema.json`
-// (commit c59fd9286788be31298bd3de6a26eb9d35c8e5a1, package
-// `@arcasiles/platform-contracts` 1.0.0). The package is not published to npm yet, so
-// this module mirrors the schema field for field instead of importing generated types;
-// `tests/traceability.spec.ts` asserts the emitted record carries exactly the schema's
-// required fields and no others. When the package is published, this type is replaced
-// by its generated `CheckResult` type and the record must still validate unchanged.
+// This copy of the format lives in ai-engineering. It was copied from `platform-contracts`,
+// which is retired at version 1.0.0: `schemas/records/check-result.schema.json` and
+// `schemas/common/check-outcome.schema.json`, at commit
+// c59fd9286788be31298bd3de6a26eb9d35c8e5a1. The schema closes the record to other fields,
+// and `tests/traceability.spec.ts` holds the emitted record to that.
 
 /** The six outcomes a check may report (`schemas/common/check-outcome.schema.json`). */
 export type CheckOutcome = "pass" | "fail" | "fixed" | "unverified" | "skipped" | "not_applicable";

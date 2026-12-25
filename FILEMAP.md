@@ -16,7 +16,7 @@ src/                             The governor: the CLI, the chain of guards, the
     mod.ts                       The dispatcher: the event-to-guards table, the verdict cache and one process per call
   cli.ts                         Raw argv and the prompts for what is missing; every human verb gets a line in --help
   commands/                      One module per CLI verb
-    check-result.ts              The check-result record of platform-contracts v1, field for field, and the tool stamp every check writes
+    check-result.ts              The check-result record, kept here since its source platform-contracts was retired at 1.0.0, and the tool stamp every check writes
     check.ts                     `ai-eng check run`: the check catalogue, conformance.traceability with its conformance.json artefact, skills.lint, hygiene.diff, and an exit code a gate can read
     config-ci.ts                 The CI half of `ai-eng config`: the [ci].provider rewrite and the gate file swapped with it
     config.ts                    `ai-eng config`: add or remove surfaces, or switch the CI provider
@@ -131,7 +131,7 @@ scripts/                         Maintenance and release tooling, none of it on 
   release-flags.ts               The version decides the release flags: a prerelease never claims Latest
   release-policy.ts              Release gate: a signed annotated tag on the dispatched SHA by an allowlisted key, NOTICE.md rights
   release-sbom.ts                Runtime-only CycloneDX SBOM for a packed tarball, named by its sha256
-  release-version.ts             Release test for design 24.2 S10: package and changelog agree, the platform-contracts envelope matches its pin, and a schema field removed since the base commit needs a major bump
+  release-version.ts             Release test for design 24.2 S10: package and changelog agree, the envelope copy (kept here; platform-contracts is retired at 1.0.0) matches its pin, and a schema field removed since the base commit needs a major bump
   report-scheduled-failure.sh    One open issue for failed scheduled runs, with the end of each log
   surface-docs.ts                `bun scripts/surface-docs.ts`: writes docs/configuration.md's standing table and the README's host lines from src/surfaces/surfaces.json
   sync-ci-template-pins.ts       `bun run version-packages` step: rewrite AI_ENG_VERSION in both CI templates from package.json

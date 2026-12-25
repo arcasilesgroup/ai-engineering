@@ -99,18 +99,20 @@ To test the CLI against real repos: `bun link`, then run `ai-eng` anywhere.
 ## Changesets and releases
 
 - `bun run changeset` → pick bump (patch: fixes · minor: new verbs/flags/skills ·
-  major: breaking CLI surface, a field removed from the platform-contracts
-  envelope since the base commit, or a new blocking rule — an advisory rule
+  major: breaking CLI surface, a field removed from the event
+  envelope schema since the base commit, or a new blocking rule — an advisory rule
   promoted to blocking counts — since the base commit) + one-sentence summary.
 - Merge to `main` → `.github/workflows/version.yml` opens a Version PR that bumps
   `package.json` and `CHANGELOG.md`; it does not publish. The same PR carries the
   `AI_ENG_VERSION` pin in `templates/ci.yml.tpl` and `templates/azure-pipelines.yml.tpl`:
   `bun run version-packages` is `changeset version` followed by
   `scripts/sync-ci-template-pins.ts`, so the pin follows `package.json` without anyone
-  remembering a step. The platform-contracts envelope
-  `tests/fixtures/release/envelope.schema.json` is not that pin. Its record
-  `tests/fixtures/release/platform-contracts.pin.json` names that package's version,
-  commit and SHA-256, and a person updates the record when the contract changes.
+  remembering a step. The event envelope schema
+  `tests/fixtures/release/envelope.schema.json` is not that pin. The copy lives in this
+  repository; its source, `platform-contracts`, is retired at version 1.0.0. Its record
+  `tests/fixtures/release/platform-contracts.pin.json` names the version and commit it
+  was copied from and the SHA-256 of the copy, and a person who changes the copy updates
+  that SHA-256.
   This repository's own gate, `.github/workflows/ai-eng-check.yml`,
   is the exception: nothing syncs it, so bump its `AI_ENG_VERSION` by hand once the
   version is public — a Version PR that pinned it would download a governor that does

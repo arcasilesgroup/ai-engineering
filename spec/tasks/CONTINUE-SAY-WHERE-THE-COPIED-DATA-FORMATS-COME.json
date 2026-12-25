@@ -1,0 +1,33 @@
+{
+  "id": "CONTINUE-SAY-WHERE-THE-COPIED-DATA-FORMATS-COME",
+  "title": "Say where the copied data formats come from",
+  "milestone": "CONTINUE",
+  "role": "implementer",
+  "why": "The copied formats and the pinned sample still waited for a published package and later updates from platform-contracts, which is retired.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": ["17", "26"],
+    "files": ["scripts/release-version.ts", "tests/release-version.spec.ts", "tests/traceability.spec.ts"],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      "CONTRIBUTING.md",
+      "FILEMAP.md",
+      "docs/cli.md",
+      "scripts/filemap.ts",
+      "spec/contracts.json",
+      "src/commands/check-result.ts",
+      "tests/fixtures/release/platform-contracts.pin.json",
+      "spec/tasks/CONTINUE-SAY-WHERE-THE-COPIED-DATA-FORMATS-COME.json"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "the copied formats and the pinned sample say they live in ai-engineering and that their source is retired at version 1.0.0",
+    "no text in those places waits for a published package or a later update from platform-contracts",
+    "no check or test is removed"
+  ],
+  "depends_on": [],
+  "done_when": "the tests that read the copies pass and conformance.traceability maps branch inf/continue-say-where-the-copied-data-formats-come-c9fc to this task"
+}
