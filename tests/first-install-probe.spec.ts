@@ -30,7 +30,7 @@ function machine(overrides: NodeJS.ProcessEnv = {}): { home: string; npm: string
   for (const folder of [home, npm, temp]) mkdirSync(folder);
   const log = join(root, "calls.txt");
   const fake = join(root, "fake-ai-eng.ts");
-  writeFileSync(fake, `import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+  writeFileSync(fake, `import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { retireNpmPowerShellShim } from ${JSON.stringify(ADAPTERS)};
@@ -39,6 +39,13 @@ if (process.argv[2] === "init") {
   mkdirSync(join(homedir(), ".ai-engineering", "skills"), { recursive: true });
   writeFileSync(join(homedir(), ".ai-engineering", "skills", "SKILL.md"), "stand-in");
 }
+// Asked for, \`init\` wires one Cursor hook line, and the line notes the session it was called in.
+const sessions = process.env.STANDIN_SESSIONS;
+if (sessions && process.argv[2] === "init") {
+  mkdirSync(".cursor", { recursive: true });
+  writeFileSync(".cursor/hooks.json", JSON.stringify({ hooks: { preToolUse: [{ command: "ai-eng chain PreToolUse" }] } }));
+}
+if (sessions && process.argv[2] === "chain") appendFileSync(sessions, JSON.parse(readFileSync(0, "utf8")).session_id + "\\n");
 // On Windows the probe puts the shim back after \`init\` and expects \`update\` to remove it too.
 if (process.argv[2] === "init" || process.argv[2] === "update") retireNpmPowerShellShim();
 `);
@@ -120,7 +127,8 @@ describe("the hook files the first-install probe expects", () => {
     expect(run.output).toContain(grokCarrier);
   }, PROBE_TIMEOUT_MS);
 
-  test("with a package's table named, only the carriers that package lists", () => {
+  /** The table npm's 5.1.0 ships: the repository's, before the Grok Build carrier. */
+  function releasedTable(): string {
     const folder = mkdtempSync(join(tmpdir(), "probe-table-"));
     roots.push(folder);
     const released = {
@@ -130,7 +138,26 @@ describe("the hook files the first-install probe expects", () => {
       })),
     };
     writeFileSync(join(folder, "surfaces.json"), JSON.stringify(released));
-    const run = machine({ PROBE_SURFACES: "cursor", PROBE_SURFACE_TABLE: join(folder, "surfaces.json") }).probe(["--real-home"]);
+    return join(folder, "surfaces.json");
+  }
+
+  function sessionsOfHookCalls(table: Record<string, string>): string[] {
+    const folder = mkdtempSync(join(tmpdir(), "probe-sessions-"));
+    roots.push(folder);
+    const log = join(folder, "sessions.txt");
+    machine({ ...table, PROBE_SURFACES: "cursor", STANDIN_SESSIONS: log }).probe(["--real-home"]);
+    return readFileSync(log, "utf8").trim().split("\n");
+  }
+
+  test("a released package is called in a new session each time, the checkout in one", () => {
+    const released = sessionsOfHookCalls({ PROBE_SURFACE_TABLE: releasedTable() });
+    expect(released.length).toBeGreaterThan(1);
+    expect(new Set(released).size).toBe(released.length);
+    expect(new Set(sessionsOfHookCalls({}))).toEqual(new Set(["probe"]));
+  }, PROBE_TIMEOUT_MS);
+
+  test("with a package's table named, only the carriers that package lists", () => {
+    const run = machine({ PROBE_SURFACES: "cursor", PROBE_SURFACE_TABLE: releasedTable() }).probe(["--real-home"]);
     expect(run.output).toContain(cursorCarrier);
     expect(run.output).not.toContain(".grok");
   }, PROBE_TIMEOUT_MS);

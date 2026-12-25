@@ -148,10 +148,17 @@ function hookLines(file: string): Array<{ key: string; line: string }> {
   return found;
 }
 
+let releasedCalls = 0;
+/** A released package may still deny the same call repeated in one session, so each of its
+ *  calls gets its own. The checkout has no such guard and keeps one. */
+function sessionId(): string {
+  return process.env.PROBE_SURFACE_TABLE ? `probe-${++releasedCalls}` : "probe";
+}
+
 function payloadFor(host: string, cwd: string, event: string, command = "git status"): string {
   // Grok Build names its events and its shell its own way beside Claude Code's keys.
   const grokEvent = host === "grok-build" ? { hookEventName: event.replace(/(?<!^)[A-Z]/g, "_$&").toLowerCase() } : {};
-  const base = { session_id: "probe", cwd, hook_event_name: event, ...grokEvent };
+  const base = { session_id: sessionId(), cwd, hook_event_name: event, ...grokEvent };
   if (event === "UserPromptSubmit") return JSON.stringify({ ...base, prompt: "/ai-brainstorm hello" });
   if (event === "Stop") return JSON.stringify({ ...base, stop_hook_active: false });
   const shellTool = host === "grok-build" ? "run_terminal_command" : "Bash";
