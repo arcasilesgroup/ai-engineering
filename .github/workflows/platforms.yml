@@ -156,10 +156,22 @@ jobs:
         env:
           SCOPE_RESULT: ${{ needs.scope.result }}
           RESULTS: ${{ join(needs.*.result, ' ') }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          # A job the scope left out is skipped; a scope that never answered leaves everything out.
-          if [ "$SCOPE_RESULT" != "success" ] || [[ "$RESULTS" =~ failure|cancelled ]]; then
-            echo "::error::system runs did not pass (scope: ${SCOPE_RESULT}; jobs: ${RESULTS})"
-            exit 1
+          # Only these two words pass. GitHub answers "abandoned" for a job it gave no runner, so a
+          # list of bad results lets it through. A job the scope left out is skipped; a scope that
+          # never answered leaves everything out.
+          if [ "$SCOPE_RESULT" = "success" ] && [[ "$RESULTS" =~ ^((success|skipped)( |$))+$ ]]; then
+            exit 0
           fi
+          echo "::error::system runs did not pass (scope: ${SCOPE_RESULT}; jobs: ${RESULTS})"
+          # `needs` knows job ids only: the run's job list names the matrix leg that had no runner.
+          jobs_url="repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}/jobs?per_page=100"
+          without_runner='.jobs[] | select(.status == "completed" and .conclusion != "skipped" and (.runner_id // 0) == 0) | "- " + .name'
+          if ! never_ran=$(gh api --paginate "$jobs_url" | jq -r "$without_runner"); then
+            echo "The job list could not be read, so a job without a runner is not named here." >> "$GITHUB_STEP_SUMMARY"
+          elif [ -n "$never_ran" ]; then
+            printf '### Never got a runner\n\n%s\n\nThese jobs did not run. Run the failed jobs again.\n' "$never_ran" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit 1
