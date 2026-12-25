@@ -136,7 +136,8 @@ describe("classification — a /private path is the path without it", () => {
     expect(classifyRequiredMode("rm ./hosts", "/private/etc")).toBe(classifyRequiredMode("rm ./hosts", "/etc"));
   });
 
-  test("the temp folder stays writable under its /private spelling", () => {
+  // Only a POSIX temp folder has a `/private` spelling.
+  test.skipIf(process.platform === "win32")("the temp folder stays writable under its /private spelling", () => {
     const underPrivate = `/private${realpathSync(tmpdir()).replace(/^\/private/, "")}`;
     for (const folder of [tmpdir(), underPrivate]) {
       expect(classifyRequiredMode(`echo x > ${folder}/demo.txt`, CWD)).toBe("0004");
@@ -153,12 +154,13 @@ describe("classification — a /private path is the path without it", () => {
 
 describe("refusal of a write through a link", () => {
   const folder = mkdtempSync(join(tmpdir(), "ai-eng-link-refusal-"));
-  symlinkSync("/etc/hosts", join(folder, "hosts-link"));
+  // A secret-named target counts as sensitive on every platform; `/etc` is a system path only on POSIX.
+  symlinkSync("/nowhere/demo.env", join(folder, "notes-link"));
   afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
   test("names the link and the file it lands on, each once", () => {
-    const reason = runPolicy("echo x > hosts-link", folder, DEFAULT_MODE)?.reason.replaceAll("\\", "/");
-    expect(reason).toContain("`hosts-link` is a link that lands on `/etc/hosts`, which counts as a system or sensitive path (system write).");
+    const reason = runPolicy("echo x > notes-link", folder, DEFAULT_MODE)?.reason.replaceAll("\\", "/");
+    expect(reason).toMatch(/`notes-link` is a link that lands on `(?:[A-Z]:)?\/nowhere\/demo\.env`, which counts as a system or sensitive path \(system write\)\./);
     expect(reason).not.toContain("echo x");
   });
 });
