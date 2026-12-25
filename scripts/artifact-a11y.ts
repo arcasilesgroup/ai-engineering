@@ -5,8 +5,8 @@
  * machine of whoever wrote it, not in a browser review three weeks later.
  *
  * What it cannot see is what a browser computes: rendered contrast over a
- * background, overlap, reflow. That is `scripts/artifact-axe.ts`, which opens
- * every page in system Chrome.
+ * background, overlap, reflow. That is `bun run a11y`, which measures every page
+ * with web-quality in a real browser.
  *
  * Every rule returns one message per problem, prefixed with the page it was
  * found in. A message names the defect and why it matters, because the reader

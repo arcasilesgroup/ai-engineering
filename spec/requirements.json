@@ -165,6 +165,7 @@
       },
       "checked_by": [
         "dep:@arcasiles/engineering-rules",
+        "dep:@arcasiles/web-quality",
         "test:tests/rules-command.spec.ts"
       ],
       "applies_to": [

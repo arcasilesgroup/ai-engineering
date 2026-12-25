@@ -72,9 +72,9 @@ jobs:
         run: bun audit --audit-level=high
 
   # The browser half of the accessibility gate, on its own job: `bun test` must still
-  # pass on a machine with no Chrome, and this job's failure should read "a page broke
-  # in a browser" without hiding the rest of the suite. Chrome is preinstalled on the
-  # hosted runner; the gate drives it through `channel: "chrome"` and downloads nothing.
+  # pass on a machine with no browser, and this job's failure should read "a page broke
+  # in a browser" without hiding the rest of the suite. web-quality downloads the Chromium
+  # it pins; the tab and no-script tests drive the runner's preinstalled Chrome.
   a11y:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -82,13 +82,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: npm install -g bun@1.4.4
       - run: bun install --frozen-lockfile
-      - name: axe-core, the tab keyboard pattern, reflow and the no-script reading
+      - name: web-quality on the shipped pages, the tab keys and the no-script reading
         run: bun run a11y
-      # The reusable engine, proven on its own fixtures: a misaligned row, a small touch
-      # target, low contrast, overlapping text, a layout shift and a missing alt. Its
-      # suite is not part of `bun test` for the same reason the gate above is not.
-      - name: web-floor, measured on one sound page and one page per defect
-        run: bun run web-floor:test
 
   # The installed hook path's total CPU ceiling (35 ms p95, process start included), on
   # its own job that never blocks a release, so runner startup variance cannot, while it

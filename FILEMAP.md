@@ -101,7 +101,6 @@ src/                             The governor: the CLI, the chain of guards, the
 scripts/                         Maintenance and release tooling, none of it on the shipped binary's runtime path
   agy-hook-proof.ts              Run the rendered agy hook line under cmd.exe on a Windows runner: absent allows with one reason line, present denies on stdout
   artifact-a11y.ts               The static accessibility gate: the part of WCAG 2.2 AA that markup alone can prove
-  artifact-axe.ts                The browser gate `bun run a11y`: axe-core in system Chrome, keyboard, reflow, no script
   bench-chain.ts                 `bun run bench`: the chain's CPU budget, in process and through the installed command; a gate
   brand.ts                       The brand system compiled: brand/tokens.json into src/theme.ts, the CSS and the gallery
   build.ts                       The one build entry point: compile the binary to a scratch file and rename it into place
@@ -159,7 +158,7 @@ SECURITY.md                    How to report a vulnerability
 CODE_OF_CONDUCT.md             Contributor Covenant: how we treat each other in issues, PRs and reviews
 LICENSE                        Apache-2.0: the terms this project ships under
 package.json                   Version, scripts, the three runtime dependencies, published files
-tsconfig.json                  Type checked paths: src, tests, scripts and packages
+tsconfig.json                  Type checked paths: src, tests and scripts
 .gitattributes                 Keeps LF line endings on every checkout, Windows included
 .gitignore                     What git must never ship: build output, installs, local state
 .gitleaksrc.toml               The secret scan's config: gitleaks' default rules, loaded on purpose, no path exempted
@@ -234,8 +233,6 @@ skills/                        Installed skill canon
   ai-stress-test/              Adversarial stress-test planning
   ai-geo-seo/                  Search, answer-engine and agent discoverability: probe, recipes, human checklist
   <skill-name>/                Every other shipped skill and its resources
-packages/                      Code that ships on its own terms, next to the governor
-  web-floor/                   `@arcasiles/web-floor`: the engine behind ai-audit-design; private, never published here (the gate runs the published `@arcasiles/web-quality`)
 templates/                     Scaffolds init and update write into a governed repo
   *.tpl                        Page, settings, hook and config shells, installed or embedded
   FILEMAP.md.tpl               The file map a governed project starts from

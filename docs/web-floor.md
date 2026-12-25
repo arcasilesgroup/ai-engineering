@@ -2,18 +2,15 @@
 
 The web floor is the deterministic measurement engine behind the `ai-audit-design` skill: a
 rendered page in a real browser, measured against the standards that already exist, with
-numbers a person can argue with. Its source lives in this repository at `packages/web-floor`,
-a private package named `@arcasiles/web-floor` that this repository never publishes. The engine
-the generated `a11y` job runs is published to npm from its own repository as
-`@arcasiles/web-quality@1.0.2`, whose two binaries are `web-quality` and `web-floor`.
-
-The package's own page is the reference: [packages/web-floor/README.md](../packages/web-floor/README.md).
+numbers a person can argue with. The engine is Arcasiles Web Quality, published to npm from
+[its own repository](https://github.com/arcasilesgroup/web-quality) as `@arcasiles/web-quality`,
+whose two binaries are `web-quality` and `web-floor`. That repository's readme is the reference
+for its passes and flags. The generated `a11y` job runs `@arcasiles/web-quality@1.0.2`.
 
 ```bash
-bun run web-floor -- --dir dist                  # every .html below a folder
-bun run web-floor -- --base http://127.0.0.1:4399 --routes / /about --json before.json
-bun run web-floor -- --dir dist --tokens tokens.json   # the optional DTCG 2025.10 colour check
-bun run web-floor:test                           # the fixture suite, in real Chrome
+bunx @arcasiles/web-quality@1.0.2 --dir dist     # every .html below a folder
+bunx @arcasiles/web-quality@1.0.2 --base http://127.0.0.1:4399 --routes / /about --json before.json
+bunx @arcasiles/web-quality@1.0.2 --dir dist --tokens tokens.json   # the optional DTCG colour check
 ```
 
 ## The job switches on by detection, with no file to write

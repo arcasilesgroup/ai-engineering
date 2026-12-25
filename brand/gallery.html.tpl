@@ -886,7 +886,7 @@ Press &lt;kbd&gt;Tab&lt;/kbd&gt; to move.</code></pre></div>
       </tbody>
     </table>
   </div>
-  <div class="callout"><h3>What each gate proves</h3><p><code>bun scripts/brand.ts contrast</code> measures every declared pair; the static gate inside <code>bun test</code> reads the markup; and <code>bun run a11y</code> opens every page in system Chrome to measure what only a browser computes.</p></div>
+  <div class="callout"><h3>What each gate proves</h3><p><code>bun scripts/brand.ts contrast</code> measures every declared pair; the static gate inside <code>bun test</code> reads the markup; and <code>bun run a11y</code> opens every page in a real browser to measure what only a browser computes.</p></div>
 </section>
 
 </div>

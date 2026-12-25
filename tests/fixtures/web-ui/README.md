@@ -2,8 +2,7 @@
 
 Two project trees that differ by exactly two defects: a raw hex the palette does not declare,
 and a button with no accessible name. Each tree is what a governed web repository looks like at
-its root — an `index.html` and a DTCG `tokens.json`, and no `web-floor.config.*`. The suite in
-`floor.browser.ts` proves both halves: the sound tree passes and the planted tree fails on
+its root — an `index.html` and a DTCG `tokens.json`, and no `web-floor.config.*`. `tests/pages.browser.ts` proves both halves: the sound tree passes and the planted tree fails on
 `tokens` and on `axe`, with the message a person reads.
 
 | Path | What it is |
@@ -15,16 +14,16 @@ its root — an `index.html` and a DTCG `tokens.json`, and no `web-floor.config.
 `ai-eng init` in either tree writes the accessibility job by detection alone, and that job
 measures a copy of the tree with `--dir <copy> --tokens tokens.json`: the root `index.html` is
 the page, and the root `tokens.json` is the palette. `tests/ci-template-pins.spec.ts` reads
-those arguments off the generated job, and the browser suite measures the same way. Without a tokens file the job
+those arguments off the generated job, and the browser test measures the same way. Without a tokens file the job
 still runs every other check, but a raw hex is not a finding: the colour check needs a palette
 to compare against.
 
-From the repository root:
+From the repository root, `bun run a11y` measures both. By hand:
 
 ```bash
 # 0 problems
-(cd packages/web-floor/tests/fixtures/web-ui/sound && bun ../../../../src/cli.ts --dir . --tokens tokens.json)
+(cd tests/fixtures/web-ui/sound && bunx web-quality --dir . --tokens tokens.json)
 
 # exits 1, naming both defects
-(cd packages/web-floor/tests/fixtures/web-ui/planted && bun ../../../../src/cli.ts --dir . --tokens tokens.json)
+(cd tests/fixtures/web-ui/planted && bunx web-quality --dir . --tokens tokens.json)
 ```
