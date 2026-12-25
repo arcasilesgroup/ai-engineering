@@ -37,8 +37,9 @@ appendFileSync(${JSON.stringify(log)}, process.argv.slice(2).join(" ") + "\\n");
 if (process.argv[2] === "init") {
   mkdirSync(join(homedir(), ".ai-engineering", "skills"), { recursive: true });
   writeFileSync(join(homedir(), ".ai-engineering", "skills", "SKILL.md"), "stand-in");
-  retireNpmPowerShellShim();
 }
+// On Windows the probe puts the shim back after \`init\` and expects \`update\` to remove it too.
+if (process.argv[2] === "init" || process.argv[2] === "update") retireNpmPowerShellShim();
 `);
   writeFileSync(join(npm, "ai-eng"), `#!/bin/sh\nexec "${process.execPath}" "${fake}" "$@"\n`);
   chmodSync(join(npm, "ai-eng"), 0o755);
