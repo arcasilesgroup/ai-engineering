@@ -4,7 +4,8 @@
 
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 type Step = { name?: string; run?: string };
@@ -65,18 +66,57 @@ describe("what a release waits for", () => {
 describe("platforms.yml: the one required name of the system runs", () => {
   const step = workflow("platforms.yml").jobs["systems"]?.steps?.[0];
 
-  function verdict(scope: string, results: string): number | null {
-    const env = { ...process.env, SCOPE_RESULT: scope, RESULTS: results };
-    return spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", step?.run ?? "exit 9"], { env }).status;
+  // `gh` is replaced by a shell function, so the step's own filter reads the job list given here.
+  function verdict(scope: string, results: string, gh = "return 1"): { status: number | null; summary: string } {
+    const folder = mkdtempSync(join(tmpdir(), "systems-"));
+    const summaryFile = join(folder, "summary.md");
+    writeFileSync(summaryFile, "");
+    const env = { ...process.env, SCOPE_RESULT: scope, RESULTS: results, GITHUB_STEP_SUMMARY: summaryFile };
+    const script = `gh() { ${gh}; }\n${step?.run ?? "exit 9"}`;
+    const { status } = spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", script], {
+      env: { ...env, GITHUB_REPOSITORY: "owner/repo", GITHUB_RUN_ID: "1", GITHUB_RUN_ATTEMPT: "1" },
+    });
+    const summary = readFileSync(summaryFile, "utf8");
+    rmSync(folder, { recursive: true, force: true });
+    return { status, summary };
+  }
+
+  function listing(...jobs: { name: string; conclusion: string; runner_id: number; status?: string }[]): string {
+    const json = JSON.stringify({ jobs: jobs.map((job) => ({ status: "completed", ...job })) });
+    return `printf '%s' '${json}'`;
   }
 
   test("passes when what the change needed passed, and the rest was left out", () => {
-    expect(verdict("success", "success skipped skipped skipped success")).toBe(0);
+    expect(verdict("success", "success skipped skipped skipped success").status).toBe(0);
   });
 
   test("fails when a needed system run failed or was cancelled, or the scope never answered", () => {
-    expect(verdict("success", "success success failure success success")).toBe(1);
-    expect(verdict("success", "success cancelled skipped skipped success")).toBe(1);
-    expect(verdict("failure", "failure skipped skipped skipped skipped")).toBe(1);
+    expect(verdict("success", "success success failure success success").status).toBe(1);
+    expect(verdict("success", "success cancelled skipped skipped success").status).toBe(1);
+    expect(verdict("failure", "failure skipped skipped skipped skipped").status).toBe(1);
+  });
+
+  test("fails on any other answer, such as the one for a job that got no runner", () => {
+    expect(verdict("success", "success abandoned success success success").status).toBe(1);
+    expect(verdict("success", "success neutral skipped skipped success").status).toBe(1);
+    expect(verdict("success", "").status).toBe(1);
+  });
+
+  test("names in the summary only the jobs that never got a runner", () => {
+    const jobs = listing(
+      { name: "init-doctor-uninstall (macos-latest)", conclusion: "cancelled", runner_id: 0 },
+      { name: "agy-hook-windows", conclusion: "failure", runner_id: 7 },
+      { name: "left-out", conclusion: "skipped", runner_id: 0 },
+      { name: "systems", conclusion: "", runner_id: 0, status: "in_progress" },
+    );
+    const { status, summary } = verdict("success", "success abandoned success failure success", jobs);
+    expect(status).toBe(1);
+    expect(summary.match(/^- .*$/gm)).toEqual(["- init-doctor-uninstall (macos-latest)"]);
+  });
+
+  test("says so when the job list cannot be read, and still fails", () => {
+    const { status, summary } = verdict("success", "success abandoned skipped skipped success");
+    expect(status).toBe(1);
+    expect(summary).toContain("could not be read");
   });
 });
