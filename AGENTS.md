@@ -60,7 +60,7 @@ See **Where to work** for checkout, worktree, and integration choices. `.ai-engi
 - Push only your own feature branch to origin, never the base or integration branch. Do not open a PR unless asked: a person opens it.
 
 ## Pull requests
-- Run lint and the full test suite before committing; the commit must pass everything it will face in CI.
+- Before committing, run typecheck, lint and the affected tests; the pull request's required check is the one full run.
 - Add or update tests for the code you change, even if nobody asked.
 - After moving files or changing imports, re-run lint and typecheck.
 - Title format: `<area>: <imperative summary>` (e.g. `chain: cache verdicts per tool_use_id`).

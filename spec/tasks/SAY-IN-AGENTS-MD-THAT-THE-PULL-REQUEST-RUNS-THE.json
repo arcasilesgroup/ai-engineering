@@ -1,0 +1,28 @@
+{
+  "id": "SAY-IN-AGENTS-MD-THAT-THE-PULL-REQUEST-RUNS-THE",
+  "title": "Say that the pull request runs the whole suite",
+  "milestone": "RUN",
+  "role": "implementer",
+  "why": "The agent guides still asked for the whole suite before each commit, after pull requests started running it once.",
+  "spec_ids": [],
+  "inputs": {
+    "sections": ["17", "18"],
+    "files": [".github/workflows/check.yml"],
+    "commands": []
+  },
+  "outputs": {
+    "files": [
+      ".changeset/full-run-on-the-pull-request.md",
+      "AGENTS.md",
+      "templates/AGENTS.md.tpl",
+      "spec/tasks/SAY-IN-AGENTS-MD-THAT-THE-PULL-REQUEST-RUNS-THE.json"
+    ],
+    "records": []
+  },
+  "acceptance": [
+    "the agent guides ask for typecheck, lint and the affected tests before a commit, and name the pull request's required check as the one full run",
+    "no check or test is removed"
+  ],
+  "depends_on": [],
+  "done_when": "the guides carry the new wording and conformance.traceability maps branch inf/say-in-agents-md-that-the-pull-request-runs-the-95ed to this task"
+}
