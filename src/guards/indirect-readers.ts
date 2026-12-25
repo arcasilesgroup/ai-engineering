@@ -5,6 +5,8 @@
 // ponytail: names that are written out, not computed. A path the program builds at run time,
 // and a whole tree that merely holds a `.env` file, are recorded in docs/what-this-misses.md.
 
+import { GIT_VALUE_OPTIONS } from "./shell-steps.ts";
+
 /** A program another command runs: `find -exec cat {} +`. */
 export type InnerCommand = { readonly verb: string; readonly args: readonly string[] };
 
@@ -26,11 +28,13 @@ const FIND_EXEC = new Set(["-exec", "-execdir", "-ok", "-okdir"]);
 const FIND_NAME_TEST = /^-i?(?:name|path|wholename)$/;
 const FIND_LINK_OPTION = /^-[HLP]$/;
 
-/** The patterns `find` keeps files by; a negated or pruned one leaves the file out, so it names nothing. */
+/** The patterns `find` keeps files by; one that leaves the file out names nothing. `-prune`
+ *  only leaves it out for what follows an `-o`: without one, the file goes on to `-exec`. */
 function findNames(args: readonly string[]): string[] {
   return args.flatMap((arg, at) => {
-    const isLeftOut = args[at - 1] === "!" || args[at - 1] === "-not" || args[at + 2] === "-prune";
-    return FIND_NAME_TEST.test(arg) && !isLeftOut ? [args[at + 1] ?? ""] : [];
+    const isNegated = args[at - 1] === "!" || args[at - 1] === "-not";
+    const isPruned = args[at + 2] === "-prune" && /^-or?$/.test(args[at + 3] ?? "");
+    return FIND_NAME_TEST.test(arg) && !isNegated && !isPruned ? [args[at + 1] ?? ""] : [];
   });
 }
 
@@ -113,7 +117,6 @@ function tarRead(args: readonly string[]): IndirectRead {
   return { ...base, files: members, named: [], tree: { roots: members, names: [] } };
 }
 
-const GIT_VALUE_OPTIONS = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"]);
 /** Options of the printing subcommands whose next word is not a path. */
 const GIT_NOT_A_PATH = new Set(["-S", "-G", "-n", "-e", "--grep", "--author", "--committer", "--format", "--pretty", "--since", "--until"]);
 const GIT_SUMMARY_OPTION = /^(?:--stat(?:=.*)?|--numstat|--shortstat|--name-only|--name-status|--summary|--quiet|--no-patch|-s)$/;
@@ -178,14 +181,29 @@ function gitRead(args: readonly string[]): IndirectRead {
   return { ...(folder === undefined ? {} : { folder }), files: paths, named: paths };
 }
 
-/** The options whose value is left out of the search, the copy or the archive (grep, rsync,
- *  tar, fd, diff). `--ignore` is not one: `uniq --ignore .env` reads the file. */
-const LEAVE_OUT_OPTION = /^--exclude(?:-dir|-from)?$/;
+const GREP_LEAVES_OUT = /^--exclude(?:-dir|-from)?$/;
+const TAR_LEAVES_OUT = /^--exclude(?:-from)?$/;
+/** The options whose value a program leaves out of what it prints. Any other program reads the
+ *  word after `--exclude` as a file, or refuses the option. */
+const LEAVE_OUT_OPTIONS: ReadonlyMap<string, RegExp> = new Map([
+  ["grep", GREP_LEAVES_OUT],
+  ["egrep", GREP_LEAVES_OUT],
+  ["fgrep", GREP_LEAVES_OUT],
+  ["ag", /^--ignore(?:-dir)?$/],
+  ["diff", /^(?:-x|--exclude(?:-from)?)$/],
+  ["tar", TAR_LEAVES_OUT],
+  ["bsdtar", TAR_LEAVES_OUT],
+  ["gtar", TAR_LEAVES_OUT],
+]);
 
-/** `args` without what the command is told to leave out, so `--exclude .env` names no read. */
+/** `args` without what the command is told to leave out, so `--exclude .env` names no read.
+ *  After a `--` every word is a file or a pattern. */
 export function withoutExclusions(verb: string, args: readonly string[]): readonly string[] {
-  const leavesOut = (arg: string | undefined): boolean => arg !== undefined && (LEAVE_OUT_OPTION.test(arg) || (verb === "diff" && arg === "-x"));
-  return args.filter((arg, at) => !leavesOut(arg) && !leavesOut(args[at - 1]));
+  const option = LEAVE_OUT_OPTIONS.get(verb);
+  if (option === undefined) return args;
+  const optionsEnd = args.includes("--") ? args.indexOf("--") : args.length;
+  const isLeaveOut = (at: number): boolean => at < optionsEnd && option.test(args[at] ?? "");
+  return args.filter((_, at) => !isLeaveOut(at) && !isLeaveOut(at - 1));
 }
 
 const INTERPRETER = /^(?:python(?:\d+(?:\.\d+)?)?|node|nodejs|deno|bun|ruby|perl|php)$/;

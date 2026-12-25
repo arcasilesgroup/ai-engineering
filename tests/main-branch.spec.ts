@@ -72,6 +72,8 @@ describe("a force push to main is refused", () => {
       "git switch main && git push -f",
       "git switch -- main && git push -f",
       "git checkout main && git push -f",
+      "git switch main && git switch feature/login && git switch - && git push -f",
+      "git switch main && git switch --create fix && git checkout @{-1} && git push -f",
       `git -C "${slashed(onFeature)}" switch feature/login && git -C "${slashed(onMain)}" push -f`,
       `git --git-dir "${slashed(onMain)}/.git" push -f`,
       `git --git-dir="${slashed(onMain)}/.git" push -f`,
@@ -87,13 +89,22 @@ test("a force push whose branch only the run shows goes ahead with a note", () =
     'git push -f origin "$BRANCH"',
     'git push -f origin "$(git branch --show-current):topic" "$(cat name)"',
     'cd "$WORK" && git push -f',
+    // The branch before this one is in git's own history, not in the line.
+    "git switch - && git push -f",
+    "git checkout @{-1} && git push -f",
   ]) {
     expect(judge(command, onMain), command).toEqual(NOTED);
   }
 });
 
 test("any other push runs without a word", () => {
-  for (const command of ["git push -f", "git push --force-with-lease origin HEAD", "git push origin main"]) {
+  for (const command of [
+    "git push -f",
+    "git push --force-with-lease origin HEAD",
+    "git push origin main",
+    "git switch main && git pull && git switch - && git rebase main && git push --force-with-lease",
+    "git checkout main && git pull && git checkout @{-1} && git push -f",
+  ]) {
     expect(judge(command, onFeature), command).toBeUndefined();
   }
   for (const command of [
@@ -101,6 +112,7 @@ test("any other push runs without a word", () => {
     "git push --force origin feature/login",
     "git push -f --tags",
     "git switch -c fix origin/main && git push -f -u origin HEAD",
+    "git switch --create fix origin/main && git push -f -u origin HEAD",
     'git commit -m "docs: never git push --force origin main"',
     "echo git push --force origin main",
   ]) {

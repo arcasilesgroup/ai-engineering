@@ -7,7 +7,7 @@ import { basename, resolve, isAbsolute, join } from "node:path";
 import { realpathSync } from "node:fs";
 import type { Payload } from "../payload.ts";
 import { readsOperandsOnly, SUBSTITUTION, type ShellWord } from "./shell.ts";
-import { GIT_VALUE_OPTIONS, readSteps, type ShellStep } from "./shell-steps.ts";
+import { GIT_VALUE_OPTIONS, programsOf, readSteps, type ShellStep } from "./shell-steps.ts";
 import { noted, type GuardResult } from "./result.ts";
 import { isComputedRef, isRefQuery, REF_SUBCOMMANDS, SUBCOMMANDS_WITHOUT_SKIP, unsafelyBoundNames } from "./computed-ref.ts";
 import { guardSettingsEdit } from "./settings-protected.ts";
@@ -38,6 +38,13 @@ const HOOK_FLAG = /^(?:\$env:)?(?:HUSKY=0$|(?:SKIP_HOOKS|PRE_COMMIT_ALLOW_NO_VER
 const OTHER_GIT_SETTINGS = /^(?:\$env:)?(?:GIT_DIR|GIT_COMMON_DIR|GIT_EXEC_PATH|GIT_TEMPLATE_DIR|HOME|XDG_CONFIG_HOME|GIT_CONFIG(?:_(?:PARAMETERS|GLOBAL|SYSTEM))?)=|^(?:\$env:)?GIT_CONFIG_KEY_\d+=(?:include|alias|.*[$`])/i;
 const HOOKS_PATH_KEY = /^core\.hookspath$/i;
 const CONFIG_READS = new Set(["--get", "--get-all", "--get-regexp", "--list", "-l", "--unset", "--unset-all", "get", "list", "unset"]);
+
+/** `-n` behind only the letters of `git commit` that take no value: in `-mnote` and `-uno`
+ *  the rest of the word is a message and a mode. */
+const COMMIT_WITHOUT_HOOKS = /^-[aehiopqsvz]*n/;
+/** A group whose last letter takes the next word, `-am "message"`, unless an earlier one
+ *  already took the rest: `-mfirst`. */
+const GROUP_TAKES_VALUE = /^-[^-mFtCcuS]*[mFtCc]$/;
 
 const MAX_ALIAS_DEPTH = 3;
 const COMPUTED_OPTION = "an option that is only known at run time";
@@ -96,7 +103,7 @@ type LineContext = { readonly repoRoot: string | null; readonly unsafeNames: Rea
 /** What the options and operands of a hooked git command do to the hooks. */
 function optionFindings({ command: { segment } }: ShellStep, words: readonly ShellWord[], position: number, { unsafeNames }: LineContext): Finding[] {
   const sub = words[position]!.value;
-  const takesValue = (value: string): boolean => VALUE_OPTIONS.has(value) || /^-[a-zA-Z]*[mFtCc]$/.test(value);
+  const takesValue = (value: string): boolean => VALUE_OPTIONS.has(value) || GROUP_TAKES_VALUE.test(value);
   // A `$(…)` may name a ref from a read-only git query (`git push origin "$(git describe)"`).
   const isGitQuery = (word: ShellWord): boolean =>
     word.value.includes(SUBSTITUTION) && segment.substitutions.every((query) => isRefQuery(query, unsafeNames));
@@ -117,15 +124,16 @@ function optionFindings({ command: { segment } }: ShellStep, words: readonly She
       if (!isAfterOptions && !SUBCOMMANDS_WITHOUT_SKIP.has(sub) && !isRef) findings.push(unread(COMPUTED_OPTION));
       continue;
     }
-    if (sub === "commit" && /^-[a-zA-Z]*n[a-zA-Z]*$/.test(value)) return [recognised("`git commit -n`")];
+    if (sub === "commit" && COMMIT_WITHOUT_HOOKS.test(value)) return [recognised("`git commit -n`")];
     if (takesValue(value)) {
       at++;
       const optionValue = words[at];
       if (optionValue !== undefined && !isGitQuery(optionValue) && splitsIntoWords(optionValue)) findings.push(unread(COMPUTED_OPTION));
       continue;
     }
-    // git accepts any unique prefix of a long option: `--no-veri` is `--no-verify`.
-    if (value.startsWith("--no-veri")) return [recognised("`--no-verify`")];
+    // git accepts any unique prefix of a long option: `--no-veri` is `--no-verify`, while
+    // `--no-verify-signatures` is another option.
+    if (value.startsWith("--no-veri") && "--no-verify".startsWith(value)) return [recognised("`--no-verify`")];
   }
   return findings;
 }
@@ -163,12 +171,30 @@ function gitFindings(step: ShellStep, words: readonly ShellWord[], gitAt: number
   return [...findings, ...optionFindings(step, words, position, context)];
 }
 
+/** Whether git gets what is set in front of this command: the command is git, a wrapper that
+ *  names it, or a shell whose own line runs it. */
+function handsEnvironmentToGit({ command, name, args, folder }: ShellStep): boolean {
+  if (!readsOperandsOnly(name, args) && command.plain.some((word) => basename(word.value) === "git")) return true;
+  return programsOf(command, name).some((program) => readSteps(program, folder).steps.some(handsEnvironmentToGit));
+}
+
+/** What a flag that switches the hooks off does here. Set on its own or exported it stays for
+ *  the commits after it; in front of one program that is not git (`HUSKY=0 npm ci`) it goes no
+ *  further than that program, which may still commit out of sight. */
+function flagFindings(step: ShellStep): Finding[] {
+  const flag = environmentWords(step).find((word) => HOOK_FLAG.test(word));
+  if (flag === undefined) return [];
+  const { plain, verbIndex } = step.command;
+  const isForOneProgram = step.name !== "" && plain.slice(0, verbIndex).some((word) => word.value === flag);
+  const flagName = `\`${flag.replace(/=.*/s, "")}\``;
+  return isForOneProgram && !handsEnvironmentToGit(step) ? [unread(`${flagName} set for a program other than git`)] : [recognised(flagName)];
+}
+
 /** What one command does to the hooks. */
 function stepFindings(step: ShellStep, context: LineContext): Finding[] {
   const { command, name, args } = step;
   const words = command.plain;
-  const flag = environmentWords(step).find((word) => HOOK_FLAG.test(word));
-  const findings: Finding[] = flag === undefined ? [] : [recognised(`\`${flag.replace(/=.*/s, "")}\``)];
+  const findings = flagFindings(step);
   if (name === "rm" && args.some((arg) => /(?:^|\/)\.git\/hooks(?:\/|$)/.test(arg))) findings.push(recognised("deleting .git/hooks"));
   words.forEach((word, at) => {
     if (basename(word.value) !== "git") return;

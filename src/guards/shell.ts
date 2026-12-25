@@ -5,7 +5,7 @@
 //
 // ponytail: a reader, not a shell. It knows quotes (`$'…'` included), escapes, $( ),
 // backticks, heredocs, comments, redirections and one-word `${…}`; it does not expand
-// aliases, functions or arithmetic. Shapes it cannot read come back as null and the caller denies.
+// aliases, functions or arithmetic. Shapes it cannot read come back as null, for the caller to judge.
 
 import { basename } from "node:path";
 
@@ -13,8 +13,8 @@ import { basename } from "node:path";
  *  loads the chain into its own process never restarts to empty them. */
 const MAX_READINGS = 512;
 
-/** `read`, asked once per distinct text: ten guards read the same command, and without this
- *  one `echo` is parsed 38 times. Only for a reading that depends on the text alone. */
+/** `read`, asked once per distinct text, because the guards read the same command over and
+ *  over. Only for a reading that depends on the text alone. */
 function readOnce<Reading extends object>(read: (text: string) => Reading): (text: string) => Reading {
   const readings = new Map<string, Reading>();
   return (text) => {
@@ -28,8 +28,7 @@ function readOnce<Reading extends object>(read: (text: string) => Reading): (tex
 }
 
 /** Frozen with every object and list in it, because every guard now holds the same ones: one
- *  that edited a segment would change what the next guard judges. The edit throws instead, and
- *  a guard that throws denies. */
+ *  that edited a segment would change what the next guard judges. The edit throws instead. */
 function freezeReading<Reading extends object>(reading: Reading): Reading {
   for (const part of Object.values(reading)) if (typeof part === "object" && part !== null) freezeReading(part);
   return Object.freeze(reading);

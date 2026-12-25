@@ -118,32 +118,40 @@ function pushFinding(call: GitCall, current: () => string | null): Finding {
   return findings.includes("unreadable") ? "unreadable" : null;
 }
 
-/** The branch a `git switch` or `git checkout` moves to, or null when it moves to none. */
+/** The branch a `git switch` or `git checkout` moves to, `-` for the one before, or null when
+ *  it moves to none. */
 function branchSwitchedTo({ subcommand, args, folder }: GitCall): string | null {
-  const creation = args.findIndex((arg) => /^(?:-[bBcC]|--orphan)$/.test(arg));
+  const creation = args.findIndex((arg) => /^(?:-[bBcC]|--orphan|--(?:force-)?create)$/.test(arg));
   if (creation >= 0) return args[creation + 1] ?? null;
-  const [branch, ...others] = args.filter((arg) => !arg.startsWith("-"));
+  const [branch, ...others] = args.filter((arg) => arg === "-" || !arg.startsWith("-"));
   if (branch === undefined || others.length > 0) return null;
-  if (subcommand === "switch" || MAIN_BRANCHES.has(branch)) return branch;
+  if (branch === "@{-1}") return "-";
+  if (subcommand === "switch" || branch === "-" || MAIN_BRANCHES.has(branch)) return branch;
   // `git checkout <file>` only restores that file.
   return args.includes("--") || (folder !== null && existsSync(resolve(folder, branch))) ? null : branch;
 }
 
+/** The branch a repository is on and the one before it, null when the line does not show it. */
+type Branches = { readonly current: string | null; readonly previous: string | null };
+
 /** Whether this shell line force pushes onto main. */
 function lineFinding(line: string, cwd: string): Finding {
-  // The branch a `git switch` earlier in the line moves each repository to, before git records it.
-  const switchedTo = new Map<string | null, string>();
+  // Where each `git switch` earlier in the line leaves its repository, before git records it.
+  const switched = new Map<string | null, Branches>();
   let finding: Finding = null;
   for (const step of readSteps(line, cwd).steps) {
     const call = gitCall(step);
     if (call === null) continue;
     const repository = call.gitDir === undefined ? call.folder : call.gitDir;
+    const branches = (): Branches => switched.get(repository) ?? { current: currentBranch(call), previous: null };
     if (call.subcommand === "switch" || call.subcommand === "checkout") {
       const branch = branchSwitchedTo(call);
-      if (branch !== null) switchedTo.set(repository, branch);
+      if (branch === null) continue;
+      const { current, previous } = branches();
+      switched.set(repository, { current: branch === "-" ? previous : branch, previous: current });
     }
     if (call.subcommand !== "push") continue;
-    finding = pushFinding(call, () => switchedTo.get(repository) ?? currentBranch(call)) ?? finding;
+    finding = pushFinding(call, () => branches().current) ?? finding;
     if (finding === "main") return finding;
   }
   return finding;

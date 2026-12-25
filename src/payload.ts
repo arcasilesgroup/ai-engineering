@@ -1,6 +1,6 @@
 // Payload normalization and fingerprints. Both spellings, one shape — without
 // this a guard scoped to file edits receives every tool call in a shape it does
-// not expect, crashes, and correctly blocks everything.
+// not expect, and recognises nothing in it.
 
 import { createHash } from "node:crypto";
 

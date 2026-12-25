@@ -74,7 +74,7 @@ function gitFolder(args: readonly string[], start: string | null): string | null
 }
 
 /** The program one command hands to another shell: `bash -c "…"`, `eval …`, `bash <<EOF`. */
-function programsOf(command: ShellCommand, name: string): string[] {
+export function programsOf(command: ShellCommand, name: string): string[] {
   const inline = inlineProgramOf(command);
   if (inline !== null) return [inline];
   return INLINE_SHELLS.has(name) ? command.segment.heredocs.map((heredoc) => heredoc.body) : [];

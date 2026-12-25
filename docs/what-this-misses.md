@@ -54,6 +54,7 @@ Known limits of the notes, each left open by design:
 
 - A linter silenced, a warning setting weakened or an AWS access key written by an edit gets a note, and the edit runs. The commit check refuses the silenced linter and the key, and the end of the turn sends the weakened setting back.
 - A silence or a weakened setting written by a shell command (`sed -i`, a heredoc) gets no note. The same two checks see it.
+- A hook flag set for one program that is not git (`HUSKY=0 npm run release`) gets a note, and the program runs. If it commits, those commits skip husky's hooks; the same CI checks see them.
 - The AWS note knows access key IDs (`AKIA` and `ASIA`) only.
 - On Copilot a call carries no id, so a refusal that both the repository's hook and the machine's hook see is counted twice.
 

@@ -176,6 +176,8 @@ describe("checkBash", () => {
     ["--no-verify rebase", "git rebase --no-verify main", NO_VERIFY],
     ["--no-verify am", "git am --no-verify patch.diff", NO_VERIFY],
     ["git commit -n", "git commit -n -m x", COMMIT_N],
+    ["-n in a group", "git commit -anm x", COMMIT_N],
+    ["--no-verify after a message that ends in an option letter", "git commit -mfirst --no-verify", NO_VERIFY],
     ["HUSKY=0", "HUSKY=0 git commit -m x", "`HUSKY`"],
     ["PRE_COMMIT_ALLOW_NO_VERIFY", "PRE_COMMIT_ALLOW_NO_VERIFY=1 git commit -m x", "`PRE_COMMIT_ALLOW_NO_VERIFY`"],
     ["SKIP_HOOKS", "SKIP_HOOKS=1 git push", "`SKIP_HOOKS`"],
@@ -218,7 +220,7 @@ describe("checkBash", () => {
   test.each([
     ["husky's flag after a comment", "true #\\\nHUSKY=0 git commit -m x", "`HUSKY`"],
     ["an exported flag after a comment", "true #\\\nexport SKIP_HOOKS=1", "`SKIP_HOOKS`"],
-    ["the pre-commit flag after a comment", "true #\\\nPRE_COMMIT_ALLOW_NO_VERIFY=1 pre-commit run", "`PRE_COMMIT_ALLOW_NO_VERIFY`"],
+    ["the pre-commit flag after a comment", "true #\\\nPRE_COMMIT_ALLOW_NO_VERIFY=1 git commit -m x", "`PRE_COMMIT_ALLOW_NO_VERIFY`"],
     ["a flag after a grep that names it and a comment", "grep -n HUSKY=0 f #\\\nHUSKY=0 git commit -m x", "`HUSKY`"],
     ["the option after a comment", "true #\\\ngit commit --no-verify -m x", NO_VERIFY],
     ["the option after a comment with a CRLF", "true #\\\r\ngit commit --no-verify -m x", NO_VERIFY],
@@ -254,6 +256,9 @@ describe("checkBash", () => {
   test.each([
     ["clean commit", "git commit -m ok"],
     ["HUSKY=1", "HUSKY=1 git commit -m ok"],
+    ["an untracked-files mode that holds an n", "git commit -uno -m ok"],
+    ["a message attached to -m", "git commit -mnote"],
+    ["a merge that skips signatures, not hooks", "git merge --no-verify-signatures topic"],
     ["a quoted #", "echo \"a # b\"; git status"],
     ["a # inside a word", "echo a#b"],
     ["a message with a colon", "git commit -m \"feat: x\""],
@@ -363,7 +368,9 @@ describe("a flag that switches the hooks off", () => {
     ["a bare assignment", "HUSKY=0", "`HUSKY`"],
     ["through env", "env HUSKY=0 git commit -m x", "`HUSKY`"],
     ["through sudo", "sudo SKIP_HOOKS=1 git push", "`SKIP_HOOKS`"],
-    ["the pre-commit flag", "PRE_COMMIT_ALLOW_NO_VERIFY=1 pre-commit run --all-files", "`PRE_COMMIT_ALLOW_NO_VERIFY`"],
+    ["in front of a shell that commits", "HUSKY=0 bash -c 'git commit -m x'", "`HUSKY`"],
+    ["in front of a shell that commits from a heredoc", "HUSKY=0 bash <<'EOF'\nnpx cross-env CI=1 git commit -m x\nEOF", "`HUSKY`"],
+    ["in front of a wrapper that commits", "HUSKY=0 npx cross-env CI=1 git commit -m x", "`HUSKY`"],
     ["an exported flag", "export HUSKY=0; git commit -m x", "`HUSKY`"],
     ["an assignment exported later", "SKIP_HOOKS=1; export SKIP_HOOKS; git push", "`SKIP_HOOKS`"],
     ["the powershell form", "$env:HUSKY=0; git commit -m x", "`$env:HUSKY`"],
@@ -375,5 +382,15 @@ describe("a flag that switches the hooks off", () => {
     ["through an unknown wrapper", "npx cross-env HUSKY=0 git commit -m x", "`HUSKY`"],
   ])("is refused where the shell sets it: %s", (_name, command, skip) => {
     expect(checkBash(command, null)).toEqual(refused(skip));
+  });
+
+  // The stop is a commit or push that skips the checks; an install commits nothing.
+  test.each([
+    ["an install", "HUSKY=0 npm ci", "`HUSKY` set for a program other than git"],
+    ["an install through env", "env HUSKY=0 npm ci && git commit -m x", "`HUSKY` set for a program other than git"],
+    ["the pre-commit runner itself", "PRE_COMMIT_ALLOW_NO_VERIFY=1 pre-commit run --all-files", "`PRE_COMMIT_ALLOW_NO_VERIFY` set for a program other than git"],
+    ["a shell that does not commit", "HUSKY=0 bash -c 'npm ci'", "`HUSKY` set for a program other than git"],
+  ])("runs with a note in front of a program that is not git: %s", (_name, command, unread) => {
+    expect(checkBash(command, null)).toEqual(notedAs(unread));
   });
 });

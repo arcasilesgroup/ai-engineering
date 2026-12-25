@@ -82,9 +82,17 @@ function hook(tool: string, input: Record<string, unknown>): Verdict {
 const shell = (command: string): Verdict => hook("Bash", { command });
 const read = (path: string): Verdict => hook("Read", { file_path: path });
 
+/** The guard in this process, so coverage sees it. `~` is then the real home folder, which
+ *  the cases below only name: no file in it is read. */
+function judge(tool: string, input: Record<string, unknown>): Verdict {
+  const verdict = runSpokenSecret({ _event: "PreToolUse", tool_name: tool, tool_input: input, cwd: repo });
+  return verdict !== undefined && "reason" in verdict ? { isDenied: true, reason: verdict.reason } : { isDenied: false, reason: "" };
+}
+const judgeShell = (command: string): Verdict => judge("Bash", { command });
+
 function expectDenied(verdict: Verdict, label: string): string {
   expect(verdict.isDenied, label).toBe(true);
-  expect(verdict.reason, label).toContain("[ai-eng] spoken-secret: ");
+  expect(verdict.reason, label).toContain(" would print ");
   return verdict.reason;
 }
 
@@ -128,7 +136,7 @@ describe("private keys", () => {
       "gpg --armor --export-secret-keys",
       "gpg --export-secret-subkeys -o - ABCDEF",
     ]) {
-      expectDenied(shell(command), command);
+      expectDenied(judgeShell(command), command);
     }
   });
 });
@@ -150,13 +158,11 @@ describe("option spellings and pipe shapes (review findings)", () => {
       "cat ~/.ssh/id_ed25519 | rev",
       "openssl base64 < ~/.ssh/id_ed25519",
       "cat ~/.ssh/id_ed25519 | openssl pkey -text",
-      "cat keys/id_*",
-      "cat keys/*",
       "gpg --export-secret-keys -o /dev/stdout",
       "gpg --export-secret-keys --output=/dev/tty",
       "gpg --export-secret-keys -ao -",
     ]) {
-      expectDenied(shell(command), command);
+      expectDenied(judgeShell(command), command);
     }
   });
 
@@ -174,13 +180,6 @@ describe("option spellings and pipe shapes (review findings)", () => {
   });
 });
 
-/** The guard in this process, so coverage sees it. `~` is then the real home folder, which
- *  the cases below only name: no file in it is read. */
-function judge(tool: string, input: Record<string, unknown>): Verdict {
-  const verdict = runSpokenSecret({ _event: "PreToolUse", tool_name: tool, tool_input: input, cwd: repo });
-  return verdict !== undefined && "reason" in verdict ? { isDenied: true, reason: `[ai-eng] ${verdict.reason}` } : { isDenied: false, reason: "" };
-}
-const judgeShell = (command: string): Verdict => judge("Bash", { command });
 const grep = (input: Record<string, unknown>): Verdict => judge("Grep", { pattern: "KEY", ...input });
 
 describe("the host's search tool", () => {
@@ -254,6 +253,7 @@ describe("find, tar, git and interpreters", () => {
       "git blame production.env",
       "git grep PASSWORD -- .env",
       "git diff .env | head",
+      "git --attr-source main show HEAD:.env",
     ],
     interpreters: [
       "python3 -c \"print(open('.env').read())\"",
@@ -308,6 +308,36 @@ describe("find, tar, git and interpreters", () => {
   });
 });
 
+// Two of the recorded wrong refusals were commands that left .env out (approved plan for the
+// small guard). Each form runs; its neighbour names .env as well, prints it and stays refused.
+describe("a command told to leave .env out", () => {
+  const pairs: ReadonlyArray<readonly [form: string, leavesOut: string, prints: string]> = [
+    ["git :!", "git diff HEAD -- . ':!.env'", "git diff HEAD -- . ':/.env'"],
+    ["git :^", "git diff HEAD -- . ':^.env'", "git diff HEAD -- . .env"],
+    ["git :(exclude)", "git log -p -- . ':(exclude).env'", "git log -p -- . ':(top).env'"],
+    ["git :(exclude,glob)", "git show HEAD -- . ':(exclude,glob)**/.env'", "git show HEAD -- . ':(glob)**/.env'"],
+    ["git grep -n, where .env is the pattern", "git grep -n .env src", "git grep -n PASSWORD .env"],
+    ["grep --exclude", "grep -rn PASSWORD --exclude .env .", "grep -rn PASSWORD --exclude notes.txt .env"],
+    ["grep --exclude=", "grep -rn PASSWORD --exclude=.env .", "grep -rn PASSWORD --exclude=notes.txt .env"],
+    ["grep --exclude-dir", "grep -rn PASSWORD --exclude-dir .env .", "grep -rn PASSWORD --exclude-dir sub .env"],
+    ["grep --exclude-from", "grep -rn PASSWORD --exclude-from .env .", "grep -rn PASSWORD --exclude-from notes.txt .env"],
+    ["ag --ignore", "ag PASSWORD --ignore .env .", "ag PASSWORD --ignore notes.txt .env"],
+    ["diff -x", "diff -r -x .env empty sub", "diff -x notes.txt .env sub/.env"],
+    ["diff --exclude", "diff -r --exclude .env empty sub", "diff --exclude notes.txt .env sub/.env"],
+    ["tar --exclude", "tar -cf - --exclude .env empty", "tar -cf - --exclude notes.txt .env"],
+    ["find -prune -o", "find . -name .env -prune -o -type f -exec cat {} +", "find . -name .env -prune -exec cat {} +"],
+    ["find -prune -or", "find . -name .env -prune -or -type f -exec cat {} +", "find . -name notes.txt -prune -or -name .env -exec cat {} +"],
+  ];
+  test.each(pairs)("%s", (_form, leavesOut, prints) => {
+    expectAllowed(judgeShell(leavesOut), leavesOut);
+    expectDenied(judgeShell(prints), prints);
+  });
+
+  test("the words count only where the program reads them as options", () => {
+    for (const command of ["cat -- --exclude .env", "head -x .env", "grep -rn -- --exclude .env"]) expectDenied(judgeShell(command), command);
+  });
+});
+
 describe("the chain asks the guard about indirect reads", () => {
   test("refuses one of each through the real hook", () => {
     expectDenied(hook("Grep", { pattern: "DB", path: ".env", output_mode: "content" }), "Grep");
@@ -324,6 +354,10 @@ describe("symbolic links", () => {
       expectDenied(shell(`cat ${link}`), `cat ${link}`);
     });
   }
+
+  test("a glob through a linked key folder is refused", () => {
+    for (const command of ["cat keys/id_*", "cat keys/*"]) expectDenied(shell(command), command);
+  });
 
   test("a public name linked to a private key is refused", () => {
     expectDenied(shell("cat ~/.ssh/alias.pub"), "alias.pub");
@@ -425,7 +459,7 @@ describe(".env files", () => {
       "cat missing/.env",
       "docker run --env-file .env app",
     ]) {
-      expectAllowed(shell(command), command);
+      expectAllowed(judgeShell(command), command);
     }
   });
 });
