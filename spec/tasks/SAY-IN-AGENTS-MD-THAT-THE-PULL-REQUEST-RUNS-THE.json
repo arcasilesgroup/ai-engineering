@@ -1,7 +1,7 @@
 {
   "id": "SAY-IN-AGENTS-MD-THAT-THE-PULL-REQUEST-RUNS-THE",
   "title": "Say that the pull request runs the whole suite",
-  "milestone": "RUN",
+  "milestone": "SAY",
   "role": "implementer",
   "why": "The agent guides still asked for the whole suite before each commit, after pull requests started running it once.",
   "spec_ids": [],
