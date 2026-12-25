@@ -194,8 +194,9 @@ unions the task's requirements with them. The change-touched requirements are th
 changed tests, those whose `checked_by` `test:` path changed, and those the diff adds or edits in
 `spec/requirements.json`. Every run writes its `conformance.json` artefact (default
 `.ai-engineering/cache/conformance.json`, or `--out <path>`); `--json` prints that same document,
-whose `record` field is the `arcasiles.check-result/v1` record of `platform-contracts` v1
-(`schemas/records/check-result.schema.json`). Exit 1 means a refusal; exit 2 means the command or
+whose `record` field is the `arcasiles.check-result/v1` record. That format lives in
+ai-engineering (`src/commands/check-result.ts`); it was copied from `platform-contracts`,
+which is retired at version 1.0.0. Exit 1 means a refusal; exit 2 means the command or
 the record file is wrong.
 
 ## `ai-eng detect --json`

@@ -1,4 +1,5 @@
 {
+  "note": "envelope.schema.json lives in ai-engineering. It was copied from platform-contracts, which is retired at version 1.0.0. The package, version, commit and source below say where it came from; sha256 is the digest of the copy here.",
   "package": "@arcasiles/platform-contracts",
   "version": "1.0.0",
   "commit": "be4e38bcfdfc43a5f023997a7bc780f48bb7b341",
