@@ -137,7 +137,7 @@ These are the mistakes that make security audits useless:
      missing is a HARD FAIL at pre-commit and pre-push, never a skip. A gate that
      cannot finish its scan is a denial, never clean.
    - **A guard in front of the gate says when it could not judge**
-     (`src/chain/mod.ts:392-399`, `:539-544`): a guard that breaks or cannot decide lets
+     (`src/chain/mod.ts:392-399`, `:540-545`): a guard that breaks or cannot decide lets
      the action run with a note. It stops early what it recognises; the commit and push
      gate behind it still refuses.
    - **The boundary is stated before the promise** (`src/guards/spoken-secret.ts:9`,

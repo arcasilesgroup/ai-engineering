@@ -171,11 +171,16 @@ function gitFindings(step: ShellStep, words: readonly ShellWord[], gitAt: number
   return [...findings, ...optionFindings(step, words, position, context)];
 }
 
-/** Whether git gets what is set in front of this command: the command is git, a wrapper that
- *  names it, or a shell whose own line runs it. */
-function handsEnvironmentToGit({ command, name, args, folder }: ShellStep): boolean {
-  if (!readsOperandsOnly(name, args) && command.plain.some((word) => basename(word.value) === "git")) return true;
-  return programsOf(command, name).some((program) => readSteps(program, folder).steps.some(handsEnvironmentToGit));
+/** Whether the command is git, or a wrapper that names it. */
+function runsGit({ command, name, args }: ShellStep): boolean {
+  return !readsOperandsOnly(name, args) && command.plain.some((word) => basename(word.value) === "git");
+}
+
+/** Whether git gets what is set in front of this command: the command runs git, or it is a
+ *  shell whose own line does. `readSteps` already returns the commands of programs inside
+ *  programs, so none is read again here: that would double the work at every level. */
+function handsEnvironmentToGit(step: ShellStep): boolean {
+  return runsGit(step) || programsOf(step.command, step.name).some((program) => readSteps(program, step.folder).steps.some(runsGit));
 }
 
 /** What a flag that switches the hooks off does here. Set on its own or exported it stays for

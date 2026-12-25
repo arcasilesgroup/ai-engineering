@@ -714,7 +714,17 @@ describe("doctor · receipts and overrides", () => {
     writeFileSync(join(receipts, "slow.json"), receipt(400, "deny"));
     run = await doctor();
     expect(row(run, "receipts")).toContain("▲");
-    expect(detail(run, "receipts")).toMatch(/^last 14d: 4 runs · 1 denies · p50 \d+ms · p95 400ms \(ceiling 50\) · refused by chain 1 · repeats 1$/);
+    expect(detail(run, "receipts")).toMatch(/^last 14d: 4 runs · 1 denies · p50 \d+ms · p95 400ms \(ceiling 50\) · refused by chain 1$/);
+  });
+
+  // Intent: refusals are counted, and the call doctor makes to test the chain is not one.
+  test("doctor run again and again counts no refusal and no repeat of its own", async () => {
+    sandbox();
+    await doctor();
+    await doctor();
+    const run = await doctor();
+    expect(detail(run, "chain test")).toContain("DENY");
+    expect(detail(run, "receipts")).toMatch(/^last 14d: 3 runs · 0 denies · p50 \d+ms · p95 \d+ms \(ceiling 50\)$/);
   });
 
   test("deviation: the receipts row WARNs with the spike named when 7-day denies pass 3x the prior week", async () => {

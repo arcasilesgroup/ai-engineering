@@ -19,7 +19,7 @@ import { runInjection } from "../guards/injection.ts";
 import { runSpokenSecret, runSpokenSecretResult } from "../guards/spoken-secret.ts";
 import { runStopChecks } from "../guards/stop-checks.ts";
 import { isTestCommand, rewrite } from "../guards/wrap.ts";
-import { writeReceipt, upsertDenyLedger, retainReceipts, type Receipt, type OverrideUse } from "../receipts.ts";
+import { writeReceipt, upsertDenyLedger, retainReceipts, isSyntheticProbe, type Receipt, type OverrideUse } from "../receipts.ts";
 import { refreshInBackground, sessionStartContext } from "../notice.ts";
 import { closeLane, lanes, laneSummary } from "../git/lanes.ts";
 import { isolatedGit } from "../git/run.ts";
@@ -431,8 +431,9 @@ function judgeGuard(name: GuardName, payload: Payload, root: string | null): Gua
 function denyOutcome(by: string, guardReason: string, call: CallRecord, key: string): ChainOutcome {
   // The cross-session ledger ticks once per real denial, never on a replay of the same
   // physical call. The upsert returns how many times this exact call was denied BEFORE this
-  // one; a repeat gets one clause on the message. It never touches the verdict.
-  const repeats = upsertDenyLedger(receiptsDir(call.root), key);
+  // one; a repeat gets one clause on the message. It never touches the verdict. The call
+  // doctor makes to test the chain is the same at every run, and nobody repeated it.
+  const repeats = isSyntheticProbe({ session_id: sessionId() }) ? 0 : upsertDenyLedger(receiptsDir(call.root), key);
   const reason = repeats > 0 ? `${guardReason} · this exact call has been denied ${repeats} times before` : guardReason;
   const latency = latencyOf(call);
   const receiptId = recordCall(call, "deny", { denied_by: by }, [], latency);

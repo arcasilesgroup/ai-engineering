@@ -325,9 +325,8 @@ function denySpike(live: ReceiptSummary | null): { last7: number; prior7: number
     priorRuns += live.daily[day(i)]?.runs ?? 0;
   }
   if (priorRuns === 0) return null; // no baseline in the raw trail: silent, not forgeable-by-absence
-  // A storm, not a blip: the rule needs 3+ denies over the band. Without the floor,
-  // doctor's own chain-test deny would out-shout a quiet prior week (1 vs 0) and the
-  // row would WARN on every repo the human touches.
+  // A storm, not a blip: the rule needs 3+ denies over the band. After a week without a
+  // refusal any count is over 3x, and one or two refusals are not a spike.
   if (last7 < 3 || last7 <= 3 * prior7) return null;
   const top = Object.entries(live.per_guard).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "chain";
   return { last7, prior7, guard: top };

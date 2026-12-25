@@ -227,7 +227,7 @@ export function nearestRank(sorted: readonly number[], q: number): number | null
 /** doctor's own chain test writes a receipt so a repo with no history still proves the
  *  chain: it measures an in-process call, not the hook a host pays for, so it is not a
  *  latency sample of any gate class. */
-function isSyntheticProbe(receipt: Receipt): boolean {
+export function isSyntheticProbe(receipt: Pick<Receipt, "session_id">): boolean {
   return typeof receipt.session_id === "string" && receipt.session_id.startsWith("doctor-");
 }
 
