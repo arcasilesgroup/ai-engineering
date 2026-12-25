@@ -92,7 +92,7 @@ test("the governor's import graph holds no browser engine: every src file is sca
         // source, so the line is commented out rather than dropped from the walk.
         .scanImports(readFileSync(file, "utf8").replace(/^#!/, "//"))
         .map((record) => record.path)
-        .filter((path) => /^(?:playwright-core|axe-core|@arcasiles\/web-floor)(?:\/|$)/.test(path))
+        .filter((path) => /^(?:playwright-core|axe-core|@arcasiles\/web-quality)(?:\/|$)/.test(path))
         .map((path) => `${relative(root, file).split(sep).join("/")} imports ${path}`),
     );
   expect(offenders).toEqual([]);

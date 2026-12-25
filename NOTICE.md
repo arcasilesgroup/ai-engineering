@@ -20,7 +20,7 @@ Format: skill — source (integrated verbatim) — author — license — URL �
 | ai-issue-report | original | ai-engineering | Apache-2.0 | https://github.com/arcasilesgroup/ai-engineering | verified |
 | ai-research | original | ai-engineering | Apache-2.0 | https://github.com/arcasilesgroup/ai-engineering | verified |
 | ai-visual-recap | visual-recap | ai-engineering | Apache-2.0 | https://github.com/arcasilesgroup/ai-engineering/tree/main/skills/ai-visual-recap | verified |
-| ai-audit-design | original; the measurement engine it invokes is `packages/web-floor` in this repository | ai-engineering | Apache-2.0 | https://github.com/arcasilesgroup/ai-engineering | verified |
+| ai-audit-design | original; the measurement engine it invokes is `@arcasiles/web-quality` | ai-engineering | Apache-2.0 | https://github.com/arcasilesgroup/ai-engineering | verified |
 | ai-writing-behavior | writing-agent-behavior (agentbehavior) | Braintrust + Basis | Apache-2.0 | https://github.com/braintrustdata/agentbehavior | verified |
 | ai-refresh-project | agents.md convention + published sample layouts (`references/agents-md.md`) | agents.md (OpenAI/Codex et al.) | MIT | https://agents.md/ · https://github.com/agentsmd/agents.md | verified |
 | ai-stress-test | original | ai-engineering | Apache-2.0 | https://github.com/arcasilesgroup/ai-engineering | verified |

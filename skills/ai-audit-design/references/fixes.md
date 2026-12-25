@@ -60,9 +60,9 @@ from the reader and produces a clipping finding of its own — the box is now cu
 ## Prove it
 
 ```bash
-bun run web-floor -- --base $URL --routes … --widths … --json before.json    # on the branch point
+bunx @arcasiles/web-quality@1.0.2 --base $URL --routes … --widths … --json before.json    # on the branch point
 # … make the change …
-bun run web-floor -- --base $URL --routes … --widths … --baseline before.json
+bunx @arcasiles/web-quality@1.0.2 --base $URL --routes … --widths … --baseline before.json
 ```
 
 Then a pixel diff, if the project has one, and eyes last. The numbers say nothing moved; only a

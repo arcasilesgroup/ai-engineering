@@ -360,8 +360,8 @@ describe("the a11y job switches on by detection, with no config file", () => {
   });
 });
 
-/** The planted page packages/web-floor/tests/floor.browser.ts measures in a real browser. */
-const WEB_UI_FIXTURE = resolve(ROOT, "packages/web-floor/tests/fixtures/web-ui/planted");
+/** The planted page tests/pages.browser.ts measures in a real browser. */
+const WEB_UI_FIXTURE = resolve(ROOT, "tests/fixtures/web-ui/planted");
 
 describe("the generated floor step runs something, or fails naming the gap", () => {
   for (const provider of ["github-actions", "azure-pipelines"] as const) {

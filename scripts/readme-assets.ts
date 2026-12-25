@@ -14,7 +14,7 @@
 // `.github/assets/tapes/quickstart-video.sh`.
 //
 // Pass a filename fragment to render only the matching files (`bun scripts/readme-assets.ts figure-`).
-// Needs Google Chrome (playwright-core drives it, as scripts/artifact-axe.ts does), network
+// Needs Google Chrome (playwright-core drives it, as tests/pages.browser.ts does), network
 // for Google Fonts at render time only, and `cwebp`. The README itself loads no font.
 
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";

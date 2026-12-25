@@ -109,7 +109,6 @@ const TREE_DESCRIPTIONS: Record<string, string> = {
   "src/wrap/paint.ts": "Pure painters for `ai-eng wrap test`: text in, failure blocks out, one shape per runner",
   "scripts/": "Maintenance and release tooling, none of it on the shipped binary's runtime path",
   "scripts/artifact-a11y.ts": "The static accessibility gate: the part of WCAG 2.2 AA that markup alone can prove",
-  "scripts/artifact-axe.ts": "The browser gate `bun run a11y`: axe-core in system Chrome, keyboard, reflow, no script",
   "scripts/bench-chain.ts": "`bun run bench`: the chain's CPU budget, in process and through the installed command; a gate",
   "scripts/brand.ts": "The brand system compiled: brand/tokens.json into src/theme.ts, the CSS and the gallery",
   "scripts/build.ts": "The one build entry point: compile the binary to a scratch file and rename it into place",
