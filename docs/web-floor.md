@@ -150,7 +150,7 @@ and Python repository for a check about the web.
 ## Where it runs
 
 - Locally, before a change that touches UI, through the `ai-audit-design` skill.
-- In this repository's own CI, through the `a11y` job in `.github/workflows/check.yml`, which
-  drives the Chrome the hosted runner already has.
+- In this repository's own CI, through the `a11y` job in `.github/workflows/scheduled.yml` (each night and
+  before every release), which drives the Chrome the hosted runner already has.
 - In a governed project, through the `a11y` job in its generated gate, which asks the project's
   script first and falls back to the published engine.

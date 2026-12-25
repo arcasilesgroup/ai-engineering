@@ -84,9 +84,17 @@ To test the CLI against real repos: `bun link`, then run `ai-eng` anywhere.
 - When the user requests a PR, `ai-pr` pushes and verifies the current branch
   from the current checkout or selected worktree before opening it. It does not
   create or switch branches, and it uses the selected base without assuming local `main`.
-- CI runs build, lint, typecheck, the full test suite, gitleaks, semgrep,
-  trivy and `bun audit`. SonarCloud and Snyk jobs run when their tokens are
-  configured. Your commit must pass the jobs it will face there.
+- A pull request waits for typecheck, lint, the layer test, build, one full Linux run
+  of the suite and gitleaks (`check.yml`). When its changed lines name Windows or macOS,
+  it also waits for that system's run (`platforms.yml`, check `systems`). Your commit must
+  pass the jobs it will face there.
+- Every system, the speed gates, the browser accessibility gate, semgrep, trivy,
+  `bun audit`, SonarCloud and Snyk (the last two when their tokens are configured) run
+  each night (`scheduled.yml`), and mutation on its own nightly (`mutation.yml`). A failed
+  night opens one issue labelled `scheduled-failure`; further failures add to it, and it
+  blocks no pull request.
+- A risky guard change can be mutated before merge: dispatch `mutation.yml` on the branch
+  with scope `changed`.
 
 ## Changesets and releases
 
@@ -110,7 +118,8 @@ To test the CLI against real repos: `bun link`, then run `ai-eng` anywhere.
 - Dispatch `.github/workflows/release.yml` with a channel: `integration` ships a
   candidate (GitHub prerelease + npm `next`), `production` ships the real one
   (GitHub release marked latest + npm `latest`). It gates the dispatched SHA (lint,
-  typecheck, full suite, build), builds the 8 binaries, packs one npm tarball —
+  typecheck, full suite, build), runs `scheduled.yml` and the whole mutation campaign on
+  it (hours when little is cached), builds the 8 binaries, packs one npm tarball —
   smoke-tested against its recorded digest and described by a runtime-only CycloneDX
   SBOM that names its sha256 — and publishes that
   exact tarball, checked against its digest, under OIDC trusted publishing.

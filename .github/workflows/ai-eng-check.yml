@@ -6,7 +6,10 @@ name: ai-eng-check
 #     project needs no runtime for it and the version is bumped deliberately;
 #   · every action is pinned by commit SHA — a tag is mutable, a SHA is not, and
 #     this workflow is the one an agent is told not to touch (§17).
-on: [push, pull_request]
+# Called by scheduled.yml: a pull request runs this tree's own gate, in check.yml.
+on:
+  workflow_call:
+  workflow_dispatch:
 
 # The client's job needs to read its own repository and nothing else: the governor is
 # fetched from a release, and the attestation check is a read too.

@@ -660,3 +660,26 @@ Grok Build is not a new surface. Its hook file, `~/.grok/hooks/ai-eng.json`, bel
 - **`--surface grok-build` in the hook line:** Grok would run that line and Claude Code's as two commands, and Claude Code's line would still not know who sent the call. Rejected.
 - **Refuse every unknown name on Grok Build:** one renamed or added tool would stop the session until our next release. Rejected.
 - **Allow every unknown name:** this is how the calls got through. Rejected.
+
+## D-028: A pull request runs the suite once, and the rest runs each night and before a release
+
+Accepted. Replaces where D-025's speed gates run; their budgets are unchanged.
+
+### Context
+
+A pull request ran the whole suite five times (the Linux check, this repository's own gate, and macOS, Windows and Linux again), and each branch push ran most of it a second time. It also waited for speed, browser, dependency and code scans that can fail with no code change.
+
+### Decision
+
+A pull request waits for typecheck, lint, the layer test, build, one full Linux run and the secret scan (`check.yml`). It also waits for Windows or macOS when its changed lines name that system (`scripts/system-scope.ts`, required check `systems`). Every system, the speed gates, the browser gate and the dependency and code scans run each night (`scheduled.yml`), mutation on its own nightly, and `release.yml` runs both on the revision it ships. A failed night opens one issue with its log. No test is removed.
+
+### Consequences
+
+- A change that breaks another system without naming it in a changed line is found that night, after merge, and at the latest by the release.
+- A speed regression or a new advisory reaches main and is reported the next day.
+- A release takes as long as the whole mutation campaign when little of it is cached.
+
+### Alternatives considered
+
+- **Run a system whenever a changed file mentions it anywhere:** 37 of the last 46 code changes would have run one. Rejected.
+- **Keep the scans on pull requests as optional checks:** an optional check is still waited for. Rejected.

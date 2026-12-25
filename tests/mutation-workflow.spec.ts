@@ -1,5 +1,5 @@
-// mutation.yml is the mutation tier's whole contract: what it mutates on a pull
-// request, what it mutates nightly, and the ceiling each campaign runs under. The
+// mutation.yml is the mutation tier's whole contract: what it mutates on a
+// branch, what it mutates nightly, and the ceiling each campaign runs under. The
 // failure this file exists to prevent is quiet: a ceiling below the work cancels the
 // job, and a cancelled check reads like coverage.
 import { afterEach, describe, expect, test } from "bun:test";
@@ -173,7 +173,7 @@ describe("mutation.yml — each job runs under the ceiling its preflight was tol
   });
 });
 
-describe("mutation.yml — the pull request mutates its own surface, the nightly mutates the core", () => {
+describe("mutation.yml — a branch mutates its own surface, the nightly mutates the core", () => {
   test("each job passes its own surface to Stryker", () => {
     for (const jobName of [PR_JOB, FULL_JOB]) {
       expect(campaignStep(jobName).run).toContain("--mutate");
@@ -221,10 +221,12 @@ describe("mutation.yml — the pull request mutates its own surface, the nightly
     expect(String(cacheStep(FULL_JOB).with?.["restore-keys"])).toContain("stryker-incremental-");
   });
 
-  test("the triggers and the governance path filter are unchanged", () => {
+  // Intent (one suite run per pull request): mutation runs on a schedule and before every
+  // release, and no pull request waits for it.
+  test("it runs nightly, on demand and when called, never on a pull request", () => {
     expect(WORKFLOW).toContain('cron: "17 3 * * *"');
-    expect(WORKFLOW).toContain("workflow_dispatch:");
-    for (const path of ['"src/guards/**"', '"src/chain/**"', '"src/floor/**"']) expect(WORKFLOW).toContain(path);
+    const { on } = Bun.YAML.parse(WORKFLOW) as { on: Record<string, unknown> };
+    expect(Object.keys(on).sort()).toEqual(["schedule", "workflow_call", "workflow_dispatch"]);
   });
 });
 
@@ -240,7 +242,7 @@ describe("mutation.yml — the comments carry measurements, not a calibration", 
   });
 });
 
-describe("mutation.yml — the surface step lists what the pull request changed", () => {
+describe("mutation.yml — the surface step lists what the branch changed", () => {
   test("governance files that still exist are listed, a deletion never is, and other paths never are", () => {
     const root = scratch();
     const env = isolatedGitEnv(root);

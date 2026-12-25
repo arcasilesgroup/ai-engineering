@@ -1,28 +1,47 @@
 name: platforms
 # The compiled binary is another artifact than the TS — only the e2e knows (§17).
+# On a pull request only the systems whose code the change touches run
+# (scripts/system-scope.ts); called by scheduled.yml, every system runs.
 on:
-  push:
-    branches: [main]
-    # A release tag runs the cross-OS matrix on the exact revision release.yml's
-    # ci-gate demands — the tag cannot ship code its own SHA never saw on Windows.
-    tags: ['v*']
   pull_request:
+  workflow_dispatch:
+  workflow_call:
 
-# One matrix at a time per ref: a pushed-over PR run is dead weight. On main nothing
-# is cancelled — every result a branch reaches is recorded.
+# One matrix at a time per ref: a pushed-over PR run is dead weight. The caller's name is
+# part of the group, so a release and a night never cancel each other.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: platforms-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 jobs:
+  scope:
+    runs-on: ubuntu-latest
+    outputs:
+      unix: ${{ steps.scope.outputs.unix }}
+      windows: ${{ steps.scope.outputs.windows }}
+      probes: ${{ steps.scope.outputs.probes }}
+      sources: ${{ steps.scope.outputs.sources }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - run: npm install -g bun@1.4.4
+      - name: The systems this run covers
+        id: scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: bun scripts/system-scope.ts "$BASE_SHA" >> "$GITHUB_OUTPUT"
+
   init-doctor-uninstall:
+    needs: scope
+    if: needs.scope.outputs.unix != '[]'
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: ${{ fromJSON(needs.scope.outputs.unix) }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -41,40 +60,17 @@ jobs:
         run: bun test --parallel=1
       - name: Build the real binary
         run: bun run build
-      # The demo lives outside the checkout because §18 H2 is `init` on a folder NOTHING
-      # governs: before `init`, a folder inside this repository already inherits its policy,
-      # and `init`, which runs `git init` first, would make it a repository nested inside the
-      # CI checkout. Neither is the bare folder the acceptance is about.
-      - name: init --yes on a bare folder (§18 H2 acceptance)
+      - name: init, doctor and uninstall on a bare folder (§18 H2 acceptance)
         shell: bash
-        run: |
-          mkdir "$RUNNER_TEMP/demo" && cd "$RUNNER_TEMP/demo"
-          "$GITHUB_WORKSPACE/dist/ai-eng" init --yes --surface claude-code
-          test -f AGENTS.md
-          test -f .ai-engineering/ai-eng.lock
-          # Claude Code's carrier is machine-scope now: it reads the user file, and a
-          # repo copy would be a path the host never loads (docs/global-carriers.md).
-          test -f "$HOME/.claude/settings.json"
-      - name: doctor responds (chain test inside)
-        shell: bash
-        run: cd "$RUNNER_TEMP/demo" && "$GITHUB_WORKSPACE/dist/ai-eng" doctor
-      - name: uninstall keeps the user's files
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP/demo"
-          echo "" | "$GITHUB_WORKSPACE/dist/ai-eng" uninstall
-          test -f AGENTS.md && test -f DECISIONS.md
-          echo "uninstall left the contract files in place"
+        run: sh scripts/proof-bare-folder.sh
 
-  # Windows runs the full suite serially on main and on release tags: release.yml's
-  # ci-gate waits for the exact check name `init-doctor-uninstall (windows-latest)`.
-  # On pull requests the same suite is split into four time-balanced shards
-  # (scripts/test-shard.ts), so the platforms verdict fits the 10-minute budget (7.3).
-  # The shard names are reported individually; windows-shards-gate carries the required
-  # name so the merge gate still requires every shard and fails if any of them fails.
+  # Windows runs the full suite serially when every system runs. On pull requests the same
+  # suite is split into four time-balanced shards (scripts/test-shard.ts), so the platforms
+  # verdict fits the 10-minute budget (7.3).
   windows:
     name: init-doctor-uninstall (windows-latest${{ matrix.shard > 0 && format(', shard {0}/4', matrix.shard) || '' }})
+    needs: scope
+    if: needs.scope.outputs.windows == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -115,56 +111,9 @@ jobs:
           bun test --parallel=1 --timeout 15000 "${files[@]}"
       - name: Build the real binary
         run: bun run build
-      # The demo lives outside the checkout: a folder inside this governed repository is
-      # governed by it (the outermost governed ancestor wins), so doctor would judge
-      # ai-engineering itself instead of the bare folder.
-      - name: init --yes on a bare folder (§18 H2 acceptance)
+      - name: init, doctor and uninstall on a bare folder (§18 H2 acceptance)
         shell: bash
-        run: |
-          mkdir "$RUNNER_TEMP/demo" && cd "$RUNNER_TEMP/demo"
-          "$GITHUB_WORKSPACE/dist/ai-eng" init --yes --surface claude-code
-          test -f AGENTS.md
-          test -f .ai-engineering/ai-eng.lock
-          # Claude Code's carrier is machine-scope now: it reads the user file, and a
-          # repo copy would be a path the host never loads (docs/global-carriers.md).
-          test -f "$HOME/.claude/settings.json"
-      - name: doctor responds (chain test inside)
-        shell: bash
-        run: cd "$RUNNER_TEMP/demo" && "$GITHUB_WORKSPACE/dist/ai-eng" doctor
-      - name: uninstall keeps the user's files
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP/demo"
-          echo "" | "$GITHUB_WORKSPACE/dist/ai-eng" uninstall
-          test -f AGENTS.md && test -f DECISIONS.md
-          echo "uninstall left the contract files in place"
-
-  # On pull requests the fan-in carries the branch-protection check name and fails
-  # unless every shard passed. Elsewhere it reports beside the serial `windows` job under
-  # its own name: a skipped job would still report a check run, and on a tag
-  # release.yml's ci-gate requires the serial job's exact check name.
-  windows-shards-gate:
-    name: ${{ github.event_name == 'pull_request' && 'init-doctor-uninstall (windows-latest)' || 'windows-serial-gate' }}
-    if: always()
-    needs: [windows]
-    runs-on: ubuntu-latest
-    steps:
-      - name: Every Windows suite run passed
-        env:
-          WINDOWS_RESULT: ${{ needs.windows.result }}
-          EVENT_NAME: ${{ github.event_name }}
-        run: |
-          set -euo pipefail
-          if [ "$WINDOWS_RESULT" != "success" ]; then
-            echo "::error::Windows suite did not pass (result: ${WINDOWS_RESULT})"
-            exit 1
-          fi
-          if [ "$EVENT_NAME" = "pull_request" ]; then
-            echo "All four Windows shards passed."
-          else
-            echo "The serial Windows suite passed."
-          fi
+        run: sh scripts/proof-bare-folder.sh
 
   agy-hook-windows:
     # The one line this repository renders and, until here, never ran: agy's hook for
@@ -173,6 +122,8 @@ jobs:
     # already executes the line inside its Windows arm; a fact buried in that run is not a
     # measurement anyone can point at, so this job runs the rendered bytes alone, prints
     # them, and fails on any arm that drifts (scripts/agy-hook-proof.ts).
+    needs: scope
+    if: needs.scope.outputs.windows == 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -186,3 +137,29 @@ jobs:
       - name: Execute the rendered agy hook line under cmd.exe
         shell: bash
         run: bun scripts/agy-hook-proof.ts
+
+  probes:
+    needs: scope
+    uses: ./.github/workflows/first-install.yml
+    with:
+      os: ${{ needs.scope.outputs.probes }}
+      sources: ${{ needs.scope.outputs.sources }}
+
+  # The one required name of this workflow. It reports on every pull request, so a change
+  # that touches no system code passes in seconds and one that does waits for that system.
+  systems:
+    if: always()
+    needs: [scope, init-doctor-uninstall, windows, agy-hook-windows, probes]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every system run this change needed passed
+        env:
+          SCOPE_RESULT: ${{ needs.scope.result }}
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          set -euo pipefail
+          # A job the scope left out is skipped; a scope that never answered leaves everything out.
+          if [ "$SCOPE_RESULT" != "success" ] || [[ "$RESULTS" =~ failure|cancelled ]]; then
+            echo "::error::system runs did not pass (scope: ${SCOPE_RESULT}; jobs: ${RESULTS})"
+            exit 1
+          fi

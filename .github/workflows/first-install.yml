@@ -2,10 +2,19 @@ name: first-install
 # What a person does on a fresh machine: install the package, `ai-eng init`, and let
 # the host run the hook lines init wrote — in the host's own shell. platforms.yml
 # proves the compiled binary; this proves the install a user gets (§17).
+# Called by platforms.yml: Linux on every pull request, the other systems when their code
+# changes and each night.
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_call:
+    inputs:
+      os:
+        description: "JSON list of runners"
+        type: string
+        required: true
+      sources:
+        description: "JSON list: checkout, published"
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
       published:
@@ -15,7 +24,7 @@ on:
 # One probe at a time per ref: a pushed-over PR run is dead weight. On main nothing is
 # cancelled — every result a branch reaches is recorded.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: first-install-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -26,8 +35,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
-        source: [checkout, published]
+        os: ${{ fromJSON(inputs.os || '["windows-latest","ubuntu-latest","macos-latest"]') }}
+        source: ${{ fromJSON(inputs.sources || '["checkout","published"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

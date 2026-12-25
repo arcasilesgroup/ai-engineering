@@ -121,14 +121,10 @@ jobs:
           RELEASE_SIGNER_FINGERPRINTS: ${{ vars.RELEASE_SIGNER_FINGERPRINTS }}
         run: bun scripts/release-policy.ts --tag "$TAG" --sha "$GITHUB_SHA"
 
-  # The last gate before anything is packed: the CI of the dispatched SHA concluded
-  # success — including the cross-OS platforms matrix and the first-install probes of
-  # the checkout, which only run with that SHA when the ref is a tag (platforms.yml).
-  # Dispatch can start while those runs are still working, so the gate polls the
-  # check-runs every 30 seconds, holds for whatever is pending, fails at once on a
-  # finished failure, and gives up — failing — after 60 minutes. What is excluded is
-  # excluded on purpose: SonarCloud is absent when its token is, and the published
-  # first-install rows are the baseline, not the gate.
+  # The CI of the dispatched SHA concluded success: what main's own push ran (check.yml).
+  # Dispatch can start while that run is still working, so the gate polls the check-runs
+  # every 30 seconds, holds for whatever is pending, fails at once on a finished failure,
+  # and gives up — failing — after 60 minutes.
   ci-gate:
     needs: [verify, policy]
     runs-on: ubuntu-latest
@@ -142,26 +138,15 @@ jobs:
       - name: The CI of ${{ github.sha }} concluded success on every release-gate check
         run: |
           set -euo pipefail
-          required=(
-            'check'
-            'security'
-            'e2e'
-            'init-doctor-uninstall (ubuntu-latest)'
-            'init-doctor-uninstall (macos-latest)'
-            'init-doctor-uninstall (windows-latest)'
-            'probe (ubuntu-latest, checkout)'
-            'probe (macos-latest, checkout)'
-            'probe (windows-latest, checkout)'
-          )
+          required=('check' 'security')
           deadline=$(( $(date +%s) + 60 * 60 ))
           while :; do
             declare -A runs=()
             while IFS=$'\t' read -r name status conclusion; do
               state="${status}:${conclusion}"
-              # Keep the least favourable duplicate: two workflows may share a job
-              # name (check.yml and ai-eng-check.yml both have `check` and
-              # `security`), a finished failure is never overwritten, and anything
-              # still in motion yields to the newest report.
+              # Keep the least favourable duplicate: a re-run repeats a job name, a
+              # finished failure is never overwritten, and anything still in motion
+              # yields to the newest report.
               case "${runs[${name}]:-}" in
                 completed:*) [ "${runs[${name}]}" = "completed:success" ] || continue ;;
               esac
@@ -193,11 +178,24 @@ jobs:
             sleep 30
           done
 
+  # What no pull request waits for, run here on the shipped revision: every system, speed,
+  # the browser gate, the scans, and the whole mutation campaign.
+  scheduled:
+    needs: [verify, policy]
+    uses: ./.github/workflows/scheduled.yml
+    with:
+      release: true
+    secrets: inherit
+
+  mutation:
+    needs: [verify, policy]
+    uses: ./.github/workflows/mutation.yml
+
   # One tarball, packed once. It is smoke-tested as a consumer installs it, described
   # by an SBOM of what that install pulls in, and its digest travels with it: publish
   # ships this file, not a second pack of the checkout.
   package:
-    needs: [verify, policy, ci-gate, build]
+    needs: [verify, policy, ci-gate, scheduled, mutation, build]
     runs-on: ubuntu-latest
     permissions:
       contents: read
