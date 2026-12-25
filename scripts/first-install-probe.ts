@@ -178,10 +178,16 @@ function isDeny(stdout: string): boolean {
   return /"(?:permissionDecision|decision|permission)"\s*:\s*"(?:deny|block)"|"continue"\s*:\s*false/.test(stdout);
 }
 
+/** The surface table of the package under test. A published release is older than this
+ *  checkout, so it names its own; unset, the checkout's table is the one that shipped. */
+const surfaceTable: typeof surfacesJson = process.env.PROBE_SURFACE_TABLE
+  ? JSON.parse(readFileSync(process.env.PROBE_SURFACE_TABLE, "utf8"))
+  : surfacesJson;
+
 /** `host` is the program that reads the file: a surface can have a second one, as `cursor`
  *  has Grok Build, and each has its own payload and its own way to read a refusal. */
 function carriersOf(surface: string, repo: string): Array<{ absolute: string; chain: string | undefined; scope: Carrier["scope"]; host: string }> {
-  const row = surfacesJson.surfaces.find((s) => s.id === surface) as { carriers?: Carrier[] } | undefined;
+  const row = surfaceTable.surfaces.find((s) => s.id === surface) as { carriers?: Carrier[] } | undefined;
   const at = (carrier: Carrier, relative: string): string =>
     carrier.scope === "repo" ? join(repo, relative) : carrierPath(carrier, relative);
   return (row?.carriers ?? []).map((carrier) => ({

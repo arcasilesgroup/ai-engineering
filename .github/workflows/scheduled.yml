@@ -13,6 +13,11 @@ on:
         description: "Called by release.yml: the jobs that never block a release stay advisory"
         type: boolean
         default: false
+    secrets:
+      SONAR_TOKEN:
+        required: false
+      SNYK_TOKEN:
+        required: false
 
 permissions:
   contents: read

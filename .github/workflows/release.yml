@@ -185,7 +185,9 @@ jobs:
     uses: ./.github/workflows/scheduled.yml
     with:
       release: true
-    secrets: inherit
+    secrets:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+      SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
 
   mutation:
     needs: [verify, policy]
