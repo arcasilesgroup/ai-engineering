@@ -79,7 +79,7 @@ export function taskRecordIssues(
     "role is not implementer or verifier": record.role === "implementer" || record.role === "verifier",
     "title is empty": isText(record.title),
     "why is empty": isText(record.why),
-    "done_when is not text": typeof record.done_when === "string",
+    "done_when is empty": isText(record.done_when),
     "acceptance is empty": isStringList(record.acceptance) && record.acceptance.length > 0,
     "spec_ids names an unknown requirement": specIds?.every((specId) => requirementIds.has(specId)) === true,
     "depends_on names an unknown task": dependencies?.every((other) => other !== id && taskIds.has(other)) === true,

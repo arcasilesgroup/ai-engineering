@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { devNull, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { incompleteChanges, ISSUE_TITLE, mergedChanges, writeList, type MergedChange } from "../scripts/record-list.ts";
 
@@ -37,7 +37,7 @@ function commit(root: string, date: string, subject: string, files: readonly str
   }
   const env = {
     ...process.env,
-    GIT_CONFIG_GLOBAL: devNull,
+    GIT_CONFIG_GLOBAL: "/dev/null",
     GIT_CONFIG_NOSYSTEM: "1",
     GIT_AUTHOR_NAME: "Record Fixture",
     GIT_AUTHOR_EMAIL: "fixture@example.invalid",
@@ -93,10 +93,10 @@ describe("a merged change and its task record", () => {
   test("[REQ-TASK-001] an existing record that lost a field is listed, not thrown on", () => {
     const root = checkout();
     const record = JSON.parse(readFileSync(join(root, RECORD), "utf8")) as Record<string, unknown>;
-    writeFileSync(join(root, RECORD), JSON.stringify({ ...record, why: "" }));
+    writeFileSync(join(root, RECORD), JSON.stringify({ ...record, why: "", done_when: "" }));
 
     expect(incompleteChanges(root, [CHANGE]).map((change) => change.missing)).toEqual([
-      "record GUARD-MISSES-ETC-AND-ETC-WRITES: why is empty",
+      "record GUARD-MISSES-ETC-AND-ETC-WRITES: why is empty, done_when is empty",
     ]);
   });
 
