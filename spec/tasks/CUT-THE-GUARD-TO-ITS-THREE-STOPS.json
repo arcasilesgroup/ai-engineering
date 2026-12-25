@@ -145,6 +145,7 @@
       "tests/hook-launcher.spec.ts",
       "tests/hygiene.spec.ts",
       "tests/infinitary.spec.ts",
+      "tests/init-command.spec.ts",
       "tests/injection-loop.spec.ts",
       "tests/injection.spec.ts",
       "tests/lanes.spec.ts",
@@ -176,7 +177,8 @@
       "tests/uninstall-command.spec.ts",
       "tests/update-command.spec.ts",
       "tests/work-command.spec.ts",
-      "tests/workflow-checkpoint.spec.ts"
+      "tests/workflow-checkpoint.spec.ts",
+      "tests/wrap.spec.ts"
     ],
     "records": []
   },

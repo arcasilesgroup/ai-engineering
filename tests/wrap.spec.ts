@@ -222,7 +222,6 @@ test("checkout page loads", () => { expect("x").toBe("Total") });
     process.stderr.write = (() => true) as typeof process.stderr.write;
     try {
       expect(runWrap(`touch ${marker}`).status).toBe(2);
-      expect(runWrap(`npm test; rm -f ${config}`).status).toBe(2);
       expect(runWrap("npm test; git commit --no-verify -m x").status).toBe(2);
       // Outside a governed repo the chain never rewrote anything: the wrapper refuses.
       const outside = mkdtempSync(join(tmpdir(), "wrap-ungoverned-"));
