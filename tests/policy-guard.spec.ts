@@ -133,6 +133,9 @@ describe("classification — a /private path is the path without it", () => {
         assertClassification([[template.replaceAll("@", `/private${folder}`), underPublic]]);
       }
     }
+    for (const spelling of ["/private/./etc", "/private//etc", "/private/.//./etc"]) {
+      expect(classifyRequiredMode(`echo x > ${spelling}/hosts`, CWD)).toBe("2000");
+    }
     expect(classifyRequiredMode("rm ./hosts", "/private/etc")).toBe(classifyRequiredMode("rm ./hosts", "/etc"));
   });
 
@@ -161,6 +164,8 @@ describe("refusal of a write through a link", () => {
   test("names the link and the file it lands on, each once", () => {
     const reason = runPolicy("echo x > notes-link", folder, DEFAULT_MODE)?.reason.replaceAll("\\", "/");
     expect(reason).toMatch(/`notes-link` is a link that lands on `(?:[A-Z]:)?\/nowhere\/demo\.env`, which counts as a system or sensitive path \(system write\)\./);
+    expect(reason?.match(/notes-link/g)).toHaveLength(1);
+    expect(reason?.match(/demo\.env/g)).toHaveLength(1);
     expect(reason).not.toContain("echo x");
   });
 });

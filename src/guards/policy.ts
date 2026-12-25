@@ -70,9 +70,10 @@ const TEMP_ROOTS = [...new Set([tmpdir(), realpathSync(tmpdir())].map((r) => wit
 
 /** On macOS `/private/etc`, `/private/tmp` and `/private/var` are `/etc`, `/tmp` and `/var`,
  *  so both spellings are judged under one name. It has to happen before `..` is resolved:
- *  `/private/tmp/../etc` lands in `/etc`. */
+ *  `/private/tmp/../etc` lands in `/etc`. `/private/./etc` and `/private//etc` are the same
+ *  folder too; a leading `//` is a network share and stays. */
 function withoutPrivate(path: string): string {
-  return path.replace(/^\/private(?=\/(?:etc|tmp|var)(?:\/|$))/, "");
+  return path.replace(/^\/private(?:\/\.?)*\/(?=(?:etc|tmp|var)(?:\/|$))/, "/");
 }
 
 function isTempPath(resolved: string): boolean {
