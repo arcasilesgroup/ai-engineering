@@ -683,7 +683,6 @@ A pull request waits for typecheck, lint, the layer test, build, one full Linux 
 
 - **Run a system whenever a changed file mentions it anywhere:** 37 of the last 46 code changes would have run one. Rejected.
 - **Keep the scans on pull requests as optional checks:** an optional check is still waited for. Rejected.
-||||||| parent of 524c8b92 (feat(guards)!: stop an agent for three things)
 
 ## D-029: The guard stops three things, and a guard that cannot decide stops nothing
 

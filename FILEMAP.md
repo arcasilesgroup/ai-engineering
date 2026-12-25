@@ -191,11 +191,10 @@ docs/
   install.md                   Install edge cases: from source, no administrator rights, the Windows gitleaks fallback
   cli.md                       Every CLI verb, by who runs it
   lanes.md                     One task, one lane: list, tidy, park, drop, worktrees
-  configuration.md             config.toml tables, the command-scope policy, the guard exceptions, the per-host standing table
+  configuration.md             config.toml tables, a rule of your own, the guard exceptions, the per-host standing table
   git-floor.md                 Every commit route, which ones the subject rule (convention and length) judges, and the bypasses it writes down
   troubleshooting.md           Symptom, cause, fix
   what-this-misses.md          Every known way past the guards, open, by design and closed, each with a test, a line or a command
-  demo-30-seconds.md           The script for the 30-second recording: a dead guard still refuses, and the control where it does not
   posts/                       Research posts, drafted here and published by the captain: the fail-open finding first
   issues-draft/                Good-first-issue drafts, written and checked, not yet opened on GitHub
   skills.md                    The build loop, its triggers and the catalogue of all 28 skills
@@ -211,7 +210,7 @@ spec/
 .ai-engineering/
   PRD.html                     Product scope, roles, business rules
   brainstorm.html              The interview behind this feature: what was wanted, what was refused
-  config.toml                  This project's settings: surfaces, guards, policy, CI provider, git base
+  config.toml                  This project's settings: surfaces, your own rules, CI provider, git base
   overrides.toml               The only guard-off switch: one guard key per entry, a reason, an end date at most 30 days out
   ai-eng.lock                  Every file the install wrote, by sha256, and the version that wrote it
   arch.rules.json              The layer rules tests/arch.spec.ts enforces
@@ -248,7 +247,6 @@ agents/
   ui-visual-reviewer.md        State-matched screenshot pairs, judged proportionally; read-only
 tests/
   git-context.spec.ts          Git runner and context resolver over real temp repos with isolated config
-  checkpoint-guard.spec.ts     Checkpoint schema, lifecycle gates and Stop enforcement
   workflow-checkpoint.spec.ts  Checkpoint codec, legacy normalization and lifecycle transitions
   readme-assets.spec.ts        Every README image exists and is used; alt text, captions and text versions match the figures
   docs-lint.spec.ts            CLI verb citations and relative Markdown/HTML link integrity
@@ -273,10 +271,9 @@ tests/
   pull-request-checks.spec.ts  What a pull request and a release wait for, read from the workflows
   system-scope.spec.ts         A pull request runs the Windows or macOS suite when its changed lines name that system
   report-scheduled-failure.spec.ts  A failed scheduled run opens one issue with its log, or adds to the open one
-  chain-contract.spec.ts       Dispatcher receipts, repo resolution, verdict cache and malformed-payload denial
+  chain-contract.spec.ts       Dispatcher receipts, repo resolution, verdict cache and the note on a payload nobody can read
   repo-root-precedence.spec.ts Which root a call belongs to: a governed repo nested in another wins, an undeclared one still inherits
-  checkpoint-guard-contract.spec.ts  Exact checkpoint-guard refusals and allowed writes
-  self-protect-contract.spec.ts      Exact self-protect verdict per shell shape and the layer that gives it
+  three-stops.spec.ts                What the guard stops, and what it no longer stops
   shell-guard-contract.spec.ts       The shared shell reader: segments, quoting, redirects and substitutions
   guards-contract.spec.ts      Exact verdicts of the smaller guards and the override switch
   floor-contract.spec.ts       Uninstall's git-template restore and pre-push through the hook entry
