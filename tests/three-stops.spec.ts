@@ -1,6 +1,6 @@
 // Intent: "ai-engineering's guard stops an agent only when it recognises one of three named
 // things: a command that shows a secret, a commit or push that skips the project's checks, and
-// an overwrite of the main branch" (the approved plan for the small guard, recorded as D-028).
+// an overwrite of the main branch" (the approved plan for the small guard, recorded as D-029).
 //
 // Each guard's own spec owns what it recognises. This file owns the promise as a whole, through
 // the chain a host calls: these three are refused in one line, and what the removed rules used

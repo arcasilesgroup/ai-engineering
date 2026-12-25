@@ -1211,7 +1211,7 @@ describe("doctor · surface carriers", () => {
     expect(detail(run, "surface claude-code")).toBe("machine carrier ~/.claude/settings.json carries the ai-eng entries · enforced");
   });
 
-  // Intent: a guard that breaks lets the action run (D-028), so the row proves the killed hook
+  // Intent: a guard that breaks lets the action run (D-029), so the row proves the killed hook
   // left no verdict, and warns about a settings file that would still stop every action.
   test("the kill test kills a running Claude Code hook and reports that the action runs", async () => {
     healthy();

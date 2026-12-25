@@ -1,5 +1,5 @@
 <!--
-WITHDRAWN DRAFT. Do not publish: the release after 5.1.0 takes `onFailure: "block"` out again, because a guard that dies recognised nothing and must not stop the work (D-028 in DECISIONS.md). The text below describes releases 5.0 and 5.1.
+WITHDRAWN DRAFT. Do not publish: the release after 5.1.0 takes `onFailure: "block"` out again, because a guard that dies recognised nothing and must not stop the work (D-029 in DECISIONS.md). The text below describes releases 5.0 and 5.1.
 Before publishing, check each line and delete this comment:
 1. The release carrying PR #859 is on npm (`npm view ai-engineering dist-tags`). This post names no version, because the captain sets the number when the release is cut. Once it is out, you may name it here.
 2. docs/what-this-misses.md still lists the same open rows. Re-read "What still misses" against it.
