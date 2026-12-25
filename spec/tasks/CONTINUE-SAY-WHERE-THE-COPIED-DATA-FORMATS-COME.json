@@ -1,7 +1,7 @@
 {
   "id": "CONTINUE-SAY-WHERE-THE-COPIED-DATA-FORMATS-COME",
   "title": "Say where the copied data formats come from",
-  "milestone": "SAY",
+  "milestone": "CONTINUE",
   "role": "implementer",
   "why": "The copied formats and the pinned sample still waited for a published package and later updates from platform-contracts, which is retired.",
   "spec_ids": [],
