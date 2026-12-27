@@ -165,7 +165,7 @@ Each file is named `<ISO stamp>-<event>-<operation_id>.json`, so the name says w
 **Ship and write it up**
 
 - `ai-pr`: Runs the pull request: cut, push, open, watch CI, merge. Your words decide how far it goes.
-- `ai-write`: Writes a README, wiki page or API doc, verified against the tree.
+- `ai-write`: Writes a README, wiki page or API doc verified against the tree, and screen text that follows its interface rules.
 - `ai-audit-docs`: Checks the docs against the repository: dead links, false claims, stale versions.
 - `ai-visual-recap`: Turns a diff into an interactive recap: diagrams, file map, annotated diff.
 - `ai-issue-report`: Drafts a bug report locally, with sensitive fields removed; sends nothing without your yes.
