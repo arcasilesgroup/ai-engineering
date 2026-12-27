@@ -21,9 +21,11 @@ const CLI = join(import.meta.dir, "..", "src", "cli.ts");
 const REPO = resolve(import.meta.dir, "..");
 const temps: string[] = [];
 
+// A test's own limit does not cover its hooks, and deleting the entry-cap test's 20,000
+// folders can outlast Bun's 5 s default on a busy computer.
 afterEach(() => {
   for (const dir of temps.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
+}, { timeout: 20_000 });
 
 const json = (value: unknown): string => JSON.stringify(value, null, 2);
 

@@ -324,6 +324,8 @@ describe("the Stop stage runs only what changed", () => {
     }
   });
 
+  // Seven repositories, each running its tool twice, take 3 to 4 s on their own, so a busy
+  // computer can pass Bun's 5 s default.
   test("[REQ-PIPE-002] a remembered pass does not survive a change of its own configuration", () => {
     const cases: readonly { name: string; initial: Record<string, string>; dirty: string; config: string; changed: string; tool: string; alsoInstalled?: string }[] = [
       { name: "tsconfig", initial: { "tsconfig.json": TSCONFIG, "planted.ts": "export const planted = 0;\n" }, dirty: "planted.ts", config: "tsconfig.json", changed: TSCONFIG.replace('"strict": true', '"strict": true,\n    "target": "es2022"'), tool: "tsc" },
@@ -358,7 +360,7 @@ describe("the Stop stage runs only what changed", () => {
         rmSync(root, { recursive: true, force: true });
       }
     }
-  });
+  }, 20_000);
 
   test("[REQ-PIPE-002] a check that had to run and could not is unverified, never a pass", () => {
     const root = gitRepo();
