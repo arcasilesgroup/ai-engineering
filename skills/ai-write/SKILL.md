@@ -63,7 +63,7 @@ the tree is the evidence.
 
 ## The ai-engineering seam
 
-1. Two files, two jobs. [references/voice.md](references/voice.md) is how a reply
+1. Three files, three jobs. [references/voice.md](references/voice.md) is how a reply
    or a handoff is shaped. [references/documentation-writer.md](references/documentation-writer.md)
    is the prose standard for every surface that writes for humans: incident
    reports (/ai-issue-report), AGENTS.md authoring (/ai-refresh-project), and any README the
@@ -71,7 +71,8 @@ the tree is the evidence.
    the rules for words on a screen and is read only for that work. Voice does not relax a
    checkable completion criterion.
 2. ai-write never writes into `.ai-engineering/` — governance artifacts are not product
-   docs. Its home is the tree the user names: README.md, docs/, a wiki directory.
+   docs. Its home is the tree the user names: README.md, docs/, a wiki directory,
+   or the component or copy file holding screen text.
 3. The verdict on whether a draft is good belongs to the `decide` tier; the mechanical
    checks (every named file exists, every named command runs) belong to `verify`
    (`.ai-engineering/config.toml` pin).
