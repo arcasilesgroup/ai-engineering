@@ -10,12 +10,16 @@
  * omitted) and returns the relative paths whose regions differ.
  * `rewriteBrandTemplate` is the write gen uses: splice first, and do not touch the
  * file when the splice throws.
+ *
+ * A public skill's folder has to work when it is copied alone (pull request #979),
+ * so it carries copies of shared files. `skillCopyDrift(root)` returns the relative
+ * paths of copies that differ from their source, and `gen` refreshes every one.
  */
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import * as brandModule from "../scripts/brand.ts";
 
 type SpliceBrandRegions = (html: string, css: string, js: string, file: string) => string | Promise<string>;
@@ -133,6 +137,30 @@ function copyBrandTree(destination: string): void {
   }
   copyFileSync(join(ROOT, "brand", "components.css"), join(destination, "brand", "components.css"));
   copyFileSync(join(ROOT, "brand", "components.js"), join(destination, "brand", "components.js"));
+}
+
+/** brand.ts resolves its root from its own folder, so a copy in a scratch tree works on that tree. */
+function copyBrandTool(destination: string): void {
+  copyBrandTree(destination);
+  mkdirSync(join(destination, "scripts"));
+  copyFileSync(join(ROOT, "scripts", "brand.ts"), join(destination, "scripts", "brand.ts"));
+  copyFileSync(join(ROOT, "brand", "tokens.json"), join(destination, "brand", "tokens.json"));
+}
+
+function runBrandTool(scratchRoot: string, command: "gen" | "parity"): { status: number | null; stdout: string; stderr: string } {
+  const run = spawnSync(process.execPath, [join(scratchRoot, "scripts", "brand.ts"), command], {
+    cwd: scratchRoot,
+    encoding: "utf8",
+    env: { ...process.env, AI_ENGINEERING_WEB_DIR: join(scratchRoot, "web"), NO_COLOR: "1" },
+  });
+  return { status: run.status, stdout: run.stdout ?? "", stderr: run.stderr ?? "" };
+}
+
+/** Every other file under skills/ that shares the source's name, wherever its skill keeps it. */
+function skillCopiesOf(root: string, source: string): string[] {
+  return readdirSync(join(root, "skills"), { recursive: true, encoding: "utf8" })
+    .map((path) => `skills/${path.split("\\").join("/")}`)
+    .filter((path) => basename(path) === basename(source) && path !== source);
 }
 
 function flipByteInsideCssRegion(html: string, relativePath: string): string {
@@ -373,9 +401,7 @@ describe("templateDrift", () => {
       await withScratchWebDir(webDir, async () => {
         await rewriteBrandTemplate(templatePath, brandCss, brandJs);
       });
-      const written = readFileSync(templatePath, "utf8");
-      expect(written.slice(0, titleEnd)).toBe(outside.html.slice(0, titleEnd));
-      expect(written).toBe(await spliceBrandRegions(outside.html, brandCss, brandJs, templatePath));
+      expect(readFileSync(templatePath, "utf8")).toBe(outside.html);
     } finally {
       rmSync(scratchRoot, { recursive: true, force: true });
     }
@@ -421,22 +447,52 @@ describe("parity", () => {
   });
 
   test("fails and names the file and marker when a template is missing a marker", () => {
-    // brand.ts resolves its root from its own folder, so a copy in a scratch tree checks that tree.
     const scratchRoot = mkdtempSync(join(tmpdir(), "brand-parity-unmarked-"));
     try {
-      copyBrandTree(scratchRoot);
-      mkdirSync(join(scratchRoot, "scripts"));
-      copyFileSync(join(ROOT, "scripts", "brand.ts"), join(scratchRoot, "scripts", "brand.ts"));
-      copyFileSync(join(ROOT, "brand", "tokens.json"), join(scratchRoot, "brand", "tokens.json"));
+      copyBrandTool(scratchRoot);
       const templatePath = join(scratchRoot, "templates", "plan.html.tpl");
       writeFileSync(templatePath, readFileSync(templatePath, "utf8").replace(JS_BEGIN, ""));
-      const run = spawnSync(process.execPath, [join(scratchRoot, "scripts", "brand.ts"), "parity"], {
-        cwd: scratchRoot,
-        encoding: "utf8",
-        env: { ...process.env, AI_ENGINEERING_WEB_DIR: join(scratchRoot, "missing-web"), NO_COLOR: "1" },
-      });
+      const run = runBrandTool(scratchRoot, "parity");
       expect(run.status).toBe(1);
-      expect((run.stderr ?? "").trim()).toBe(`templates/plan.html.tpl: missing marker ${JS_BEGIN}`);
+      expect(run.stderr.trim()).toBe(`templates/plan.html.tpl: missing marker ${JS_BEGIN}`);
+    } finally {
+      rmSync(scratchRoot, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("skill copies", () => {
+  test("every copy a skill carries equals its source", async () => {
+    expect(await brandModule.skillCopyDrift(), "edit the source, then run: bun scripts/brand.ts gen").toEqual([]);
+  });
+
+  test("editing a source fails parity on each of its copies until gen refreshes them", () => {
+    const scratchRoot = mkdtempSync(join(tmpdir(), "brand-skill-copies-"));
+    const sources = [
+      "templates/research.html.tpl",
+      "skills/ai-brainstorm/references/artifact-design.md",
+      "skills/ai-write/references/documentation-writer.md",
+    ];
+    try {
+      copyBrandTool(scratchRoot);
+      cpSync(join(ROOT, "skills"), join(scratchRoot, "skills"), { recursive: true });
+      // The first gen writes the website and theme files, so skill copies are the only drift left to find.
+      expect(runBrandTool(scratchRoot, "gen").status).toBe(0);
+      expect(runBrandTool(scratchRoot, "parity").status).toBe(0);
+
+      for (const source of sources) appendFileSync(join(scratchRoot, source), "\nedited in the source\n");
+      const copies = sources.flatMap((source) => skillCopiesOf(scratchRoot, source).map((copy) => ({ copy, source })));
+      const stale = runBrandTool(scratchRoot, "parity");
+      expect(stale.status).toBe(1);
+      expect(stale.stdout.split("\n").filter((line) => line.startsWith("DRIFT")).sort()).toEqual(
+        copies.map(({ copy, source }) => `DRIFT ${copy} — copy of ${source}`).sort(),
+      );
+
+      expect(runBrandTool(scratchRoot, "gen").status).toBe(0);
+      expect(runBrandTool(scratchRoot, "parity").status).toBe(0);
+      for (const { copy, source } of copies) {
+        expect(readFileSync(join(scratchRoot, copy), "utf8")).toBe(readFileSync(join(scratchRoot, source), "utf8"));
+      }
     } finally {
       rmSync(scratchRoot, { recursive: true, force: true });
     }

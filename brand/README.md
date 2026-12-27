@@ -35,8 +35,8 @@ Run these from the repository root.
 | Command | What it answers |
 |---|---|
 | `bun scripts/brand.ts check` | Is `tokens.json` itself valid — every reference resolvable, every colour family running dark to light, every required section present? |
-| `bun scripts/brand.ts gen` | Write everything the tokens produce. Never hand-edit those files; this command owns them. |
-| `bun scripts/brand.ts parity` | Do the committed token outputs still match `brand/tokens.json`, and does every template's brand region still match `brand/components.css` and `brand/components.js`? A template missing a marker fails with the file and the marker named. Also fails when the `theme-color` meta tag, the one palette value that lives in hand-written markup, has gone stale. |
+| `bun scripts/brand.ts gen` | Write everything the tokens produce, and refresh every copy a skill carries of a page template or a shared reference. Never hand-edit those files; this command owns them. |
+| `bun scripts/brand.ts parity` | Do the committed token outputs still match `brand/tokens.json`, does every template's brand region still match `brand/components.css` and `brand/components.js`, and does every skill copy still match its source? A template missing a marker fails with the file and the marker named. Also fails when the `theme-color` meta tag, the one palette value that lives in hand-written markup, has gone stale. |
 | `bun scripts/brand.ts contrast` | Is every text-on-surface pair legible? Prints each measured WCAG 2.1 ratio and the level it must reach. |
 | `bun scripts/brand.ts artifact` | Do the inline token blocks in the generated artifacts still match the brand? |
 | `bun run a11y` | Do the pages still pass WCAG 2.2 AA in a real browser? Runs web-quality's `axe`, `reflow`, `contrast`, `touch-target` and `vitals` passes on every template and the gallery at 320, 390, 768, 820 and 1440px, then walks every tab set with the arrow keys and opens every page with the script off. Needs Google Chrome, and downloads the Chromium web-quality pins once. |
@@ -69,11 +69,16 @@ Run them with `bun test tests/brand-*.spec.ts`, or as part of `bun test`.
 | `brand/components.js` | The scroll-spy, with no `<script>` tags. `gen` writes one classic `<script>` of these bytes between `<!-- brand:js:begin -->` and `<!-- brand:js:end -->`. |
 | `templates/*.html.tpl` | Every template, found by glob; each must carry both marker pairs. Only the marked bytes are rewritten; `{{placeholders}}` and every byte outside the markers stay. A missing, doubled, reversed or nested marker names the file and the marker, and that file is not written. No template declares a token outside its brand region. |
 | `brand/gallery.html.tpl` | The reference page: every component live, its markup with a copy button, its keyboard behaviour and a do and don't. Hand-written like a template, spliced in place by the same markers, and checked by the same parity line — a hand edit to its brand region is drift. It stays in this repository: it does not install with the templates. |
+| `skills/**/*.html.tpl` | A whole copy of the page template with the same name in `templates/`. A skill's folder can be installed alone, so it carries the templates it uses. |
+| `artifact-design.md` and `documentation-writer.md` in any other skill | A whole copy of the reference in the skill that owns it: `skills/ai-brainstorm/references/artifact-design.md` and `skills/ai-write/references/documentation-writer.md`. To share another reference, add its source to `SHARED_REFERENCES` in `scripts/brand.ts`. |
 
 `gen` is idempotent: running it twice changes nothing the second time. `parity` is what
 proves that, and it is the reason a hand edit to `tokens.css` — or to a template's brand
 region — cannot survive a review. A missing website checkout is not template drift:
-`parity` still reports every template.
+`parity` still reports every template and every skill copy.
+
+The pull request check runs `tests/brand-templates.spec.ts`, which fails and names the file
+when a template or a skill copy is stale. Edit the source, never the copy, then run `gen`.
 
 `artifact` reads `artifact.files` in `tokens.json`: `brand/components.css` first, as the
 reference block, then every template, then the two frozen pages in `docs/history/`. The
