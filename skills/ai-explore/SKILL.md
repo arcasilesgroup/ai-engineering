@@ -29,11 +29,11 @@ guess.
    from file names alone — that is the single most common way this goes wrong, and it reads
    exactly like a correct answer.
 5. When the shape is the answer, draw it. Under 70 columns, and every box is a real file
-   that exists:
+   that exists. A hook runner, for example:
 
    ```
-settings.json ──> src/chain/mod.ts ──> no-verify (src/guards/no-verify.ts) ──> exit 2
-                       └────────> injection (src/guards/injection.ts) ──> a label
+settings.json ──> hook.ts ──> no-verify (check.ts) ──> exit 2
+                     └─────> injection (check.ts) ──> a label
    ```
 6. Explain what is here, not the pattern in general. If a textbook name applies, one clause
    is enough; the reader came for this codebase.

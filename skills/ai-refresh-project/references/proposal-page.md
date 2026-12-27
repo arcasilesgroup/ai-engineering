@@ -19,7 +19,7 @@ Every `[[guard.off]]` block in the proposal names one guard in `name`, carries a
 
 ## The shell
 
-The page uses the artifact design system in [ai-brainstorm › references/artifact-design.md](../../ai-brainstorm/references/artifact-design.md). Copy `templates/research.html.tpl` and fill its sections; write no CSS and no script. The template already carries the brand styles and the scroll-spy. Do not invent a second style.
+The page uses the artifact design system in [artifact-design.md](artifact-design.md). Copy `templates/research.html.tpl` and fill its sections; write no CSS and no script. The template already carries the brand styles and the scroll-spy. Do not invent a second style.
 
 ## After the yes
 

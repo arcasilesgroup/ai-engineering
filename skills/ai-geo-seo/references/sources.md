@@ -54,11 +54,11 @@ on 2026-12-17.
 When a new GEO claim appears, it enters this skill only with a primary source or a
 reproducible measurement, and the date it was checked.
 
-## Earlier Arcasiles work this skill generalises
+## Earlier work this skill generalises
 
-The agent-native plan for arcasiles.com (December 2026) researched the same ground, adopted the
-robots, `Content-Signal`, `llms.txt`, JSON-LD and IndexNow recipes shipped in
-arcasilesgroup/arcasiles.com pull request 68, and planned Markdown siblings, a read API, an MCP
-server and confirmed write intents as later tasks. That plan listed AXI's principles as ten
-applications to an HTTP API; [agent-surfaces.md](agent-surfaces.md) uses AXI's own ten names
-and maps each to a CLI, an API and an MCP tool.
+An agent-native plan for a bilingual company site (December 2026) researched the same ground,
+adopted the robots, `Content-Signal`, `llms.txt`, JSON-LD and IndexNow recipes, and planned
+Markdown siblings, a read API, an MCP server and confirmed write intents as later tasks. That
+plan listed AXI's principles as ten applications to an HTTP API;
+[agent-surfaces.md](agent-surfaces.md) uses AXI's own ten names and maps each to a CLI, an API
+and an MCP tool.

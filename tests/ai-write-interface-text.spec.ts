@@ -1,6 +1,6 @@
 // ai-write teaches interface text through one short reference read only for screen
-// work, a trigger that names each screen surface, and a glossary pointer that repeats
-// none of the brand's names. These checks read the shipped canon and attribution.
+// work, a trigger that names each screen surface, and a pointer to the project's own
+// words that repeats none of them. These checks read the shipped canon and attribution.
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -72,34 +72,20 @@ describe("ai-write interface text", () => {
     for (const [rule, pattern] of rules) expect(pattern.test(reference), `rule: ${rule}`).toBe(true);
   });
 
-  test("the reference adds the empty state, the invented number and the brand glossary pointer", () => {
+  test("the reference adds the empty state, the invented number and the project's own words", () => {
     const reference = interfaceReference();
     expect(reference).toContain("An empty state says what the person will get");
     expect(reference).toContain("Never invent a number");
-    expect(reference).toContain("brand document `tono-y-estilo` wins");
-    expect(reference).toContain("Glosario de interfaz: CTAs, formularios y estados");
-    expect(reference).toContain("brand_doc('tono-y-estilo')");
+    expect(reference).toContain("The project's own words");
+    expect(reference).toContain("`AGENTS.md`");
+    expect(reference).toMatch(/brand guide[\s\S]*?win over the general rules/);
   });
 
-  test("the brand glossary's own names are not repeated in the reference", () => {
+  test("the reference names no brand or private source", () => {
     const reference = interfaceReference().toLowerCase();
-    const glossaryNames = [
-      "propuesta",
-      "solicitud",
-      "reserva",
-      "boletín",
-      "ciudad nueva",
-      "capítulo",
-      "aliados",
-      "newsletter",
-      "proposal",
-      "request",
-      "booking",
-      "artist roster",
-      "new city",
-      "allies",
-    ];
-    for (const name of glossaryNames) expect(reference, `glossary name ${name}`).not.toContain(name);
+    for (const term of ["arcasiles", "tono-y-estilo", "brand_doc", "fintech"]) {
+      expect(reference, `brand term ${term}`).not.toContain(term);
+    }
   });
 
   test("both sources are credited in NOTICE.md and the notices file, not the reference", () => {

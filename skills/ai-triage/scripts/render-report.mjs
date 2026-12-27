@@ -12,7 +12,7 @@ import { join } from "node:path";
 
 const REPORT_PATH = ".ai-engineering/triage.html";
 const MAX_CONCURRENT_ANALYSES = 5;
-const TEMPLATE_URL = new URL("../../../templates/triage.html.tpl", import.meta.url);
+const TEMPLATE_URL = new URL("../templates/triage.html.tpl", import.meta.url);
 const PRIORITY_ORDER = new Map([
   ["P0", 0],
   ["P1", 1],

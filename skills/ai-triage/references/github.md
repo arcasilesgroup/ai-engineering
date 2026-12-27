@@ -214,7 +214,7 @@ colour the reader cannot look up is decoration, not a ranking.
 ## The page
 
 Copy `templates/triage.html.tpl` and fill its sections; write no CSS and no script. Keep
-[the template](../../../templates/triage.html.tpl)'s structure: the working page is that
+[the template](../templates/triage.html.tpl)'s structure: the working page is that
 template with the `{{placeholders}}` replaced.
 
 - `<header class="hero">` carries the stamp `Triage · <owner/repo> · <date>`, the h1
@@ -281,7 +281,7 @@ template with the `{{placeholders}}` replaced.
 - The shell is copied, never retyped: the `{ai}` favicon, the `<nav>`, the brand
   styles and the scroll-spy come from the template byte for byte. A
   hand-rolled scroll-spy is how the nav stops marking the section in view;
-  `bun test tests/artifact-scroll-spy.spec.ts` is the gate that catches it.
+  the artifact scroll-spy check is the gate that catches it.
 - The `<title>` leads with the artifact and the repository
   (`Triage · <owner/repo> · <date>`) so a narrow browser tab still says which page
   it is and which backlog it read.
@@ -290,10 +290,10 @@ template with the `{{placeholders}}` replaced.
 
 The page is an ai-engineering artifact, so its style is the artifact design system and its
 carrier is the template, never a stylesheet invented for the report:
-[ai-brainstorm › references/artifact-design.md](../../../skills/ai-brainstorm/references/artifact-design.md).
+[the artifact design system](artifact-design.md).
 
 The template carries the brand styles, the `{ai}` favicon and the scroll-spy verbatim,
-generated from `brand/components.css` and `brand/components.js`. Copy the file and fill
+generated from the artifact brand's sources. Copy the file and fill
 it; write no CSS and no script, and do not add a colour, a font or a component the
 template does not have. The layout gate fails a page whose
 prose is centred or capped, or whose sections sit outside `.container`.
@@ -310,7 +310,7 @@ template is the whole design and the run does not degrade.
 ## The ai-engineering seam
 
 1. Output path: `.ai-engineering/triage.html`, rendered from
-   [templates/triage.html.tpl](../../../templates/triage.html.tpl) with the artifact design
+   [templates/triage.html.tpl](../templates/triage.html.tpl) with the artifact design
    system. It is written with the file tools; `rm`, `mv` and `tee` into `.ai-engineering/`
    are denied, because a verb that can act on several paths is judged as a whole command.
 2. The page is a slot like `recap.html`: the next triage of the same repository replaces
