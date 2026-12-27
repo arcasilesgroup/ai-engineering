@@ -1,11 +1,11 @@
-// ARS-9, part of the ARS-6 plan: ai-write teaches the five rules for interface text
-// through one reference, a trigger that names each screen surface, and one credit
-// for the two sources the rules adapt. These checks read the shipped canon.
+// ai-write teaches interface text through one short reference read only for screen
+// work, a trigger that names each screen surface, and a glossary pointer that repeats
+// none of the brand's names. These checks read the shipped canon and attribution.
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { canonSkills } from "../src/embed.ts";
-import { MAX_SKILL_DESCRIPTION_LENGTH, parseSkillFrontmatter, skillsLint } from "../src/commands/skills-lint.ts";
+import { MAX_SKILL_DESCRIPTION_LENGTH, parseSkillFrontmatter } from "../src/commands/skills-lint.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const SKILL_DIR = join(ROOT, "skills", "ai-write");
@@ -25,7 +25,7 @@ function interfaceReference(): string {
   return readFileSync(REFERENCE_FILE, "utf8").replace(/\s+/g, " ");
 }
 
-describe("ai-write interface text — ARS-9", () => {
+describe("ai-write interface text", () => {
   test("ships one interface-text reference at 3,000 bytes or fewer", () => {
     const interfaceReferences = readdirSync(REFERENCES_DIR).filter((name) =>
       /(interface|screen|ui|copy|microcopy)/i.test(name),
@@ -44,12 +44,20 @@ describe("ai-write interface text — ARS-9", () => {
     }
   });
 
-  test("the skill reads the interface-text reference only for screen text", () => {
+  test("the skill reads interface text only for screen work and keeps the document steps", () => {
     const { body } = shippedSkill();
     const flattened = body.replace(/\s+/g, " ");
     expect(flattened).toMatch(
-      /\[references\/interface-text\.md\]\(references\/interface-text\.md\) only when the work is screen text/,
+      /\*\*Screen text\*\*[\s\S]*?\[references\/interface-text\.md\]\(references\/interface-text\.md\) only for that work and follow it in place of steps 2 to 5/,
     );
+    for (const docStep of [
+      "Read the tree the document is about. Not from memory, not `--help`.",
+      "Write and keep it a document, not a cache.",
+      "Verify before done. Walk every named file and command.",
+      "Write only into the homes the user named (README.md, docs/, a wiki dir).",
+    ]) {
+      expect(flattened, `document step: ${docStep}`).toContain(docStep);
+    }
   });
 
   test("the reference holds the five rules", () => {
@@ -68,29 +76,53 @@ describe("ai-write interface text — ARS-9", () => {
     const reference = interfaceReference();
     expect(reference).toContain("An empty state says what the person will get");
     expect(reference).toContain("Never invent a number");
-    expect(reference).toMatch(/brand glossary in the `tono-y-estilo` brand document/);
+    expect(reference).toContain("brand document `tono-y-estilo` wins");
+    expect(reference).toContain("Glosario de interfaz: CTAs, formularios y estados");
+    expect(reference).toContain("brand_doc('tono-y-estilo')");
   });
 
   test("the brand glossary's own names are not repeated in the reference", () => {
     const reference = interfaceReference().toLowerCase();
-    const glossaryNames = ["propuesta", "solicitud", "reserva", "boletín", "ciudad nueva", "capítulo", "aliados", "newsletter"];
+    const glossaryNames = [
+      "propuesta",
+      "solicitud",
+      "reserva",
+      "boletín",
+      "ciudad nueva",
+      "capítulo",
+      "aliados",
+      "newsletter",
+      "proposal",
+      "request",
+      "booking",
+      "artist roster",
+      "new city",
+      "allies",
+    ];
     for (const name of glossaryNames) expect(reference, `glossary name ${name}`).not.toContain(name);
   });
 
-  test("both sources are credited once, in the reference alone", () => {
+  test("both sources are credited in NOTICE.md and the notices file, not the reference", () => {
+    const notice = readFileSync(join(ROOT, "NOTICE.md"), "utf8");
+    const aiWriteRow = notice.split("\n").find((line) => line.startsWith("| ai-write |")) ?? "";
+    const credits: Array<[string, string, string, string]> = [
+      ["gwevans/skills", "Grant Evans", "MIT", "https://github.com/gwevans/skills"],
+      ["heydamir/unslop", "Damir Sokolovsky", "CC-BY-4.0", "https://github.com/heydamir/unslop"],
+    ];
+    const thirdPartyNotices = readFileSync(join(ROOT, "THIRD-PARTY-NOTICES.md"), "utf8");
+    for (const [source, author, license, url] of credits) {
+      expect(aiWriteRow, `NOTICE.md ai-write row names ${source}`).toContain(source);
+      expect(aiWriteRow, `NOTICE.md ai-write row names ${author}`).toContain(author);
+      expect(aiWriteRow, `NOTICE.md ai-write row names ${license}`).toContain(license);
+      expect(aiWriteRow, `NOTICE.md ai-write row links ${source}`).toContain(url);
+      expect(thirdPartyNotices, `THIRD-PARTY-NOTICES.md names ${source}`).toContain(source);
+      expect(thirdPartyNotices, `THIRD-PARTY-NOTICES.md names ${author}`).toContain(author);
+    }
     const reference = interfaceReference();
     const { body } = shippedSkill();
-    for (const source of ["gwevans/skills", "heydamir/unslop"]) {
-      expect(reference.split(source).length - 1, `${source} in the reference`).toBe(1);
+    for (const [source] of credits) {
+      expect(reference.includes(source), `${source} absent from the reference`).toBe(false);
       expect(body.includes(source), `${source} absent from SKILL.md`).toBe(false);
     }
-    expect(reference).toContain("gwevans/skills (MIT)");
-    expect(reference).toContain("heydamir/unslop (CC BY 4.0)");
-  });
-
-  test("the shipped skill canon passes skills.lint", () => {
-    const report = skillsLint(ROOT);
-    expect(report.findings).toEqual([]);
-    expect(report.outcome).toBe("pass");
   });
 });

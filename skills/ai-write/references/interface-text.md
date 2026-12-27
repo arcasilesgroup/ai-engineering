@@ -4,6 +4,16 @@ Read this only when the work is text on a screen: a button, a label, an error
 message, an empty state, a tooltip or a hint. Documentation has its own
 standard in `references/documentation-writer.md`.
 
+## How a screen job runs
+
+1. Read the component and the states a person can see — default, loading, empty
+   and error — so the words match what the control does.
+2. Write the strings in the component or the copy file that renders the screen.
+3. Read every visible string beside its control and check it against the five
+   rules, each empty state and every number. A string that cannot be verified
+   against the control exits `not-covered: <reason>`; say so instead of
+   inventing wording.
+
 ## The five rules
 
 1. **Delete text a person can act without.** If removing a sentence leaves the
@@ -19,8 +29,8 @@ standard in `references/documentation-writer.md`.
    fix an error. An error names the field or step, what is wrong and the fix.
 4. **Write plain, literal words.** Say the fact, the action and the result. No
    slogan headings, no cute turns of phrase and no "X, not Y" contrasts.
-5. **Name the exact action on a button.** Write "Create company", "Send
-   request" or "Delete draft". Do not use a bare "Submit", "Save", "Confirm"
+5. **Name the exact action on a button.** Write "Create company", "Export
+   report" or "Delete draft". Do not use a bare "Submit", "Save", "Confirm"
    or "OK" when the button does something more specific.
 
 ## Two more rules
@@ -34,11 +44,8 @@ standard in `references/documentation-writer.md`.
 
 ## Arcasiles words
 
-For names in Arcasiles interfaces, use the brand glossary in the
-`tono-y-estilo` brand document, in Spanish and English. It holds the one name
-for each concept, so this file repeats none of them.
-
-## Source
-
-Rules adapted, in our own words, from gwevans/skills (MIT) and heydamir/unslop
-(CC BY 4.0).
+For Arcasiles screens, the brand document `tono-y-estilo` wins. Its section
+"Glosario de interfaz: CTAs, formularios y estados" fixes the one name for each
+concept and the verb form of buttons, errors and empty states, in Spanish and
+English, so this file repeats none of it. Open it on the brand MCP server with
+`brand_doc('tono-y-estilo')`.
