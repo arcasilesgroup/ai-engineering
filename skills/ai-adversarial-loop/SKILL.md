@@ -40,7 +40,7 @@ Standalone only. Under `/ai-orchestrator` there is no arbiter and no fourth roun
 
 ## At the end
 
-- **Learnings:** for every `LESSON:` line the fixer returned, and every arbiter ruling, append a Log entry to `docs/history/learnings-log.md` (append-only, continuing its numbering) and, when it qualifies, promote it into a `LEARNINGS.md` Rule with gate `review`. Disputes the critic withdrew are learnings for the critic; tag them `review-noise`. The worker does not open the log to find a tag; the orchestrator pastes the rules that apply.
+- **Learnings:** for every `LESSON:` line the fixer returned, and every arbiter ruling, append a Log entry to the project's learnings log (append-only, continuing its numbering) and, when it qualifies, promote it into a `LEARNINGS.md` Rule with gate `review`. Disputes the critic withdrew are learnings for the critic; tag them `review-noise`. The worker does not open the log to find a tag; the orchestrator pastes the rules that apply.
 - **Commit:** under `/ai-orchestrator`, do not commit inside the loop. The orchestrator makes one commit when the checkpoint passes. Standalone, commit the thread and the fixer's files as `fix(<topic>): review round <k>` and `chore(<topic>): review passed`. The scope has no `#`.
 - **Return** (to the orchestrator, or tell the user), in at most 6 lines:
   - PASS or FAIL;

@@ -397,6 +397,16 @@ The command always starts on Bun: `bin/ai-eng.js` is a Bun script. What it runs 
 
 `ai-eng init` asks which agents to govern, installs the skills on your machine, and writes the contract into the repository you are in. Run it again at any time; it converges. Hooks do not run in an untrusted folder, so trust the folder in your agent once. That is the one step `ai-eng` cannot do for you.
 
+**Chosen skills in one project, with no guards.** To give one project only the design and writing skills, install them from a release tag with the skills CLI ([skills.sh](https://skills.sh)):
+
+```bash
+npx skills add arcasilesgroup/ai-engineering@v5.1.0 --skill ai-write ai-audit-design ai-design-md-planner
+```
+
+That command copies the chosen skill folders into the agent's project skills folder and writes `skills-lock.json`, which pins the exact commit so every agent and teammate restores the same copy with `npx skills install`. It installs no hooks and no guards. Replace the tag with the release you want, and add `-a claude-code` (or another agent id) to skip the agent prompt. The skills CLI needs Node.js 22.20 or newer.
+
+**All skills on one computer, with no guards.** `ai-eng init --global` installs every skill from this release into the machine home and mirrors them into each agent's skills folder. It writes no repository files and adds no hooks; run `ai-eng init` in a repository when you want the contract and the hooks there.
+
 <p align="center">
   <a href=".github/assets/quickstart.mp4"><b>Watch the walkthrough</b></a> · <code>ai-eng 3.3.1</code> · 56.7 s MP4 · no autoplay · burned-in captions
   <br/><sub>A real terminal walkthrough: <code>ai-eng init</code> writes the contract, <code>ai-eng doctor</code> fires a live <code>DENY</code> and verifies the chain, <code>ai-eng work</code> reads the lane board, and <code>ai-eng config --add cursor</code> adds a second host. Recorded with <a href=".github/assets/tapes/quickstart.tape"><code>quickstart.tape</code></a> and edited with <a href=".github/assets/tapes/quickstart-video.sh"><code>quickstart-video.sh</code></a>.</sub>

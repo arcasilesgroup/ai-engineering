@@ -42,10 +42,10 @@ standard in `references/documentation-writer.md`.
   ratings or testimonials. Use only numbers the product can show or measure;
   without one, say the fact in words.
 
-## Arcasiles words
+## The project's own words
 
-For Arcasiles screens, the brand document `tono-y-estilo` wins. Its section
-"Glosario de interfaz: CTAs, formularios y estados" fixes the one name for each
-concept and the verb form of buttons, errors and empty states, in Spanish and
-English, so this file repeats none of it. Open it on the brand MCP server with
-`brand_doc('tono-y-estilo')`.
+When the project names its own words in `AGENTS.md` or in its brand guide, those
+words win over the general rules in this file. Read that source first: it fixes
+the one name for each concept and the verb form of buttons, errors and empty
+states. Where it is silent, these rules hold. If the project has no such guide,
+say so and do not invent names.

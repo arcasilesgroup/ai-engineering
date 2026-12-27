@@ -109,7 +109,7 @@ covers HTML.
    installed at runtime.
 2. Result: `.ai-engineering/design/audits/NNN-{name}.html` — measurements, not
    opinions; the `NNN` prefix is never rewritten once issued. Render it with the
-   artifact design system — [ai-brainstorm › references/artifact-design.md](../../skills/ai-brainstorm/references/artifact-design.md) — so the
+   artifact design system in [references/artifact-design.md](references/artifact-design.md) so the
    measurements are presented, not decorated. Copy `templates/research.html.tpl` and fill its sections; write no CSS and no script.
 3. Output format: gates (CHECK / EXPECT / EVIDENCE).
 

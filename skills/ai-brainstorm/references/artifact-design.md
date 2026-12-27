@@ -11,9 +11,9 @@ how the product speaks.
 
 The artifact is read next to the others, often in one review. Four artifacts in
 four invented styles read as four products, and the reader spends attention on
-the difference instead of the content. So an artifact starts from a template in
-`templates/` and only its words change: copy the template, fill its sections,
-and write no CSS and no script. The vocabulary below is chosen from, never
+the difference instead of the content. So an artifact starts from one of the
+templates shipped with these skills and only its words change: copy the template,
+fill its sections, and write no CSS and no script. The vocabulary below is chosen from, never
 introduced around. Every artifact also carries the `{ai}` favicon as an
 inline data URI in its `<head>`, before `<style>`:
 
@@ -28,22 +28,19 @@ carrier of this line (the templates and this document).
 
 ## The styles and the script
 
-The tokens, the layout rules, the components and the scroll-spy live in
-`brand/components.css` and `brand/components.js`. `bun scripts/brand.ts gen`
-writes them between the `/* brand:begin */` … `/* brand:end */` markers inside
-`<style>` and the `<!-- brand:js:begin -->` … `<!-- brand:js:end -->` markers
-before `</body>` of every template, so they arrive inside every template.
-`bun scripts/brand.ts parity` fails a template whose marked bytes differ, and
-`bun scripts/brand.ts artifact` checks the tokens against `brand/tokens.json`.
-Never edit the marked bytes of a template or of a page copied from one.
+The tokens, the layout rules, the components and the scroll-spy arrive inside
+every template between the `/* brand:begin */` … `/* brand:end */` markers
+inside `<style>` and the `<!-- brand:js:begin -->` … `<!-- brand:js:end -->`
+markers before `</body>`, generated from the artifact brand's own sources.
+Never edit the marked bytes of a template or of a page copied from one: a
+difference there is drift, and the brand checks fail on it.
 
 ## Read the gallery before you write
 
-`brand/gallery.html.tpl` is the reference: every component live, its markup in a
-copyable block, its keyboard behaviour, and a do and a don't beside it. It arrives
-as `brand/gallery.html` after `bun scripts/brand.ts gen`. If a page needs a part
-that is not on the gallery, the part is added there first — a component that
-lives only inside one artifact is a second design system.
+The artifact gallery is the reference: every component live, its markup in a
+copyable block, its keyboard behaviour, and a do and a don't beside it. If a page
+needs a part that is not on the gallery, the part is added there first — a
+component that lives only inside one artifact is a second design system.
 
 ## The rules that hold across every artifact
 
@@ -77,8 +74,8 @@ lives only inside one artifact is a second design system.
 8. **No entrance animation on content.** The only movement is a functional state
    change — the nav's active section, a hover. `prefers-reduced-motion` disables
    it; nothing is ever invisible while an animation runs. The active section is
-   not painted by hand: the scroll-spy in `brand/components.js` is part of the
-   shell. While the reader scrolls, the link whose section heading has cleared
+   not painted by hand: the scroll-spy in the template's brand script is part of
+   the shell. While the reader scrolls, the link whose section heading has cleared
    the sticky nav carries `.active` and `aria-current="location"`; the lead is
    the same 88px as `scroll-margin-top`.
 9. **Structure is semantic.** `<header>` / `<nav>` / `<main>`, one `<section>`
@@ -146,9 +143,9 @@ lives only inside one artifact is a second design system.
 ai-engineering (own), Apache-2.0. The values are LeafyGreen UI's
 (`mongodb/leafygreen-ui`, Apache-2.0, taken verbatim): the palette and the
 component grammar, not the identity — no MongoDB logo, wordmark or leaf is
-reproduced anywhere, and no commercial font is shipped. `brand/tokens.json`
-records them; `brand/components.css` declares them and every template carries
-the same bytes.
+reproduced anywhere, and no commercial font is shipped. The artifact brand's
+token declaration records them; its component styles declare them and every
+template carries the same bytes.
 
 ## Done when
 

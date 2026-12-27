@@ -21,7 +21,7 @@ or merge.
    and test results. Include this feature's follow-up fixes. Exclude unrelated
    baseline changes.
 2. **Read the local format.** Start with `templates/recap.html.tpl`, follow
-   [the artifact design](../../skills/ai-brainstorm/references/artifact-design.md), and
+   [the artifact design](references/artifact-design.md), and
    use [the wireframe guidance](references/wireframe.md) only when the change
    alters a visible interface. Copy `templates/recap.html.tpl` and fill its sections; write no CSS and no script.
 3. **Write the recap.** Replace each template placeholder with accurate,
@@ -34,9 +34,8 @@ or merge.
    credentials, private service output, raw work items, machine-specific paths,
    or unrelated changes. Keep code excerpts short and accurate.
 5. **Verify the page.** Confirm no `{{...}}` placeholders remain, every
-   navigation target names an existing section, and the existing scroll-spy
-   script is unchanged. Run `bun test tests/artifact-layout.spec.ts` and
-   `bun test tests/artifact-scroll-spy.spec.ts`.
+   navigation target names an existing section, and the template's scroll-spy
+   script is unchanged.
 6. **Write the artifact.** Save the complete page to
    `.ai-engineering/recap.html` on the feature branch. The orchestrator includes
    it in the close commit only if the user requested this skill and the file

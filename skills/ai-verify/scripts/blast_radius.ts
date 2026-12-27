@@ -2,7 +2,7 @@
 // TypeScript port of the former blast_radius.py. SKILL.md documents the
 // invocation and the eval harness parses the report, so the flags and the
 // per-file rows stay stable; the totals line, help[] and the error shape
-// follow the AXI contract asserted in tests/axi.spec.ts.
+// follow the AXI contract.
 //
 // Trace which route entrypoints transitively depend on a set of changed files.
 //

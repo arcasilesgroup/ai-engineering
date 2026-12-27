@@ -123,9 +123,9 @@ Not for:
 ## The ai-engineering seam
 
 1. Output goes to `.ai-engineering/research/NNN-section.html` with numbered citations,
-   rendered by the artifact design system — [ai-brainstorm › references/artifact-design.md](../ai-brainstorm/references/artifact-design.md).
+   rendered by the artifact design system — [references/artifact-design.md](references/artifact-design.md).
    Copy `templates/research.html.tpl` and fill its sections; write no CSS and no script.
-   The [template](../../templates/research.html.tpl) already carries the brand styles,
+   The [template](templates/research.html.tpl) already carries the brand styles,
    the `{ai}` favicon and the scroll-spy, so the report reads as one family with the
    brainstorm and the recap; the layout gate rejects centered or capped body text and
    a missing `.container`. Every section's content sits inside that `.container`. The

@@ -50,10 +50,10 @@ Source: the Graph Engineering verification-skills lineage, generalized to any st
 
 1. The router picks the tier using the source's taxonomy.
 2. The judge runs at tier `decide`; the model comes from the ai-engineering `config.toml` pin. Binary checks run at tier `verify`.
-3. The evals (`tests/fixtures/verify-tiers/evals/scripts/apply-pack.ts` and `score.ts`) run in ai-engineering's own CI, not in the user's project.
+3. The evals run in ai-engineering's own CI, not in the user's project.
 4. Outputs: the verdict is the report. When a checkpoint is open, the same verdict
    is written into that checkpoint's review notes. Style follows
-   [ai-brainstorm › references/artifact-design.md](../ai-brainstorm/references/artifact-design.md).
+   [references/artifact-design.md](references/artifact-design.md).
 
 ## Over-engineering review and debt collection
 

@@ -175,9 +175,9 @@ panel in step 8.
 
 ## Where this pattern already runs
 
-[examples.md](references/examples.md) walks two real products: arcasiles.com (a bilingual
-Next.js company site) and Spacebar (a static Astro launch site for a macOS app). Read it before
-the first fix on a new product.
+[examples.md](references/examples.md) walks an invented business and its app: a bilingual
+Next.js company site and a static Astro launch site for the company's macOS app. Read it
+before the first fix on a new product.
 
 ## The ai-engineering seam
 

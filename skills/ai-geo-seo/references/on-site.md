@@ -2,8 +2,8 @@
 
 Read this in step 4 and step 6. Each recipe has one goal, the rules that keep it honest, a
 sketch in TypeScript (adapt it to the project's framework), and the test that proves it. The
-sketches come from arcasiles.com, where they run in production; [examples.md](examples.md)
-gives the file paths.
+sketches come from the invented business and its app in [examples.md](examples.md); adapt the
+file paths to the project's own framework and layout.
 
 One rule spans every recipe: **generate from the source of truth.** Pages, JSON-LD,
 `llms.txt` and the sitemap read the same data file or CMS query. A fact typed twice drifts.
