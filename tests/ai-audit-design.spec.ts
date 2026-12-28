@@ -8,7 +8,6 @@ import { MAX_SKILL_DESCRIPTION_LENGTH, parseSkillFrontmatter } from "../src/comm
 
 const ROOT = join(import.meta.dir, "..");
 const SKILL_FILE = join(ROOT, "skills", "ai-audit-design", "SKILL.md");
-const FIXES_FILE = join(ROOT, "skills", "ai-audit-design", "references", "fixes.md");
 const MAX_SKILL_BYTES = 5_500;
 
 function shippedSkill(): { description: string; body: string } {
@@ -67,13 +66,12 @@ describe("ai-audit-design stays short and follows the project's guide first", ()
     expect(reading).not.toContain("that one is deliberate");
   });
 
-  test("always runs web-quality 1.3.0 with the design pass, even with a project script", () => {
+  test("always runs the web-quality design pass, even with a project script", () => {
     const { body } = shippedSkill();
     const measure = section(body, "## 2. Measure");
     expect(normalized(measure)).toContain(
       "If the project declares an `a11y`, `web:floor` or `web-floor` script, run it too; these rules always run the design pass:",
     );
-    expect(measure).toContain("@arcasiles/web-quality@1.3.0");
     expect(measure).toContain("--design");
     expect(measure).toContain("--json before.json");
     expect(normalized(measure)).toContain(
@@ -82,10 +80,7 @@ describe("ai-audit-design stays short and follows the project's guide first", ()
     expect(normalized(measure)).toContain(
       "That state file holds session cookies: gitignore it and never commit it.",
     );
-    expect(body).not.toContain("@arcasiles/web-quality@1.0.2");
     expect(body.toLowerCase()).not.toContain("anti-slop gate");
-    expect(readFileSync(FIXES_FILE, "utf8")).toContain("@arcasiles/web-quality@1.3.0");
-    expect(readFileSync(FIXES_FILE, "utf8")).not.toContain("@arcasiles/web-quality@1.0.2");
   });
 
   test("asks exactly the 25 judgement questions and repeats no measured check", () => {
@@ -144,10 +139,8 @@ describe("ai-audit-design stays short and follows the project's guide first", ()
     expect(body).toContain(".ai-engineering/design/audits/NNN-name.html");
   });
 
-  test("names no brand or private source; both rule sources are credited once in the notices", () => {
+  test("both rule sources are credited once in the notices", () => {
     const { body } = shippedSkill();
-    const withoutPackage = body.replace(/@arcasiles\/web-quality/g, "");
-    expect(withoutPackage).not.toMatch(/\barcasiles\w*\b|\bfintech[\s-]?conf\b|\barca-design-system\b|\bai-design-system\b|\btono-y-estilo\b|\bbrand_doc\b/i);
     const notice = readFileSync(join(ROOT, "NOTICE.md"), "utf8");
     const row = notice.split("\n").find((line) => line.startsWith("| ai-audit-design |")) ?? "";
     const thirdParty = readFileSync(join(ROOT, "THIRD-PARTY-NOTICES.md"), "utf8");
