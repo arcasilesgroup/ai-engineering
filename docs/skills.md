@@ -58,5 +58,5 @@ Five triggers send work to the skill that declares them. A **path** trigger read
 | `ai-triage` | Ranks one GitHub or Azure DevOps backlog in a read-only report |
 | `ai-verify` | Checks finished work at the right depth and returns a verdict with evidence. Its lanes are in `skills/ai-verify/lanes/` |
 | `ai-visual-recap` | Turns a diff into an interactive recap: diagrams, file map, annotated diff |
-| `ai-write` | Writes a README, wiki page or API doc verified against the tree, and screen text (buttons, labels, errors, empty states, tooltips) that follows its interface rules |
+| `ai-write` | Writes a README, wiki page or API doc verified against the tree, edits drafts so they read like their writer and not like AI, and writes screen text (buttons, labels, errors, empty states, tooltips) that follows its interface rules |
 | `ai-writing-behavior` | Writes `BEHAVIOR.md` specs for agent conduct that can be judged |
