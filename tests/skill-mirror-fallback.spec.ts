@@ -2,7 +2,8 @@
 // symlinks — a stock Windows laptop without developer mode refuses `dir` symlinks — the
 // mirrors fall back to a junction and then to a verified copy, so `init --global` still
 // leaves every mirror usable; and the removal side sweeps ai-eng's copies while keeping
-// the user's own folders, judged by the only proof there is: byte equality with the canon.
+// the user's own folders. A copy is ai-eng's while it holds a text some version of ai-eng wrote:
+// an update brings an older one to the installed text, and keeps and names an edited one.
 
 import { afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
@@ -10,7 +11,8 @@ import * as fs from "node:fs";
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { installCanon, mirrorTargets } from "../src/surfaces/canon-install.ts";
+import { digestOfFiles } from "../src/shared-skill-texts.ts";
+import { installCanon, mirrorTargets, outdatedSkillCopies } from "../src/surfaces/canon-install.ts";
 import { removeMachineArtifacts } from "../src/surfaces/carriers-install.ts";
 import { VERSION } from "../src/version.ts";
 
@@ -84,6 +86,30 @@ function recordRetired(base: string, skills: Record<string, string>): void {
   }
   writeFileSync(recordPath, JSON.stringify(record));
 }
+
+const sha256 = (text: string): string => createHash("sha256").update(text).digest("hex");
+
+/** ai-debug as every release from 3.0.7 to 5.1.0 published it: one SKILL.md. */
+const PUBLISHED_DEBUG = readFileSync(join(import.meta.dir, "fixtures", "release", "ai-debug-5.1.0.md"), "utf8");
+
+/** Notes in the record that an earlier ai-eng wrote each text as the skill's whole folder. */
+function recordEarlierTexts(base: string, texts: Record<string, string>): void {
+  const recordPath = join(base, "canon-owned.json");
+  const record = JSON.parse(readFileSync(recordPath, "utf8")) as { skillDigests: Record<string, string[]> };
+  for (const [name, body] of Object.entries(texts)) {
+    record.skillDigests[name] = [digestOfFiles(new Map([["SKILL.md", sha256(body)]])), ...(record.skillDigests[name] ?? [])];
+  }
+  writeFileSync(recordPath, JSON.stringify(record));
+}
+
+/** Puts one text as the whole folder of a skill in a mirror. */
+function writeCopy(folder: string, body: string): void {
+  rmSync(folder, { recursive: true, force: true });
+  write(join(folder, "SKILL.md"), body);
+}
+
+/** Every path under a folder, so a leftover of a replaced copy shows. */
+const pathsUnder = (folder: string): string[] => readdirSync(folder, { recursive: true }).map(String).sort();
 
 function keptFolderWarning(path: string): string {
   return `⚠ 1 folder(s) under the name of a skill ai-eng no longer ships differ from ai-eng's own copy — kept, yours to delete: ${path}`;
@@ -192,6 +218,144 @@ describe("skill mirrors without symlinks", () => {
       chmodSync(unreadable, 0o755);
       refuse();
     }
+  });
+
+  test("an update brings a copy a published release wrote to the installed text, in every mirror", () => {
+    const base = useHome("copy-published");
+    for (const target of mirrorTargets()) writeCopy(join(target.dir, "ai-debug"), PUBLISHED_DEBUG);
+    const refuse = refuseDirSymlinks();
+    try {
+      const lines = installCanon(VERSION);
+
+      const installed = readFileSync(join(base, "skills", "ai-debug", "SKILL.md"), "utf8");
+      expect(installed).not.toBe(PUBLISHED_DEBUG);
+      for (const target of mirrorTargets()) {
+        expect(readFileSync(join(target.dir, "ai-debug", "SKILL.md"), "utf8")).toBe(installed);
+        expect(pathsUnder(target.dir)).toEqual(pathsUnder(join(base, "skills")));
+        expect(lines).toContain(`✓ Copy → ${target.label} (${canonSkillNames(base).length} skills)`);
+      }
+      expect(lines.filter((line) => line.startsWith("⚠"))).toEqual([]);
+    } finally {
+      refuse();
+    }
+  });
+
+  test("an update brings a copy an earlier run recorded to the installed text, files added or gone since included", () => {
+    const base = useHome("copy-recorded");
+    const earlier = { "ai-verify": "# ai-verify as an earlier ai-eng wrote it, in one file\n" };
+    const refuse = refuseDirSymlinks();
+    try {
+      installCanon(VERSION);
+      recordEarlierTexts(base, earlier);
+      for (const target of mirrorTargets()) writeCopy(join(target.dir, "ai-verify"), earlier["ai-verify"]);
+      expect(outdatedSkillCopies()).toBe(mirrorTargets().length);
+
+      installCanon(VERSION);
+
+      expect(outdatedSkillCopies()).toBe(0);
+      for (const target of mirrorTargets()) expect(pathsUnder(target.dir)).toEqual(pathsUnder(join(base, "skills")));
+      // The record still knows the earlier text: another machine folder may hold it.
+      const record = JSON.parse(readFileSync(join(base, "canon-owned.json"), "utf8")) as { skillDigests: Record<string, string[]> };
+      expect(record.skillDigests["ai-verify"]).toHaveLength(2);
+      expect(record.skillDigests["ai-note"]).toHaveLength(1);
+    } finally {
+      refuse();
+    }
+  });
+
+  test("an update keeps and names an older copy the person edited or added a file to", () => {
+    const base = useHome("copy-edited");
+    const edited = join(base, ".agents", "skills", "ai-debug");
+    const extended = join(base, ".claude", "skills", "ai-debug");
+    for (const folder of [edited, extended]) writeCopy(folder, PUBLISHED_DEBUG);
+    writeFileSync(join(edited, "SKILL.md"), `${PUBLISHED_DEBUG}\nmy own line\n`);
+    writeFileSync(join(extended, "my-notes.md"), "mine\n");
+    const refuse = refuseDirSymlinks();
+    try {
+      const lines = installCanon(VERSION);
+
+      expect(readFileSync(join(edited, "SKILL.md"), "utf8")).toBe(`${PUBLISHED_DEBUG}\nmy own line\n`);
+      expect(readFileSync(join(extended, "SKILL.md"), "utf8")).toBe(PUBLISHED_DEBUG);
+      expect(readFileSync(join(extended, "my-notes.md"), "utf8")).toBe("mine\n");
+      expect(lines.filter((line) => line.startsWith("⚠"))).toEqual(["~/.claude/skills", "~/.agents/skills"].map((label) =>
+        `⚠ ${label}: 1 folder(s) under a skill's name differ from ${join(base, "skills")} — kept, never overwritten: ai-debug. To take the installed text, move the folder away, then run ai-eng init --global`));
+      expect(outdatedSkillCopies()).toBe(0);
+    } finally {
+      refuse();
+    }
+  });
+
+  // Root writes in a read-only folder, so nothing is refused there.
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)("a copy the filesystem will not let go stays whole and named, and the next update brings it up to date", () => {
+    const base = useHome("copy-refused");
+    const locked = join(base, ".claude", "skills");
+    const refuse = refuseDirSymlinks();
+    try {
+      installCanon(VERSION);
+      writeCopy(join(locked, "ai-debug"), PUBLISHED_DEBUG);
+      chmodSync(locked, 0o555);
+
+      const lines = installCanon(VERSION);
+
+      expect(lines.filter((line) => line.startsWith("⚠"))).toEqual([
+        "⚠ ~/.claude/skills: 1 skill folder(s) not refreshed completely — a file in use, or the filesystem refused: ai-debug. Close the agent that reads them, then run ai-eng update",
+      ]);
+      expect(readFileSync(join(locked, "ai-debug", "SKILL.md"), "utf8")).toBe(PUBLISHED_DEBUG);
+      expect(outdatedSkillCopies()).toBe(1);
+
+      chmodSync(locked, 0o755);
+      installCanon(VERSION);
+      expect(outdatedSkillCopies()).toBe(0);
+      expect(pathsUnder(locked)).toEqual(pathsUnder(join(base, "skills")));
+    } finally {
+      chmodSync(locked, 0o755);
+      refuse();
+    }
+  });
+
+  test("a new copy refused halfway gives the older one back", () => {
+    const base = useHome("copy-halfway");
+    const refuse = refuseDirSymlinks();
+    installCanon(VERSION);
+    writeCopy(join(base, ".claude", "skills", "ai-debug"), PUBLISHED_DEBUG);
+    const fullDisk = spyOn(fs, "cpSync").mockImplementation((_source: unknown, destination: unknown) => {
+      write(join(String(destination), "SKILL.md"), "half a te");
+      throw Object.assign(new Error("no space left on device"), { code: "ENOSPC" });
+    });
+    try {
+      const lines = installCanon(VERSION);
+
+      expect(lines.filter((line) => line.includes("not refreshed completely"))).toHaveLength(1);
+      expect(readFileSync(join(base, ".claude", "skills", "ai-debug", "SKILL.md"), "utf8")).toBe(PUBLISHED_DEBUG);
+      expect(readdirSync(join(base, ".claude", "skills")).sort()).toEqual(canonSkillNames(base));
+    } finally {
+      fullDisk.mockRestore();
+      refuse();
+    }
+  });
+
+  test("a retired skill's older copy goes with the skill, and the removal takes older copies too", () => {
+    const base = useHome("copy-older-removal");
+    const earlier = { "ai-pr": "# ai-pr as a release before the last one wrote it\n" };
+    const refuse = refuseDirSymlinks();
+    try {
+      installCanon(VERSION);
+      recordRetired(base, { "ai-pr": "# ai-pr as 5.1.0 shipped it\n" });
+      recordEarlierTexts(base, earlier);
+      for (const target of mirrorTargets()) writeCopy(join(target.dir, "ai-pr"), earlier["ai-pr"]);
+
+      const lines = installCanon(VERSION);
+
+      expect(lines.filter((line) => line.startsWith("⚠"))).toEqual([]);
+      expect(mirrorTargets().filter((target) => existsSync(join(target.dir, "ai-pr")))).toEqual([]);
+    } finally {
+      refuse();
+    }
+    for (const target of mirrorTargets()) writeCopy(join(target.dir, "ai-debug"), PUBLISHED_DEBUG);
+
+    removeMachineArtifacts();
+
+    expect(mirrorTargets().filter((target) => existsSync(join(target.dir, "ai-debug")))).toEqual([]);
   });
 
   test("the removal sweeps ai-eng's verified copies and keeps the user's own and edited folders", () => {

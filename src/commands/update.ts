@@ -17,7 +17,7 @@ import { install, buildLock, lockText, parseLock, sha256, mergeSharedText, SEEDE
 import type { PlanEntry } from "../install.ts";
 import { repoRoot, enabledSurfaces, home, isGoverned, ciProvider, CI_PROVIDERS } from "../env.ts";
 import { canonDrift, isFilesystemRefusal, refusedChangeText, type CanonDrift } from "../embed.ts";
-import { installCanon } from "../surfaces/canon-install.ts";
+import { installCanon, outdatedSkillCopies } from "../surfaces/canon-install.ts";
 import { installMachineCarriers, sweepMovedRepoCarriers } from "../surfaces/carriers-install.ts";
 import { machineStateFile } from "../surfaces/machine-state.ts";
 import { retireNpmPowerShellShim } from "../surfaces/adapters.ts";
@@ -71,6 +71,10 @@ export function syncPlan(entries: PlanEntry[], root: string, previousAssets: Rec
   return plan;
 }
 
+function isCanonCurrent(canon: CanonDrift): boolean {
+  return canon.drift === 0 && canon.missing === 0 && canon.stale === 0;
+}
+
 /** The machine half of an update: the global canon, the declared surfaces' carriers,
  *  the sweep of pre-2.2.0 repo carriers, and the git floor. Carriers live on the
  *  machine — at the home path each host actually reads (the carrier table in
@@ -89,14 +93,16 @@ function installMachineSide(root: string, canon: CanonDrift): { rows: ui.Row[]; 
   const rows: ui.Row[] = [];
   let written = 0;
   // The repair rewrites edited pages and sweeps extras: a write, so it runs here, after Apply.
-  const canonRepair = canon.drift === 0 && canon.missing === 0 && canon.stale === 0 ? [] : installCanon(VERSION);
+  // A copy an earlier run could not refresh stays behind a canon that already matches.
+  const outdatedCopies = outdatedSkillCopies();
+  const canonRepair = isCanonCurrent(canon) && outdatedCopies === 0 ? [] : installCanon(VERSION);
   if (canonRepair.length > 0) {
     written += 1;
-    const counts: Array<[number, string]> = [[canon.drift, "drifted"], [canon.missing, "missing"], [canon.stale, "stale"]];
+    const counts: Array<[number, string]> = [[canon.drift, "drifted"], [canon.missing, "missing"], [canon.stale, "stale"], [outdatedCopies, outdatedCopies === 1 ? "skill copy out of date" : "skill copies out of date"]];
     const why = counts.filter(([count]) => count > 0).map(([count, word]) => `${count} ${word}`).join(" · ");
     rows.push({
       mark: "ok",
-      text: "global canon outdated or incomplete — re-installed",
+      text: isCanonCurrent(canon) ? "skill copies were behind the global canon" : "global canon outdated or incomplete — re-installed",
       dim: why,
     });
     rows.push(...canonRepair.map((line) => installLineRow(line, "sub")));
@@ -138,11 +144,10 @@ function machineSection(machine: { rows: ui.Row[]; written: number }): void {
 function updateMachineOnly(): number {
   ui.frame(ui.frameTitle("update", "this machine", VERSION));
   const canon = canonDrift(home());
-  const isHealthy = canon.drift === 0 && canon.missing === 0 && canon.stale === 0;
-  if (isHealthy) {
+  if (isCanonCurrent(canon) && outdatedSkillCopies() === 0) {
     ui.section("Machine side", [{ mark: "muted", text: `global canon · ${canon.verified} files match ai-eng ${VERSION}` }], "nothing to write");
   } else {
-    ui.section("Machine side", installCanon(VERSION).map((line) => installLineRow(line)), "global canon re-installed");
+    ui.section("Machine side", installCanon(VERSION).map((line) => installLineRow(line)), isCanonCurrent(canon) ? "skill copies were behind the global canon" : "global canon re-installed");
   }
   ui.end("outside a repo: the machine side only. Next: ai-eng update inside a repo.");
   return 0;

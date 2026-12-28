@@ -43,6 +43,13 @@ and each host's standing comes from it alone: `can.deny` decides enforced or adv
 `verified` date decides whether a live probe has seen the denial. `copilot-cli` is one surface
 for two hosts, the Copilot CLI and Copilot in VS Code, because both read the same hook files.
 
+The skills in a host's folder are links to the ones in `~/.ai-engineering/skills`, or in the
+`skills` folder of `AI_ENG_HOME` when that is set. Where the file system allows neither symbolic
+links nor Windows junctions, they are copies. `ai-eng update` recognises a copy by its text: a
+folder that holds exactly what ai-eng published is brought to the installed version, even one you
+copied by hand, and one you edited is kept and named. `ai-eng doctor` says when a copy is out of
+date.
+
 <!-- The standing table is written from src/surfaces/surfaces.json by `bun scripts/surface-docs.ts`. -->
 
 | Standing | Meaning | Hosts |

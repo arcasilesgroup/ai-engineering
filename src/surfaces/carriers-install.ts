@@ -13,7 +13,7 @@ import { home, machineBase } from "../env.ts";
 import { VERSION } from "../version.ts";
 import { pathIsWithin } from "../shared-project-fs.ts";
 import { mergeSharedText, stripSharedText } from "../install.ts";
-import { safeProjectPath, readProjectFileSnapshot, unlinkProjectPath, writeProjectFile, isFilesystemRefusal } from "../embed.ts";
+import { safeProjectPath, readProjectFileSnapshot, unlinkProjectPath, writeProjectFile, isFilesystemRefusal, knownSkillDigests } from "../embed.ts";
 import { SURFACES, carrierDefinition, carrierFiles, carrierPath, machineCarrier, type Carrier } from "./adapters.ts";
 import {
   SETTINGS_MUTATION_REFUSED, SETTINGS_UNREADABLE, type MachineRefusal,
@@ -619,11 +619,12 @@ export function removeMachineArtifacts(refused: string[] = []): number {
       process.chdir(previousDirectory);
     }
   };
+  const knownDigests = knownSkillDigests(home());
   for (const target of mirrorTargets()) {
     for (const name of names(target.dir)) {
       try {
         const isRemoved = removeCanonLink(target.dir, name);
-        const copy = isRemoved ? "kept" : removeCanonCopy(canonDir, target.dir, name);
+        const copy = isRemoved ? "kept" : removeCanonCopy(canonDir, target.dir, name, knownDigests);
         if (isRemoved || copy === "removed") removed += 1;
         if (copy === "refused") refused.push(join(target.dir, name));
       } catch {

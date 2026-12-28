@@ -73,6 +73,7 @@ src/                             The governor: the CLI, the chain of guards, the
   shared-hygiene.ts              The marker table and home-path regex shared by the agent guard, the commit hook and the CI check
   shared-project-fs.ts           Root-bound reads, rewrites and removals: no links and no path that leaves the repository
   shared-regex.ts                ReDoS screening for patterns that arrive from configuration and run inside the hook
+  shared-skill-texts.ts          The skill texts of the published releases, by digest: how ai-eng's own copy is told from an edited one
   shared-verbs.ts                The verb vocabulary and its suggestion line: an unknown verb is answered with what to type instead
   stages/                        The delivery pipeline's stages, shared by the hooks and `ai-eng check run --stage`
     stop.ts                      Stage 2, at the end of a turn: protected settings, the warning check of each stack whose files changed, and the project's architecture tool inside one 20 s budget
