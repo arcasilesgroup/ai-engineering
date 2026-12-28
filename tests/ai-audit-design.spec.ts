@@ -1,6 +1,6 @@
 // ai-audit-design judges a built page against the project's design guide, then 25
 // general rules, beside the measured floor. These checks read the shipped canon,
-// its attribution and the guide-first contract the ARS-25 spec gave the skill.
+// its attribution and the rule that the project's guide comes first.
 import { describe, expect, test } from "bun:test";
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
