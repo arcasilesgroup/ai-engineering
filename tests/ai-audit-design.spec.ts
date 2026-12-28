@@ -52,6 +52,9 @@ describe("ai-audit-design stays short and follows the project's guide first", ()
       "If a guide AGENTS.md names cannot be opened, say its name, try the next source, and never treat the project as having no guide in silence.",
     );
     expect(normalized(guide)).toContain(
+      "A statement in the guide's text counts as well as a row in its exceptions table.",
+    );
+    expect(normalized(guide)).toContain(
       "The guide never wins on accessibility, a measured floor or a true fact: it cannot lower a step 2 error or allow an invented fact.",
     );
     expect(normalized(guide)).toContain("A difference the guide does not state is a finding, not a style.");
