@@ -44,9 +44,9 @@ already had, byte for byte.
 A file nobody writes is a switch nobody flips. So `web-floor.config.*` is no longer the opt-in:
 it is an optional override of what the run measures — the base URL, the routes, the widths, an
 optional `storageState` path to the project's own Playwright storage-state file, the `design`
-switch for the design checks, and `exceptions`, one per check, place and reason (an entry with
-no reason stops the run) — and only a base URL the runner can reach, or a config module the job
-loads, makes that same file a way in.
+switch for the design checks, and `exceptions`, one per design check, place and reason (an entry
+with no reason stops the run; floors take no exception) — and only a base URL the runner can
+reach, or a config module the job loads, makes that same file a way in.
 The engine reads it on every run, and a command-line flag overrides only the field it names:
 its storage state always applies, its base URL and route list when no target is named, and its
 widths unless `--widths` is given.
