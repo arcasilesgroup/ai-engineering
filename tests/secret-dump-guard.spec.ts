@@ -39,12 +39,21 @@ afterAll(() => {
   if (machineHome) rmSync(machineHome, { recursive: true, force: true });
 });
 
+const CLI = join(import.meta.dir, "..", "src", "cli.ts");
+
+const catAbsoluteCredential = (homeFolder: string): string =>
+  `cat '${join(homeFolder, ".aws", "credentials").replaceAll("'", `'"'"'`)}'`;
+
+const toolCall = (tool: string, input: Record<string, unknown>) => ({
+  tool_name: tool,
+  tool_input: input,
+  cwd: repo,
+  session_id: `secret-dump-${randomUUID()}`,
+  tool_use_id: randomUUID(),
+});
+
 const call = (tool: string, input: Record<string, unknown>): ChainOutcome =>
-  runChain(
-    { tool_name: tool, tool_input: input, cwd: repo, session_id: `secret-dump-${randomUUID()}`, tool_use_id: randomUUID() },
-    "PreToolUse",
-    { inProcess: true },
-  );
+  runChain(toolCall(tool, input), "PreToolUse", { inProcess: true });
 
 const shell = (command: string, tool = "Bash"): ChainOutcome => call(tool, { command });
 const read = (file: string): ChainOutcome => call("Read", { file_path: file });
@@ -229,7 +238,7 @@ describe("group 3 — a read of a file that holds only credentials", () => {
     for (const command of [
       "cat $HOME/.aws/credentials",
       "cat ${HOME}/.aws/credentials",
-      `cat ${homedir()}/.aws/credentials`,
+      catAbsoluteCredential(homedir()),
       "head -n 5 ~/.codex/auth.json",
       "grep AWS ~/.aws/credentials",
       "cat < ~/.netrc",
@@ -237,6 +246,26 @@ describe("group 3 — a read of a file that holds only credentials", () => {
     ]) {
       expectDenied(shell(command), command);
     }
+    expectDenied(read(join(homedir(), ".aws", "credentials")), "read absolute ~/.aws/credentials");
+  });
+
+  // Regression: this file failed for anyone whose home folder has a space in its path. Bun
+  // reads the home folder once per process, so the case needs a process of its own.
+  test("an absolute credential path in a home folder with a space is refused", () => {
+    const spacedHome = join(repo, "home with space");
+    mkdirSync(spacedHome, { recursive: true });
+    const refusalInSpacedHome = (tool: string, input: Record<string, unknown>): string => {
+      const hook = Bun.spawnSync([process.execPath, CLI, "chain", "PreToolUse"], {
+        cwd: repo,
+        env: { ...process.env, HOME: spacedHome, USERPROFILE: spacedHome },
+        stdin: Buffer.from(JSON.stringify(toolCall(tool, input))),
+      });
+      expect(hook.exitCode, tool).toBe(2);
+      return hook.stderr.toString();
+    };
+
+    expect(refusalInSpacedHome("Bash", { command: catAbsoluteCredential(spacedHome) })).toContain("~/.aws/credentials");
+    expect(refusalInSpacedHome("Read", { file_path: join(spacedHome, ".aws", "credentials") })).toContain("~/.aws/credentials");
   });
 
   test("input printers refuse a credential file argument or redirect, even with help flags", () => {
