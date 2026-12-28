@@ -6,6 +6,7 @@ import { closeSync, constants, fstatSync, ftruncateSync, openSync, writeFileSync
 import { basename, join, dirname, resolve, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hashFile } from "./shared-hash.ts";
+import { PUBLISHED_SKILL_DIGESTS, digestOfFiles } from "./shared-skill-texts.ts";
 import {
   isFilesystemRefusal, pathIsWithin, pruneEmptyDirectoryWithin, readProjectFileSnapshot, safeProjectPath, unlinkProjectPath,
   withSafeProjectParent, writeProjectFile, type ProjectFileSnapshot,
@@ -179,7 +180,8 @@ export function refusedStaleCanonText(paths: readonly string[]): string {
 
 /** The record of every machine payload file an installer wrote, path → sha256, in the
  *  machine home. It is how a later binary knows a skill, agent, script or page template it
- *  stopped shipping was ai-eng's to remove. */
+ *  stopped shipping was ai-eng's to remove. Beside it, `skillDigests` keeps every skill text
+ *  written here: how a later binary knows a copy in an agent's folder is ai-eng's to refresh. */
 export const CANON_OWNERSHIP_NAME = "canon-owned.json";
 
 /** Only a `{ files: { path: sha256 } }` document whose every path has the shape an installer
@@ -245,9 +247,45 @@ export function isPathPresent(path: string): boolean {
 
 /** Null when there is no record this installer can trust: none yet, unreadable, or not its shape. */
 function readCanonOwnership(homeDir: string): Map<string, string> | null {
+  const text = canonOwnershipText(homeDir);
+  return text === null ? null : parseCanonOwnership(text);
+}
+
+function canonOwnershipText(homeDir: string): string | null {
   const absolute = safeProjectPath(homeDir, CANON_OWNERSHIP_NAME);
   const snapshot = absolute === null ? null : readProjectFileSnapshot(homeDir, absolute);
-  return snapshot === null ? null : parseCanonOwnership(snapshot.content.toString("utf8"));
+  return snapshot === null ? null : snapshot.content.toString("utf8");
+}
+
+/** Each skill this binary ships → the digest of its text. */
+export function shippedSkillDigests(): Map<string, string> {
+  const filesBySkill = Map.groupBy(canonSkills(), ([key]) => skillFolderOf(key));
+  return new Map([...filesBySkill].map(([skill, files]) => {
+    const hashes = files.map(([key, ref]): [string, string] => [key.slice(`skills/${skill}/`.length), hashFile(embeddedPath(ref))]);
+    return [skill, digestOfFiles(new Map(hashes))];
+  }));
+}
+
+/** The skill texts earlier runs wrote on this machine, from the ownership record. A record
+ *  without them (releases up to 5.1.0 wrote none) or with odd ones recognises no copy. */
+function recordedSkillDigests(homeDir: string): Map<string, string[]> {
+  const text = canonOwnershipText(homeDir);
+  if (text === null || parseCanonOwnership(text) === null) return new Map();
+  const { skillDigests } = JSON.parse(text) as { skillDigests?: unknown };
+  if (typeof skillDigests !== "object" || skillDigests === null) return new Map();
+  const isDigestList = (value: unknown): value is string[] => Array.isArray(value) && value.every((digest) => typeof digest === "string");
+  return new Map(Object.entries(skillDigests).filter((entry): entry is [string, string[]] => isDigestList(entry[1])));
+}
+
+/** Every text of each skill ai-eng is known to have written, as digests: a folder in an agent's
+ *  skills folder that holds one of them is ai-eng's own copy, and nobody edited it. */
+export function knownSkillDigests(homeDir: string): Map<string, Set<string>> {
+  const known = new Map<string, Set<string>>();
+  const shipped = [...shippedSkillDigests()].map(([skill, digest]): [string, string[]] => [skill, [digest]]);
+  for (const [skill, digests] of [...Object.entries(PUBLISHED_SKILL_DIGESTS), ...recordedSkillDigests(homeDir), ...shipped]) {
+    known.set(skill, new Set([...(known.get(skill) ?? []), ...digests]));
+  }
+  return known;
 }
 
 /** A `templates/` path that is a regular file, reached without following a link.
@@ -311,7 +349,9 @@ export function recordedMachinePaths(homeDir: string): string[] {
  *  skill, agent or script knows it is ai-eng's to remove. Whatever an earlier record names
  *  that is still on disk (a removal the filesystem refused) stays named, so the next run
  *  retries it; so does `alsoKeep`, a retired path (or skill folder) still left outside the
- *  home (an agent's copy in ~/.claude/agents, a skill's slash command). The record is staged under a private name and renamed over its own: a rename
+ *  home (an agent's copy in ~/.claude/agents, a skill's slash command). Each skill's text is
+ *  added to the ones earlier runs wrote, never replaces them: a copy whose refresh the
+ *  filesystem refused still holds an older one. The record is staged under a private name and renamed over its own: a rename
  *  replaces the directory entry, so a file of the user's hard-linked at that name keeps its
  *  bytes. A link or a non-file at the name is refused, and the warning is returned. */
 export function recordCanonOwnership(homeDir: string, alsoKeep: readonly string[] = []): string | null {
@@ -331,6 +371,10 @@ export function recordCanonOwnership(homeDir: string, alsoKeep: readonly string[
     const shipped = embeddedFileHash(ref);
     if (shipped !== null) files[path] = shipped;
   }
+  const skillDigests = recordedSkillDigests(homeDir);
+  for (const [skill, digest] of shippedSkillDigests()) {
+    skillDigests.set(skill, [...new Set([...(skillDigests.get(skill) ?? []), digest])]);
+  }
   const refusal = `${join(homeDir, CANON_OWNERSHIP_NAME)} is a link, not a regular file, or not writable — ownership record not written; a skill ai-eng stops shipping will not be swept`;
   let canonicalHome: string;
   try {
@@ -338,7 +382,8 @@ export function recordCanonOwnership(homeDir: string, alsoKeep: readonly string[
   } catch {
     return refusal;
   }
-  const record = `${JSON.stringify({ files: Object.fromEntries(Object.entries(files).sort(([a], [b]) => a.localeCompare(b, "en"))) }, null, 2)}\n`;
+  const byName = <T>(entries: Iterable<[string, T]>): Record<string, T> => Object.fromEntries([...entries].sort(([a], [b]) => a.localeCompare(b, "en")));
+  const record = `${JSON.stringify({ files: byName(Object.entries(files)), skillDigests: byName(skillDigests) }, null, 2)}\n`;
   const isWritten = withSafeProjectParent(canonicalHome, join(canonicalHome, CANON_OWNERSHIP_NAME), (name) => replaceRegularFile(name, record));
   return isWritten ? null : refusal;
 }

@@ -81,28 +81,33 @@ function checkConfig(gap: string | null, surfaces: string[]): CheckResult {
 
 async function checkMirrors(root: string | null): Promise<CheckResult | null> {
   // 3b. Skill mirrors: the canon only reaches IDEs through them. A mirror dir
-  //    missing its links fails in silence (an ENOENT inside installCanon).
+  //    missing its links fails in silence (an ENOENT inside installCanon). Where links are
+  //    refused a mirror holds copies, and a copy can fall behind the canon.
   if (!root) return null;
-  const { mirrorTargets } = await import("../surfaces/canon-install.ts");
-  const mirrors = mirrorTargets();
-  let mirrorOK = 0;
+  const { inspectSkillCopies } = await import("../surfaces/canon-install.ts");
+  const mirrors = inspectSkillCopies();
   let mirrorBroken = 0;
-  for (const target of mirrors) {
-    if (!existsSync(target.dir)) {
+  let linked = 0;
+  for (const { dir, current, outdated } of mirrors) {
+    if (!existsSync(dir)) {
       mirrorBroken += 1;
       continue;
     }
     // A dangling link is not a mirror: the canon it pointed at is gone, so the
     // editor reads an empty directory. Resolution is what makes the link real.
-    const liveLinks = readdirSync(target.dir, { withFileTypes: true }).filter((e) => e.isSymbolicLink() && existsSync(join(target.dir, e.name)));
-    if (liveLinks.length > 0) mirrorOK += 1;
-    else mirrorBroken += 1;
+    const liveLinks = readdirSync(dir, { withFileTypes: true }).filter((e) => e.isSymbolicLink() && existsSync(join(dir, e.name)));
+    linked += liveLinks.length;
+    if (liveLinks.length + current.length + outdated.length === 0) mirrorBroken += 1;
   }
-  return {
-    name: "mirrors",
-    status: mirrorBroken === 0 ? "ok" : "warn",
-    detail: mirrorBroken === 0 ? `${mirrorOK}/${mirrors.length} mirrors carry linked skills` : `${mirrorBroken}/${mirrors.length} mirrors empty or missing → ai-eng init --global`,
-  };
+  const outdated = mirrors.flatMap((mirror) => mirror.outdated);
+  const edited = mirrors.flatMap((mirror) => mirror.edited);
+  const bits: string[] = [];
+  if (mirrorBroken > 0) bits.push(`${mirrorBroken}/${mirrors.length} mirrors empty or missing → ai-eng init --global`);
+  if (outdated.length > 0) bits.push(`${outdated.length} skill ${outdated.length === 1 ? "copy" : "copies"} out of date → ai-eng update`);
+  if (bits.length === 0) bits.push(`${mirrors.length}/${mirrors.length} mirrors carry ${linked > 0 ? "linked" : "copied"} skills`);
+  // Reported, never counted against health, like `foreign` in the canon: the text is a person's.
+  if (edited.length > 0) bits.push(`${edited.length} edited, left alone: ${edited.join(", ")}`);
+  return { name: "mirrors", status: mirrorBroken === 0 && outdated.length === 0 ? "ok" : "warn", detail: bits.join(" · ") };
 }
 
 function checkCanon(): CheckResult {

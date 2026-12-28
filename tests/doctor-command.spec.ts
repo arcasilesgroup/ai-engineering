@@ -9,6 +9,7 @@
 
 import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
 import { spawnSync } from "node:child_process";
+import * as fs from "node:fs";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
@@ -295,6 +296,32 @@ describe("doctor · a repo where everything is green", () => {
     expect(row(run, "mirrors")).toContain("▲");
     expect(detail(run, "mirrors")).toBe("4/4 mirrors empty or missing → ai-eng init --global");
     expect(detail(run, "canon")).toContain("missing");
+  });
+
+  test("where links are refused, current copies are healthy, an older one warns and an edited one is only named", async () => {
+    const refuseLinks = spyOn(fs, "symlinkSync").mockImplementation(() => {
+      throw Object.assign(new Error("operation not permitted"), { code: "EPERM" });
+    });
+    try {
+      const { home } = healthy();
+      let run = await doctor();
+      expect(row(run, "mirrors")).toContain("✓");
+      expect(detail(run, "mirrors")).toBe("4/4 mirrors carry copied skills");
+
+      writeFileSync(join(home, ".gemini", "config", "skills", "ai-note", "SKILL.md"), "my own words\n");
+      run = await doctor();
+      expect(row(run, "mirrors")).toContain("✓");
+      expect(detail(run, "mirrors")).toBe("4/4 mirrors carry copied skills · 1 edited, left alone: ~/.gemini/config/skills/ai-note");
+
+      const published = readFileSync(join(import.meta.dir, "fixtures", "release", "ai-debug-5.1.0.md"), "utf8");
+      for (const mirror of [".claude", ".agents"]) writeFileSync(join(home, mirror, "skills", "ai-debug", "SKILL.md"), published);
+      run = await doctor();
+      expect(run.code).toBe(0);
+      expect(row(run, "mirrors")).toContain("▲");
+      expect(detail(run, "mirrors")).toBe("2 skill copies out of date → ai-eng update · 1 edited, left alone: ~/.gemini/config/skills/ai-note");
+    } finally {
+      refuseLinks.mockRestore();
+    }
   });
 });
 

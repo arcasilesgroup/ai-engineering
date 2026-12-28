@@ -375,6 +375,34 @@ describe("updateMain · rewriting this repo's assets from the binary", () => {
     expect(statSync(lockPath).mtimeMs).toBe(mtime);
   });
 
+  test("an older skill copy is refreshed although the canon already matches, inside a repo and outside one, and the next run writes nothing", async () => {
+    const repo = governedRepo("repo-older-copy");
+    process.chdir(repo);
+    expect((await captured(() => updateMain({ yes: true }))).value).toBe(0);
+    const published = readFileSync(join(REPO_ROOT, "tests", "fixtures", "release", "ai-debug-5.1.0.md"), "utf8");
+    const installed = readFileSync(join(ENG_HOME, "skills", "ai-debug", "SKILL.md"), "utf8");
+    const copy = join(ENG_HOME, ".claude", "skills", "ai-debug");
+    const outside = join(SANDBOX, "no-repo-older-copy");
+    mkdirSync(outside);
+
+    for (const folder of [repo, outside]) {
+      process.chdir(folder);
+      rmSync(copy, { recursive: true, force: true });
+      mkdirSync(copy);
+      writeFileSync(join(copy, "SKILL.md"), published);
+
+      const refreshed = await captured(() => updateMain({ yes: true, binary: false }));
+      expect(refreshed.value).toBe(0);
+      expect(refreshed.out).toInclude("Copy → ~/.claude/skills (1 skills)");
+      if (folder === repo) expect(refreshed.out).toInclude("1 skill copy out of date");
+      expect(readFileSync(join(copy, "SKILL.md"), "utf8")).toBe(installed);
+
+      const second = await captured(() => updateMain({ yes: true, binary: false }));
+      expect(second.value).toBe(0);
+      expect(second.out).toInclude("nothing to write");
+    }
+  });
+
   test("a repo governed before the reviews folder moved gains its self-ignore on the next update", async () => {
     const repo = governedRepo("repo-reviews-ignore");
     const userIgnore = "# my rules\n*.tmp\n";

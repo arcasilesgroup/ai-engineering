@@ -82,6 +82,7 @@ const TREE_DESCRIPTIONS: Record<string, string> = {
   "src/shared-hygiene.ts": "The marker table and home-path regex shared by the agent guard, the commit hook and the CI check",
   "src/shared-project-fs.ts": "Root-bound reads, rewrites and removals: no links and no path that leaves the repository",
   "src/shared-regex.ts": "ReDoS screening for patterns that arrive from configuration and run inside the hook",
+  "src/shared-skill-texts.ts": "Which skill texts ai-eng has written, by digest: how a copy of its own is told from an edited one",
   "src/shared-verbs.ts": "The verb vocabulary and its suggestion line: an unknown verb is answered with what to type instead",
   "src/surfaces/": "Each host: what it supports, where its carrier lives, and what wrote it on this machine",
   "src/surfaces/adapters.ts": "The surfaces registry and carrier table, read from surfaces.json",
