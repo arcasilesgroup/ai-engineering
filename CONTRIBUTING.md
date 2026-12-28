@@ -27,7 +27,11 @@ bun run typecheck    # oxlint --type-aware --type-check (warnings fail the run)
 ```
 
 The binary is the payload: `skills/`, `agents/` and `templates/` travel inside it as
-they are, so an edit there ships with the next build. Nothing to regenerate.
+they are, so an edit there ships with the next build. One thing to regenerate: some skills
+carry a copy of a page template or a shared reference, so the folder works on its own.
+Edit the source, then run `bun scripts/brand.ts gen` to refresh every copy; the test suite
+fails while one is stale. [brand/README.md](brand/README.md#what-gen-writes) lists the
+sources. The command also rewrites the landing site's files in `../ai-engineering-web`.
 
 To test the CLI against real repos: `bun link`, then run `ai-eng` anywhere.
 

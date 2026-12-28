@@ -5,12 +5,13 @@
  * One file declares the colour (brand/tokens.json). The artifact shell is the
  * other source: brand/components.css and brand/components.js are spliced into
  * every templates/*.html.tpl that carries the brand markers. Bytes outside those
- * markers, placeholders included, stay. This script is the only thing allowed to
- * turn those files into code. It answers four questions, each with an exit code
- * a machine can read:
+ * markers, placeholders included, stay. A skill that uses a page template or a
+ * shared reference carries a whole copy of it, written here too. This script is
+ * the only thing allowed to turn those files into code. It answers four
+ * questions, each with an exit code a machine can read:
  *
  *   bun scripts/brand.ts gen       — write every artifact it produces
- *   bun scripts/brand.ts parity    — do committed files still match the tokens and the component sources?
+ *   bun scripts/brand.ts parity    — do committed files still match the tokens, the component sources and the shared files skills copy?
  *   bun scripts/brand.ts contrast  — is every declared text/surface pair legible?
  *   bun scripts/brand.ts artifact  — do the inline artifact blocks agree with the brand?
  *
@@ -23,8 +24,8 @@
  */
 
 import { existsSync } from 'node:fs';
-import { mkdir, readdir, readFile } from 'node:fs/promises';
-import { dirname, join, relative, resolve } from 'node:path';
+import { copyFile, mkdir, readdir, readFile } from 'node:fs/promises';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 
 // ---------------------------------------------------------------------------
 // Types — the shape of brand/tokens.json
@@ -688,18 +689,22 @@ export function spliceBrandRegions(html: string, css: string, js: string, templa
   return spliced;
 }
 
+function sortedRelativePaths(root: string, pattern: string): string[] {
+  const relativePaths: string[] = [];
+  for (const match of new Bun.Glob(pattern).scanSync({ cwd: root, onlyFiles: true })) {
+    relativePaths.push(match.split('\\').join('/'));
+  }
+  relativePaths.sort();
+  return relativePaths;
+}
+
 /**
  * Re-derived from templates/*.html.tpl. A handwritten list would hide the next
  * template, and so would skipping one without markers: every template must
  * carry both pairs, so a missing pair is a refusal, not a template parity skips.
  */
 function templatePaths(root: string): string[] {
-  const relativePaths: string[] = [];
-  for (const match of new Bun.Glob('templates/*.html.tpl').scanSync({ cwd: root, onlyFiles: true })) {
-    relativePaths.push(match.split('\\').join('/'));
-  }
-  relativePaths.sort();
-  return relativePaths;
+  return sortedRelativePaths(root, 'templates/*.html.tpl');
 }
 
 /** The gallery is hand-written and ships with the repository, not with a project. */
@@ -744,6 +749,49 @@ export async function rewriteBrandTemplate(templatePath: string, css: string, js
   const html = await readFile(templatePath, 'utf8');
   const spliced = spliceBrandRegions(html, css, js, templatePath);
   if (spliced !== html) await Bun.write(templatePath, spliced);
+}
+
+// ---------------------------------------------------------------------------
+// Skill copies
+//
+// A skill's folder can be installed alone, so it carries its own copy of each
+// shared file it uses. The copies are real files, never links: a link would
+// point at nothing once the folder leaves this repository.
+// ---------------------------------------------------------------------------
+
+/** A page template's source is always templates/. A shared reference has no such
+ *  folder: its source is the copy in the skill that owns it, so each is named here. */
+const SHARED_REFERENCES = [
+  'skills/ai-brainstorm/references/artifact-design.md',
+  'skills/ai-write/references/documentation-writer.md',
+] as const;
+
+interface SkillCopy {
+  readonly copy: string;
+  readonly source: string;
+}
+
+function skillCopies(root: string): SkillCopy[] {
+  const templateCopies = sortedRelativePaths(root, 'skills/**/*.html.tpl').map((copy) => ({
+    copy,
+    source: `templates/${basename(copy)}`,
+  }));
+  const referenceCopies = SHARED_REFERENCES.flatMap((source) =>
+    sortedRelativePaths(root, `skills/**/${basename(source)}`)
+      .filter((path) => path !== source)
+      .map((copy) => ({ copy, source })),
+  );
+  return [...templateCopies, ...referenceCopies];
+}
+
+/** Relative paths of the skill copies whose bytes differ from their source. */
+export async function skillCopyDrift(root: string = ROOT): Promise<readonly string[]> {
+  const drifted: string[] = [];
+  for (const { copy, source } of skillCopies(root)) {
+    const sourceText = await readFile(join(root, source), 'utf8');
+    if (!(await sameAsOnDisk(join(root, copy), sourceText))) drifted.push(copy);
+  }
+  return drifted;
 }
 
 // ---------------------------------------------------------------------------
@@ -801,6 +849,11 @@ async function cmdGen(t: Tokens): Promise<number> {
     }
     console.log(`wrote ${relative(process.cwd(), path) || path}`);
   }
+  // After the templates: a copy takes the bytes its source has once the brand is spliced in.
+  for (const { copy, source } of skillCopies(ROOT)) {
+    await copyFile(join(ROOT, source), join(ROOT, copy));
+    console.log(`wrote ${relative(process.cwd(), join(ROOT, copy))}`);
+  }
   return 0;
 }
 
@@ -825,8 +878,8 @@ async function themeColorDrift(t: Tokens): Promise<string | null> {
     : `${file}: theme-color is ${found}, but the field is ${expected}. The mobile browser paints its chrome with the stale one.`;
 }
 
-/** `ok` grows to the width of `DRIFT`, then one space, then the repo-relative template. */
-function templateParityLine(matchesDisk: boolean, relativePath: string): string {
+/** `ok` grows to the width of `DRIFT`, then one space, then the repo-relative path. */
+function parityLine(matchesDisk: boolean, relativePath: string): string {
   const mark = (matchesDisk ? 'ok' : 'DRIFT').padEnd('DRIFT'.length);
   return `${mark} ${relativePath}`;
 }
@@ -849,22 +902,24 @@ function weightLines(carriers: readonly [string, string][]): string[] {
 
 /**
  * Token outputs are compared with brand/tokens.json. Marked templates are
- * compared with brand/components.css and brand/components.js. A template
- * mismatch is not a token mismatch.
+ * compared with brand/components.css and brand/components.js. Skill copies are
+ * compared with their source. Each mismatch is counted on its own.
  */
-function parityMismatchSummary(tokenDrift: number, templateDrift: number): string {
+function parityMismatchSummary(tokenDrift: number, templateDrift: number, copyDrift: number): string {
   const clauses: string[] = [];
   if (tokenDrift > 0) clauses.push(`${tokenDrift} generated file(s) do not match brand/tokens.json`);
   if (templateDrift > 0) {
     clauses.push(`${templateDrift} template(s) do not match brand/components.css and brand/components.js`);
   }
+  if (copyDrift > 0) clauses.push(`${copyDrift} copied skill file(s) do not match their source; edit the source, not the copy`);
   return `${clauses.join('. ')}. Run: bun scripts/brand.ts gen`;
 }
 
-function parityAgreementSummary(tokenCount: number, templateCount: number): string {
-  const tokenClause = `${tokenCount} generated file(s) and the theme-color meta match brand/tokens.json.`;
-  if (templateCount === 0) return tokenClause;
-  return `${tokenClause} ${templateCount} template(s) match brand/components.css and brand/components.js.`;
+function parityAgreementSummary(tokenCount: number, templateCount: number, copyCount: number): string {
+  const clauses = [`${tokenCount} generated file(s) and the theme-color meta match brand/tokens.json.`];
+  if (templateCount > 0) clauses.push(`${templateCount} template(s) match brand/components.css and brand/components.js.`);
+  if (copyCount > 0) clauses.push(`${copyCount} copied skill file(s) match their source.`);
+  return clauses.join(' ');
 }
 
 async function cmdParity(t: Tokens): Promise<number> {
@@ -886,7 +941,7 @@ async function cmdParity(t: Tokens): Promise<number> {
     const isTemplate = path.endsWith('.html.tpl');
     if (isTemplate) {
       const relativePath = relative(ROOT, path).split('\\').join('/');
-      console.log(templateParityLine(matchesDisk, relativePath));
+      console.log(parityLine(matchesDisk, relativePath));
       carriers.push([path, contents]);
     } else {
       console.log(`${matchesDisk ? 'ok  ' : 'DRIFT'} ${relative(process.cwd(), path) || path}`);
@@ -895,6 +950,12 @@ async function cmdParity(t: Tokens): Promise<number> {
       if (isTemplate) templateDrift++;
       else tokenDrift++;
     }
+  }
+
+  const copies = skillCopies(ROOT);
+  const staleCopies = new Set(await skillCopyDrift());
+  for (const { copy, source } of copies) {
+    console.log(`${parityLine(!staleCopies.has(copy), copy)} — copy of ${source}`);
   }
 
   // `theme-color` is the one palette value that lives in a hand-written file: the
@@ -909,12 +970,12 @@ async function cmdParity(t: Tokens): Promise<number> {
     console.error('  Fix: edit the meta tag. `gen` owns the generated files, not markup.');
     return 1;
   }
-  if (tokenDrift > 0 || templateDrift > 0) {
-    console.error(`\n${parityMismatchSummary(tokenDrift, templateDrift)}`);
+  if (tokenDrift > 0 || templateDrift > 0 || staleCopies.size > 0) {
+    console.error(`\n${parityMismatchSummary(tokenDrift, templateDrift, staleCopies.size)}`);
     return 1;
   }
   const templateCount = artifacts.filter(([path]) => path.endsWith('.html.tpl')).length;
-  console.log(`\n${parityAgreementSummary(artifacts.length - templateCount, templateCount)}`);
+  console.log(`\n${parityAgreementSummary(artifacts.length - templateCount, templateCount, copies.length)}`);
   return 0;
 }
 

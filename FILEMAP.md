@@ -102,7 +102,7 @@ scripts/                         Maintenance and release tooling, none of it on 
   agy-hook-proof.ts              Run the rendered agy hook line under cmd.exe on a Windows runner: absent allows with one reason line, present denies on stdout
   artifact-a11y.ts               The static accessibility gate: the part of WCAG 2.2 AA that markup alone can prove
   bench-chain.ts                 `bun run bench`: the chain's CPU budget, in process and through the installed command; a gate
-  brand.ts                       The brand system compiled: brand/tokens.json into src/theme.ts, the CSS and the gallery
+  brand.ts                       The brand system compiled: brand/tokens.json into src/theme.ts, the CSS and the gallery, plus the shared files each skill carries a copy of
   build.ts                       The one build entry point: compile the binary to a scratch file and rename it into place
   chain-bundle.ts                Build the chain module the in-process hosts import, as one self-contained file
   chain-entry.ts                 The `ai-eng chain` entry point those hosts import: chain(event, payload, opts)
