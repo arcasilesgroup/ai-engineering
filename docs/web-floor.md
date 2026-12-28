@@ -42,13 +42,14 @@ from the tree, and it is the only switch. A project that renders nothing keeps t
 already had, byte for byte.
 
 A file nobody writes is a switch nobody flips. So `web-floor.config.*` is no longer the opt-in:
-it is an optional override of what the run measures — the base URL, the routes, the widths, and
-an optional `storageState` path to the project's own Playwright storage-state file — and only a
-base URL the runner can reach, or a config module the job loads, makes that same file a way in.
-The engine
-reads it on every run, and a command-line flag overrides only the field it names: its storage
-state always applies, its base URL and route list when no target is named, and its widths unless
-`--widths` is given.
+it is an optional override of what the run measures — the base URL, the routes, the widths, an
+optional `storageState` path to the project's own Playwright storage-state file, the `design`
+switch for the design checks, and `exceptions`, one per check, place and reason (an entry with
+no reason stops the run) — and only a base URL the runner can reach, or a config module the job
+loads, makes that same file a way in.
+The engine reads it on every run, and a command-line flag overrides only the field it names:
+its storage state always applies, its base URL and route list when no target is named, and its
+widths unless `--widths` is given.
 
 The engine never logs in and never stores credentials: the storage state holds the session
 cookies a signed-in browser would carry, so it must be gitignored and never committed —
