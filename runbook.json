@@ -1,0 +1,8 @@
+{
+  "id": "security-and-load",
+  "name": "Security and load",
+  "description": "Audit code for exploitable vulnerabilities, and load a system until it breaks, safely.",
+  "author": "arcasilesgroup",
+  "version": "5.1.0",
+  "skills": "skills"
+}
