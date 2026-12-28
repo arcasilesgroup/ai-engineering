@@ -7,7 +7,7 @@
 import { afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { installCanon, mirrorTargets } from "../src/surfaces/canon-install.ts";
@@ -164,6 +164,33 @@ describe("skill mirrors without symlinks", () => {
     expect(lines.filter((line) => line.includes("no longer ships differ"))).toEqual([keptFolderWarning(mine)]);
     expect(linkedMirrors.filter((path) => lstatSync(path, { throwIfNoEntry: false }) !== undefined)).toEqual([]);
     expect(readFileSync(join(mine, "SKILL.md"), "utf8")).toBe("mine\n");
+  });
+
+  // Source: D-030. The retired skills are looked for on every update of an older installation, so
+  // one mirror the person cannot read must cost a line, never the rest of the update.
+  test.skipIf(process.platform === "win32")("an update names a retired skill it cannot reach and finishes every other mirror", () => {
+    const base = useHome("unreadable-retired");
+    const retired = { "ai-pr": "# ai-pr as 5.1.0 shipped it\n" };
+    const unreadable = join(base, ".claude", "skills");
+    const refuse = refuseDirSymlinks();
+    try {
+      installCanon(VERSION);
+      recordRetired(base, retired);
+      for (const target of mirrorTargets()) write(join(target.dir, "ai-pr", "SKILL.md"), retired["ai-pr"]);
+      chmodSync(unreadable, 0o000);
+
+      const lines = installCanon(VERSION);
+
+      expect(lines.filter((line) => line.includes("no longer ships — the filesystem refused"))).toEqual([
+        `⚠ 1 copy(ies) of skills ai-eng no longer ships — the filesystem refused to remove them; delete them yourself: ${join(unreadable, "ai-pr")}`,
+      ]);
+      expect(canonSkillNames(base)).not.toContain("ai-pr");
+      const readable = mirrorTargets().filter((target) => target.dir !== unreadable);
+      expect(readable.filter((target) => existsSync(join(target.dir, "ai-pr")))).toEqual([]);
+    } finally {
+      chmodSync(unreadable, 0o755);
+      refuse();
+    }
   });
 
   test("the removal sweeps ai-eng's verified copies and keeps the user's own and edited folders", () => {

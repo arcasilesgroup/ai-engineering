@@ -447,20 +447,23 @@ function isRealFolder(path: string): boolean {
  *  copy is ai-eng's, so a retired skill's copies go before its canon folder does. */
 export function removeCanonCopy(canonDir: string, mirrorDir: string, name: string): "removed" | "kept" | "refused" {
   const isOurCopy = (path: string): boolean => isRealFolder(path) && sameDirectory(join(canonDir, name), path);
-  if (!isOurCopy(join(mirrorDir, name))) return "kept";
-  // From inside the checked parent, so a folder swapped in above the copy is never entered.
-  const parent = realpathSync(mirrorDir);
-  const previousDirectory = process.cwd();
   try {
-    process.chdir(parent);
-    if (realpathSync(".") !== parent || !isOurCopy(name)) return "kept";
-    rmSync(name, { recursive: true });
-    return "removed";
+    if (!isOurCopy(join(mirrorDir, name))) return "kept";
+    // From inside the checked parent, so a folder swapped in above the copy is never entered.
+    const parent = realpathSync(mirrorDir);
+    const previousDirectory = process.cwd();
+    try {
+      process.chdir(parent);
+      if (realpathSync(".") !== parent || !isOurCopy(name)) return "kept";
+      rmSync(name, { recursive: true });
+      return "removed";
+    } finally {
+      process.chdir(previousDirectory);
+    }
   } catch (error) {
+    // A mirror nobody can read refuses even the first look, and it must not stop the others.
     if (!isFilesystemRefusal(error)) throw error;
     return "refused";
-  } finally {
-    process.chdir(previousDirectory);
   }
 }
 
