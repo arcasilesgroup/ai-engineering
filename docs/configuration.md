@@ -45,9 +45,10 @@ for two hosts, the Copilot CLI and Copilot in VS Code, because both read the sam
 
 The skills in a host's folder are links to the ones in `~/.ai-engineering/skills`, or in the
 `skills` folder of `AI_ENG_HOME` when that is set. Where the file system allows neither symbolic
-links nor Windows junctions, they are copies. `ai-eng update` brings every copy it wrote to the
-installed version, and keeps and names a copy you edited. `ai-eng doctor` says when a copy is
-out of date.
+links nor Windows junctions, they are copies. `ai-eng update` recognises a copy by its text: a
+folder that holds exactly what ai-eng published is brought to the installed version, even one you
+copied by hand, and one you edited is kept and named. `ai-eng doctor` says when a copy is out of
+date.
 
 <!-- The standing table is written from src/surfaces/surfaces.json by `bun scripts/surface-docs.ts`. -->
 
