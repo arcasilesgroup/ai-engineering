@@ -102,7 +102,7 @@ function installMachineSide(root: string, canon: CanonDrift): { rows: ui.Row[]; 
     const why = counts.filter(([count]) => count > 0).map(([count, word]) => `${count} ${word}`).join(" · ");
     rows.push({
       mark: "ok",
-      text: isCanonCurrent(canon) ? "skill copies behind the canon — refreshed" : "global canon outdated or incomplete — re-installed",
+      text: isCanonCurrent(canon) ? "skill copies were behind the global canon" : "global canon outdated or incomplete — re-installed",
       dim: why,
     });
     rows.push(...canonRepair.map((line) => installLineRow(line, "sub")));
@@ -147,7 +147,7 @@ function updateMachineOnly(): number {
   if (isCanonCurrent(canon) && outdatedSkillCopies() === 0) {
     ui.section("Machine side", [{ mark: "muted", text: `global canon · ${canon.verified} files match ai-eng ${VERSION}` }], "nothing to write");
   } else {
-    ui.section("Machine side", installCanon(VERSION).map((line) => installLineRow(line)), isCanonCurrent(canon) ? "skill copies refreshed" : "global canon re-installed");
+    ui.section("Machine side", installCanon(VERSION).map((line) => installLineRow(line)), isCanonCurrent(canon) ? "skill copies were behind the global canon" : "global canon re-installed");
   }
   ui.end("outside a repo: the machine side only. Next: ai-eng update inside a repo.");
   return 0;

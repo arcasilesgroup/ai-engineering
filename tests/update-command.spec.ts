@@ -394,8 +394,9 @@ describe("updateMain · rewriting this repo's assets from the binary", () => {
       const refreshed = await captured(() => updateMain({ yes: true, binary: false }));
       expect(refreshed.value).toBe(0);
       expect(refreshed.out).toInclude("Copy → ~/.claude/skills (1 skills)");
-      expect(refreshed.out).toInclude(folder === repo ? "skill copies behind the canon — refreshed · 1 skill copy out of date" : "skill copies refreshed");
-      expect(refreshed.out).not.toInclude("global canon");
+      expect(refreshed.out).toInclude("skill copies were behind the global canon");
+      if (folder === repo) expect(refreshed.out).toInclude("1 skill copy out of date");
+      expect(refreshed.out).not.toMatch(/global canon (outdated|re-installed)/);
       expect(readFileSync(join(copy, "SKILL.md"), "utf8")).toBe(installed);
 
       const second = await captured(() => updateMain({ yes: true, binary: false }));
