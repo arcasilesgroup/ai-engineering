@@ -88,71 +88,53 @@ field or step, what is wrong and the fix.
   },
   {
     file: "ai-audit-design/SKILL.md",
-    from: `Grade each screen heavy, light or none. Leave a good screen alone.
-
-**Say less**
-1. Each fact appears once per page.
+    from: `1. Each fact appears once per page.
 2. Nothing stays that a person would not miss.
 3. A number stays only if someone can act on it.
-4. A badge marks an exception, never the normal case.
-5. A section that does not apply is hidden. An empty state shows an action only if the person can add the data.
-6. A field has one label. A line under it is only for an error; "optional" goes in the label.
+`,
+    to: `Rules 1, 2, 3, 5, 7, 9, 14, 18 and 22 (one fact per page, nothing a person
+would not miss, numbers someone can act on, hidden sections that do not apply,
+one dominant element, main content above the fold, a control beside what it
+changes, a summary before long lists, and a component reused on every sibling
+page) are already in Infinitary's Clean UI: open the clean-ui skill.
 
-**Lead the eye**
-7. One element dominates each view.
-8. The page is simple, with one strong anchor, not bland.
-9. The main content is above the fold on a 14-inch laptop, and holds at narrow widths.
-10. Colour carries meaning.
-11. An icon matches its meaning. Never the sparkles icon.
-12. A brand, tool or integration shows its logo instead of its name.
-
-**Use the space**
-13. Text uses the shared page container, with no extra maximum width.
-14. A control sits beside what it changes.
-15. Monospace is for code, commands and identifiers. Menus and numbers use the text face.
-16. Charts use straight lines and square marks, and show lone points.
-
-**Behave**
-17. The whole row is clickable, with a cue before hover.
-18. A summary comes first; long lists end in "Show more".
-19. One skeleton, shaped like the final layout. No empty flash while loading.
-20. No dialog opens another.
-21. Tabs and filters live in the address.
-22. A component is reused, and a change reaches every sibling page.
-
-**For a large redesign**
-23. Study real apps that solve the same job.
-24. Draw three different structures and wait for a choice.
-25. Before showing, critique your screen and delete more.`,
-    to: `Grade each screen heavy, light or none. Leave a good screen alone.
-
-Rules 1, 2, 3, 5, 7, 9, 14, 18 and 22 are already in Infinitary's Clean UI runbook: open the clean-ui skill.
-
-**Say less**
-4. A badge marks an exception, never the normal case.
-6. A field has one label. A line under it is only for an error; "optional" goes in the label.
-
-**Lead the eye**
-8. The page is simple, with one strong anchor, not bland.
-10. Colour carries meaning.
-11. An icon matches its meaning. Never the sparkles icon.
-12. A brand, tool or integration shows its logo instead of its name.
-
-**Use the space**
-13. Text uses the shared page container, with no extra maximum width.
-15. Monospace is for code, commands and identifiers. Menus and numbers use the text face.
-16. Charts use straight lines and square marks, and show lone points.
-
-**Behave**
-17. The whole row is clickable, with a cue before hover.
-19. One skeleton, shaped like the final layout. No empty flash while loading.
-20. No dialog opens another.
-21. Tabs and filters live in the address.
-
-**For a large redesign**
-23. Study real apps that solve the same job.
-24. Draw three different structures and wait for a choice.
-25. Before showing, critique your screen and delete more.`,
+`,
+  },
+  {
+    file: "ai-audit-design/SKILL.md",
+    from: `5. A section that does not apply is hidden. An empty state shows an action only if the person can add the data.
+`,
+    to: "",
+  },
+  {
+    file: "ai-audit-design/SKILL.md",
+    from: `7. One element dominates each view.
+`,
+    to: "",
+  },
+  {
+    file: "ai-audit-design/SKILL.md",
+    from: `9. The main content is above the fold on a 14-inch laptop, and holds at narrow widths.
+`,
+    to: "",
+  },
+  {
+    file: "ai-audit-design/SKILL.md",
+    from: `14. A control sits beside what it changes.
+`,
+    to: "",
+  },
+  {
+    file: "ai-audit-design/SKILL.md",
+    from: `18. A summary comes first; long lists end in "Show more".
+`,
+    to: "",
+  },
+  {
+    file: "ai-audit-design/SKILL.md",
+    from: `22. A component is reused, and a change reaches every sibling page.
+`,
+    to: "",
   },
 ];
 
