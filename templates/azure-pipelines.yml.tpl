@@ -245,8 +245,9 @@ jobs:
       # `package.json`, as Hugo builds it: an app keeps static assets there); or a copy of the
       # tree that holds the root `index.html`, with its dependency and report folders left out.
       # A root `tokens.json` or `*.tokens.json` that declares DTCG colours is
-      # passed as `--tokens`, so a raw hex fails the run. With nothing to measure the job fails
-      # and names the gap, because nothing to run is never a green job.
+      # passed as `--tokens`, so a raw hex fails the run. The design pass runs beside the floors:
+      # every design finding is a warning that is printed and stops no merge. With nothing to
+      # measure the job fails and names the gap, because nothing to run is never a green job.
       - bash: |
           set -euo pipefail
           declared=""
@@ -261,7 +262,7 @@ jobs:
             exit 0
           fi
           if [ -f package.json ]; then bun run --if-present build; fi
-          engine="@arcasiles/web-quality@1.0.2"
+          engine="@arcasiles/web-quality@1.3.0"
           tokens=""
           for name in tokens.json *.tokens.json; do
             if [ -f "$name" ] && TOKENS="$name" bun -e '
@@ -321,13 +322,13 @@ jobs:
           fi
           if [ "$config_base" = "remote" ]; then
             echo "→ bunx --bun $engine — the routes $config declares"
-            exec bunx --bun "$engine" ${tokens:+--tokens "$tokens"}
+            exec bunx --bun "$engine" --design ${tokens:+--tokens "$tokens"}
           fi
           if [ -n "$config_base" ] && [ -n "$start" ]; then
-            serve_and_measure "$config_base" ${tokens:+--tokens "$tokens"}
+            serve_and_measure "$config_base" --design ${tokens:+--tokens "$tokens"}
           fi
           if [ -n "$start" ]; then
-            serve_and_measure 4399 --base "http://127.0.0.1:4399/" ${tokens:+--tokens "$tokens"}
+            serve_and_measure 4399 --base "http://127.0.0.1:4399/" --design ${tokens:+--tokens "$tokens"}
           fi
           candidates="dist build out _site"
           if [ ! -f package.json ]; then candidates="dist build out public _site"; fi
@@ -344,7 +345,7 @@ jobs:
             echo "web-quality: nothing to measure — no a11y, web:floor or web-floor script is declared, no start script serves the app, no web-floor.config.* declares a base URL, the build left no .html page in any of: $candidates, and there is no index.html entry page. Declare the script that measures the pages, or the start script that serves them." >&2
             exit 1
           fi
-          echo "→ bunx --bun $engine --dir $folder${tokens:+ --tokens $tokens}"
-          exec bunx --bun "$engine" --dir "$folder" ${tokens:+--tokens "$tokens"}
+          echo "→ bunx --bun $engine --design --dir $folder${tokens:+ --tokens $tokens}"
+          exec bunx --bun "$engine" --design --dir "$folder" ${tokens:+--tokens "$tokens"}
         displayName: The web floor — the project's own script, or the published engine
 # ai-eng:a11y-end

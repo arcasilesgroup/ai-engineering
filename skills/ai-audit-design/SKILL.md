@@ -1,117 +1,96 @@
 ---
 name: ai-audit-design
 description: >-
-  Use when a web interface needs its visual defects found and fixed with
-  measurements rather than opinions — misaligned rows, ragged card interiors,
-  touch targets, rendered contrast over gradients and images, text printing
-  over text, a page that scrolls sideways at 320px, or content that jumps while
-  it loads — measured in a real browser across widths, and proved unchanged
-  afterwards. Not for electing a lead or sequencing design work.
+  Use when a web page or app screen must be checked before people see it, or its
+  visual defects found and fixed: contrast, overlap, alignment, small targets,
+  clutter, repeated facts, unclear hierarchy. Works with any brand guide, or none.
+  Not for choosing a brand's look (ai-design-md-planner) or writing its text (ai-write).
 license: Apache-2.0
 ---
 
 # ai-audit-design
 
-Measure the built page before you change anything.
+Measure the built page, judge what a machine cannot, then fix. The rules hold for every website.
 
-A stylesheet is a claim. A painted pixel is the evidence. Everything here measures the second, because the defects that survive review are exactly the ones no declaration predicts: contrast against a gradient with grain over it, a row whose two cards start reading 12px apart, a label printing over another label at 320px.
+## 1. Find the project's design guide
 
-Serve the **built** output and point the floor at it. A dev server with hot reload measures a page nobody visits.
+Read `AGENTS.md` for the design guide it names. With none named, take the first that exists:
+`.ai-engineering/DESIGN.md`, then `DESIGN.md`.
+With no guide, every rule below holds and the report says so; offer ai-design-md-planner.
 
-1. Measure. If the project declares an `a11y`, `web:floor` or `web-floor` script, run that
-   script, because it is what its CI runs. Only without one, run web-quality, the released engine:
+- Where the guide states something else, the guide wins. Where it is silent, these rules hold.
+- The guide never wins on accessibility, a measured floor or a true fact: it cannot lower a step 2
+  error or allow an invented fact.
+- A difference the guide does not state is a finding, not a style.
 
-   ```bash
-   bunx @arcasiles/web-quality@1.0.2 --base http://127.0.0.1:4399 \
-     --routes / /about /projects --widths 320 390 820 1440 --json before.json
-   ```
+## 2. Measure
 
-   A project that declares `web-floor.config.*` needs no target flags: the config carries the
-   base URL, the routes, the widths, and — for a route behind a login — the path to its own
-   Playwright storage state, which holds session cookies and must be gitignored and never
-   committed. A flag overrides only the field it names: even a `--base` run picks up the
-   config's routes and storage state. If the engine cannot run, say so and stop, rather than
-   measuring by hand and calling the result evidence.
+Serve the built page, never a hot-reload server. If the project declares an `a11y`, `web:floor` or
+`web-floor` script, run it too; these rules always run the design pass:
 
-2. Judge every finding against the code beside it. [reading.md](references/reading.md) names
-   the shapes that look like defects and are not; a report that lists them next to the real
-   defects is worth nothing.
-3. Fix, one change per commit. [fixes.md](references/fixes.md) carries the patterns that
-   change a target or a gap without moving a single glyph.
-4. Prove it: `--baseline before.json` says how many text runs moved. For a fix that is meant
-   to be invisible, the answer is zero.
+```bash
+bunx @arcasiles/web-quality@1.3.0 --design --base http://127.0.0.1:4399 \
+  --routes / /about --widths 320 390 820 1440 --json before.json
+```
 
-Screenshots come last and answer one question — *does this read right?* — which no number
-answers. Capture in bands, not one full page: a tall page times a 2× scale runs past the
-compositor's texture limit and the capture comes back stitched, with every coordinate
-silently wrong.
+`web-floor.config.*` carries the base, routes, widths and each allowed exception's check, place
+and reason; a flag overrides only the field it names. Errors are floors: fix them. Design finds are
+warnings: fix them, or cite the line of the guide that allows them. If the engine cannot run, say
+so and stop. [reading.md](references/reading.md) names shapes that look like defects and are not.
 
-## What each pass measures
+## 3. Judge
 
-**contrast** — the ink is read from the element's own `color`; the *ground* is sampled from a
-screenshot taken with the glyphs made transparent, so a gradient, a photograph or a texture
-is measured as painted. Text over an image is where this earns its keep. The floor is WCAG
-2.2 AA (4.5:1, or 3:1 when large); `--aaa` asks 7:1 instead.
+Grade each screen heavy, light or none. Leave a good screen alone.
 
-**overlap** — glyph rectangles, not element boxes. Boxes overlap constantly and mean
-nothing; two runs of text sharing a patch of paper do not.
+**Say less**
+1. Each fact appears once per page.
+2. Nothing stays that a person would not miss.
+3. A number stays only if someone can act on it.
+4. A badge marks an exception, never the normal case.
+5. A section that does not apply is hidden. An empty state shows an action only if the person can add the data.
+6. A field has one label. A line under it is only for an error; "optional" goes in the label.
 
-**touch-target** — WCAG 2.5.8's 24×24px, measured on the box a finger actually gets, so a
-stretched link counts as the card it covers. Two exemptions are applied and no others: a
-target inline in a sentence (its size is the size of the words around it, and an inline-block
-link inside a paragraph qualifies), and an undersized target placed so its 24px circle reaches
-no other target (an exempt target still counts as one). A native form control under 24px is a
-warning to confirm — the browser may have set a size the author never changed — never an error
-on its own.
+**Lead the eye**
+7. One element dominates each view.
+8. The page is simple, with one strong anchor, not bland.
+9. The main content is above the fold on a 14-inch laptop, and holds at narrow widths.
+10. Colour carries meaning.
+11. An icon matches its meaning. Never the sparkles icon.
+12. A brand, tool or integration shows its logo instead of its name.
 
-**alignment** — like containers in one row must start reading on the same line. The number
-is the first ink's distance from the container's own top edge; the defect is two of those
-differing across a row.
+**Use the space**
+13. Text uses the shared page container, with no extra maximum width.
+14. A control sits beside what it changes.
+15. Monospace is for code, commands and identifiers. Menus and numbers use the text face.
+16. Charts use straight lines and square marks, and show lone points.
 
-**reflow** — 320px, the WCAG 1.4.10 width, with and without a reader's own 1.4.12 text
-spacing; and horizontal clipping under `overflow: hidden`, which never makes a document
-scroll and so hides from the sideways check.
+**Behave**
+17. The whole row is clickable, with a cue before hover.
+18. A summary comes first; long lists end in "Show more".
+19. One skeleton, shaped like the final layout. No empty flash while loading.
+20. No dialog opens another.
+21. Tabs and filters live in the address.
+22. A component is reused, and a change reaches every sibling page.
 
-**links** — every same-origin page link, asked for the answer it gives (an HTTP 4xx or 5xx,
-a missing file and no answer at all are findings), plus a fragment on the page being measured,
-resolved against that page's ids. The probe is anonymous: it never carries the signed-in
-session, so a link such as `/logout` cannot act as the reader, and a protected link answering
-401 or 403 counts as existing. Another origin is never fetched: the floor measures what it was
-given, and an external link is not its business.
+**For a large redesign**
+23. Study real apps that solve the same job.
+24. Draw three different structures and wait for a choice.
+25. Before showing, critique your screen and delete more.
 
-**tokens** — the colours the page declares, when `--tokens` names a DTCG 2025.10 file. The
-pass is off without one; with one, every colour the page paints that the file does not define
-is a finding, named by its `#rrggbb`.
+## 4. Fix and prove
 
-**vitals** — cumulative layout shift for the load, and the one Core Web Vital a shared runner
-measures the same way twice. LCP is printed and never gated: a runner's CPU jitter makes a
-millisecond budget red on Tuesday and green on Wednesday.
+Fix in this order: floors, removals, hierarchy, space, behaviour. One change per commit;
+[fixes.md](references/fixes.md) has the patterns. Run again with `--baseline before.json`, and show
+before and after at the widths that changed. Capture tall pages in bands.
 
-**axe** — axe-core's WCAG 2.0, 2.1 and 2.2 A and AA rules, at every width and again in
-forced colours. It overlaps this floor on purpose: its contrast and target-size rules see
-some of the same defects, and two measurements agreeing is cheaper than one being wrong.
+## 5. Report
 
-## What the numbers cannot see
+One line per find: rule, page, picture, heavy or light, and what a person gains. Name the guide used,
+the exceptions it allowed and the screens left alone. Render it with the artifact design system in
+[artifact-design.md](references/artifact-design.md). Copy `templates/research.html.tpl` and fill its sections; write no CSS and no script.
+In a repository with `.ai-engineering/`, save it as `.ai-engineering/design/audits/NNN-name.html`.
 
-Whether the thing is any good. The floor finds a gap that contradicts itself, never a page
-that is correct and lifeless. When a finding and the design disagree, the design has the
-floor — but it has to say why, next to the value, or it is drift wearing a justification.
-
-Downloadable documents — PDFs, Word files, PPTX decks — cannot be audited inside a browser.
-See the [accessibility-checklist](references/accessibility-checklist.md) for the manual
-checklists that cover tagged text, reading order, alt text, heading structure, contrast, and
-encrypted/malformed files. Run Ally or an equivalent tool for batch checks; this floor only
-covers HTML.
-
-## The ai-engineering seam
-
-1. An executable anti-slop gate — never bundled, always pointing at what is
-   installed at runtime.
-2. Result: `.ai-engineering/design/audits/NNN-{name}.html` — measurements, not
-   opinions; the `NNN` prefix is never rewritten once issued. Render it with the
-   artifact design system in [references/artifact-design.md](references/artifact-design.md) so the
-   measurements are presented, not decorated. Copy `templates/research.html.tpl` and fill its sections; write no CSS and no script.
-3. Output format: gates (CHECK / EXPECT / EVIDENCE).
+PDF, Word and slide files: [accessibility-checklist](references/accessibility-checklist.md).
 
 ## Lifecycle
 
@@ -120,10 +99,7 @@ Trigger: ui
 Trigger kind: path
 Trigger when: **/*.tsx, **/*.jsx, **/*.css, **/*.scss, **/*.sass, **/*.less, **/*.vue, **/*.svelte, **/components/**, **/tailwind.config.*
 Trigger excludes: docs/**, .ai-engineering/**
-Writes: .ai-engineering/design/audits/NNN-{name}.html
+Writes: .ai-engineering/design/audits/NNN-name.html
 Read by: the human, the milestone gate
 Dies: immune while a permanent governor cites it; doctor --gc after older_than when nothing cites it
 Next: none
-
-Source: original. The measurement engine is `@arcasiles/web-quality`, published from its own
-repository under the Apache-2.0 licence.

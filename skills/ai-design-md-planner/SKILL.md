@@ -8,7 +8,7 @@ license: Apache-2.0
 
 Two jobs, and the second one is the hard one.
 
-**Job one** is mechanical: produce a valid DESIGN.md (Google's format — YAML token frontmatter + markdown rationale) that passes `npx @google/design.md lint` clean. The spec is bundled in `references/designmd-spec.md`; the CLI workflow and every lint rule is in `references/cli.md`.
+**Job one** is mechanical: produce a valid DESIGN.md (Google's format — YAML token frontmatter + markdown rationale) that passes `npx @google/design.md@0.4.0 lint` clean. The spec is bundled in `references/designmd-spec.md`; the CLI workflow and every lint rule is in `references/cli.md`.
 
 **Job two** is taste: produce a system with an actual point of view. This is where almost every attempt fails, so it's worth understanding *why* it fails before starting.
 
@@ -70,7 +70,7 @@ Use `AskUserQuestion` if available, one question, four options. Make each label 
 
 > **Swiss Editorial** — Mueller-Brockmann grid discipline, flush-left, near-black ink on warm paper, one signal red for anything clickable. Serious and quiet. Gives up: warmth, playfulness, any decoration.
 >
-> **Terminal Precision** — Linear/Bloomberg density. Warm charcoal (not navy), monospace for all numerics, borders instead of shadows, small type. Rewards expert users. Gives up: approachability for newcomers.
+> **Terminal Precision** — Linear/Bloomberg density. Warm charcoal (not navy), monospace for code and IDs, borders instead of shadows, small type. Rewards expert users. Gives up: approachability for newcomers.
 >
 > **Warm Analog** — Aesop-adjacent. Off-white paper stock, no pure white or black, muted clay accent, generous margins, serif body. Calm and tactile. Gives up: information density.
 >
@@ -100,7 +100,7 @@ The condensed version:
 
 **Colors.** Anchor the primary hue to something real and name the referent in the prose — it's what makes the file feel authored. Build ramps in OKLCH so the lightness steps are perceptually even, then convert to hex for the tokens (hex is the recommended default and has the broadest tooling support). Bend the hue slightly across each ramp and taper chroma at the light and dark ends; ramps with flat chroma and a straight hue line are the signature of a generated palette. **Tint the neutrals** — pure `#808080`-family greys are the loudest tell that nobody looked at this. Derive semantic colors (error/success/warning) from the brand family rather than dropping in stock red and green. Give the accent exactly one job and use it on under 5% of the surface; an accent that appears everywhere isn't an accent.
 
-**Typography.** Two typefaces is the sweet spot — one does the talking, one does the labeling — and they should differ by *classification*, not just by weight. Pick a modular ratio (≈1.2 for dense UI, ≈1.333 for editorial) to generate the scale, then hand-tune the display end, because pure geometric scales are timid where they should be loud. Set optical tracking deliberately: negative on large display sizes, positive on small uppercase labels. Line height moves inversely to size. Cap it at two or three weights and space them far apart — 400/700 reads as a decision, 400/500/600 reads as a default. The typeface library with open-source alternatives is in `references/typography.md`.
+**Typography.** Two typefaces is the sweet spot — one does the talking, one does the labeling — and they should differ by *classification*, not just by weight. Pick a modular ratio (≈1.2 for dense UI, ≈1.333 for editorial) to generate the scale, then hand-tune the display end, because pure geometric scales are timid where they should be loud. Set optical tracking deliberately: negative on large display sizes, near zero through body and labels. Line height moves inversely to size. Cap it at two or three weights and space them far apart — 400/700 reads as a decision, 400/500/600 reads as a default. The typeface library with open-source alternatives is in `references/typography.md`.
 
 **Shape, elevation, layout, motion.** Radius should be *hierarchical*, not uniform — one value on everything is the `rounded-2xl` tell. Prefer borders, tonal shifts, and spacing to convey depth; if you use shadows, they should have a light direction and a color drawn from the palette, never neutral black at 10%. Set a spacing base (4px or 8px) and stay on it. Decide whether the layout is symmetric-centered or asymmetric — asymmetry is a strong anti-slop move but has to be committed to, not sprinkled. For motion, name the easing and durations and say what *doesn't* animate; universal fade-up-on-scroll is a tell.
 
@@ -112,7 +112,7 @@ Start from `assets/DESIGN.template.md` (a commented skeleton — strip the comme
 
 Write it to `.ai-engineering/DESIGN.md` unless the user says otherwise — every skill and agent in this workflow reads it from there, and that discoverability is most of its value. Run the lint commands in `references/cli.md` against that path.
 
-Sections must appear in this order (any may be omitted, but present ones are ordered): **Overview → Colors → Typography → Layout → Elevation & Depth → Shapes → Components → Do's and Don'ts**.
+Sections must appear in this order (any may be omitted, but present ones are ordered): **Overview → Colors → Typography → Layout → Elevation & Depth → Shapes → Components → Do's and Don'ts → Exceptions to the general rules**. Under **Exceptions to the general rules**, list each departure from a general design rule as one table row: Rule, Where, Why, Decided by. A guide never lowers accessibility or invents a fact; delete the example row when there are none.
 
 Two rules of thumb that matter more than they look:
 
@@ -129,10 +129,10 @@ Two rules of thumb that matter more than they look:
 The official CLI is the objective check. Full command reference and a fix for every rule is in `references/cli.md`.
 
 ```bash
-npx -y @google/design.md@latest lint --format json DESIGN.md
+npx -y @google/design.md@0.4.0 lint --format json DESIGN.md
 ```
 
-(Windows PowerShell: `npx -y -p @google/design.md designmd lint --format json DESIGN.md` — the `design.md` name collides with file associations.)
+(Windows PowerShell: `npx -y -p @google/design.md@0.4.0 designmd lint --format json DESIGN.md` — the `design.md` name collides with file associations.)
 
 Exit code is 1 if there are errors, 0 otherwise. Iterate until:
 
