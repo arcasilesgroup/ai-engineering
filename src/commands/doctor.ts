@@ -88,7 +88,8 @@ async function checkMirrors(root: string | null): Promise<CheckResult | null> {
   const mirrors = inspectSkillCopies();
   let mirrorBroken = 0;
   let linked = 0;
-  for (const { dir, current, outdated } of mirrors) {
+  for (const { dir, current, outdated, unreadable } of mirrors) {
+    if (unreadable !== null) continue;
     if (!existsSync(dir)) {
       mirrorBroken += 1;
       continue;
@@ -102,12 +103,14 @@ async function checkMirrors(root: string | null): Promise<CheckResult | null> {
   const outdated = mirrors.flatMap((mirror) => mirror.outdated);
   const edited = mirrors.flatMap((mirror) => mirror.edited);
   const bits: string[] = [];
+  const unreadable = mirrors.filter((mirror) => mirror.unreadable !== null).map((mirror) => mirror.dir);
+  if (unreadable.length > 0) bits.push(`${unreadable.length}/${mirrors.length} mirrors unreadable → make readable: ${unreadable.join(", ")}`);
   if (mirrorBroken > 0) bits.push(`${mirrorBroken}/${mirrors.length} mirrors empty or missing → ai-eng init --global`);
   if (outdated.length > 0) bits.push(`${outdated.length} skill ${outdated.length === 1 ? "copy" : "copies"} out of date → ai-eng update`);
   if (bits.length === 0) bits.push(`${mirrors.length}/${mirrors.length} mirrors carry ${linked > 0 ? "linked" : "copied"} skills`);
   // Reported, never counted against health, like `foreign` in the canon: the text is a person's.
   if (edited.length > 0) bits.push(`${edited.length} edited, left alone: ${edited.join(", ")}`);
-  return { name: "mirrors", status: mirrorBroken === 0 && outdated.length === 0 ? "ok" : "warn", detail: bits.join(" · ") };
+  return { name: "mirrors", status: unreadable.length + mirrorBroken + outdated.length === 0 ? "ok" : "warn", detail: bits.join(" · ") };
 }
 
 function checkCanon(): CheckResult {

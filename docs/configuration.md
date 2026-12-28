@@ -50,6 +50,12 @@ folder that holds exactly what ai-eng published is brought to the installed vers
 copied by hand, and one you edited is kept and named. `ai-eng doctor` says when a copy is out of
 date.
 
+`ai-eng update` also brings a skills folder back up to date after it fell behind, for example
+because it was read-only during an earlier update. It adds the skills the folder is missing, a
+folder you emptied or deleted included, and removes ai-eng's links and unedited copies of skills
+ai-eng no longer ships. A folder that still cannot be read is named until you make it readable,
+and `ai-eng doctor` names it too.
+
 <!-- The standing table is written from src/surfaces/surfaces.json by `bun scripts/surface-docs.ts`. -->
 
 | Standing | Meaning | Hosts |

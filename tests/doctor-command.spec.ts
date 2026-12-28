@@ -298,6 +298,22 @@ describe("doctor · a repo where everything is green", () => {
     expect(detail(run, "canon")).toContain("missing");
   });
 
+  // Root reads every folder, and Windows chmod cannot make one unreadable.
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)("a skills folder doctor cannot read warns and is named instead of stopping the run", async () => {
+    const { home } = healthy();
+    const unreadable = join(home, ".claude", "skills");
+    chmodSync(unreadable, 0o000);
+    try {
+      const run = await doctor();
+
+      expect(run.code).toBe(0);
+      expect(row(run, "mirrors")).toContain("▲");
+      expect(detail(run, "mirrors")).toBe(`1/4 mirrors unreadable → make readable: ${unreadable}`);
+    } finally {
+      chmodSync(unreadable, 0o755);
+    }
+  });
+
   test("where links are refused, current copies are healthy, an older one warns and an edited one is only named", async () => {
     const refuseLinks = spyOn(fs, "symlinkSync").mockImplementation(() => {
       throw Object.assign(new Error("operation not permitted"), { code: "EPERM" });

@@ -394,7 +394,7 @@ describe("updateMain · rewriting this repo's assets from the binary", () => {
       const refreshed = await captured(() => updateMain({ yes: true, binary: false }));
       expect(refreshed.value).toBe(0);
       expect(refreshed.out).toInclude("Copy → ~/.claude/skills (1 skills)");
-      expect(refreshed.out).toInclude("skill copies were behind the global canon");
+      expect(refreshed.out).toInclude("agents' skills folders were behind the global canon");
       if (folder === repo) expect(refreshed.out).toInclude("1 skill copy out of date");
       expect(refreshed.out).not.toMatch(/global canon (outdated|re-installed)/);
       expect(readFileSync(join(copy, "SKILL.md"), "utf8")).toBe(installed);
@@ -403,6 +403,63 @@ describe("updateMain · rewriting this repo's assets from the binary", () => {
       expect(second.value).toBe(0);
       expect(second.out).toInclude("nothing to write");
     }
+  });
+
+  // Root reads every folder, and Windows chmod cannot make one unreadable.
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)("a skills folder refused during an update is named until it is readable, then brought up to date, inside a repo and outside one", async () => {
+    const repo = governedRepo("repo-refused-folder");
+    process.chdir(repo);
+    expect((await captured(() => updateMain({ yes: true }))).value).toBe(0);
+    const mirror = join(ENG_HOME, ".claude", "skills");
+    const outside = join(SANDBOX, "no-repo-refused-folder");
+    mkdirSync(outside);
+
+    for (const folder of [repo, outside]) {
+      process.chdir(folder);
+      rmSync(join(mirror, "ai-note"), { recursive: true });
+      chmodSync(mirror, 0o000);
+      try {
+        const refused = await captured(() => updateMain({ yes: true, binary: false }));
+        expect(refused.value).toBe(0);
+        expect(refused.out).toInclude("the filesystem refused the change (EACCES)");
+        expect(refused.out).toInclude("nothing to write");
+        if (folder === repo) expect(refused.out).toInclude("1 agent folder(s) could not be checked");
+
+        // The refused folder stops neither the check nor the repair of the others.
+        const sibling = join(ENG_HOME, ".agents", "skills", "ai-note");
+        rmSync(sibling, { recursive: true });
+        const around = await captured(() => updateMain({ yes: true, binary: false }));
+        expect(around.out).toInclude("the filesystem refused the change (EACCES)");
+        expect(existsSync(join(sibling, "SKILL.md"))).toBe(true);
+      } finally {
+        chmodSync(mirror, 0o755);
+      }
+
+      const repaired = await captured(() => updateMain({ yes: true, binary: false }));
+      expect(repaired.out).toInclude("agents' skills folders were behind the global canon");
+      if (folder === repo) expect(repaired.out).toInclude("1 skill missing from an agent's folder");
+      expect(existsSync(join(mirror, "ai-note", "SKILL.md"))).toBe(true);
+
+      expect((await captured(() => updateMain({ yes: true, binary: false }))).out).toInclude("nothing to write");
+    }
+  });
+
+  test("an emptied or removed agent folder is filled again by the next update", async () => {
+    const repo = governedRepo("repo-emptied-folder");
+    process.chdir(repo);
+    expect((await captured(() => updateMain({ yes: true }))).value).toBe(0);
+    const emptied = join(ENG_HOME, ".claude", "skills");
+    const removed = join(ENG_HOME, ".agents", "skills");
+    const installed = readdirSync(emptied).sort();
+    rmSync(emptied, { recursive: true });
+    mkdirSync(emptied);
+    rmSync(removed, { recursive: true });
+
+    const refilled = await captured(() => updateMain({ yes: true, binary: false }));
+
+    expect(refilled.out).toInclude(`${installed.length * 2} skills missing from agents' folders`);
+    expect(readdirSync(emptied).sort()).toEqual(installed);
+    expect(readdirSync(removed).sort()).toEqual(installed);
   });
 
   test("a repo governed before the reviews folder moved gains its self-ignore on the next update", async () => {

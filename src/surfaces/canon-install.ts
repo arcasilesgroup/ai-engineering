@@ -7,7 +7,7 @@
 // "everything" scope) lives with the carrier side but borrows this module's mirror and
 // command helpers.
 
-import { cpSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync, type Stats } from "node:fs";
+import { cpSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync, type Dirent, type Stats } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { home, machineBase, versionFile } from "../env.ts";
 import {
@@ -73,6 +73,7 @@ export function installCanon(version: string): string[] {
       const kept = mirrored.kept.length === 0 ? [] : [`⚠ ${target.label}: ${mirrored.kept.length} link(s) of yours under a skill's name point elsewhere — kept, never repointed: ${mirrored.kept.join(", ")}`];
       if (mirrored.edited.length > 0) kept.push(`⚠ ${target.label}: ${mirrored.edited.length} folder(s) under a skill's name differ from ${canonDir} — kept, never overwritten: ${mirrored.edited.join(", ")}. To take the installed text, move the folder away, then run ai-eng init --global`);
       if (mirrored.refused.length > 0) kept.push(`⚠ ${target.label}: ${mirrored.refused.length} skill folder(s) not refreshed completely — a file in use, or the filesystem refused: ${mirrored.refused.join(", ")}. Close the agent that reads them, then run ai-eng update`);
+      if (mirrored.stuck.length > 0) kept.push(`⚠ ${target.label}: ${mirrored.stuck.length} link(s) to a skill ai-eng no longer ships not removed — the filesystem refused: ${mirrored.stuck.join(", ")}. Make the folder writable, then run ai-eng update`);
       if (mirrored.copies === 0) return [`✓ Symlink → ${target.label} (${mirrored.count} skills)`, ...kept];
       const linked = mirrored.count === 0 ? [] : [`✓ Symlink → ${target.label} (${mirrored.count} skills)`];
       return [...linked, `✓ Copy → ${target.label} (${mirrored.copies} skills)`, ...kept];
@@ -366,12 +367,13 @@ function isLinkTo(link: string, target: string): boolean {
  *  When the OS refuses the link (Windows without developer mode refuses `dir` symlinks), a
  *  junction is tried — it needs no privilege — and only when even that is refused does a
  *  verified copy take over, so a stock Windows `init --global` still leaves every mirror usable. */
-function linkSkills(canonDir: string, mirrorDir: string, knownDigests: SkillDigests): { count: number; kept: string[]; copies: number; edited: string[]; refused: string[] } {
+function linkSkills(canonDir: string, mirrorDir: string, knownDigests: SkillDigests): { count: number; kept: string[]; copies: number; edited: string[]; refused: string[]; stuck: string[] } {
   let count = 0;
   let copies = 0;
   const kept: string[] = [];
   const edited: string[] = [];
   const refused: string[] = [];
+  const stuck: string[] = [];
   for (const name of readdirSync(canonDir)) {
     if (name.startsWith(".")) continue; // the canon's dot-entries are payload, not skills
     const linkPath = join(mirrorDir, name);
@@ -412,19 +414,23 @@ function linkSkills(canonDir: string, mirrorDir: string, knownDigests: SkillDige
       }
     }
     if (copySkillInto(join(canonDir, name), linkPath)) copies += 1;
-    /* a copy the filesystem refused is swept or left absent: doctor reports the mirror gap */
+    else refused.push(name);
   }
   // The exact link ai-eng writes, to a skill no longer in the canon: ours, and now dangling.
   for (const name of readdirSync(mirrorDir)) {
-    const linkPath = join(mirrorDir, name);
     if (name.startsWith(".") || pathEntryExists(join(canonDir, name))) continue;
-    try {
-      if (lstatSync(linkPath).isSymbolicLink() && readlinkSync(linkPath) === join(canonDir, name)) removeMachineEntry(mirrorDir, name);
-    } catch {
-      /* not ours, or the filesystem refused: doctor reports a dangling mirror entry */
-    }
+    if (isDanglingOwnLink(canonDir, mirrorDir, name) && !removeMachineEntry(mirrorDir, name)) stuck.push(name);
   }
-  return { count, kept, copies, edited, refused };
+  return { count, kept, copies, edited, refused, stuck };
+}
+
+/** The exact link ai-eng writes for a skill, once the canon no longer has that skill. */
+function isDanglingOwnLink(canonDir: string, mirrorDir: string, name: string): boolean {
+  try {
+    return readlinkSync(join(mirrorDir, name)) === join(canonDir, name);
+  } catch {
+    return false;
+  }
 }
 
 type SkillDigests = ReadonlyMap<string, ReadonlySet<string>>;
@@ -464,29 +470,51 @@ function realFolderNames(directory: string): string[] {
   }
 }
 
-export type SkillCopies = { dir: string; current: string[]; outdated: string[]; edited: string[] };
+export type SkillCopies = {
+  dir: string;
+  current: string[];
+  outdated: string[];
+  edited: string[];
+  /** Shipped skills the folder has nothing under, by link or by copy. */
+  missing: string[];
+  /** ai-eng's own links and unedited copies of skills it no longer ships. */
+  leftover: string[];
+  /** Set when the filesystem refuses to list the folder, so nothing above was judged. */
+  unreadable: NodeJS.ErrnoException | null;
+};
 
-/** The real folders each mirror holds under the names of the skills this binary ships, judged by
- *  their text: this binary's, an older one of ai-eng's, or one ai-eng did not write. */
+/** What each mirror holds against the skills this binary ships. A real folder under one of their
+ *  names is judged by its text: this binary's, an older one of ai-eng's, or one ai-eng did not write. */
 export function inspectSkillCopies(): SkillCopies[] {
   const shipped = shippedSkillDigests();
   const knownDigests = knownSkillDigests(home());
+  const canonDir = join(home(), "skills");
   return mirrorTargets().map(({ dir, label }) => {
-    const copies: SkillCopies = { dir, current: [], outdated: [], edited: [] };
-    for (const name of realFolderNames(dir).filter((folderName) => shipped.has(folderName))) {
+    const copies: SkillCopies = { dir, current: [], outdated: [], edited: [], missing: [], leftover: [], unreadable: null };
+    let entries: Dirent[] = [];
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch (error) {
+      if (!isFilesystemRefusal(error)) throw error;
+      if (error.code !== "ENOENT") return { ...copies, unreadable: error };
+    }
+    const names = new Set(entries.map((entry) => entry.name));
+    copies.missing = [...shipped.keys()].filter((name) => !names.has(name)).map((name) => `${label}/${name}`);
+    for (const entry of entries) {
+      const { name } = entry;
       const folder = join(dir, name);
       const path = `${label}/${name}`;
-      if (skillFolderDigest(folder) === shipped.get(name)) copies.current.push(path);
-      else if (isUneditedCopy(folder, name, knownDigests)) copies.outdated.push(path);
-      else copies.edited.push(path);
+      if (shipped.has(name)) {
+        if (!entry.isDirectory()) continue;
+        if (skillFolderDigest(folder) === shipped.get(name)) copies.current.push(path);
+        else if (isUneditedCopy(folder, name, knownDigests)) copies.outdated.push(path);
+        else copies.edited.push(path);
+      } else if (!name.startsWith(".") && !pathEntryExists(join(canonDir, name))) {
+        if (isDanglingOwnLink(canonDir, dir, name) || isUneditedCopy(folder, name, knownDigests)) copies.leftover.push(path);
+      }
     }
     return copies;
   });
-}
-
-/** How many skill copies an update would bring to this binary's text. */
-export function outdatedSkillCopies(): number {
-  return inspectSkillCopies().reduce((count, { outdated }) => count + outdated.length, 0);
 }
 
 /** Copy one skill folder into a mirror — the fallback when no form of link is possible.
@@ -528,7 +556,11 @@ export function removeCanonCopy(canonDir: string, mirrorDir: string, name: strin
     try {
       process.chdir(parent);
       if (realpathSync(".") !== parent || !isOurCopy(name)) return "kept";
-      rmSync(name, { recursive: true });
+      // Renamed first: removing in place empties a copy in a read-only folder and then leaves
+      // the empty folder, which no later run can tell from one of the person's.
+      const leaving = `.${name}.${process.pid}.old`;
+      renameSync(name, leaving);
+      rmSync(leaving, { recursive: true });
       return "removed";
     } finally {
       process.chdir(previousDirectory);
@@ -541,21 +573,27 @@ export function removeCanonCopy(canonDir: string, mirrorDir: string, name: strin
 }
 
 /** Where links are refused, a retired skill sits in each mirror as a copy no sweep of links
- *  reaches. A folder that differs from ai-eng's copy may be the person's, so it stays and is
- *  named: the agent still offers that skill, and this run is the last that knows the name. */
+ *  reaches. Its canon folder goes on the first run, so a later one finds a copy that was refused
+ *  then by the text it holds. A folder that differs from ai-eng's copy may be the person's, so it
+ *  stays; it is named only while the canon still says the skill was ai-eng's. */
 function removeRetiredCopies(canonDir: string, knownDigests: SkillDigests): string[] {
   const retired = canonExtras(home()).retired.filter((key) => key.startsWith("skills/")).map((key) => basename(key));
+  const shipped = shippedSkillDigests();
+  const removed: string[] = [];
   const refused: string[] = [];
   const kept: string[] = [];
   for (const { dir } of mirrorTargets()) {
-    for (const name of retired) {
+    const earlier = realFolderNames(dir).filter((name) => !shipped.has(name) && !pathEntryExists(join(canonDir, name)) && isUneditedCopy(join(dir, name), name, knownDigests));
+    for (const name of [...retired, ...earlier]) {
       const path = join(dir, name);
       const outcome = removeCanonCopy(canonDir, dir, name, knownDigests);
+      if (outcome === "removed") removed.push(path);
       if (outcome === "refused") refused.push(path);
       if (outcome === "kept" && isRealFolder(path)) kept.push(path);
     }
   }
   const lines: string[] = [];
+  if (removed.length > 0) lines.push(`✓ removed ${removed.length} cop${removed.length === 1 ? "y" : "ies"} of skills ai-eng no longer ships: ${removed.join(", ")}`);
   if (refused.length > 0) lines.push(`⚠ ${refused.length} path(s) under the name of a skill ai-eng no longer ships — the filesystem did not let ai-eng check or remove them; look at each, keep what is yours and delete the rest: ${refused.join(", ")}`);
   if (kept.length > 0) lines.push(`⚠ ${kept.length} folder(s) under the name of a skill ai-eng no longer ships differ from ai-eng's own copy — kept, yours to delete: ${kept.join(", ")}`);
   return lines;
