@@ -748,7 +748,7 @@ With them go:
 
 21 skills stay, with the two read-only agents of `ai-review-ui`: `ui-behavior-reviewer` and `ui-visual-reviewer`.
 
-An update removes the seven skills from the shared skills folder and from each coding agent's folder. A copy somebody edited stays, and no project file is written.
+An update removes the seven skills from the shared skills folder and from each coding agent's folder, edited or not: they are ai-eng's, and a skill of your own belongs in a folder with a name of its own. Only where a computer refuses links does an edited copy stay, and the update names its folder. In a project, the update writes only ai-eng's own files, such as its lock, its hooks and its check workflow.
 
 Section 7.8 of `docs/v6/design.md` asked for more. This is what happens to the rest:
 
