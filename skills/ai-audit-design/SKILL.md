@@ -35,8 +35,10 @@ bunx @arcasiles/web-quality@1.3.0 --design --base http://127.0.0.1:4399 \
   --routes / /about --widths 320 390 820 1440 --json before.json
 ```
 
-`web-floor.config.*` carries the base, routes, widths and each allowed exception's check, place
-and reason; a flag overrides only the field it names. Errors are floors: fix them. Design finds are
+`web-floor.config.*` carries the base, routes, widths, a `storageState` path for pages behind a
+sign-in and each allowed exception's check, place and reason; a flag overrides only the field it
+names. That state file holds session cookies: gitignore it and never commit it. Errors are
+floors: fix them. Design finds are
 warnings: fix them, or cite the line of the guide that allows them. If the engine cannot run, say
 so and stop. [reading.md](references/reading.md) names shapes that look like defects and are not.
 

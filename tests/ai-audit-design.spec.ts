@@ -76,6 +76,12 @@ describe("ai-audit-design stays short and follows the project's guide first", ()
     expect(measure).toContain("@arcasiles/web-quality@1.3.0");
     expect(measure).toContain("--design");
     expect(measure).toContain("--json before.json");
+    expect(normalized(measure)).toContain(
+      "a `storageState` path for pages behind a sign-in",
+    );
+    expect(normalized(measure)).toContain(
+      "That state file holds session cookies: gitignore it and never commit it.",
+    );
     expect(body).not.toContain("@arcasiles/web-quality@1.0.2");
     expect(body.toLowerCase()).not.toContain("anti-slop gate");
     expect(readFileSync(FIXES_FILE, "utf8")).toContain("@arcasiles/web-quality@1.3.0");
