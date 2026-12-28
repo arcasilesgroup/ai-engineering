@@ -115,7 +115,7 @@ Reliable pairing structures:
 | Geometric display + humanist body | Jost + Source Sans 3 | Cultural, event |
 | One superfamily | IBM Plex Sans + Serif + Mono | Systematic, engineered |
 
-**Divide by job, not by size.** The strongest pairings assign each face a role: one carries the *voice* (display, headings, body prose), the other carries the *apparatus* (labels, metadata, numerics, UI chrome). Reader-facing vs. machine-facing is a legible distinction that survives at every size.
+**Divide by job, not by size.** The strongest pairings assign each face a role: one carries the *voice* (display, headings, body prose), the other carries the *apparatus* (labels, metadata, UI chrome). Reader-facing vs. machine-facing is a legible distinction that survives at every size.
 
 **Check the vertical proportions.** Two faces with wildly different x-heights look mismatched at the same nominal size. Either choose faces with compatible proportions, or compensate in the scale (set the smaller-x-height face a step larger).
 

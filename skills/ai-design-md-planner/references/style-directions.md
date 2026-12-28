@@ -277,7 +277,7 @@ Blending two directions is usually stronger than a pure pick. Blending three can
 
 ## 12. Retro-Futurist HUD
 
-**Thesis.** The imagined computer interfaces of 1975–1985. Phosphor colour, monospace, thin rules, small labels.
+**Thesis.** The imagined computer interfaces of 1975–1985. Phosphor colour, thin rules, small labels, instrument readouts.
 
 **Lineage.** *2001: A Space Odyssey* (Vignelli-adjacent), the Nostromo displays in *Alien*, *Blade Runner*, early Braun and Sony industrial design, oscilloscope and radar UIs.
 
