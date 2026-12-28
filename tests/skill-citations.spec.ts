@@ -1,5 +1,5 @@
 // tests/skill-citations.spec.ts — a skill, agent, command or template that is gone is named
-// nowhere a person or an agent would follow it. Source: AIE-322, which took out the planner
+// nowhere a person or an agent would follow it. Source: D-030, which took out the planner
 // and the lane manager and asked for every reference to them to be repaired.
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";

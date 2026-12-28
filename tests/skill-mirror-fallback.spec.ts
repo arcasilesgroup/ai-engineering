@@ -105,7 +105,7 @@ describe("skill mirrors without symlinks", () => {
     expect(readFileSync(join(base, ".claude", "skills", "ai-debug", "SKILL.md"), "utf8")).toBe("mine\n");
   });
 
-  // AIE-322: an update of an older installation removes the seven retired skills, and where
+  // Source: D-030. An update of an older installation removes the seven retired skills, and where
   // links are refused each mirror holds them as folders that no sweep of links reaches.
   test("an update takes a retired skill's copy out of every mirror and keeps an edited one", () => {
     const base = useHome("copy-retired");

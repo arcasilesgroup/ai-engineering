@@ -330,7 +330,7 @@ describe("runChain — overrides and context", () => {
 });
 
 describe("the stdio entry", () => {
-  // Source: AIE-322. Settings files that 5.1.0 and earlier wrote still call this at every session's end.
+  // Source: D-030. Settings files that 5.1.0 and earlier wrote still call this at every session's end.
   test("SessionEnd answers 0 and prints nothing, so an older settings file never shows a hook error", () => {
     const closing = JSON.stringify({ hook_event_name: "SessionEnd", session_id: "older", cwd: scratch, reason: "other" });
     const run = spawnSync(process.execPath, [cli, "chain", "SessionEnd"], {

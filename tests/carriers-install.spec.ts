@@ -1361,7 +1361,7 @@ describe("carriers on the machine", () => {
     expect(existsSync(machineStateFile())).toBe(false);
   });
 
-  // Source: AIE-322 took the SessionEnd hook out of the template; 5.1.0 and earlier wrote this line.
+  // Source: D-030 took the SessionEnd hook out of the template; 5.1.0 and earlier wrote this line.
   test("removeMachineCarriers: the SessionEnd line 5.1.0 wrote goes too, and a SessionEnd hook of yours stays", () => {
     const base = useHome("carriers-session-end");
     const settings = join(base, ".claude", "settings.json");
