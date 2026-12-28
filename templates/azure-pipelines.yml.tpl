@@ -321,7 +321,7 @@ jobs:
             config_base="$(FLOOR_CONFIG="$config" bun -e 'const { default: config } = await import(require("node:path").resolve(process.env.FLOOR_CONFIG)); if (typeof config?.base === "string") { const url = new URL(config.base); const isLocal = ["localhost", "127.0.0.1", "[::1]", "0.0.0.0"].includes(url.hostname); process.stdout.write(isLocal ? url.port || (url.protocol === "https:" ? "443" : "80") : "remote"); }')"
           fi
           if [ "$config_base" = "remote" ]; then
-            echo "→ bunx --bun $engine — the routes $config declares"
+            echo "→ bunx --bun $engine --design — the routes $config declares"
             exec bunx --bun "$engine" --design ${tokens:+--tokens "$tokens"}
           fi
           if [ -n "$config_base" ] && [ -n "$start" ]; then
