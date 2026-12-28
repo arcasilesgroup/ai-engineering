@@ -37,8 +37,8 @@ Add it on the card:
 - A runbook holds no programs or page templates, because Infinitary refuses them. A skill
   that needs one fetches it from this repository at a pinned commit and runs it with `node`.
 - Where Infinitary's Clean UI runbook already says something, the copy points to it
-  instead: rules 1 to 3 for screen text in `ai-write`, and judging a view by eye in
-  `ai-audit-design`.
+  instead: rules 1 to 3 for screen text in `ai-write`, and rules 1, 2, 3, 5, 7, 9, 14,
+  18 and 22 of the 25 questions in `ai-audit-design`.
 - To take a newer version, ask your first mate to add the same address again.
 
 ## All 21 skills
