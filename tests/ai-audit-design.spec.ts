@@ -56,7 +56,7 @@ describe("ai-audit-design stays short and follows the project's guide first", ()
       "The guide never wins on accessibility, a measured floor or a true fact: it cannot lower a step 2 error or allow an invented fact.",
     );
     expect(normalized(guide)).toContain("A difference the guide does not state is a finding, not a style.");
-    expect(body).not.toContain("The design has the floor");
+    expect(normalized(body).toLowerCase()).not.toContain("the design has the floor");
   });
 
   test("sends every real crop to fix, never excuses it with a note", () => {

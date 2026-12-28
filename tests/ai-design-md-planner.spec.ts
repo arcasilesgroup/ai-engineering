@@ -46,7 +46,9 @@ describe("ai-design-md-planner writes a guide that follows the general rules", (
       ["60 to 75 characters", /60[–-]75/],
       ["65ch cap", /\b65ch\b/],
       ["68 character cap", /\b68 characters?\b/],
-      ["monospace for numbers", /(?:monospace|\bmono\b)\s+(?:for|carries?)\s+(?:all\s+)?(?:numeric|numbers?|tabular|data)\b/i],
+      ["monospace for numbers", /(?:monospace|\bmono\b)[^\n]{0,20}?(?:for|carries?)\s+(?:all\s+)?(?:anything\s+)?(?:numerics?|numbers?|numeric|tabular|data|measured\s+data)\b/i],
+      ["mono for IDs and numbers", /\bmono\s+for\s+ids\s+and\s+numbers\b/i],
+      ["monospace for numerics list", /(?:monospace\s+for\s+anything\s+structural|For code,\s+numerics|metadata,\s+numerics|monospace\s+carries\s+the\s+data)/i],
       ["data tokens for numbers", /\bdata-(?:md|sm)\b/],
     ];
     for (const file of OWN_FILES) {
