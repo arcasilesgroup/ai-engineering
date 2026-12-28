@@ -19,6 +19,28 @@ A **path** trigger is read from the diff. A **judgment** trigger is not, so the 
 | `arch-change` | judgment | `ai-architect` | the work adds a subsystem, or changes a layer contract or a dependency direction |
 | `public-interface` | judgment | `ai-write` | the diff changes a public interface, a documented behavior or a command shown in the README |
 
+## As Infinitary runbooks
+
+Eight of the skills can also be added to Infinitary, or an app built on it, without
+`ai-eng`. Ask your first mate to add a runbook from one of these git addresses, then choose
+Add it on the card:
+
+| Runbook | Skills | Git address |
+|---|---|---|
+| Writing and documents | `ai-write`, `ai-audit-docs` | `https://github.com/arcasilesgroup/ai-engineering.git#origin/runbook/writing-and-documents` |
+| Design and web | `ai-audit-design`, `ai-geo-seo` | `https://github.com/arcasilesgroup/ai-engineering.git#origin/runbook/design-and-web` |
+| Security and load | `ai-security`, `ai-stress-test` | `https://github.com/arcasilesgroup/ai-engineering.git#origin/runbook/security-and-load` |
+| Advice and backlog | `ai-architect`, `ai-triage` | `https://github.com/arcasilesgroup/ai-engineering.git#origin/runbook/advice-and-backlog` |
+
+- `skills/` is the one source. `scripts/runbooks.ts` rebuilds each branch from it when a
+  skill, the script, the version or a licence file changes on `main`; never edit a branch by hand.
+- A runbook holds no programs or page templates, because Infinitary refuses them. A skill
+  that needs one fetches it from this repository at a pinned commit and runs it with `node`.
+- Where Infinitary's Clean UI runbook already says something, the copy points to it
+  instead: rules 1 to 3 for screen text in `ai-write`, and judging a view by eye in
+  `ai-audit-design`.
+- To take a newer version, ask your first mate to add the same address again.
+
 ## All 21 skills
 
 | Skill | What it does |

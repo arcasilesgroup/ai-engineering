@@ -119,6 +119,7 @@ scripts/                         Maintenance and release tooling, none of it on 
   release-sbom.ts                Runtime-only CycloneDX SBOM for a packed tarball, named by its sha256
   release-version.ts             Release test for design 24.2 S10: package and changelog agree, the envelope copy (kept here; platform-contracts is retired at 1.0.0) matches its pin, and a schema field removed since the base commit needs a major bump
   report-scheduled-failure.sh    One open issue for failed scheduled runs, with the end of each log
+  runbooks.ts                    Builds the Infinitary runbooks from skills/ and publishes each as the branch runbook/<id>
   surface-docs.ts                `bun scripts/surface-docs.ts`: writes docs/configuration.md's standing table and the README's host lines from src/surfaces/surfaces.json
   sync-ci-template-pins.ts       `bun run version-packages` step: rewrite AI_ENG_VERSION in both CI templates from package.json
   system-scope.ts                Which systems platforms.yml runs: those whose code a pull request touches, all on a night or a release
