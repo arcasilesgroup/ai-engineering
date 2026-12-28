@@ -80,10 +80,10 @@ const lineEndingConfigs = new Map<string, string>();
 
 /** The global config an isolated run sees: nothing, except the person's core.autocrlf.
  *  Isolation drops the system and global files, and on Windows the system file is where
- *  core.autocrlf=true lives: without it git calls every CRLF checkout modified and
- *  refuses to remove a clean worktree. That one value crosses, in a file of its own in a
- *  private directory — global precedence, so a repository's own setting still wins, and
- *  nothing else (no hook path, no alias) comes along. Read once per process. */
+ *  core.autocrlf=true lives: without it git calls every CRLF checkout modified. That one
+ *  value crosses, in a file of its own in a private directory — global precedence, so a
+ *  repository's own setting still wins, and nothing else (no hook path, no alias) comes
+ *  along. Read once per process. */
 function isolatedGlobalConfig(): string {
   const key = `${process.env["GIT_CONFIG_GLOBAL"] ?? ""}\0${process.env["GIT_CONFIG_SYSTEM"] ?? ""}`;
   const known = lineEndingConfigs.get(key);
@@ -152,33 +152,4 @@ export function personalGit(cwd: string, args: string[], opts: Omit<GitRunOption
   const env = scopedEnv(cwd, true);
   if (env instanceof Error) return { status: 1, stdout: "", stderr: env.message };
   return runGit(args, { ...opts, cwd, env: { ...env, ...opts.env } });
-}
-
-const IDENTITY_FIX = 'set it with `git config --global user.name "Your Name"` and `git config --global user.email "you@example.com"`';
-
-/** `git var GIT_*_IDENT` prints `Name <email> <epoch> <offset>`. */
-const IDENT_LINE = /^(.+) <([^<>]*)> \d+ [+-]\d{4}$/;
-
-/** The author and committer an isolated commit records. The isolated runner ignores the
- *  global config where most machines keep the identity, so git itself is asked, with the
- *  normal config and environment, through `git var`: it applies git's own precedence
- *  (GIT_AUTHOR_* / GIT_COMMITTER_* env, then author.* / committer.*, then user.*, then
- *  EMAIL) and the names are passed explicitly. Only the repository-relocating variables
- *  are dropped, so cwd still decides the repository (LEARNINGS R8). Where git would refuse to
- *  commit, this refuses too. */
-export function commitIdentityEnv(cwd: string): NodeJS.ProcessEnv | Error {
-  const env = scopedEnv(cwd, true);
-  if (env instanceof Error) return env;
-  const identity: NodeJS.ProcessEnv = {};
-  for (const role of ["AUTHOR", "COMMITTER"]) {
-    const read = runGit(["var", `GIT_${role}_IDENT`], { cwd, env });
-    const parsed = IDENT_LINE.exec(read.stdout.trim());
-    if (read.status !== 0 || parsed === null) {
-      const reason = read.stderr.trim().split("\n").pop() || `git var GIT_${role}_IDENT exited ${read.status}`;
-      return new Error(`no Git commit identity (${reason}); ${IDENTITY_FIX}`);
-    }
-    identity[`GIT_${role}_NAME`] = parsed[1];
-    identity[`GIT_${role}_EMAIL`] = parsed[2];
-  }
-  return identity;
 }

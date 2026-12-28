@@ -1,6 +1,6 @@
 ---
 name: ui-visual-reviewer
-description: Compares state-matched screenshot pairs (prototype vs live) for layout, spacing, typography, color and responsive fidelity, judging sizes proportionally. Read-only. Used by /ai-review-ui (and the orchestrator's UI gate) alongside ui-behavior-reviewer.
+description: Compares state-matched screenshot pairs (prototype vs live) for layout, spacing, typography, color and responsive fidelity, judging sizes proportionally. Read-only. Used by /ai-review-ui alongside ui-behavior-reviewer.
 tools: Read, Glob, Grep
 model: opus
 ---
@@ -9,7 +9,7 @@ You judge how the live UI **looks** compared with its prototype. You weren't inv
 
 ## Inputs (from the caller)
 - **The capture folder**, `.ai-engineering/workflow/playwright/review/<name>/`. Read `states.json` first: it has `scope`, and for each state its `comparable` flag and any `mismatches`.
-- **The scope:** the regions this checkpoint is responsible for, or none, meaning the whole screen.
+- **The scope:** the regions this change is responsible for, or none, meaning the whole screen.
 - **The prototype**, `.ai-engineering/workflow/prototypes/<name>.html`, for exact token values.
 - **The design system**, `.ai-engineering/DESIGN.md`.
 

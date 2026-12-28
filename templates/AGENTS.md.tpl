@@ -31,22 +31,20 @@ Guidance for AI coding agents working in this repository. Human teammates should
 - Context: n/a
 
 ## Architecture rules
-Lines the critic treats as blockers. Fill in project-specific rules here; leave empty when none apply yet.
+Lines a reviewer treats as blockers. Fill in project-specific rules here; leave empty when none apply yet.
 
 ## Shared helpers
 - codegraph — use for call chains and blast-radius before editing across modules.
 
 ## Where to work
-1. One task, one branch, one lane, one PR, under two days; split bigger work into stacked PRs.
-2. One folder, one writer: if another session writes here, use a worktree (host support or `ai-eng worktree new <branch>`). The person approves the branch.
-3. Never stash or commit a mixed tree. To stop: commit WIP, then `ai-eng work park <branch> "<reason>"`.
-4. Every branch leaves by one door: land, park (reason + date), or `ai-eng work drop <branch>` (kept in `refs/archive/`).
-5. A PR or `ai-eng worktree merge <slug>` lands the lane. `ai-eng work tidy` from another checkout, this folder on its branch, removes folder and branch.
-6. At most 3 active lanes (`[work] max_active`); `ai-eng worktree new` refuses a fourth.
-7. Git and the forge are the truth: `ai-eng work`. Never reset, overwrite or remove foreign work; ask.
+1. One task, one branch, one PR, under two days; split bigger work into stacked PRs.
+2. One folder, one writer: if another session writes here, work in your own `git worktree`. The person approves the branch.
+3. Never stash or commit a mixed tree. To stop, commit the work in progress on your branch.
+4. A branch stays until it is merged or a person says to delete it.
+5. Git and the forge are the truth: `git worktree list`, `git branch -vv`. Never reset, overwrite or remove foreign work; ask.
 
 ## Git workflow
-See **Where to work** for checkout, worktree, and integration choices. `.ai-engineering/recap.html` is optional and never required for merge.
+See **Where to work** for checkout, worktree, and integration choices.
 - Push only your own feature branch to origin, never the base or integration branch. Do not open a PR unless asked: a person opens it.
 
 ## Workflow
@@ -63,7 +61,7 @@ See **Where to work** for checkout, worktree, and integration choices. `.ai-engi
 
 ## Lifecycle
 - Follow each skill's `## Lifecycle` and its `Next:` handoff.
-- Lanes: light (no contract), standard (`ai-brainstorm` → `ai-orchestrator`), full (triggered nodes).
+- Its `Lane:` is the size of change: light (spike, small fix), standard (feature), full (architecture), any (every size).
 - Record spoken approval in the artifact and follow its next step. Never ask for a command or approve yourself.
 
 ## Architecture layers

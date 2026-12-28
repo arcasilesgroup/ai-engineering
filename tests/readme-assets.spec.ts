@@ -12,11 +12,10 @@ import {
   receiptLine,
   renderedFiles,
   SAMPLE_RECEIPTS,
-  SKILL_GROUPS,
   verifyGuardLane,
 } from "../scripts/readme-assets.ts";
 import { TABLE } from "../src/chain/mod.ts";
-import { DIAGRAM_VARS, FIGURES, figureFile, figureSvg, SHELL_GUARDS, singleParseEntry, type Figure, type ShellGuard } from "../scripts/readme-figures.ts";
+import { DIAGRAM_VARS, FIGURES, figureFile, figureSvg, SHELL_GUARDS, singleParseEntry, SKILL_GROUPS, type Figure, type ShellGuard } from "../scripts/readme-figures.ts";
 import type { QuickstartFacts } from "../scripts/quickstart-video.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
@@ -259,11 +258,12 @@ function inspectMp4(buf: Buffer): {
     expect(meta.durationSeconds, "paced for human reading, not a rushed < 5 s loop").toBeGreaterThanOrEqual(30);
 
     // The transcript quotes the recording's own run.
-    expect(README).toContain("<summary>Text transcript of ai-eng init, doctor, work and config</summary>");
-    expect(README).toContain("DENY · exit 2 · 8ms");
-    expect(README).toContain("my-app · base main · 2 active · 1 parked");
+    expect(README).toContain("<summary>Text transcript of ai-eng init, doctor and config</summary>");
     for (const expected of [
       `ai-eng ${facts.version}`,
+      `${facts.lockAssets} assets with sha256`,
+      `${facts.rulesCount} rules · ${facts.rulesLines} lines`,
+      `${facts.canonVerified}/${facts.canonTotal} files verified`,
       `${facts.durationSeconds.toFixed(1)} s MP4`,
       "ai-eng init --surface claude-code --yes",
       "ai-eng doctor",
@@ -271,8 +271,6 @@ function inspectMp4(buf: Buffer): {
       `p50 ${facts.receiptP50Ms}ms · p95 ${facts.receiptP95Ms}ms`,
       `${facts.checksTotal} checks: ${facts.checksOk} OK · ${facts.checksWarn} WARN · ${facts.checksFail} FAIL`,
       "Chain verified.",
-      "ai-eng work",
-      `active lanes: ${facts.activeLanes}/${facts.maxLanes}`,
       "ai-eng config --add cursor",
       `2 enabled: ${facts.surfacesAfterAdd.join(", ")}`,
       `${facts.mirrorTargets} targets`,

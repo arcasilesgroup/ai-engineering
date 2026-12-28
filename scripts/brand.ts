@@ -711,7 +711,7 @@ function templatePaths(root: string): string[] {
 const GALLERY_PATH = 'brand/gallery.html.tpl';
 
 /**
- * Every page `gen` rewrites in place: the eight templates a project copies, then
+ * Every page `gen` rewrites in place: the page templates a project copies, then
  * the gallery. The gallery is absent from a scratch copy of the brand tree, so
  * its absence is not a carrier — only the files that exist are checked.
  */
@@ -762,7 +762,7 @@ export async function rewriteBrandTemplate(templatePath: string, css: string, js
 /** A page template's source is always templates/. A shared reference has no such
  *  folder: its source is the copy in the skill that owns it, so each is named here. */
 const SHARED_REFERENCES = [
-  'skills/ai-brainstorm/references/artifact-design.md',
+  'skills/ai-research/references/artifact-design.md',
   'skills/ai-write/references/documentation-writer.md',
 ] as const;
 

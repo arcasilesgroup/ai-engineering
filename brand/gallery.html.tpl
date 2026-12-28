@@ -426,7 +426,7 @@ footer{font-size:12px;letter-spacing:.02em}
       <p>The footer and a <code>generator</code> meta say an AI agent wrote the page (EU AI Act, class minimal).</p>
       <div class="code"><div class="code-head"><span>markup</span><button class="copy" type="button" hidden>Copy</button></div><pre><code>&lt;meta name="generator" content="ai-engineering, written by an AI agent"&gt;
 &lt;footer&gt;
-  &lt;span class="x"&gt;{&lt;/span&gt;ai&lt;span class="x"&gt;}&lt;/span&gt; Engineering · Brainstorm ·
+  &lt;span class="x"&gt;{&lt;/span&gt;ai&lt;span class="x"&gt;}&lt;/span&gt; Engineering · Research ·
   written by an AI agent
 &lt;/footer&gt;</code></pre></div>
       <ul class="checklist">
@@ -641,11 +641,11 @@ footer{font-size:12px;letter-spacing:.02em}
       <div class="canvas">
         <svg viewBox="0 0 960 200" role="img" aria-labelledby="g-dg-title g-dg-desc">
           <title id="g-dg-title">Three source files feed one generator, which writes every page</title>
-          <desc id="g-dg-desc">A tokens file and two component files point into a generator box. The generator points to one page box that stands for all eight templates.</desc>
+          <desc id="g-dg-desc">A tokens file and two component files point into a generator box. The generator points to one page box that stands for both templates.</desc>
           <g class="dg-node is-source"><rect x="20" y="40" width="210" height="60" rx="8"/><text class="t" x="36" y="68">tokens.json</text><text class="d" x="36" y="88">every value</text></g>
           <g class="dg-node is-source"><rect x="20" y="112" width="210" height="60" rx="8"/><text class="t" x="36" y="140">components.css</text><text class="d" x="36" y="160">every part</text></g>
           <g class="dg-node is-gate"><rect x="370" y="76" width="200" height="60" rx="8"/><text class="t" x="392" y="104">brand.ts gen</text><text class="d" x="392" y="124">inlines</text></g>
-          <g class="dg-node"><rect x="710" y="76" width="220" height="60" rx="8"/><text class="t" x="732" y="104">eight templates</text><text class="d" x="732" y="124">one family</text></g>
+          <g class="dg-node"><rect x="710" y="76" width="220" height="60" rx="8"/><text class="t" x="732" y="104">two templates</text><text class="d" x="732" y="124">one family</text></g>
           <path class="dg-edge" d="M230 70 L310 70 L310 96 L370 96"/>
           <path class="dg-edge" d="M230 142 L310 142 L310 116 L370 116"/>
           <path class="dg-edge is-check" d="M570 106 L710 106"/>
@@ -659,7 +659,7 @@ footer{font-size:12px;letter-spacing:.02em}
         <ol>
           <li><code>brand/tokens.json</code> and <code>brand/components.css</code> are the two sources.</li>
           <li><code>bun scripts/brand.ts gen</code> reads them and inlines the result.</li>
-          <li>The eight templates come out carrying the same bytes.</li>
+          <li>Both templates come out carrying the same bytes.</li>
         </ol>
       </details>
     </figure>
@@ -687,7 +687,7 @@ footer{font-size:12px;letter-spacing:.02em}
     <h3>Flow tree</h3>
     <p class="src">figure.bracket · pre.flow · .nd · .ed · .lb · .wd · .rd</p>
     <figure class="bracket"><figcaption class="tag">where a page comes from</figcaption>
-<pre class="flow"><span class="nd">templates/brainstorm.html.tpl</span>
+<pre class="flow"><span class="nd">templates/research.html.tpl</span>
 ├─ <span class="ed" aria-hidden="true">─▶</span> copy it into the project
 ├─ <span class="ed" aria-hidden="true">─▶</span> fill the sections with words
 └─ <span class="wd" aria-hidden="true">─▶</span> run <span class="lb">bun test</span> · red on drift</pre>
@@ -754,7 +754,7 @@ footer{font-size:12px;letter-spacing:.02em}
       <h3>Diff lines</h3>
       <p class="src">pre .add · .del</p>
       <div class="code"><div class="code-head"><span>diff · one line each way</span><button class="copy" type="button" hidden>Copy</button></div><pre><code><span class="del">- copy that document's whole CSS block in verbatim</span>
-<span class="add">+ copy templates/brainstorm.html.tpl and fill its sections</span></code></pre></div>
+<span class="add">+ copy templates/research.html.tpl and fill its sections</span></code></pre></div>
       <ul class="checklist">
         <li><span class="state mark-ok">Do</span><span>Write the <code>+</code> and the <code>-</code> in the text.</span></li>
         <li><span class="state mark-bad">Don't</span><span>Rely on green and red to say which is which.</span></li>

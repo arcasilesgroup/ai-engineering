@@ -82,6 +82,10 @@ const LEGACY_CHECKPOINT_HOOK = /^(?:\[ -f "\$HOME\/\.ai-engineering\/scripts\/ch
  *  `|| exit 0` behind — are still ours to replace and to take out. */
 const LEGACY_COPILOT_HOOK = /^(?:command -v ai-eng >\/dev\/null 2>&1 (?:&&|\|\| exit 0;) )?ai-eng chain (?:PreToolUse|PostToolUse) --surface copilot-cli(?: \|\| exit 0)?$/;
 
+/** Releases up to 5.1 wrote this line. An update leaves it where it is, because the merge only
+ *  replaces keys the template has; uninstall still has to know it as ours. */
+const LEGACY_SESSION_END_HOOK = /^ai-eng chain SessionEnd$/;
+
 /** What a Windows render appends to a hook line whose host reads the exit status
  *  (adapters.ts withLauncher): `powershell -Command` would turn exit 2 into exit 1. */
 export const KEEP_EXIT_STATUS = "; exit $LASTEXITCODE";
@@ -148,7 +152,8 @@ export function isOurs(value: unknown): boolean {
   const command = (value as { command?: unknown }).command;
   if (typeof command !== "string") return false;
   const portable = portableHookText(command);
-  return managedCommands().has(portable) || LEGACY_CHECKPOINT_HOOK.test(portable) || LEGACY_COPILOT_HOOK.test(portable);
+  const retired = [LEGACY_CHECKPOINT_HOOK, LEGACY_COPILOT_HOOK, LEGACY_SESSION_END_HOOK];
+  return managedCommands().has(portable) || retired.some((line) => line.test(portable));
 }
 
 const isEmptyContainer = (value: unknown): boolean =>

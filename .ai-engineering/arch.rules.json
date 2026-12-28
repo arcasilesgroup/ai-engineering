@@ -11,7 +11,6 @@
     "shared": "src/shared-*.ts,src/{install,receipts,embed,branding,notice,theme,ui,version,redact}.ts",
     "env": "src/env.ts",
     "git": "src/git/**",
-    "workflow": "src/workflow/**",
     "stages": "src/stages/**"
   },
   "rules": [
@@ -54,10 +53,6 @@
     {
       "from": "git",
       "mayNotImport": "commands,cli,chain,guards"
-    },
-    {
-      "from": "workflow",
-      "mayNotImport": "commands,cli,chain"
     },
     {
       "any": [],

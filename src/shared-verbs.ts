@@ -71,17 +71,6 @@ export const HUMAN_VERBS: readonly VerbEntry[] = [
     note: "It asks the registry for a newer release, installs it, then syncs this machine and this repo to the files that binary carries.",
   },
   {
-    verb: "work",
-    description: "list lanes; park, resume, tidy, or drop",
-    usage: "ai-eng work [--json] | tidy | park <branch> <reason> [--until <YYYY-MM-DD>] | resume <branch> | drop <branch> | release",
-    subcommands: ["tidy", "park", "resume", "drop", "release"],
-    flags: [
-      { flag: "--json", helps: "the lane board as JSON, for a program" },
-      { flag: "--until", helps: "on park: the date the lane is expected back" },
-    ],
-    note: "Bare `work` prints the board. tidy closes the lanes that have landed and drop archives one; park keeps a lane for later and resume reopens it; release frees this folder's session lease.",
-  },
-  {
     verb: "contract",
     description: "suggest AGENTS.md lines from what the guards refused",
     usage: "ai-eng contract suggest",
@@ -125,7 +114,7 @@ export const MACHINE_VERBS: readonly VerbEntry[] = [
     usage: "ai-eng chain <event> [--surface <host>] < payload.json",
     flags: [{ flag: "--surface", helps: "the host whose payload dialect to read; a host that runs the chain in-process reads none (default claude-code). Aliases resolve like init and config: copilot, copilot-vscode and vscode all name copilot-cli" }],
     note:
-      "Events: PreToolUse, Stop, PostToolUse, UserPromptSubmit, SessionStart, SessionEnd. Where the verdict lands depends on the host: claude-code reads the exit code, so a deny exits 2 and an allow says nothing; the hosts that read a dialect — cursor, codex and copilot-cli, for example — read the JSON on stdout and exit 0.",
+      "Events: PreToolUse, Stop, PostToolUse, UserPromptSubmit, SessionStart. Where the verdict lands depends on the host: claude-code reads the exit code, so a deny exits 2 and an allow says nothing; the hosts that read a dialect — cursor, codex and copilot-cli, for example — read the JSON on stdout and exit 0.",
   },
   {
     verb: "git",
@@ -142,14 +131,6 @@ export const MACHINE_VERBS: readonly VerbEntry[] = [
     subcommands: ["test"],
     flags: [],
     note: "The guard rewrites a test command to this shape. Run it by hand only to reproduce what that rewrite ran.",
-  },
-  {
-    verb: "worktree",
-    description: "new, list, merge, rm a lane checkout",
-    usage: "ai-eng worktree new <branch> | list [<slug>] | merge <slug> | request-changes <slug> <sha> | rm <slug> [--force]",
-    subcommands: ["new", "list", "merge", "request-changes", "rm"],
-    flags: [{ flag: "--force", helps: "on rm: also permanently delete ignored files inside the checkout" }],
-    note: "A lane is one branch in its own checkout. merge lands it; rm removes the checkout, never the branch.",
   },
   {
     verb: "check",
@@ -191,7 +172,7 @@ export function verbUsage(verb: string): string {
 
 /** `ai-eng <verb> --help`, or null for a verb this binary does not have. The caller
  *  falls back to the global menu only when nothing was named: someone who asked about
- *  `worktree` is not asking what `ai-eng` is. */
+ *  `doctor` is not asking what `ai-eng` is. */
 export function renderVerbHelp(verb: string): string | null {
   const entry = ENTRIES.find((candidate) => candidate.verb === verb);
   if (entry === undefined) return null;

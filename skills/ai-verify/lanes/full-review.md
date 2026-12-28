@@ -167,6 +167,6 @@ accumulated real work.
 
 Lane: full
 Writes: the consolidated full-review report
-Read by: the human, ai-orchestrator
+Read by: the human, and the agent that built the change
 Dies: after all selected review lanes return
 Next: none — the merged report closes the review

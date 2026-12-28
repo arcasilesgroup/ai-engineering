@@ -1196,7 +1196,7 @@ describe("carriers on the machine", () => {
     const ourLines = Object.entries(claude.hooks).flatMap(([event, matchers]) =>
       matchers.flatMap((matcher) => matcher.hooks.filter((hook) => isOurs(hook)).map((hook) => ({ event, ...hook }))),
     );
-    expect(ourLines).toHaveLength(6);
+    expect(ourLines).toHaveLength(5);
     expect(ourLines.filter((hook) => hook.onFailure !== undefined)).toEqual([]);
   });
 
@@ -1359,6 +1359,19 @@ describe("carriers on the machine", () => {
     expect(existsSync(bundle)).toBe(false);
     // Nothing left to remember: an empty machine.json would be a stale record.
     expect(existsSync(machineStateFile())).toBe(false);
+  });
+
+  // Source: D-030 took the SessionEnd hook out of the template; 5.1.0 and earlier wrote this line.
+  test("removeMachineCarriers: the SessionEnd line 5.1.0 wrote goes too, and a SessionEnd hook of yours stays", () => {
+    const base = useHome("carriers-session-end");
+    const settings = join(base, ".claude", "settings.json");
+    const mine = { hooks: [{ type: "command", command: "my-own-goodbye.sh" }] };
+    const written = { hooks: [{ type: "command", command: "ai-eng chain SessionEnd", timeout: 5 }] };
+    write(settings, JSON.stringify({ hooks: { SessionEnd: [mine, written] } }, null, 2));
+
+    expect(removeMachineCarriers(["claude-code"]).refused).toEqual([]);
+
+    expect(JSON.parse(readFileSync(settings, "utf8"))).toEqual({ hooks: { SessionEnd: [mine] } });
   });
 
   test("removeMachineCarriers: a user's settings file with nothing of ours is left byte for byte, and says nothing", () => {
@@ -1943,7 +1956,6 @@ describe("installCanon and what leaves with it", () => {
       "skills/ai-verify/evals/fixtures/node-web/src/api/orders.ts",
       "skills/ai-verify/tiers/2-embedded/feature-verify/SKILL.md",
       "skills/ai-verify/tiers/3-chain/_support/review/CONVENTIONS.md",
-      "skills/ai-visual-recap/references/connection.md",
     ];
     installCanon("3.0.1");
     rmSync(join(base, CANON_OWNERSHIP_NAME));
@@ -1966,14 +1978,14 @@ describe("installCanon and what leaves with it", () => {
 
   test("installCanon sweeps every page it does not ship from a shipped folder, and a retired skill with its links and command", () => {
     const base = useHome("canon-sweep");
-    const renamed = "skills/ai-brainstorm/a-page-that-was-renamed.md";
-    const notes = "skills/ai-brainstorm/my-notes.md";
+    const renamed = "skills/ai-explore/a-page-that-was-renamed.md";
+    const notes = "skills/ai-explore/my-notes.md";
     write(join(base, renamed), "old\n");
     write(join(base, notes), "mine\n");
     installCanon("2.2.0");
     expect(existsSync(join(base, renamed))).toBe(false);
     expect(existsSync(join(base, notes))).toBe(false);
-    expect(existsSync(join(base, "skills", "ai-brainstorm", "SKILL.md"))).toBe(true);
+    expect(existsSync(join(base, "skills", "ai-explore", "SKILL.md"))).toBe(true);
 
     // A skill an earlier ai-eng shipped: linked into every mirror, with a command, and then
     // recorded the way that release's record named it.
@@ -1991,10 +2003,10 @@ describe("installCanon and what leaves with it", () => {
     expect(existsSync(join(base, "skills", "ai-retired"))).toBe(false);
     expect(existsSync(command)).toBe(false);
     for (const target of mirrorTargets()) expect(existsSync(join(target.dir, "ai-retired"))).toBe(false);
-    for (const target of mirrorTargets()) expect(lstatSync(join(target.dir, "ai-brainstorm")).isSymbolicLink()).toBe(true);
+    for (const target of mirrorTargets()) expect(lstatSync(join(target.dir, "ai-explore")).isSymbolicLink()).toBe(true);
     const after = JSON.parse(readFileSync(join(base, CANON_OWNERSHIP_NAME), "utf8")) as { files: Record<string, string> };
     expect(after.files["skills/ai-retired/SKILL.md"]).toBeUndefined();
-    expect(after.files["skills/ai-brainstorm/SKILL.md"]).toBe(sha256(readFileSync(join(base, "skills", "ai-brainstorm", "SKILL.md"), "utf8")));
+    expect(after.files["skills/ai-explore/SKILL.md"]).toBe(sha256(readFileSync(join(base, "skills", "ai-explore", "SKILL.md"), "utf8")));
   });
 
   test("a home reached through a linked folder (macOS /var → /private/var) is swept and pruned all the same", () => {
@@ -2003,10 +2015,10 @@ describe("installCanon and what leaves with it", () => {
     fs.symlinkSync(real, linked);
     process.env["AI_ENG_HOME"] = linked;
     installCanon("2.2.0");
-    write(join(real, "skills", "ai-brainstorm", "an-old-folder", "page.md"), "old\n");
+    write(join(real, "skills", "ai-explore", "an-old-folder", "page.md"), "old\n");
 
-    expect(installCanon("2.2.0")).toContain("✓ swept 1 path(s) this binary no longer ships: skills/ai-brainstorm/an-old-folder/page.md");
-    expect(existsSync(join(real, "skills", "ai-brainstorm", "an-old-folder"))).toBe(false);
+    expect(installCanon("2.2.0")).toContain("✓ swept 1 path(s) this binary no longer ships: skills/ai-explore/an-old-folder/page.md");
+    expect(existsSync(join(real, "skills", "ai-explore", "an-old-folder"))).toBe(false);
   });
 
   test("removeMachineArtifacts removes only what points into the canon, and prunes what it emptied", () => {
@@ -2380,46 +2392,50 @@ describe("installCanon and what leaves with it", () => {
     expect(readFileSync(join(templatesDir, "mine.html"))).toEqual(userBytes);
   });
 
-  test("U19: uninstall leaves an unrecorded shipped name whose bytes differ, removes a byte-identical copy, and leaves a link", async () => {
-    const base = useHome("canon-templates-uninstall-unrecorded");
-    const names = shippedPageTemplateNames();
-    expect(names).toContain("research.html.tpl");
-    expect(names.length).toBeGreaterThan(2);
-    const identicalName = names.find((name) => name !== "research.html.tpl");
-    const linkName = names.find((name) => name !== "research.html.tpl" && name !== identicalName);
-    if (identicalName === undefined || linkName === undefined) throw new Error("templates/*.html.tpl needs three names");
+  /** A machine whose ownership record names no page template: each one has to be judged by its bytes. */
+  function homeWithUnrecordedTemplates(name: string): string {
+    const base = useHome(name);
     installCanon("2.2.0");
     const recordPath = join(base, CANON_OWNERSHIP_NAME);
     const record = JSON.parse(readFileSync(recordPath, "utf8")) as { files: Record<string, string> };
-    delete record.files["templates/research.html.tpl"];
-    delete record.files[`templates/${identicalName}`];
-    delete record.files[`templates/${linkName}`];
+    for (const template of shippedPageTemplateNames()) delete record.files[`templates/${template}`];
     writeFileSync(recordPath, `${JSON.stringify(record)}\n`);
-    const templatesDir = join(base, "templates");
-    const userBytes = Buffer.from("the user's own research page\n");
-    writeFileSync(join(templatesDir, "research.html.tpl"), userBytes);
-    const linkTarget = join(base, "dotfiles", linkName);
-    const linkBytes = "linked page\n";
-    write(linkTarget, linkBytes);
-    rmSync(join(templatesDir, linkName));
-    symlinkSync(linkTarget, join(templatesDir, linkName));
-    const project = join(sandbox, "canon-templates-uninstall-unrecorded-project");
+    return base;
+  }
+
+  async function uninstallMachineFrom(name: string): Promise<void> {
+    const project = join(sandbox, name);
     mkdirSync(join(project, ".ai-engineering"), { recursive: true });
     writeFileSync(join(project, ".ai-engineering", "config.toml"), '[surfaces]\nenabled = ["claude-code"]\n');
-    const git = spawnSync("git", ["init", "-q"], { cwd: project, encoding: "utf8" });
-    expect(git.status).toBe(0);
-
+    expect(spawnSync("git", ["init", "-q"], { cwd: project, encoding: "utf8" }).status).toBe(0);
     expect(await runUninstallMachineScope(project)).toBe(0);
+  }
+
+  test("U19: uninstall leaves an unrecorded shipped name whose bytes differ and removes the byte-identical copies", async () => {
+    const templatesDir = join(homeWithUnrecordedTemplates("canon-templates-uninstall-unrecorded"), "templates");
+    const userBytes = Buffer.from("the user's own research page\n");
+    writeFileSync(join(templatesDir, "research.html.tpl"), userBytes);
+    const identical = shippedPageTemplateNames().filter((name) => name !== "research.html.tpl");
+    expect(identical.length).toBeGreaterThan(0);
+
+    await uninstallMachineFrom("canon-templates-uninstall-unrecorded-project");
 
     expect(readFileSync(join(templatesDir, "research.html.tpl"))).toEqual(userBytes);
-    expect(existsSync(join(templatesDir, identicalName))).toBe(false);
-    expect(lstatSync(join(templatesDir, linkName)).isSymbolicLink()).toBe(true);
-    expect(readlinkSync(join(templatesDir, linkName))).toBe(linkTarget);
-    expect(readFileSync(linkTarget, "utf8")).toBe(linkBytes);
-    for (const name of names) {
-      if (name === "research.html.tpl" || name === linkName) continue;
-      expect(existsSync(join(templatesDir, name))).toBe(false);
-    }
+    for (const name of identical) expect(existsSync(join(templatesDir, name))).toBe(false);
+  });
+
+  test("U19: uninstall leaves a link of yours under an unrecorded shipped name, and the file it points at", async () => {
+    const base = homeWithUnrecordedTemplates("canon-templates-uninstall-link");
+    const link = join(base, "templates", "research.html.tpl");
+    const target = join(base, "dotfiles", "research.html.tpl");
+    write(target, "linked page\n");
+    rmSync(link);
+    symlinkSync(target, link);
+
+    await uninstallMachineFrom("canon-templates-uninstall-link-project");
+
+    expect(readlinkSync(link)).toBe(target);
+    expect(readFileSync(target, "utf8")).toBe("linked page\n");
   });
 });
 

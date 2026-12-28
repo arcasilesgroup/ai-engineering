@@ -128,21 +128,6 @@ describe.skipIf(process.platform === "win32")("the end of a Grok Build turn", ()
   });
 });
 
-describe.skipIf(process.platform === "win32")("a Grok Build subagent", () => {
-  const childTranscript = join(scratch, ".grok", "projects", "shop", "agent-transcripts", "parent", "subagents", "child", "child.jsonl");
-
-  test("ends without freeing the folder its parent holds", () => {
-    const repo = governedRepo("lease-end");
-    const write = { tool: "write", input: { file_path: join(repo, "a.txt"), content: "x" } };
-    expect(runHook("PreToolUse", grokPayload(repo, "PreToolUse", write, "parent")).status).toBe(0);
-    const closing = { hookEventName: "session_end", hook_event_name: "SessionEnd", cwd: repo, transcriptPath: childTranscript, session_id: "child" };
-    expect(runHook("SessionEnd", closing).status).toBe(0);
-    expect(existsSync(join(repo, ".git", "ai-eng", "lease.json"))).toBe(true);
-    expect(runHook("SessionEnd", { ...closing, session_id: "parent" }).status).toBe(0);
-    expect(existsSync(join(repo, ".git", "ai-eng", "lease.json"))).toBe(false);
-  });
-});
-
 describe("Grok Build's tool names", () => {
   const guardCall = (tool: string, input: Record<string, unknown>) => {
     const call = normalise({ hookEventName: "pre_tool_use", tool_name: tool, tool_input: input }, "grok-build", "PreToolUse");

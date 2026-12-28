@@ -445,7 +445,7 @@ describe("updateMain · rewriting this repo's assets from the binary", () => {
       matchers.flatMap((matcher) => matcher.hooks.map((hook) => ({ event, hook }))),
     );
     const ours = hooks.filter((entry) => isOurs(entry.hook));
-    expect(ours).toHaveLength(6);
+    expect(ours).toHaveLength(5);
     expect(ours.filter((entry) => "onFailure" in entry.hook)).toEqual([]);
     const all = Object.values(updated.hooks).flatMap((matchers) => matchers.flatMap((matcher) => matcher.hooks));
     expect(all.filter((hook) => hook["command"] === "my-own-audit.sh")).toEqual([mine]);
@@ -470,7 +470,7 @@ describe("updateMain · rewriting this repo's assets from the binary", () => {
     const updated = JSON.parse(readFileSync(join(home, ".claude", "settings.json"), "utf8")) as Settings;
     const limits = Object.fromEntries(Object.entries(updated.hooks).map(([event, matchers]) =>
       [event, matchers.flatMap((matcher) => matcher.hooks).filter(isOurs).map((hook) => hook["timeout"])]));
-    expect(limits).toEqual({ PreToolUse: [30], PostToolUse: [30], UserPromptSubmit: [30], SessionStart: [30], SessionEnd: [5], Stop: [30] });
+    expect(limits).toEqual({ PreToolUse: [30], PostToolUse: [30], UserPromptSubmit: [30], SessionStart: [30], Stop: [30] });
     expect(updated.hooks["PreToolUse"]!.flatMap((matcher) => matcher.hooks)).toContainEqual(mine);
   });
 

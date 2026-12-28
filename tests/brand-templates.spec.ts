@@ -57,7 +57,7 @@ const JS_BEGIN = "<!-- brand:js:begin -->";
 const JS_END = "<!-- brand:js:end -->";
 
 /** `cmdParity` pads `ok` to the same width as `DRIFT`, then a space, then the path. */
-const BRAINSTORM_PARITY_LINE = "ok    templates/brainstorm.html.tpl";
+const RESEARCH_PARITY_LINE = "ok    templates/research.html.tpl";
 
 const BEFORE_REGIONS = `<!DOCTYPE html>\n<html lang="en">\n<head>\n<title>{{title}}</title>\n<style>\n${CSS_BEGIN}`;
 const BETWEEN_REGIONS = `${CSS_END}\n</style>\n</head>\n<body>\n<p>{{subtitle}}</p>\n${JS_BEGIN}`;
@@ -182,7 +182,7 @@ function flipByteInsideCssRegion(html: string, relativePath: string): string {
 function flipByteOutsideMarkers(html: string): { html: string; index: number; byte: string; previous: string } {
   const titleAt = html.indexOf("<title>");
   if (titleAt < 0) {
-    throw new Error("templates/brainstorm.html.tpl has no title");
+    throw new Error("templates/research.html.tpl has no title");
   }
   const index = titleAt + "<title>".length;
   const cssBeginAt = html.indexOf(CSS_BEGIN);
@@ -190,7 +190,7 @@ function flipByteOutsideMarkers(html: string): { html: string; index: number; by
   const jsBeginAt = html.indexOf(JS_BEGIN);
   const jsEndAt = html.indexOf(JS_END);
   if (cssBeginAt < 0 || cssEndAt < 0 || jsBeginAt < 0 || jsEndAt < 0) {
-    throw new Error("templates/brainstorm.html.tpl is missing a brand marker pair");
+    throw new Error("templates/research.html.tpl is missing a brand marker pair");
   }
   const insideCss = index >= cssBeginAt && index < cssEndAt + CSS_END.length;
   const insideJs = index >= jsBeginAt && index < jsEndAt + JS_END.length;
@@ -246,11 +246,11 @@ describe("spliceBrandRegions", () => {
     expect(spliced.length).toBe(BEFORE_REGIONS.length + brandCss.length + BETWEEN_REGIONS.length + script.length + AFTER_REGIONS.length);
   });
 
-  test("splicing the committed brainstorm template is idempotent", async () => {
-    const committed = readFileSync(join(ROOT, "templates", "brainstorm.html.tpl"), "utf8");
+  test("splicing the committed research template is idempotent", async () => {
+    const committed = readFileSync(join(ROOT, "templates", "research.html.tpl"), "utf8");
     const brandCss = readBrandComponent("components.css");
     const brandJs = readBrandComponent("components.js");
-    const file = "templates/brainstorm.html.tpl";
+    const file = "templates/research.html.tpl";
     const once = await spliceBrandRegions(committed, brandCss, brandJs, file);
     expect(once).toBe(committed);
     expect(await spliceBrandRegions(once, brandCss, brandJs, file)).toBe(once);
@@ -308,11 +308,11 @@ describe("gen refuses a broken template without writing it", () => {
   test("a refused splice leaves the scratch template byte-identical", async () => {
     const scratchRoot = mkdtempSync(join(tmpdir(), "brand-template-refuse-"));
     assertScratchOutsideRepo(scratchRoot);
-    const scratchTemplate = join(scratchRoot, "brainstorm.html.tpl");
+    const scratchTemplate = join(scratchRoot, "research.html.tpl");
     const webDir = join(scratchRoot, "web");
     try {
       mkdirSync(webDir);
-      const broken = carrierMissingCssBegin(readFileSync(join(ROOT, "templates", "brainstorm.html.tpl"), "utf8"));
+      const broken = carrierMissingCssBegin(readFileSync(join(ROOT, "templates", "research.html.tpl"), "utf8"));
       writeFileSync(scratchTemplate, broken);
       const before = readFileSync(scratchTemplate, "utf8");
       let refused: unknown;
@@ -325,7 +325,7 @@ describe("gen refuses a broken template without writing it", () => {
       });
       expectMarkerRefusal(refused, `${scratchTemplate}: missing marker /* brand:begin */`);
       expect(readFileSync(scratchTemplate, "utf8")).toBe(before);
-      expect(readdirSync(scratchRoot).sort()).toEqual(["brainstorm.html.tpl", "web"]);
+      expect(readdirSync(scratchRoot).sort()).toEqual(["research.html.tpl", "web"]);
     } finally {
       rmSync(scratchRoot, { recursive: true, force: true });
     }
@@ -376,9 +376,9 @@ describe("templateDrift", () => {
     }
   });
 
-  test("names a one-byte edit inside the brainstorm region and keeps an edit outside", async () => {
+  test("names a one-byte edit inside the research region and keeps an edit outside", async () => {
     const scratchRoot = mkdtempSync(join(tmpdir(), "brand-template-drift-"));
-    const relativePath = "templates/brainstorm.html.tpl";
+    const relativePath = "templates/research.html.tpl";
     const webDir = join(scratchRoot, "web");
     try {
       copyBrandTree(scratchRoot);
@@ -427,7 +427,7 @@ describe("tokens live only in the brand region", () => {
 });
 
 describe("parity", () => {
-  test("prints the brainstorm template when the website checkout is missing", () => {
+  test("prints the research template when the website checkout is missing", () => {
     const parityRoot = mkdtempSync(join(tmpdir(), "brand-parity-"));
     const missingWebDir = join(parityRoot, "missing-web");
     assertScratchOutsideRepo(parityRoot);
@@ -439,8 +439,8 @@ describe("parity", () => {
         env: { ...process.env, AI_ENGINEERING_WEB_DIR: missingWebDir, NO_COLOR: "1" },
       });
       expect(existsSync(missingWebDir)).toBe(false);
-      const templateLines = (run.stdout ?? "").split("\n").filter((line) => line === BRAINSTORM_PARITY_LINE);
-      expect(templateLines).toEqual([BRAINSTORM_PARITY_LINE]);
+      const templateLines = (run.stdout ?? "").split("\n").filter((line) => line === RESEARCH_PARITY_LINE);
+      expect(templateLines).toEqual([RESEARCH_PARITY_LINE]);
     } finally {
       rmSync(parityRoot, { recursive: true, force: true });
     }
@@ -450,11 +450,11 @@ describe("parity", () => {
     const scratchRoot = mkdtempSync(join(tmpdir(), "brand-parity-unmarked-"));
     try {
       copyBrandTool(scratchRoot);
-      const templatePath = join(scratchRoot, "templates", "plan.html.tpl");
+      const templatePath = join(scratchRoot, "templates", "triage.html.tpl");
       writeFileSync(templatePath, readFileSync(templatePath, "utf8").replace(JS_BEGIN, ""));
       const run = runBrandTool(scratchRoot, "parity");
       expect(run.status).toBe(1);
-      expect(run.stderr.trim()).toBe(`templates/plan.html.tpl: missing marker ${JS_BEGIN}`);
+      expect(run.stderr.trim()).toBe(`templates/triage.html.tpl: missing marker ${JS_BEGIN}`);
     } finally {
       rmSync(scratchRoot, { recursive: true, force: true });
     }
@@ -470,7 +470,7 @@ describe("skill copies", () => {
     const scratchRoot = mkdtempSync(join(tmpdir(), "brand-skill-copies-"));
     const sources = [
       "templates/research.html.tpl",
-      "skills/ai-brainstorm/references/artifact-design.md",
+      "skills/ai-research/references/artifact-design.md",
       "skills/ai-write/references/documentation-writer.md",
     ];
     try {

@@ -19,9 +19,9 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { commitMsg, floorSubjects, preCommit, prePush, subjectProblem } from "../src/floor/index.ts";
+import { commitMsg, preCommit, prePush } from "../src/floor/index.ts";
 import { floor } from "../src/floor/entry.ts";
-import { resolveContext } from "../src/git/context.ts";
+import { namedBase } from "../src/git/context.ts";
 import { compileGitleaksShim, GITLEAKS_SHIM_BUILD_TIMEOUT_MS, gitleaksInstallHint, pathWithOnlyGit, useGitleaksShim } from "./fixtures/gitleaks-shim.ts";
 
 const SECRET = "AKIAIOSFODNN7EXAMPLE";
@@ -99,8 +99,7 @@ function pushBaseFixture(base: "develop" | "main"): { repo: string; branch: stri
     `[surfaces]\nenabled = ["claude-code"]\n\n[git]\nbase = "${base}"\n`,
   );
 
-  const context = resolveContext(repo);
-  expect(context).toMatchObject({ branch, base, baseSource: "config", baseRemote: null });
+  expect(namedBase(repo)).toBe(base);
   expect(run("git", repo, ["symbolic-ref", "--quiet", "HEAD"]).stdout.trim()).toBe(`refs/heads/${branch}`);
   expect(run("git", repo, ["remote"]).stdout.trim()).toBe("");
   for (const name of ["develop", "main"]) {
@@ -549,33 +548,6 @@ describe("floor gates — commitMsg contract corners", () => {
   });
 });
 
-
-// The finding this answers: the length rule refused the subjects `ai-eng` writes itself, so
-// `ai-eng worktree merge` aborted on its own landing commit (53 characters for an ordinary
-// branch) and the review invalidation commit was refused at the next push. Every subject the
-// tooling generates now spends the 50 characters AGENTS.md states, on the informative tail.
-describe("floor gates — the subjects ai-eng writes for its own commits", () => {
-  const longDetail = `fm/${"a".repeat(60)}`;
-
-  test("every generated subject fits the rule and the commit-msg hook accepts it", () => {
-    for (const [name, build] of Object.entries(floorSubjects)) {
-      const subject = build(longDetail);
-      // *50* comes from AGENTS.md, not from the code under test.
-      expect({ name, length: Array.from(subject).length <= 50 }).toEqual({ name, length: true });
-      expect({ name, problem: subjectProblem(subject) }).toEqual({ name, problem: null });
-      const msg = write(tempDir("ai-eng-gates-msg-"), "COMMIT_EDITMSG", `${subject}\n`);
-      expect({ name, result: commitMsg(msg, "abc12345") }).toEqual({ name, result: { ok: true, lines: [] } });
-    }
-  });
-
-  test("a branch name still says which branch, whole when it fits and by its beginning when not", () => {
-    for (const [name, build] of Object.entries(floorSubjects)) {
-      expect({ name, subject: build("fm/aie-commit-subject").includes("fm/aie-commit-subject") }).toEqual({ name, subject: true });
-      expect({ name, subject: build(longDetail).includes(longDetail.slice(0, 12)) }).toEqual({ name, subject: true });
-    }
-  });
-});
-
 describe("floor gates — the entry dispatcher", () => {
   test("outside any repository floor exits 0 in silence — no stderr, no receipt dir", async () => {
     const nowhere = tempDir("ai-eng-gates-nowhere-");
@@ -806,7 +778,6 @@ describe("floor gates — pre-push fails closed on the base (checkpoint 24)", ()
   test("a direct push to the base is denied when the base is the current branch", () => {
     const { repo, sha } = pushRepo("main", "main");
     expect(readFileSync(join(repo, ".ai-engineering", "config.toml"), "utf8")).toContain('[git]\nbase = "main"\n');
-    expect(resolveContext(repo)).toMatchObject({ branch: "main" });
     expect(run("git", repo, ["show-ref", "--verify", "--hash", "refs/heads/main"]).stdout.trim()).toBe(sha);
     // The scan would pass: only the base rule can stop this push.
     installStrictShim({ scanExit: 0 });
@@ -823,7 +794,7 @@ describe("floor gates — pre-push fails closed on the base (checkpoint 24)", ()
 
   test("a push is denied with the next step named when no base can be resolved", () => {
     const { repo, sha } = pushRepo("feature/no-base", null);
-    expect(resolveContext(repo)).toMatchObject({ branch: "feature/no-base", base: null, baseSource: "ask" });
+    expect(namedBase(repo)).toBeNull();
     expect(run("git", repo, ["for-each-ref", "--format=%(refname)", "refs/remotes"]).stdout.trim()).toBe("");
     installStrictShim({ scanExit: 0 });
     const restore = pushRefs("refs/heads/feature/no-base", sha, "refs/heads/feature/no-base");
@@ -847,7 +818,7 @@ describe("floor gates — pre-push fails closed on the base (checkpoint 24)", ()
     run("git", repo, ["config", `branch.${branch}.remote`, "origin"]);
     run("git", repo, ["config", `branch.${branch}.merge`, `refs/heads/${branch}`]);
     expect(run("git", repo, ["rev-parse", "--abbrev-ref", "@{upstream}"]).stdout.trim()).toBe(`origin/${branch}`);
-    expect(resolveContext(repo)).toMatchObject({ branch, base: "main", baseSource: "remote-head", baseRemote: "origin" });
+    expect(namedBase(repo)).toBe("main");
     installStrictShim({ scanExit: 0 });
     const restore = pushRefs(`refs/heads/${branch}`, sha, `refs/heads/${branch}`);
     try {
@@ -926,24 +897,6 @@ describe("floor gates — the commit rule follows every route to the push (check
       restore();
     }
   });
-
-  test("the subjects ai-eng generates for itself are pushed, not refused by the floor that wrote them", () => {
-    const generated = [
-      floorSubjects.merge("fm/aie-commit-subject"),
-      floorSubjects.invalidateReview("fm/aie-commit-subject"),
-      floorSubjects.requestedChanges("aie-commit-subject"),
-    ];
-    for (const subject of generated) {
-      const { repo, sha } = branchOverPublishedMain(subject);
-      installStrictShim({ scanExit: 0 });
-      const restore = pushRefs("refs/heads/feature", sha, "refs/heads/feature");
-      try {
-        expect({ subject, result: prePush(repo) }).toEqual({ subject, result: { ok: true, lines: [] } });
-      } finally {
-        restore();
-      }
-    }
-  }, { timeout: 20_000 });
 
   test("when the outgoing commits cannot be read the push is refused, never waved through", () => {
     const { repo } = branchOverPublishedMain("chore(review): count the findings");

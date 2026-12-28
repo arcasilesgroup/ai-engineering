@@ -192,7 +192,7 @@ Lane: light, standard
 Writes: .ai-engineering/geo-seo/<host>.md (or geo-seo-report.md outside a governed repository), on-site fixes in the project
 Read by: the human who completes the checklist; ai-verify; the next probe of the same host
 Dies: replaced by the next report for the same host
-Next: ai-verify after the on-site fixes; ai-pr when they are ready to ship; none when the run was an audit only
+Next: ai-verify after the on-site fixes; none when the run was an audit only
 
 Source: ai-engineering (own), Apache-2.0. Informed by, not copied from, the projects reviewed
 in [sources.md](references/sources.md).

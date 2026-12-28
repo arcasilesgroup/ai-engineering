@@ -1,9 +1,8 @@
-# quickstart.tape — real terminal session of ai-eng 3.3.1 in a throwaway repository.
-# Captures four real commands at human typing pace:
+# quickstart.tape — real terminal session of ai-eng in a throwaway repository.
+# Captures three real commands at human typing pace:
 #   1. ai-eng init --surface claude-code --yes
 #   2. ai-eng doctor (including live adversarial git commit -n -> DENY + Chain verified.)
-#   3. ai-eng work (live lane board against base main)
-#   4. ai-eng config --add cursor (second enforced surface + mirror verification)
+#   3. ai-eng config --add cursor (second enforced surface + mirror verification)
 #
 # Run via the deterministic render script beside this tape so the raw recording is edited
 # with the brand's intro card, burned-in captions, non-colour-only highlights, and closing card:
@@ -17,8 +16,8 @@ Output raw.ascii
 
 Set Shell "bash"
 Set FontFamily "JetBrainsMono Nerd Font"
-Set FontSize 15
-Set LineHeight 1.12
+Set FontSize 14
+Set LineHeight 1.05
 Set Width 1732
 Set Height 776
 Set Padding 14
@@ -73,19 +72,7 @@ Sleep 300ms
 Enter
 Sleep 3000ms
 
-# Act 3: inspect the live git lane board.
-Hide
-Type@1ms "clear"
-Enter
-Sleep 250ms
-Show
-Sleep 500ms
-Type "ai-eng work"
-Sleep 300ms
-Enter
-Sleep 2600ms
-
-# Act 4: add Cursor as a second enforced surface.
+# Act 3: add Cursor as a second enforced surface.
 Hide
 Type@1ms "clear"
 Enter

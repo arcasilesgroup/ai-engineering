@@ -4,7 +4,7 @@ description: >-
   Finds external evidence with numbered citations; marks unsupported claims unsourced and
   names unavailable tools. Trigger: "state of the art", "compare options", "find sources",
   "is this still true", or "what do the docs say". Not for repo answers (/ai-explore), bugs
-  (/ai-debug), or deciding what to build (/ai-orchestrator).
+  (/ai-debug), or deciding what to build.
 license: Apache-2.0
 ---
 
@@ -111,7 +111,7 @@ Not for:
   `file:line`.
 - "CI is failing and I can't tell why" — use /ai-debug, because that is broken behaviour
   here with a cause at `file:line`, not a question about the world.
-- "which of these two approaches should we build" — use /ai-orchestrator, because deciding what to
+- "which of these two approaches should we build" — ask the person, because deciding what to
   build needs options, a recommendation and the authority to proceed; research supplies
   the evidence a plan cites and stops there.
 - "save what we just worked out about the vendor's rate limit so we don't lose it" — use
@@ -126,8 +126,8 @@ Not for:
    rendered by the artifact design system — [references/artifact-design.md](references/artifact-design.md).
    Copy `templates/research.html.tpl` and fill its sections; write no CSS and no script.
    The [template](templates/research.html.tpl) already carries the brand styles,
-   the `{ai}` favicon and the scroll-spy, so the report reads as one family with the
-   brainstorm and the recap; the layout gate rejects centered or capped body text and
+   the `{ai}` favicon and the scroll-spy, so the report reads as one family with
+   every other ai-engineering page; the layout gate rejects centered or capped body text and
    a missing `.container`. Every section's content sits inside that `.container`. The
    folder is flat: a three-digit `NNN`, never a subfolder.
 2. Feed ai-architect's existence-check and prior-art review: this evidence is what an
@@ -138,10 +138,10 @@ Not for:
 Lane: full
 Trigger: open-questions
 Trigger kind: judgment
-Trigger when: the brainstorm lists open questions, or the plan cites an external API or version
+Trigger when: the work has open questions the repository cannot answer, or it depends on an external API or version
 Writes: .ai-engineering/research/NNN-{name}.html
-Read by: ai-architect, ai-orchestrator, humans
+Read by: ai-architect, humans
 Dies: immune while a permanent governor cites it; doctor --gc after older_than when nothing cites it
-Next: ai-architect when the milestone restructures components; ai-orchestrator otherwise
+Next: ai-architect when the milestone restructures components; none otherwise
 
 Source: ai-engineering (own), Apache-2.0.

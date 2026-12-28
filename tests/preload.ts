@@ -1,5 +1,5 @@
 import { afterAll } from "bun:test";
-import { readdirSync, watch } from "node:fs";
+import { readdirSync } from "node:fs";
 import { buildChainBundle } from "../scripts/chain-bundle.ts";
 import { SANDBOX_VARS, snapshotSandboxEnv } from "./fixtures/sandbox-env.ts";
 
@@ -44,26 +44,13 @@ delete process.env["GROK_HOME"];
 
 const initialEnv = snapshotSandboxEnv();
 const initialCwd = process.cwd();
-// Watch lifecycle tests directly so cleanup cannot hide a transient temp root.
+// Temp roots no suite may leave under tests/: they would show as changes in the checkout.
 const leakPrefixes = [".worktree-lifecycle-", ".dirfd-probe-"];
 const isLeakedName = (name: string): boolean => leakPrefixes.some((prefix) => name.startsWith(prefix));
-const watchTestTree = Bun.main.endsWith("worktree-lifecycle.spec.ts") || process.env["HYGIENE_LEAK_PROBE"] === "1";
-const existingLeaks = watchTestTree ? readdirSync(import.meta.dir).filter(isLeakedName) : [];
-const observedNames: string[] = [];
-const testTreeWatcher = watchTestTree
-  ? watch(import.meta.dir, (_event, name) => {
-    if (typeof name !== "string" || isLeakedName(name)) observedNames.push(name ?? "<unknown>");
-  })
-  : null;
 afterAll(() => {
   const changedEnv = SANDBOX_VARS.filter((name) => process.env[name] !== initialEnv[name]);
   const changedCwd = process.cwd() !== initialCwd;
-  testTreeWatcher?.close();
-  const leakedNames = [...new Set([
-    ...existingLeaks,
-    ...observedNames.filter((name) => name === "<unknown>" || isLeakedName(name)),
-    ...readdirSync(import.meta.dir).filter(isLeakedName),
-  ])];
+  const leakedNames = readdirSync(import.meta.dir).filter(isLeakedName);
   if (changedEnv.length > 0 || changedCwd || leakedNames.length > 0) {
     const changed = [
       ...changedEnv,

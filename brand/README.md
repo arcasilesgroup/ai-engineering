@@ -24,7 +24,7 @@ Two deliberate substitutions, both stated rather than hidden:
 - **Type.** MongoDB's own faces (Euclid Circular A, and the condensed display face on
   mongodb.com) are commercial and are not shipped. Archivo stands in for the language,
   JetBrains Mono keeps the instruments. See `DESIGN.md` in the landing site.
-- **Artifacts.** The generated HTML artifacts (a brainstorm, a research page, a recap, the checkpoint viewer) name
+- **Artifacts.** The generated HTML artifacts (a research page, a triage report) name
   system font stacks instead of the brand's, because an artifact has to render when it
   is opened from a folder with no network and no installed webfont.
 
@@ -70,7 +70,7 @@ Run them with `bun test tests/brand-*.spec.ts`, or as part of `bun test`.
 | `templates/*.html.tpl` | Every template, found by glob; each must carry both marker pairs. Only the marked bytes are rewritten; `{{placeholders}}` and every byte outside the markers stay. A missing, doubled, reversed or nested marker names the file and the marker, and that file is not written. No template declares a token outside its brand region. |
 | `brand/gallery.html.tpl` | The reference page: every component live, its markup with a copy button, its keyboard behaviour and a do and don't. Hand-written like a template, spliced in place by the same markers, and checked by the same parity line — a hand edit to its brand region is drift. It stays in this repository: it does not install with the templates. |
 | `skills/**/*.html.tpl` | A whole copy of the page template with the same name in `templates/`. A skill's folder can be installed alone, so it carries the templates it uses. |
-| `artifact-design.md` and `documentation-writer.md` in any other skill | A whole copy of the reference in the skill that owns it: `skills/ai-brainstorm/references/artifact-design.md` and `skills/ai-write/references/documentation-writer.md`. To share another reference, add its source to `SHARED_REFERENCES` in `scripts/brand.ts`. |
+| `artifact-design.md` and `documentation-writer.md` in any other skill | A whole copy of the reference in the skill that owns it: `skills/ai-research/references/artifact-design.md` and `skills/ai-write/references/documentation-writer.md`. To share another reference, add its source to `SHARED_REFERENCES` in `scripts/brand.ts`. |
 
 `gen` is idempotent: running it twice changes nothing the second time. `parity` is what
 proves that, and it is the reason a hand edit to `tokens.css` — or to a template's brand

@@ -1,6 +1,6 @@
 ---
 name: ai-write
-description: "Writes technical documentation: a README, a wiki page, product documentation, API docs or a technical post. Applies the framework's single writing standard (`references/documentation-writer.md`) and verifies every document against the tree. Edits or reviews a draft so it reads like its writer and not like AI, in any language. Also writes and rewrites interface text on screens: buttons, labels, error messages, empty states and tooltips. Trigger for \"write the README\", \"update the wiki\", \"document this API\", \"write a technical post about\", \"refresh the docs\", \"humanize this\", \"this sounds like AI\", \"edit this draft\", \"rename this button\", \"rewrite this error\", \"write the empty state\", \"shorten this tooltip\". Not for the changelog. Not for a feature plan — use /ai-orchestrator. Not for a finding — use /ai-note. Not for an issue or incident report — use /ai-issue-report."
+description: "Writes technical documentation: a README, a wiki page, product documentation, API docs or a technical post. Applies the framework's single writing standard (`references/documentation-writer.md`) and verifies every document against the tree. Edits or reviews a draft so it reads like its writer and not like AI, in any language. Also writes and rewrites interface text on screens: buttons, labels, error messages, empty states and tooltips. Trigger for \"write the README\", \"update the wiki\", \"document this API\", \"write a technical post about\", \"refresh the docs\", \"humanize this\", \"this sounds like AI\", \"edit this draft\", \"rename this button\", \"rewrite this error\", \"write the empty state\", \"shorten this tooltip\". Not for the changelog. Not for a finding — use /ai-note. Not for an issue or incident report — use /ai-issue-report."
 license: Apache-2.0
 ---
 
@@ -51,7 +51,7 @@ Or an edit of an existing draft that sounds like its writer and keeps what it sa
 
 ## What this is not
 
-Not the changelog; not a feature plan (/ai-orchestrator); not a finding (/ai-note); not an issue
+Not the changelog; not a feature plan; not a finding (/ai-note); not an issue
 or incident report (/ai-issue-report); not the screen's layout or look (/ai-audit-design).
 And it is not a licence to repeat the environment: a document that restates `--help` or the
 config is a cache, and a cache earns its load only when the lookup is expensive.

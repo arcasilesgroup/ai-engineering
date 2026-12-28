@@ -13,8 +13,8 @@
  * the viewport edge. Same tokens, unreadable page: alignment is the other half
  * of "one family".
  *
- * Scope: every sectioned page under .ai-engineering/ (research, recap,
- * brainstorm, audits — not workflow/, which is product UI wearing the tokens)
+ * Scope: every sectioned page under .ai-engineering/ (research and
+ * audits — not workflow/, which holds plans, no reading pages)
  * and every carrier in templates/. A page with <section> is a reading artifact
  * and takes the contract whole.
  *
@@ -30,7 +30,7 @@ import { join } from "node:path";
 import { templateDrift } from "../scripts/brand.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const DESIGN = "skills/ai-brainstorm/references/artifact-design.md";
+const DESIGN = "skills/ai-research/references/artifact-design.md";
 const BRAND_CSS = "brand/components.css";
 /** Re-derived from templates/: a handwritten list would hide the next template. */
 const CARRIERS = readdirSync(join(ROOT, "templates"))
@@ -42,7 +42,7 @@ function read(path: string): string {
   return readFileSync(join(ROOT, path), "utf8");
 }
 
-/** Every sectioned artifact page: .ai-engineering minus the workflow viewers, plus the carriers. */
+/** Every sectioned artifact page: .ai-engineering minus workflow/, plus the carriers. */
 function sectionedArtifacts(): string[] {
   const out: string[] = [];
   const walk = (dir: string): void => {

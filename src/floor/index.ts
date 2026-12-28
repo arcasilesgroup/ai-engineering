@@ -238,24 +238,6 @@ export function subjectProblem(subject: string): SubjectProblem | null {
   return null;
 }
 
-/** A fixed prefix plus the detail it names, cut to the limit: the room left after the prefix
- *  is spent on the informative tail, so a long branch name loses its ending instead of the
- *  whole subject. */
-function boundedSubject(prefix: string, detail: string): string {
-  const room = MAX_SUBJECT_CHARS - Array.from(prefix).length;
-  return `${prefix}${Array.from(detail).slice(0, room).join("")}`;
-}
-
-/** Every subject `ai-eng` stamps on a commit it makes itself. The tooling is held to the rule
- *  its hooks ask a person, so a landing, an invalidation or a requested-changes commit can
- *  never be refused by the floor that writes it. One table, so the next generated commit
- *  starts from a bounded subject and a test can hold each one to the rule. */
-export const floorSubjects = {
-  merge: (branch: string) => boundedSubject("chore: merge ", branch),
-  invalidateReview: (branch: string) => boundedSubject("chore: invalidate review ", branch),
-  requestedChanges: (slug: string) => boundedSubject("chore: request changes ", slug),
-} satisfies Record<string, (detail: string) => string>;
-
 /** One `Governance-Override:` trailer: the guard key, its end date and the reason, on one
  *  line whatever the reason holds. */
 export function governanceOverrideTrailer(use: OverrideUse): string {
@@ -475,7 +457,7 @@ export function prePush(cwd = repoRoot() ?? process.cwd()): FloorResult {
   const lines: string[] = [];
   let baseRef: string;
   try {
-    // namedBase, not resolveContext: a base that is the current branch must still be guarded.
+    // A base that is the current branch must still be guarded, so the checked-out branch is not compared here.
     const base = namedBase(cwd);
     // A guard that cannot name the base cannot rule out a push to it, so it denies (LEARNINGS R8).
     if (base === null) {

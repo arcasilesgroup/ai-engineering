@@ -3,7 +3,8 @@ name: ai-note
 description: >-
   Saves and searches hard-won, non-obvious findings as committed Markdown, stamped with the
   commit and affected file patterns for stale detection. Trigger: "save this", "remember
-  this", or "what did we find about". Not for decisions (/ai-brainstorm) or user docs (/ai-write).
+  this", or "what did we find about". Not for decisions (the project's
+  decision record) or user docs (/ai-write).
 license: Apache-2.0
 ---
 
@@ -94,8 +95,8 @@ Not for:
 
 - "and turn that into a section of the handbook" — use /ai-write, because the note stays a
   finding and the handbook gets a document written against the tree.
-- "write down the decision and the options we turned down" — use /ai-brainstorm, because a
-  decision needs its evidence, its two real options and its authority, and a note is a
+- "write down the decision and the options we turned down" — use the project's
+  decision record (`DECISIONS.md` in a governed repository), because a decision needs its evidence, its two real options and its authority, and a note is a
   finding, not a decision.
 - "onboard me on this module" — use /ai-explore, because that is a tour read out of the
   repository for somebody who has just arrived, not a warning saved from a lost afternoon.

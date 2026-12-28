@@ -9,15 +9,15 @@ default. You edit it by hand; the chain reads it and never writes it.
 | `[ci]` | the CI provider (`ai-eng config --ci` rewrites `[ci].provider` in place) |
 | `[guards]` | your own rules, each a note or a stop |
 | `[gc]` | what `ai-eng doctor --gc` keeps, and how long receipts live |
-| `[git]`, `[work]`, `[notices]` | commented out: worktree folder, lane limits, update notice |
+| `[git]`, `[notices]` | commented out: the branch your work merges into, the update notice |
 | `customer`, `[facts]` | what the tree cannot prove, read by [`ai-eng detect`](cli.md#ai-eng-detect---json): `customer = "<id>"` and `"project.has-bff" = true` |
 
 `[[guards.local_rules]]` adds a **rule of your own**: a text to look for in a call, and what to
 do when it is there. `action = "review"` lets the call run with a note, `action = "block"` refuses
 it. A block rule is the only way to add a stop to the three that ship.
 
-Four settings of earlier releases do nothing now: `policy_mode`, `loop_window`, `loop_repeats`
-and `loop_failures`. You can delete them.
+Some settings of earlier releases do nothing now: `policy_mode`, `loop_window`, `loop_repeats`,
+`loop_failures`, `worktrees_dir` and the whole `[work]` table. You can delete them.
 
 ## Environment variables
 

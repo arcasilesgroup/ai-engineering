@@ -1,10 +1,10 @@
 ---
 name: ai-refresh-project
 description: >-
-  Brings a governed repository's own guidance back in line with its tree: AGENTS.md and the
-  PRD, the docs/ folder, stale ai-eng artifacts, orphan branches and worktrees, and the
-  governance files (layer rules, config, overrides). Manual only. Reads the tree, proposes,
-  and stops; the person approves each change and applies the governance files themselves.
+  Brings a governed repository's own guidance back in line with its tree: AGENTS.md, the
+  docs/ folder, stale ai-eng artifacts, orphan branches and worktrees, and the governance
+  files (layer rules, config, overrides). Manual only. Reads the tree, proposes, and stops;
+  the person approves each change and applies the governance files themselves.
   Trigger for "/ai-refresh-project", "refresh this project", "update AGENTS.md", "audit
   AGENTS.md", "propose layer rules", "the init rules are wrong for this repo".
 disable-model-invocation: true
@@ -23,11 +23,9 @@ Run it after `ai-eng init`, and again when the repository has moved on: a new to
 
 The tree is the source. Every line you propose names the file, command or folder that proves it, and every command you name, you ran. Propose, then stop for the person's yes before writing anything. One phase at a time, in this order; a phase with nothing to change says so in one line and moves on.
 
-## (a) AGENTS.md and the PRD
+## (a) AGENTS.md
 
 Audit the set of instruction files against the tree, then propose the edit. Read [references/agents-md.md](references/agents-md.md) before you start: the section order, what never goes in, the four findings, and when a nested file earns its place.
-
-Then the PRD (`.ai-engineering/PRD.html` when the repo has one): every claim it makes about what exists must still be true of the tree. A claim the tree contradicts is a finding with the file that contradicts it.
 
 After the yes, edit AGENTS.md in place. It is prose the team owns, so the session may write it. Run every command it names, and run `ai-eng doctor` to see the line count and the anti-drift check.
 
@@ -41,13 +39,13 @@ Run `ai-eng doctor --gc`. It removes what ai-eng left behind and git no longer n
 
 ## (d) Orphan branches and worktrees
 
-Run `ai-eng work`. For each lane that is not active, ask the person one question with three answers:
+List what git holds: `git worktree list` for the folders, and `git branch -vv --sort=-committerdate` for the branches with their upstream and last commit. For each one that nobody is working on and that has not landed, ask the person one question with three answers:
 
-- **Land** it: open the pull request, or `ai-eng worktree merge <slug>` where there is no forge.
-- **Park** it: `ai-eng work park <branch> "<reason>"`.
-- **Drop** it: `ai-eng work drop <branch>` (the tip is kept in `refs/archive/`).
+- **Land** it: open the pull request, or merge the branch where there is no forge.
+- **Keep** it: say why and until when, in the branch's pull request or issue.
+- **Drop** it: `git branch -d <branch>`, after `git worktree remove <folder>` when a folder has it checked out. When git refuses because the branch has work no other branch holds, show the person those commits before anything is forced.
 
-Never decide for the person, and never touch a lane another session is writing in.
+Never decide for the person, and never touch a branch or a folder another session is writing in.
 
 ## (e) Governance files
 

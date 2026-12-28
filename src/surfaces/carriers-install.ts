@@ -6,7 +6,7 @@
 // sugared mirrors and slash commands (removeMachineArtifacts), which borrows the canon
 // module's helpers without the canon ever importing the carriers back.
 
-import { constants, closeSync, fchmodSync, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readFileSync, readlinkSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, unlinkSync, writeFileSync, type Stats } from "node:fs";
+import { constants, closeSync, fchmodSync, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readFileSync, readlinkSync, readdirSync, realpathSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join, basename, dirname } from "node:path";
 import { home, machineBase } from "../env.ts";
@@ -24,7 +24,7 @@ import {
   commitMachineState, serializeMachineState,
   type MachineSettingsSnapshot, readMachineSettingsFile,
 } from "./machine-state.ts";
-import { mirrorTargets, aiEngSkillNames, commandBody, sameDirectory } from "./canon-install.ts";
+import { mirrorTargets, aiEngSkillNames, commandBody, removeCanonCopy } from "./canon-install.ts";
 /** The pre-2.2.0 repo paths of the carriers that now live on the machine, keyed to the
  *  surface that owned them. The refresh sweeps these so an old install does not keep
  *  ghost carriers — a hook file nobody reads is the exact bug 2.2.0 exists to end. This
@@ -619,43 +619,13 @@ export function removeMachineArtifacts(refused: string[] = []): number {
       process.chdir(previousDirectory);
     }
   };
-  /** A verified copy ai-eng's fallback wrote: a plain folder under a canon skill's name that
-   *  still holds exactly the canon's bytes. Anything else there — an edited copy, a folder of
-   *  yours, a skill retired from the canon whose bytes can no longer be proven ours — stays. */
-  const removeCanonCopy = (directory: string, name: string): boolean => {
-    const copy = join(directory, name);
-    let originalStat: Stats;
-    try {
-      originalStat = lstatSync(copy);
-    } catch {
-      return false;
-    }
-    if (originalStat.isSymbolicLink() || !originalStat.isDirectory()) return false;
-    if (!sameDirectory(join(canonDir, name), copy)) return false;
-    const parent = canonical(directory);
-    const previousDirectory = process.cwd();
-    try {
-      process.chdir(parent);
-      if (realpathSync(".") !== parent) return false;
-      const currentStat = lstatSync(name);
-      if (currentStat.isSymbolicLink() || !currentStat.isDirectory() || !sameDirectory(join(canonDir, name), name)) {
-        return false;
-      }
-      try {
-        rmSync(name, { recursive: true });
-      } catch (error) {
-        if (isFilesystemRefusal(error)) refused.push(copy);
-        return false;
-      }
-      return true;
-    } finally {
-      process.chdir(previousDirectory);
-    }
-  };
   for (const target of mirrorTargets()) {
     for (const name of names(target.dir)) {
       try {
-        if (removeCanonLink(target.dir, name) || removeCanonCopy(target.dir, name)) removed += 1;
+        const isRemoved = removeCanonLink(target.dir, name);
+        const copy = isRemoved ? "kept" : removeCanonCopy(canonDir, target.dir, name);
+        if (isRemoved || copy === "removed") removed += 1;
+        if (copy === "refused") refused.push(join(target.dir, name));
       } catch {
         /* not ours or not readable: leave it */
       }

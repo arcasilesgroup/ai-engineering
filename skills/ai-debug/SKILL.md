@@ -4,7 +4,7 @@ description: >-
   Finds the root cause at file:line and writes a failing check before the fix; resolves merge
   and rebase conflicts by intent. Trigger: "it's not working", "CI is failing", "why does
   this fail", or "rebase failed". Not for coverage (/ai-verify), repo tours (/ai-explore),
-  feature design (/ai-orchestrator), or external reports (/ai-issue-report).
+  feature design, or external reports (/ai-issue-report).
 license: Apache-2.0
 ---
 
@@ -51,8 +51,8 @@ meant different things, that is a conversation, not a resolution.
 
 ## The ai-engineering seam
 
-1. The failing check you write in step 4 is the proof the fix holds. If a checkpoint
-   plan is open, add that check as a verify command on the checkpoint.
+1. The failing check you write in step 4 is the proof the fix holds, so
+   it stays in the project's tests.
 2. Long-running reproduction (a dev server, a watcher, a REPL) belongs to a supervised
    process, never a fire-and-forget shell call: name it, drive it over stdin, and stop it
    when the diagnosis ends.
@@ -66,7 +66,7 @@ meant different things, that is a conversation, not a resolution.
 
 In scope: broken behaviour with a reproducible symptom, failing CI, merge/rebase conflicts.
 Not for: no diagnosis yet but the fault must reach outsiders (/ai-issue-report), the fix
-needs a design (/ai-orchestrator), the fix needs proof it satisfies the ask (/ai-verify), a
+needs a design (settle it with the person first), the fix needs proof it satisfies the ask (/ai-verify), a
 recurring pitfall worth remembering (/ai-note).
 
 ## Lifecycle

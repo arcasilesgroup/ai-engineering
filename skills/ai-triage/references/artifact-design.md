@@ -1,7 +1,7 @@
 # Artifact design — the visual language of an ai-engineering artifact
 
 The house style for every HTML page **ai-engineering itself generates**:
-a brainstorm, a research page, a recap, an issue report, an audit report.
+a research page, a triage page, an issue report, an audit report.
 Read it before writing one of those.
 
 It is **not** the design system of the product a governed project builds. That

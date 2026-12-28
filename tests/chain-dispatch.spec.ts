@@ -330,6 +330,15 @@ describe("runChain — overrides and context", () => {
 });
 
 describe("the stdio entry", () => {
+  // Source: D-030. Settings files that 5.1.0 and earlier wrote still call this at every session's end.
+  test("SessionEnd answers 0 and prints nothing, so an older settings file never shows a hook error", () => {
+    const closing = JSON.stringify({ hook_event_name: "SessionEnd", session_id: "older", cwd: scratch, reason: "other" });
+    const run = spawnSync(process.execPath, [cli, "chain", "SessionEnd"], {
+      cwd: scratch, input: closing, encoding: "utf8", env: { ...process.env, AI_ENG_HOME: machineHome, AI_ENG_NO_UPDATE_NOTICES: "1" },
+    });
+    expect({ status: run.status, stdout: run.stdout, stderr: run.stderr }).toEqual({ status: 0, stdout: "", stderr: "" });
+  });
+
   test.skipIf(process.platform === "win32")(
     "non-blocking stdin preserves bytes drained before EAGAIN on delayed EOF and multi-chunk writes",
     () => {

@@ -8,15 +8,12 @@ Bundled third-party content:
 - LeafyGreen UI (mongodb/leafygreen-ui) — Apache-2.0 — © MongoDB, Inc. — the brand
   palette, copied verbatim into `brand/tokens.json`. Trademark rights are not granted
   by Apache-2.0 and are not claimed: no MongoDB logo, wordmark or leaf glyph is used.
-- obra/superpowers (brainstorming, in `ai-brainstorm`) — MIT
 - cloudflare/security-audit-skill (`ai-security`) — MIT — © Cloudflare
 - ayghri/i-have-adhd (the voice reference in `ai-write`) — MIT
 - gwevans/skills (the interface-text rules in `ai-write`, adapted in our own words) — MIT — © 2026 Grant Evans
 - heydamir/unslop (the interface-text rules in `ai-write`, adapted in our own words) — CC BY 4.0 — © Damir Sokolovsky
 - blader/humanizer 5.0.2, commit 772ddef05eaca885ea74a24eb3ff56c96a200a3b (the rewrite rules in `ai-write`, adapted in our own words) — MIT — © 2025 Siqi Chen
 - hardikpandya/stop-slop, commit 8da1f030185bdfe8471220585162991eaeb970e9 (the rewrite rules in `ai-write`, adapted in our own words) — MIT — © 2025 Hardik Pandya
-- writing-agent-behavior (braintrustdata/agentbehavior, `ai-writing-behavior`) — Apache-2.0
-  — © Braintrust + Basis
 - agents.md convention (https://agents.md/, `ai-refresh-project`, `references/agents-md.md`) — MIT
 - google-labs-code/design.md (`docs/spec.md` at tag 0.4.0, commit
   9bf8eae67128b6cc55ad9bf86665767deb4c11cd, https://github.com/google-labs-code/design.md) —
@@ -35,7 +32,9 @@ unresolved (`scripts/release-policy.ts`).
 
 No longer bundled: unlazy (Leonxlnx), wayfinder (mattpocock), Loop-Engineering and
 design-orchestrator (claude-design-skills) shipped only inside the `ai-proof`, `ai-plan`,
-`ai-goal` and `ai-design` skills, which were removed (#732); nothing from them remains in
+`ai-goal` and `ai-design` skills, which were removed (#732). obra/superpowers and
+writing-agent-behavior (braintrustdata/agentbehavior) shipped only inside `ai-brainstorm` and
+`ai-writing-behavior`, removed after 5.1.0 (D-030). Nothing from any of them remains in
 `skills/`, `agents/`, `templates/` or `src/`.
 
 Not bundled, offered as install commands only: caveman, engram,

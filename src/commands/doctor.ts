@@ -482,30 +482,6 @@ function checkWebFloor(root: string | null): CheckResult {
   };
 }
 
-function checkSpecSlot(root: string | null): CheckResult {
-  // 10. milestone slots: a live contract, and the artifacts a dead one leaves behind.
-  //     A milestone that never opened a contract has no live contract to close, so its
-  //     brainstorm.html would stay immortal and doctor would call the slot clean —
-  //     which is why orphans are reported.
-  const specPath = root ? join(root, ".ai-engineering", "spec.html") : null;
-  const hasContract = specPath !== null && existsSync(specPath);
-  if (hasContract) {
-    const lockPath = join(root ?? "", ".ai-engineering", "ai-eng.lock");
-    const pinned = existsSync(lockPath) ? Boolean(parseLock(readFileSync(lockPath, "utf8")).spec_sha256) : false;
-    // A pre-rename brainstorm.md under a live contract is stale slot material: the
-    // slot is brainstorm.html since the artifact design landed. Name it so
-    // the session deletes or migrates it instead of leaving it immortal.
-    const legacy = root && existsSync(join(root, ".ai-engineering", "brainstorm.md"));
-    if (pinned && legacy) return { name: "spec slot", status: "warn", detail: "contract approved (sha256 in lock) · legacy brainstorm.md present — migrate to brainstorm.html or delete it" };
-    return { name: "spec slot", status: pinned ? "ok" : "warn", detail: pinned ? "contract approved (sha256 in lock)" : "live spec.html WITHOUT approval — STOP 1 pending or zombie contract" };
-  }
-  const orphans = root
-    ? ["brainstorm.html", "recap.html"].filter((name) => existsSync(join(root, ".ai-engineering", name)))
-    : [];
-  if (orphans.length === 0) return { name: "spec slot", status: "ok", detail: "clean slot: 0 zombie contracts" };
-  return { name: "spec slot", status: "warn", detail: `orphan ${orphans.join(" + ")} with no live contract — the milestone it belongs to is closed: delete it (git keeps the history)` };
-}
-
 function checkResearchCache(root: string | null): CheckResult {
   const cacheDir = root ? join(root, ".ai-engineering", "research-cache") : null;
   if (!cacheDir || !existsSync(cacheDir)) return { name: "research cache", status: "ok", detail: "no cache directory (created on first research run)" };
@@ -852,7 +828,6 @@ async function runChecks(cwd = process.cwd(), isVerbose = false): Promise<{ resu
   results.push(checkOverrides(root));
   results.push(checkArch(root));
   results.push(checkWebFloor(root));
-  results.push(checkSpecSlot(root));
   results.push(checkResearchCache(root));
   results.push(...checkSurfaces(root, surfaces, isVerbose));
   const state = checkMachineState(surfaces);
@@ -863,8 +838,7 @@ async function runChecks(cwd = process.cwd(), isVerbose = false): Promise<{ resu
   return { results, fail: results.some((r) => r.status === "fail") };
 }
 
-/** The files whose citation protects an artifact from gc. spec.html, plan.html and
- *  brainstorm.html die at close, so immunity they granted would die with them. */
+/** The files whose citation protects an artifact from gc: the ones a repository keeps for good. */
 const PERMANENT_GOVERNORS = ["DECISIONS.md", "NOTICE", join(".ai-engineering", "arch.rules.json")];
 
 /** Cited by a working file that outlives the milestone — the only immunity there is.
@@ -1061,9 +1035,10 @@ function pruneEmptyFolders(dir: string): void {
   }
 }
 
-/** The workflow artifacts (checkpoints, feature pages, test plans): the same rule as the
- *  NNN folders, file by file through every subfolder. Cited is immune, young stays, and only
- *  what git already holds is deleted. */
+/** `.ai-engineering/workflow/`: test plans and design notes, and what releases up to 5.1 left
+ *  there (checkpoint plans, feature pages). The same rule as the NNN folders, file by file
+ *  through every subfolder. Cited is immune, young stays, and only what git already holds is
+ *  deleted. */
 function gcWorkflow(root: string, olderDays: number): string[] {
   const dir = safeProjectPath(root, ".ai-engineering/workflow");
   if (dir === null || !existsSync(dir)) return [];

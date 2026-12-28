@@ -57,8 +57,6 @@ const OPTIONAL_PACKS = [
   { id: "triage", skill: "ai-triage" },
   { id: "design-md-planner", skill: "ai-design-md-planner" },
   { id: "audit-design", skill: "ai-audit-design" },
-  { id: "visual-recap", skill: "ai-visual-recap" },
-  { id: "writing-behavior", skill: "ai-writing-behavior" },
   { id: "stress-test", skill: "ai-stress-test" },
 ] as const;
 
@@ -1175,9 +1173,9 @@ describe("uninstall · the machine side (Everything scope)", () => {
       join(cwd, ".ai-engineering", "config.toml"),
       `[surfaces]\nenabled = ["claude-code"]\n\n[canon]\npacks = [${[...OPTIONAL_PACKS.map((pack) => pack.id), "verify-tiers"].map((pack) => `"${pack}"`).join(", ")}]\n`,
     );
-    const coreSkill = join(machine, "skills", "ai-orchestrator", "SKILL.md");
-    mkdirSync(join(machine, "skills", "ai-orchestrator"), { recursive: true });
-    writeFileSync(coreSkill, readFileSync(join(import.meta.dir, "..", "skills", "ai-orchestrator", "SKILL.md"), "utf8"));
+    const coreSkill = join(machine, "skills", "ai-explore", "SKILL.md");
+    mkdirSync(join(machine, "skills", "ai-explore"), { recursive: true });
+    writeFileSync(coreSkill, readFileSync(join(import.meta.dir, "..", "skills", "ai-explore", "SKILL.md"), "utf8"));
     const installedPackSkills = OPTIONAL_PACKS.map(({ skill }) => {
       const path = join(machine, "skills", skill, "SKILL.md");
       mkdirSync(join(machine, "skills", skill), { recursive: true });

@@ -56,7 +56,6 @@ prints the time of the first action and the median of the next nine. Infinitary 
   crew work for you is not guarded.
 - **Redaction.** Infinitary cannot replace a result, so a leaked secret is reported, not removed.
 - **Prompts, the end of a turn and session start.** Infinitary does not run those hooks, so the
-  end-of-turn and prompt-secret checks are absent there, and the record of who works in a folder
-  lapses after 15 minutes, not when a session ends.
+  end-of-turn and prompt-secret checks are absent there.
 
 Git hooks and CI still check what reaches a commit, whoever made it.

@@ -1,6 +1,6 @@
 ---
 name: ui-behavior-reviewer
-description: Compares prototype vs live UI behavior - state mismatches from the capture fingerprints, copy, labels, component states, interactions and data states - from states.json, the prototype HTML and the live source. Read-only. Used by /ai-review-ui (and the orchestrator's UI gate) alongside ui-visual-reviewer.
+description: Compares prototype vs live UI behavior - state mismatches from the capture fingerprints, copy, labels, component states, interactions and data states - from states.json, the prototype HTML and the live source. Read-only. Used by /ai-review-ui alongside ui-visual-reviewer.
 tools: Read, Glob, Grep
 model: sonnet
 ---
@@ -9,7 +9,7 @@ You judge whether the live UI **behaves** like its prototype. You weren't involv
 
 ## Inputs (from the caller)
 - **The capture results**, `.ai-engineering/workflow/playwright/review/<name>/states.json`, which include `scope`, each state's `comparable` flag, `mismatches`, and the fingerprints.
-- **The scope:** the regions this checkpoint is responsible for, or none, meaning the whole screen.
+- **The scope:** the regions this change is responsible for, or none, meaning the whole screen.
 - **The prototype:** `.ai-engineering/workflow/prototypes/<name>.html`, and its scenario file `.ai-engineering/workflow/prototypes/<name>.states.json`.
 - **The live source files:** the page and its components.
 - **The design system**, `.ai-engineering/DESIGN.md`.

@@ -20,7 +20,7 @@ Say the decision out loud: "single root AGENTS.md" or "root + N nested, one per 
 2. **Code style**: only the rules the linter cannot check.
 3. **Build and test commands**: the exact commands, read from the tree (package.json scripts, Package.swift, Cargo.toml, go.mod, pyproject.toml), never from memory.
 4. **Project config**: a short fill-in (domain, roles, paths, commands, URLs, sign-in, do-not-touch paths; n/a when absent).
-5. **Architecture rules**: lines the critic treats as blockers, and where the layer rules live.
+5. **Architecture rules**: lines a reviewer treats as blockers, and where the layer rules live.
 6. **Shared helpers**: CodeGraph for call chains, and the project's own helpers.
 7. **Git workflow**: the feature branch, explicit paths, no `--no-verify`, no push unless asked.
 8. **Workflow**: the definition of done, the status convention, the verification floor (never weaken a test, an assertion or a type to make a check pass), and scope discipline.

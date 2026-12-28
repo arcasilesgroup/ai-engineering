@@ -717,3 +717,64 @@ A guard that is missing, slow or broken, a call the chain cannot read and a comm
 - **Keep the guards behind a switch:** every guard kept is code to maintain and a refusal to explain, and the default is what people run. Rejected.
 - **Refuse what the guard cannot read:** most of those commands are ordinary shell, and the refusal taught agents to hide less readable ones. Rejected.
 - **Ask a second model about unclear commands:** it adds seconds to a call, and its answer changes from one run to the next. Rejected.
+
+## D-030: The planner leaves, and 21 skills stay
+
+Status: Accepted · Date: 2026-12-28 · Supersedes D-005, D-010, D-016 and point 4 of D-015 · Amends D-029
+
+### Context
+
+ai-eng held two products in one: the checks of one repository, and a planner that wrote briefs, cut them into checkpoints, started agents and kept a board of branches. Coding agents now plan by themselves, and an orchestrating app plans across projects. Nothing in the checks needs the planner, and every change to the checks had to keep it working.
+
+### Decision
+
+ai-eng keeps the guard, the checks and the skills that work with any coding agent. Version 5.1.0 is the last one that holds what leaves.
+
+| Removed skill | What does its job now | Last version |
+|---|---|---|
+| `ai-brainstorm` | your coding agent's own plan mode and questions | 5.1.0 |
+| `ai-orchestrator` | your coding agent, or an app that runs several of them | 5.1.0 |
+| `ai-pr` | git and your forge's own command or web page | 5.1.0 |
+| `ai-adversarial-loop` | `/ai-verify`, or a review by an agent that did not write the change | 5.1.0 |
+| `ai-visual-recap` | the pull request's description, with before and after pictures | 5.1.0 |
+| `ai-codegraph` | the instructions CodeGraph's own server gives the agent | 5.1.0 |
+| `ai-writing-behavior` | nothing: it taught how to write skills, and no other skill read it | 5.1.0 |
+
+With them go:
+
+- the agents `checkpoint-planner`, `fixer` and `adversarial-reviewer`;
+- the commands `ai-eng work` and `ai-eng worktree`, replaced by `git worktree` and `git branch`, and the record of who works in a folder;
+- the checkpoint files, the six page templates only these skills filled, and the "spec slot" row of `ai-eng doctor`.
+
+21 skills stay, with the two read-only agents of `ai-review-ui`: `ui-behavior-reviewer` and `ui-visual-reviewer`.
+
+An update removes the seven skills from the shared skills folder and from each coding agent's folder, edited or not: they are ai-eng's, and a skill of your own belongs in a folder with a name of its own. One thing stays: a real folder in a coding agent's skills folder, under one of the seven names, that differs from ai-eng's copy. The update names it, and it is yours to rename or delete. In a project, the update writes only ai-eng's own files, such as its lock, its hooks and its check workflow.
+
+Section 7.8 of `docs/v6/design.md` asked for more. This is what happens to the rest:
+
+| Item of section 7.8 | Verdict |
+|---|---|
+| Twelve skills | Dropped: 21 is the approved number |
+| Merging `ai-read-docs`, `ai-audit-docs` and `ai-audit-code` into other skills | Dropped: each stays under its own name |
+| The new `ai-review-lens`, and the `ai-verify` rewrite that depends on it | Dropped: `ai-verify` already does this job |
+| Moving `ai-architect`, `ai-triage` and the web skills to other products | Dropped: they are useful without those products |
+| No agents | Dropped: `ai-review-ui` needs its two reviewers |
+| Command renames: `chain` to `hook`, `git` to `check run --stage`, `contract suggest` to `rules suggest` | Waits: every installed hook line names the old command |
+| Deleting `ai-eng config` | Waits for the same release as the renames |
+| 18 templates | Waits: 26 remain, and the rest leave with the files they write |
+| Deleting the `Lane:` line of each skill | Waits |
+| The home view, `pr prepare`, `evidence pack` and `docs/architecture.md` | Waits: new work, not a removal |
+
+### Consequences
+
+- Someone who used the planner stays on 5.1.0, or plans with their coding agent.
+- Nothing deletes a landed branch when a session opens or closes. Branches are the person's to delete.
+- An older settings file may still call `ai-eng chain SessionEnd`. The command exits quietly, and `ai-eng uninstall` still recognises the line.
+- D-029's sentence about the lease's record no longer holds: the record is gone too.
+- An older project keeps the lines of its `AGENTS.md` and `config.toml` that name removed commands until a person edits them. The release note lists them.
+
+### Alternatives considered
+
+- **Stop publishing ai-eng and move its checks into the app:** people without the app would lose the guard and the checks. Rejected by the owner.
+- **Keep the planner in its own package:** two packages to release, and nobody asked for the second. Rejected.
+- **Cut to twelve skills as designed:** nine skills that work alone would leave with no replacement for people without the other products. Rejected by the owner.

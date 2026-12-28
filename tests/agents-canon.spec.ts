@@ -1,7 +1,5 @@
 /**
- * Workflow kit checkpoint 2 — agents canon on disk and mirrored by installCanon.
- *
- * Red until agents/*.md ship and adapters.ts names the agents mirror.
+ * The agents canon on disk, mirrored by installCanon.
  */
 import { afterEach, describe, test, expect } from "bun:test";
 import {
@@ -21,12 +19,8 @@ import { installAgentsCanon } from "../src/surfaces/canon-install.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const AGENTS = join(ROOT, "agents");
-const CANON_INSTALL = join(ROOT, "src", "surfaces", "canon-install.ts");
 
 const KIT_AGENTS = [
-  "checkpoint-planner",
-  "adversarial-reviewer",
-  "fixer",
   "ui-visual-reviewer",
   "ui-behavior-reviewer",
 ] as const;
@@ -62,7 +56,7 @@ function parseFrontmatter(content: string): Record<string, string> {
   return fields;
 }
 
-describe("workflow kit — five agents ship with matching frontmatter", () => {
+describe("workflow kit — the agents ship with matching frontmatter", () => {
   test("each kit agent file exists and name equals the filename stem", () => {
     const problems: string[] = [];
     for (const agent of KIT_AGENTS) {
@@ -79,26 +73,6 @@ describe("workflow kit — five agents ship with matching frontmatter", () => {
       }
     }
     expect(problems).toEqual([]);
-  });
-
-  test("installCanon source names the agents canon mirror", () => {
-    const source = readFileSync(CANON_INSTALL, "utf8");
-    expect(source).toContain(".ai-engineering/agents");
-  });
-
-  test("checkpoint planner's initial lifecycle uses the detected base fields", () => {
-    const planner = readFileSync(join(AGENTS, "checkpoint-planner.md"), "utf8");
-    const output = planner.split("## Output")[1] ?? "";
-    const nextHeading = output.search(/\n## /);
-    const outputSection = nextHeading === -1 ? output : output.slice(0, nextHeading);
-    const jsonBlock = /```json\n([\s\S]*?)\n```/.exec(outputSection);
-    const plan = JSON.parse(jsonBlock?.[1] ?? "{}") as {
-      lifecycle?: Record<string, unknown>;
-    };
-
-    expect(jsonBlock).not.toBeNull();
-    expect(plan.lifecycle).toMatchObject({ base_ref: null, reviewed_base: null });
-    expect(plan.lifecycle).not.toHaveProperty("reviewed_main");
   });
 });
 
@@ -122,7 +96,12 @@ describe("installAgentsCanon under AI_ENG_HOME", () => {
     return dir;
   }
 
-  test("canon holds the five markdown files and ~/.claude/agents is a symlink", () => {
+  test("the install names the agents folder and how many agents it holds", () => {
+    useHome("report");
+    expect(installAgentsCanon()[0]).toBe(`✓ ~/.ai-engineering/agents/ — ${KIT_AGENTS.length} agents installed`);
+  });
+
+  test("canon holds the markdown files and ~/.claude/agents is a symlink", () => {
     const base = useHome("symlink");
     // The installer's own link, dangling before the canon exists: existsSync is false, but the
     // path is occupied, and it must not make the install throw.

@@ -39,10 +39,10 @@ Setup guide and entry router → [VERIFICATION-SETUP-GUIDE.md](VERIFICATION-SETU
 ## Lifecycle
 
 Lane: light, standard, full
-Writes: the verdict, and the open checkpoint's review notes when one exists
+Writes: the verdict
 Read by: CI, the human
 Dies: with the milestone
-Next: ai-security when the security trigger fired; ai-write when the public interface changed; ai-visual-recap otherwise
+Next: ai-security when the security trigger fired; ai-write when the public interface changed; none otherwise
 
 Source: the Graph Engineering verification-skills lineage, generalized to any stack and supplied by the maintainer (rights attested 2026-11-06, see NOTICE.md).
 
@@ -51,8 +51,7 @@ Source: the Graph Engineering verification-skills lineage, generalized to any st
 1. The router picks the tier using the source's taxonomy.
 2. The judge runs at tier `decide`; the model comes from the ai-engineering `config.toml` pin. Binary checks run at tier `verify`.
 3. The evals run in ai-engineering's own CI, not in the user's project.
-4. Outputs: the verdict is the report. When a checkpoint is open, the same verdict
-   is written into that checkpoint's review notes. Style follows
+4. Outputs: the verdict is the report. Style follows
    [references/artifact-design.md](references/artifact-design.md).
 
 ## Over-engineering review and debt collection

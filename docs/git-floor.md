@@ -14,14 +14,13 @@ grammar the `commit-msg` hook asks on its own:
 
 | What | Where |
 |---|---|
-| the eleven accepted types and the `type(scope): description` shape | [`src/floor/index.ts:177`](../src/floor/index.ts#L177) |
-| the 50-character limit on the subject, from `AGENTS.md` | [`src/floor/index.ts:182`](../src/floor/index.ts#L182) |
-| the verdict both hooks share: the cause, and the fix it prints | [`src/floor/index.ts:197`](../src/floor/index.ts#L197) |
-| the subjects `ai-eng` writes for the commits it makes itself, cut to the same limit | [`src/floor/index.ts:225`](../src/floor/index.ts#L225) |
-| the `Assisted-by: <harness>/<model>` trailer grammar | [`src/floor/index.ts:258`](../src/floor/index.ts#L258) |
-| which trailing lines form the final footer block and which are comments or diff | [`src/floor/index.ts:265`](../src/floor/index.ts#L265) |
-| asked when a commit message is written | [`src/floor/index.ts:348`](../src/floor/index.ts#L348) |
-| asked again over the commits a push introduces | [`src/floor/index.ts:446`](../src/floor/index.ts#L446) |
+| the eleven accepted types and the `type(scope): description` shape | [`src/floor/index.ts:205`](../src/floor/index.ts#L205) |
+| the 50-character limit on the subject, from `AGENTS.md` | [`src/floor/index.ts:210`](../src/floor/index.ts#L210) |
+| the verdict both hooks share: the cause, and the fix it prints | [`src/floor/index.ts:225`](../src/floor/index.ts#L225) |
+| the `Assisted-by: <harness>/<model>` trailer grammar | [`src/floor/index.ts:271`](../src/floor/index.ts#L271) |
+| which trailing lines form the final footer block and which are comments or diff | [`src/floor/index.ts:289`](../src/floor/index.ts#L289) |
+| asked when a commit message is written | [`src/floor/index.ts:368`](../src/floor/index.ts#L368) |
+| asked again over the commits a push introduces | [`src/floor/index.ts:507`](../src/floor/index.ts#L507) |
 
 The push asks about the commits that push introduces: the new tips, minus what the remote
 already has, minus the base the branch inherits, merge commits excepted. Judging the
@@ -49,12 +48,6 @@ whitespace git itself drops: `commit-msg` sees the editor's raw bytes, before gi
 so a trailing space, a tab or the carriage return a CRLF editor adds at the end is removed
 first — an invisible character never turns a legal subject into a refusal, and the two doors
 keep measuring the same string.
-
-`ai-eng` writes commits too, and the rule holds those: the landing merge commit, the review
-invalidation commit and the requested-changes commit take their subject from one table of
-bounded subjects, so a branch name long enough to overflow the limit is cut rather than the
-refusal landing on the tooling. `tests/floor-gates.spec.ts` renders every entry of that table
-for a branch name that would not fit and asks both hooks.
 
 ### The Assisted-by trailer
 
@@ -97,9 +90,6 @@ contract, spelled once in [Exceptions](configuration.md#exceptions).
 | A pipeline fix commit (`review`, `test`, `document`, `lint`, …) | the pipeline itself | no — it writes the commit, no hook is offered a say | `pre-push` |
 | A pipeline subject rewrite | the pipeline, after the commit exists | no — the subject is assigned afterwards | `pre-push` |
 | The evidence branch | the pipeline | no | `pre-push`, and only when this repository enables `test.evidence.store_in_repo` |
-| A landing merge commit (`ai-eng worktree merge <slug>`) | `ai-eng`, in a temporary worktree of the same repository | yes — the installed hooks run there | the `commit-msg` hook, and the push skips it as a merge |
-| Review invalidation (`chore: invalidate review <branch>`) | `ai-eng`, in the transaction worktree | yes | the `commit-msg` hook, and `pre-push` again, because it is a single-parent commit |
-| Requested changes (`chore: request changes <slug>`) | `ai-eng`, in the transaction worktree | yes | the `commit-msg` hook, and `pre-push` again |
 | A CI repair commit (`ci`) | the pipeline, through a plain `git commit` in the run worktree | yes | the `commit-msg` hook |
 | Syncing the base into a branch (`git merge origin/main`, or a rebase onto it) | the base's own authors, and `git` for the merge commit | for a merge made here, yes | `pre-push`, over the commits the push introduces: the base's history is out of range, and merge commits are a bypass (below) |
 
@@ -194,8 +184,7 @@ Two tests hold that:
 - [`tests/floor-gates.spec.ts`](../tests/floor-gates.spec.ts) — a commit whose subject the
   `commit-msg` hook would reject cannot be pushed even when no hook saw it, a conventional
   subject at exactly 50 characters passes while one character more is refused at both hooks,
-  every subject `ai-eng` generates for itself is accepted by the hook and by the push for a
-  branch name too long to fit, a conventional subject on the same push still passes, a push
+  a conventional subject on the same push still passes, a push
   whose outgoing commits cannot be read is refused instead of waved through, and a branch that
   merges an advanced base whose own commits break the convention is pushed once the pusher's
   own commits keep it.

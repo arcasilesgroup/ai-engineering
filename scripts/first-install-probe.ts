@@ -159,7 +159,7 @@ function payloadFor(host: string, cwd: string, event: string, command = "git sta
   // Grok Build names its events and its shell its own way beside Claude Code's keys.
   const grokEvent = host === "grok-build" ? { hookEventName: event.replace(/(?<!^)[A-Z]/g, "_$&").toLowerCase() } : {};
   const base = { session_id: sessionId(), cwd, hook_event_name: event, ...grokEvent };
-  if (event === "UserPromptSubmit") return JSON.stringify({ ...base, prompt: "/ai-brainstorm hello" });
+  if (event === "UserPromptSubmit") return JSON.stringify({ ...base, prompt: "/ai-explore hello" });
   if (event === "Stop") return JSON.stringify({ ...base, stop_hook_active: false });
   const shellTool = host === "grok-build" ? "run_terminal_command" : "Bash";
   const tool = host === "copilot-cli" ? { toolName: "bash", toolArgs: JSON.stringify({ command }) } : { tool_name: shellTool, tool_input: { command } };

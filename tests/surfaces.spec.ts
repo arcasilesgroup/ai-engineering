@@ -373,10 +373,10 @@ test("a Read payload carrying `path` still reaches the injection guard", () => {
 test("the canon install also writes the OpenCode slash commands", () => {
   const r = run(["init", "--global"], repo);
   expect(r.status).toBe(0);
-  const command = join(home, ".config", "opencode", "commands", "ai-brainstorm.md");
+  const command = join(home, ".config", "opencode", "commands", "ai-explore.md");
   expect(existsSync(command)).toBe(true);
   const body = readFileSync(command, "utf8");
-  expect(body).toInclude("Load the `ai-brainstorm` skill");
+  expect(body).toInclude("Load the `ai-explore` skill");
   expect(body).toInclude("$ARGUMENTS");
   expect(body).toInclude("description: "); // palette line, not an empty frontmatter
   expect(body).not.toInclude(">-"); // folded marker collapsed
@@ -599,12 +599,12 @@ test("uninstall's machine sweep takes ours and leaves a person's skills alone", 
   try {
     const foreign = join(home, ".claude", "skills", "someone-elses-skill");
     mkdirSync(foreign, { recursive: true });
-    expect(existsSync(join(home, ".claude", "skills", "ai-brainstorm"))).toBe(true);
+    expect(existsSync(join(home, ".claude", "skills", "ai-explore"))).toBe(true);
     const swept = removeMachineArtifacts();
     expect(swept).toBeGreaterThan(0);
-    expect(existsSync(join(home, ".claude", "skills", "ai-brainstorm"))).toBe(false); // our link
+    expect(existsSync(join(home, ".claude", "skills", "ai-explore"))).toBe(false); // our link
     expect(existsSync(foreign)).toBe(true); // never a real directory we did not create
-    expect(existsSync(join(home, ".config", "opencode", "commands", "ai-brainstorm.md"))).toBe(false);
+    expect(existsSync(join(home, ".config", "opencode", "commands", "ai-explore.md"))).toBe(false);
   } finally {
     if (previous === undefined) delete process.env["AI_ENG_HOME"];
     else process.env["AI_ENG_HOME"] = previous;

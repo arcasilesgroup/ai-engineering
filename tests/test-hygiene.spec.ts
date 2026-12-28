@@ -1,5 +1,5 @@
-// tests/test-hygiene.spec.ts — the default preload guards every suite's sandbox state
-// and watches the lifecycle suite's temp roots without rerunning that suite here.
+// tests/test-hygiene.spec.ts — the default preload fails a suite that ends with a changed
+// sandbox variable, another current folder or a temp root left under tests/.
 
 import { describe, expect, test } from "bun:test";
 import { spawn } from "node:child_process";

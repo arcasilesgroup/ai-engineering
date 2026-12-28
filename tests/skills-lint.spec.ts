@@ -7,7 +7,6 @@ const SKILLS = join(ROOT, "skills");
 const TEMPLATES = join(ROOT, "templates");
 const MAIN_REFS = /refs\/heads\/main|origin\/main/;
 const FEATURE_PREFIX = /feat\/(?:<[^>]+>|[\w*.-]+)/i;
-const DESIGN_SLOTS = /brainstorm\.html|spec\.html|plan\.html|PRD\.html/i;
 
 function listFiles(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -98,12 +97,6 @@ function markdownSection(content: string, heading: string): string {
   return content.slice(start, nextHeading ? start + nextHeading.index : undefined);
 }
 
-function spikePath(content: string): string {
-  const start = content.indexOf("- **Spike**");
-  const end = content.indexOf("- **Bounded**", start + 1);
-  return start < 0 || end < 0 ? "" : content.slice(start, end);
-}
-
 function isMandatoryFeaturePrefix(line: string): boolean {
   if (!FEATURE_PREFIX.test(line)) return false;
   if (/\b(?:need not|not required|not mandatory|optional|any valid|does not have to|doesn't have to)\b/i.test(line)) {
@@ -168,97 +161,6 @@ describe("CP11 skills lint", () => {
       );
 
     expect(offenders).toEqual([]);
-  });
-
-  test("the Direct rhythm has no step invoking ai-brainstorm or creating a worktree", () => {
-    const orchestrator = readFileSync(join(SKILLS, "ai-orchestrator", "SKILL.md"), "utf8");
-    const direct = markdownSection(orchestrator, "Direct rhythm");
-    expect(direct.trim()).not.toBe("");
-
-    const steps = direct.split(/\r?\n/).filter((line) => /^\s*(?:[-*]|\d+[.)])\s+/.test(line));
-    const actions = steps.filter((line) => {
-      const isExplicitlyProhibited = /\b(?:do not|don't|never|without|no)\b/i.test(line);
-      if (isExplicitlyProhibited) return false;
-      const invokesBrainstorm =
-        /\b(?:run|invoke|call|start|launch|use)\b.{0,40}\b\/?ai-brainstorm\b/i.test(line);
-      const createsWorktree =
-        /\b(?:create|make|start|open|use|switch to)\b.{0,40}\bworktree\b/i.test(line) ||
-        /\bworktree\s+new\b|\bclaude\s+-w\b|\/worktree\b/i.test(line);
-      return invokesBrainstorm || createsWorktree;
-    });
-
-    expect(actions).toEqual([]);
-  });
-
-  test("Direct/light work bypasses the brainstorm gate across both skill contracts", () => {
-    const orchestrator = readFileSync(join(SKILLS, "ai-orchestrator", "SKILL.md"), "utf8");
-    const brainstorm = readFileSync(join(SKILLS, "ai-brainstorm", "SKILL.md"), "utf8");
-    const direct = markdownSection(orchestrator, "Direct rhythm");
-    const routing = markdownSection(brainstorm, "Routing");
-    const hardGate = /<HARD-GATE>([\s\S]*?)<\/HARD-GATE>/.exec(brainstorm)?.[1] ?? "";
-    const description = parseFrontmatter(brainstorm).description;
-
-    expect(direct).toMatch(/no brainstorm/i);
-    expect(description).not.toMatch(/before ANY creative work/i);
-    expect(description).toMatch(/Do not use as a preflight for Direct\/light work/i);
-    expect(routing).toMatch(/Direct\/light[\s\S]*without ai-brainstorm/i);
-    expect(hardGate).toMatch(/only to this brainstorm flow/i);
-  });
-
-  test("the ai-brainstorm spike path writes no design slots", () => {
-    const brainstorm = readFileSync(join(SKILLS, "ai-brainstorm", "SKILL.md"), "utf8");
-    const paths = markdownSection(brainstorm, "Three paths (classify out loud before the first question)");
-    const spike = spikePath(paths);
-    const lightLane = /The path picks the lane[\s\S]*?(?=\n## )/.exec(brainstorm)?.[0] ?? "";
-
-    expect(spike).toContain("No design doc.");
-    expect(spike).toContain("output is an answer");
-    expect(lightLane.replace(/\s+/g, " ")).toMatch(/on the light lane nothing is written to a slot at all/i);
-    expect(brainstorm).toMatch(/Spike and light\/bounded paths write no design slots and do not invoke `ai-orchestrator`/i);
-    expect(brainstorm).toMatch(/On light lanes, use the spike answer or approved in-chat design and finish at `ai-verify`/i);
-    expect(spike).not.toMatch(DESIGN_SLOTS);
-  });
-
-  test("brainstorm handoffs match Lifecycle routes across the architecture chain", () => {
-    const brainstorm = readFileSync(join(SKILLS, "ai-brainstorm", "SKILL.md"), "utf8");
-    const architect = readFileSync(join(SKILLS, "ai-architect", "SKILL.md"), "utf8");
-    const seam = markdownSection(brainstorm, "The ai-engineering seam");
-    const lifecycle = markdownSection(brainstorm, "Lifecycle");
-    const lifecycleNext = /^Next:\s*(.+)$/m.exec(lifecycle)?.[1] ?? "";
-    const stopRuns = /^Stop runs:\s*(.+)$/m.exec(lifecycle)?.[1] ?? "";
-    const handoffRoutes: Record<string, string> = Object.fromEntries(
-      [...seam.matchAll(/^\s*\|\s*(Architectural|Standard)\s*\|\s*`\/(ai-[\w-]+)`\s*\|$/gim)]
-        .map(([, lane, skill]): [string, string] => [lane!.toLowerCase(), skill!]),
-    );
-    const lifecycleRoutes: Record<string, string[]> = Object.fromEntries(
-      [...lifecycleNext.matchAll(/(?:^|;\s*)(architectural|standard)\s*→\s*(ai-[\w-]+)(?:\s*→\s*(ai-[\w-]+))?/gi)]
-        .map(([, lane, firstSkill, nextSkill]): [string, string[]] => [
-          lane!.toLowerCase(),
-          [firstSkill!, ...(nextSkill ? [nextSkill] : [])],
-        ]),
-    );
-    const stopRunRoutes: Record<string, string> = Object.fromEntries(
-      [...stopRuns.matchAll(/\b(Architectural|Standard)\b(?:(?!;).)*?hands off (?:first )?to \/(ai-[\w-]+)/gi)]
-        .map(([, lane, skill]): [string, string] => [lane!.toLowerCase(), skill!]),
-    );
-    const architectNext = /^Next:\s*(ai-[\w-]+)/m.exec(markdownSection(architect, "Lifecycle"))?.[1];
-    const architecturalRoute = lifecycleRoutes.architectural ?? [];
-    const standardRoute = lifecycleRoutes.standard ?? [];
-
-    expect(lifecycleRoutes).toEqual({
-      architectural: ["ai-architect", "ai-orchestrator"],
-      standard: ["ai-orchestrator"],
-    });
-    expect(handoffRoutes).toEqual({
-      architectural: architecturalRoute[0] ?? "",
-      standard: standardRoute[0] ?? "",
-    });
-    expect(stopRunRoutes).toEqual({
-      architectural: architecturalRoute[0] ?? "",
-      standard: standardRoute[0] ?? "",
-    });
-    expect(architecturalRoute[1] ?? "").toBe(architectNext ?? "");
-    expect(stopRuns).toMatch(/Direct\/light\/spike do not invoke the full brainstorm path/i);
   });
 });
 

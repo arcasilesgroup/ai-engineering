@@ -65,8 +65,7 @@ export const FIGURE_CSS = `${brandDiagramRules()}
 .dg-chip rect{fill:var(--surface-2);stroke:var(--line-strong)}.dg-chip text{fill:var(--text);font-family:var(--mono);font-size:13px}
 .dg-head-t{fill:var(--text);font-family:var(--mono);font-size:14px;font-weight:700}
 .dg-head-t.is-ok{fill:var(--accent)}.dg-head-t.is-gate{fill:var(--warn)}
-.dg-note{fill:var(--dim);font-family:var(--sans);font-size:13px}
-.dg-person{fill:var(--accent)}`;
+.dg-note{fill:var(--dim);font-family:var(--sans);font-size:13px}`;
 
 // ---------------------------------------------------------------------------
 // Drawing parts
@@ -143,7 +142,11 @@ function fanIn(branches: Branch[], to: Point, direction: Direction = "h"): strin
 
 const label = (x: number, y: number, text: string, extraClass = ""): string => `<text class="dg-lbl${extraClass}" x="${x}" y="${y}">${escapeXml(text)}</text>`;
 
-/** The key every figure carries, so the dashed amber line is never a guess. */
+function chip(x: number, y: number, w: number, text: string): string {
+  return `<g class="dg-chip"><rect x="${x}" y="${y}" width="${w}" height="30" rx="7"/><text x="${x + 12}" y="${y + 20}">${escapeXml(text)}</text></g>`;
+}
+
+/** The key every figure with lines carries, so the dashed amber one is never a guess. */
 function legend(x: number, y: number, solidMeaning: string | null, dashedMeaning: string): string {
   const dashedAt = solidMeaning === null ? x : x + 36 + solidMeaning.length * 7 + 24;
   const solid = solidMeaning === null ? "" : `<path class="dg-edge" d="M${x} ${y} L${x + 28} ${y}"/>${label(x + 36, y + 4, solidMeaning)}`;
@@ -194,33 +197,63 @@ function toolCallFigure(): string {
 }
 
 // ---------------------------------------------------------------------------
-// Figure 2: the build loop, and the two places it stops for a person
+// Figure 2: which skill to ask for
 // ---------------------------------------------------------------------------
 
-/** A small person and a two-line label: the sign for a stop where a human decides. */
-function stopSign(x: number, y: number, first: string, second: string): string {
-  const person = `<g class="dg-person"><circle cx="${x + 5}" cy="${y - 9}" r="3.4"/><path d="M${x} ${y - 1} a5 4.4 0 0 1 10 0 Z"/></g>`;
-  return `${person}${label(x + 16, y - 4, first)}${label(x + 16, y + 10, second)}`;
+/** The skills by job, in the order the README lists them. `covers` says what the job is about. */
+export type SkillGroup = { title: string; covers: string; skills: readonly string[] };
+
+// tests/readme-assets.spec.ts proves these lists are exactly the directories under skills/, and
+// that the README names each group and each skill under it.
+export const SKILL_GROUPS: readonly SkillGroup[] = [
+  { title: "Shape the idea", covers: "what to build, and on what", skills: ["ai-research", "ai-architect", "ai-read-docs"] },
+  { title: "Build it", covers: "tests, a prototype, a design file", skills: ["ai-test-planner", "ai-prototype", "ai-design-md-planner"] },
+  { title: "Understand the code", covers: "where it lives, why it breaks", skills: ["ai-explore", "ai-debug", "ai-note"] },
+  { title: "Check the work", covers: "is it right, safe and fast", skills: ["ai-verify", "ai-security", "ai-stress-test", "ai-audit-code", "ai-audit-design", "ai-review-ui"] },
+  { title: "Write it up", covers: "docs, reports, being found", skills: ["ai-write", "ai-audit-docs", "ai-issue-report", "ai-geo-seo"] },
+  { title: "Keep the repo in order", covers: "the backlog, the instructions", skills: ["ai-triage", "ai-refresh-project"] },
+];
+
+const SKILL_COUNT = SKILL_GROUPS.flatMap((group) => group.skills).length;
+
+const SKILL_ROWS_TOP = 56;
+const SKILL_ROW_GAP = 18;
+const CHIP_HEIGHT = 30;
+const CHIP_GAP = 8;
+const CHIPS_LEFT = 298;
+const MONO_CHAR_WIDTH = 7.8;
+const chipWidth = (text: string): number => Math.ceil(text.length * MONO_CHAR_WIDTH) + 24;
+
+/** The chips of one row, shared evenly between as many lines as the canvas needs. */
+function chipLines(skills: readonly string[]): string[][] {
+  const rowWidth = skills.reduce((total, skill) => total + chipWidth(skill) + CHIP_GAP, -CHIP_GAP);
+  const lineCount = Math.ceil(rowWidth / (FIGURE_WIDTH - 24 - CHIPS_LEFT));
+  const maxPerLine = Math.ceil(skills.length / lineCount);
+  return Array.from({ length: lineCount }, (_, index) => skills.slice(index * maxPerLine, (index + 1) * maxPerLine));
 }
 
-function buildLoopFigure(): string {
-  const top = 64;
-  const height = 84;
-  const idea: NodeSpec = { x: 24, y: top, w: 140, h: height, title: "your idea", lines: ["a feature, in", "your own words"], kind: "source" };
-  const plan: NodeSpec = { x: 284, y: top, w: 168, h: height, title: "plan", lines: ["numbered checkpoints,", "smallest first"] };
-  const built: NodeSpec = { x: 496, y: top, w: 200, h: height, title: "checkpoints", lines: ["built one at a time, each", "gated before the next"], kind: "ok" };
-  const ship: NodeSpec = { x: 808, y: top, w: 128, h: height, title: "ship it", lines: ["pull request or", "local merge"] };
-  const gates: NodeSpec = { x: 496, y: 196, w: 200, h: height, title: "its gates", lines: ["a checkpoint that fails", "a gate does not move on"], kind: "gate" };
-  return [
-    ...[idea, plan, built, ship, gates].map(node),
-    edge({ from: anchor(idea, "right"), to: anchor(plan, "left") }),
-    edge({ from: anchor(plan, "right"), to: anchor(built, "left") }),
-    edge({ from: anchor(built, "right"), to: anchor(ship, "left") }),
-    edge({ from: anchor(gates, "top"), to: anchor(built, "bottom"), direction: "v", isCheck: true }),
-    stopSign(172, 82, "you approve", "the idea"),
-    stopSign(704, 82, "you review", "the app"),
-    legend(24, 28, "a step", "a check, not a step"),
-  ].join("");
+const chipBlockHeight = (lineCount: number): number => lineCount * (CHIP_HEIGHT + CHIP_GAP) - CHIP_GAP;
+const skillRowHeight = (group: SkillGroup): number => Math.max(nodeHeight(1), chipBlockHeight(chipLines(group.skills).length));
+const SKILL_FIGURE_HEIGHT = SKILL_ROWS_TOP + SKILL_GROUPS.reduce((total, group) => total + skillRowHeight(group) + SKILL_ROW_GAP, 0) - SKILL_ROW_GAP + 24;
+
+function skillMapFigure(): string {
+  const parts: string[] = [label(24, 30, "the job you have", " is-key"), label(CHIPS_LEFT, 30, "the skill to ask for", " is-key")];
+  let rowTop = SKILL_ROWS_TOP;
+  for (const group of SKILL_GROUPS) {
+    const height = skillRowHeight(group);
+    parts.push(node({ x: 24, y: rowTop, w: 250, h: height, title: group.title, lines: [group.covers] }));
+    const lines = chipLines(group.skills);
+    const firstLineTop = rowTop + (height - chipBlockHeight(lines.length)) / 2;
+    lines.forEach((line, index) => {
+      let left = CHIPS_LEFT;
+      for (const skill of line) {
+        parts.push(chip(left, firstLineTop + index * (CHIP_HEIGHT + CHIP_GAP), chipWidth(skill), skill));
+        left += chipWidth(skill) + CHIP_GAP;
+      }
+    });
+    rowTop += height + SKILL_ROW_GAP;
+  }
+  return parts.join("");
 }
 
 // ---------------------------------------------------------------------------
@@ -228,10 +261,10 @@ function buildLoopFigure(): string {
 // ---------------------------------------------------------------------------
 
 const LAYERS = [
-  { layer: "guard chain", when: "before the tool runs", sees: "the agent's call", stops: "an attempt to skip a check", detail: ["--no-verify, git commit -n, HUSKY=0 and a linter-silencing comment are refused", "before git or the editor runs. A hook cannot see the flag that skips it."] },
+  { layer: "guard chain", when: "before the tool runs", sees: "the agent's call", stops: "an attempt to skip a check", detail: ["--no-verify, git commit -n and HUSKY=0 on a git command are refused before git", "runs. A hook cannot see the flag that skips it."] },
   { layer: "git hooks", when: "at commit and push", sees: "the staged change", stops: "a secret in a commit", detail: ["gitleaks reads the staged diff, and diff --check reads the whitespace. It runs for a", "person in Vim too, and for an agent host that has no hook."] },
   { layer: "CI workflows", when: "on the server, after the push", sees: "the pushed branch", stops: "a push that skipped the hooks", detail: ["Typecheck, lint, tests and the scanners run where a laptop cannot switch them off.", "A local --no-verify never reaches this layer."] },
-  { layer: "external review", when: "a reader of the diff", sees: "what the change means", stops: "a test deleted or weakened", detail: ["Every layer above passes it: ai-eng does not read test content. Only a reader who", "asks whether the change is right catches it."], isGap: true },
+  { layer: "external review", when: "a reader of the diff", sees: "what the change means", stops: "a test deleted or weakened", detail: ["ai-eng compares only the ArchUnitNET test file with HEAD, when the turn ends. Every", "other test passes the layers above: only a reader of the change catches it."], isGap: true },
   { layer: "merge", when: "a person says yes", sees: "the whole change", stops: "a change nobody approved", detail: ["A person decides whether it ships. A release reaches npm only from a signed tag", "that a person approved."] },
 ] as const;
 
@@ -365,10 +398,6 @@ const ADVISORY = HOSTS.advisory;
 const HOST_TOTAL = ENFORCED_VERIFIED.length + ENFORCED_UNVERIFIED.length + ADVISORY.length;
 const VERIFIED_ON = verifiedOn();
 
-function chip(x: number, y: number, w: number, text: string): string {
-  return `<g class="dg-chip"><rect x="${x}" y="${y}" width="${w}" height="30" rx="7"/><text x="${x + 12}" y="${y + 20}">${escapeXml(text)}</text></g>`;
-}
-
 function column(x: number, w: number, kind: "ok" | "gate" | "plain", head: string, subLines: string[], chips: string, notes: string[]): string {
   const headClass = kind === "plain" ? "" : ` is-${kind}`;
   const noteLines = notes.map((note, index) => `<text class="dg-note" x="${x + 16}" y="${300 + index * 18}">${escapeXml(note)}</text>`).join("");
@@ -412,30 +441,24 @@ export const FIGURES: readonly Figure[] = [
   },
   {
     n: 2,
-    slug: "loop",
-    height: 304,
-    alt: "Figure 2. The build loop of ai-orchestrator. Your idea goes to a plan after you approve the idea. The plan becomes numbered checkpoints, built one at a time and each gated before the next; a checkpoint that fails a gate does not move on. You review the app, and it ships as a pull request or a local merge.",
-    caption: "Figure 2. The build loop. A checkpoint that fails a gate does not move on, and the loop stops for you twice: to approve the idea before it builds, and to review the app before it ships.",
-    textVersion: [
-      "You give `ai-orchestrator` a feature, in your own words. You approve the idea: that is the first stop.",
-      "It splits the work into numbered checkpoints, smallest first.",
-      "It builds one checkpoint at a time and gates each before the next. A checkpoint that fails a gate does not move on.",
-      "You review the app: that is the second stop.",
-      "On your approval, it ships as a pull request or a local merge.",
-    ],
-    svg: buildLoopFigure,
+    slug: "skills",
+    height: SKILL_FIGURE_HEIGHT,
+    alt: `Figure 2. The ${SKILL_COUNT} skills in ${numberWord(SKILL_GROUPS.length)} groups, by the job you have. ${SKILL_GROUPS.map((group) => `${group.title}: ${spokenList(group.skills)}.`).join(" ")}`,
+    caption: "Figure 2. The skills, by the job you have. Each does its one job and hands the result back: none of them plans or runs a whole build.",
+    textVersion: SKILL_GROUPS.map((group) => `${group.title} (${group.covers}): ${spokenList(group.skills.map((skill) => `\`${skill}\``))}.`),
+    svg: skillMapFigure,
   },
   {
     n: 3,
     slug: "layers",
     height: 590,
-    alt: "Figure 3. Five layers, in the order a change meets them, each with the one thing only it stops. The guard chain stops an attempt to skip a check. Git hooks stop a secret in a commit. CI workflows stop a push that skipped the hooks. External review catches a test that was deleted or weakened, which every layer above passes. A merge stops a change nobody approved.",
-    caption: "Figure 3. The layers, in the order a change meets them. The dashed row is a gap: no layer above external review reads what a test checks.",
+    alt: "Figure 3. Five layers, in the order a change meets them, each with the one thing only it stops. The guard chain stops an attempt to skip a check. Git hooks stop a secret in a commit. CI workflows stop a push that skipped the hooks. External review catches a test that was deleted or weakened: the layers above compare only the ArchUnitNET test file with HEAD and pass every other test. A merge stops a change nobody approved.",
+    caption: "Figure 3. The layers, in the order a change meets them. The dashed row is a gap: the ArchUnitNET test file is compared with HEAD when a turn ends, and no layer above external review reads any other test.",
     textVersion: [
       "Guard chain, before the tool runs: it alone stops an attempt to skip a check, because a hook cannot see the flag that skips it.",
       "Git hooks, at commit and push: they alone read the staged diff for a secret, and they run for a person as well as an agent.",
       "CI workflows, on the server after the push: they alone stop a push that skipped the local hooks, because a laptop cannot switch them off.",
-      "External review: it alone catches a test that was deleted or weakened. ai-eng does not read test content, so every layer above passes it.",
+      "External review: it alone catches a test that was deleted or weakened. When a turn ends, ai-eng compares the ArchUnitNET test files with HEAD. It reads no other test, so every layer above passes the rest.",
       "Merge: a person decides whether the change ships. A release reaches npm only from a signed tag that a person approved.",
     ],
     svg: layerStackFigure,

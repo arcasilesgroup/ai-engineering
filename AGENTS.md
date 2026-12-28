@@ -29,8 +29,8 @@ typecheck: bun run typecheck (oxlint --type-aware --type-check) · lint: bun run
 - Task status convention (when a todo list exists): mark each task 🟢 done (paste the proving output) · 🟡 pending (name the next action) · 🔴 blocked on you (ask the exact question). No todo list → state status inline: done-with-proof, pending, or blocked.
 
 ## Lifecycle
-- Every skill declares its own contract — lane, artifact, successor — in a `## Lifecycle` block inside its SKILL.md: follow the `Next:` a skill hands you instead of asking what comes first.
-- The lanes are light (spike and bounded work — no contract), standard (`ai-brainstorm` then `ai-orchestrator`) and full (architectural, with the triggered nodes).
+- Every skill declares its own contract — size of change, artifact, successor — in a `## Lifecycle` block inside its SKILL.md: follow the `Next:` a skill hands you instead of asking what comes first.
+- A skill's `Lane:` line names the size of change it is for: light (a spike or a small fix), standard (a feature), full (a change to the architecture) or any (every size).
 - Approvals are spoken: when the human says approve, ok, or go, record that approval in the appropriate artifact and follow its next step. Never ask the human to type a command; never approve on your own initiative.
 
 ## Architecture layers
@@ -47,16 +47,14 @@ Replies to a person, and handoffs to another agent, follow the voice standard in
 `/clear` between tasks · `/compact` before stopping, not after · batch prompting · check `/usage` when the context inflates.
 
 ## Where to work
-1. One task, one branch, one lane, one PR, under two days; split bigger work into stacked PRs.
-2. One folder, one writer: if another session writes here, use a worktree (host support or `ai-eng worktree new <branch>`). The person approves the branch.
-3. Never stash or commit a mixed tree. To stop: commit WIP, then `ai-eng work park <branch> "<reason>"`.
-4. Every branch leaves by one door: land, park (reason + date), or `ai-eng work drop <branch>` (kept in `refs/archive/`).
-5. A PR or `ai-eng worktree merge <slug>` lands the lane. `ai-eng work tidy` from another checkout, this folder on its branch, removes folder and branch.
-6. At most 3 active lanes (`[work] max_active`); `ai-eng worktree new` refuses a fourth.
-7. Git and the forge are the truth: `ai-eng work`. Never reset, overwrite or remove foreign work; ask.
+1. One task, one branch, one PR, under two days; split bigger work into stacked PRs.
+2. One folder, one writer: if another session writes here, work in your own `git worktree`. The person approves the branch.
+3. Never stash or commit a mixed tree. To stop, commit the work in progress on your branch.
+4. A branch stays until it is merged or a person says to delete it.
+5. Git and the forge are the truth: `git worktree list`, `git branch -vv`. Never reset, overwrite or remove foreign work; ask.
 
 ## Git workflow
-See **Where to work** for checkout, worktree, and integration choices. `.ai-engineering/recap.html` is optional and never required for merge.
+See **Where to work** for checkout, worktree, and integration choices.
 - Push only your own feature branch to origin, never the base or integration branch. Do not open a PR unless asked: a person opens it.
 
 ## Pull requests
