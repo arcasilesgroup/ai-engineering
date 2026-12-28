@@ -120,6 +120,6 @@ severity, and the broken claim.
 ## Not for
 
 - Writing or fixing docs — use /ai-write for authoring, /ai-edit or manual edits for fixes.
-- Reviewing prose quality or style — use /ai-review or /humanizer.
+- Reviewing prose quality or style — use /ai-review or /ai-write.
 - Diagnosing a runtime failure that happens to mention docs — use /ai-debug.
 - External research about a topic the docs cover — use /ai-research.

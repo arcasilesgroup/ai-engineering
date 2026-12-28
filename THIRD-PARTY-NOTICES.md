@@ -13,6 +13,8 @@ Bundled third-party content:
 - ayghri/i-have-adhd (the voice reference in `ai-write`) — MIT
 - gwevans/skills (the interface-text rules in `ai-write`, adapted in our own words) — MIT — © 2026 Grant Evans
 - heydamir/unslop (the interface-text rules in `ai-write`, adapted in our own words) — CC BY 4.0 — © Damir Sokolovsky
+- blader/humanizer 5.0.2, commit 772ddef05eaca885ea74a24eb3ff56c96a200a3b (the rewrite rules in `ai-write`, adapted in our own words) — MIT — © 2025 Siqi Chen
+- hardikpandya/stop-slop, commit 8da1f030185bdfe8471220585162991eaeb970e9 (the rewrite rules in `ai-write`, adapted in our own words) — MIT — © 2025 Hardik Pandya
 - writing-agent-behavior (braintrustdata/agentbehavior, `ai-writing-behavior`) — Apache-2.0
   — © Braintrust + Basis
 - agents.md convention (https://agents.md/, `ai-refresh-project`, `references/agents-md.md`) — MIT
