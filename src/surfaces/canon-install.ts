@@ -436,15 +436,17 @@ function copySkillInto(canonSkill: string, mirrorPath: string): boolean {
   return sameDirectory(canonSkill, mirrorPath);
 }
 
+/** A folder at the path itself (a link to one, a file or nothing is not). */
+function isRealFolder(path: string): boolean {
+  return lstatSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
+}
+
 /** Take out of a mirror the verified copy the link-less fallback wrote: a plain folder under a
  *  canon skill's name that still holds exactly the canon's bytes. Anything else there — an
  *  edited copy, a folder of yours — stays. Only a canon that still has the skill can prove the
  *  copy is ai-eng's, so a retired skill's copies go before its canon folder does. */
 export function removeCanonCopy(canonDir: string, mirrorDir: string, name: string): "removed" | "kept" | "refused" {
-  const isOurCopy = (path: string): boolean => {
-    const entry = lstatSync(path, { throwIfNoEntry: false });
-    return entry !== undefined && entry.isDirectory() && sameDirectory(join(canonDir, name), path);
-  };
+  const isOurCopy = (path: string): boolean => isRealFolder(path) && sameDirectory(join(canonDir, name), path);
   if (!isOurCopy(join(mirrorDir, name))) return "kept";
   // From inside the checked parent, so a folder swapped in above the copy is never entered.
   const parent = realpathSync(mirrorDir);
@@ -463,12 +465,24 @@ export function removeCanonCopy(canonDir: string, mirrorDir: string, name: strin
 }
 
 /** Where links are refused, a retired skill sits in each mirror as a copy no sweep of links
- *  reaches. Returns one warning naming the copies the filesystem would not let go. */
+ *  reaches. A folder that differs from ai-eng's copy may be the person's, so it stays and is
+ *  named: the agent still offers that skill, and this run is the last that knows the name. */
 function removeRetiredCopies(canonDir: string): string[] {
   const retired = canonExtras(home()).retired.filter((key) => key.startsWith("skills/")).map((key) => basename(key));
-  const refused = mirrorTargets().flatMap(({ dir }) =>
-    retired.filter((name) => removeCanonCopy(canonDir, dir, name) === "refused").map((name) => join(dir, name)));
-  return refused.length === 0 ? [] : [`⚠ ${refused.length} copy(ies) of skills ai-eng no longer ships — the filesystem refused to remove them; delete them yourself: ${refused.join(", ")}`];
+  const refused: string[] = [];
+  const kept: string[] = [];
+  for (const { dir } of mirrorTargets()) {
+    for (const name of retired) {
+      const path = join(dir, name);
+      const outcome = removeCanonCopy(canonDir, dir, name);
+      if (outcome === "refused") refused.push(path);
+      if (outcome === "kept" && isRealFolder(path)) kept.push(path);
+    }
+  }
+  const lines: string[] = [];
+  if (refused.length > 0) lines.push(`⚠ ${refused.length} copy(ies) of skills ai-eng no longer ships — the filesystem refused to remove them; delete them yourself: ${refused.join(", ")}`);
+  if (kept.length > 0) lines.push(`⚠ ${kept.length} folder(s) under the name of a skill ai-eng no longer ships differ from ai-eng's own copy — kept, yours to delete: ${kept.join(", ")}`);
+  return lines;
 }
 
 /** Byte-for-byte equality of two skill folders: same entries, same kinds, same bytes. A
