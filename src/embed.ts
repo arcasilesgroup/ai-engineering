@@ -498,14 +498,9 @@ export function materializeSkills(destRoot: string): string[] {
   return materializePrefix("skills/", destRoot);
 }
 
-/** Materialize embedded agents/*.md into a target directory (workflow-kit agents canon). */
+/** Materialize embedded agents/*.md into a target directory. */
 export function materializeAgents(destRoot: string): string[] {
   return materializePrefix("agents/", destRoot);
-}
-
-/** Materialize embedded scripts into ~/.ai-engineering/scripts. */
-export function materializeScripts(destRoot: string): string[] {
-  return materializePrefix("scripts/", destRoot);
 }
 
 /** Materialize embedded templates/*.html.tpl into the machine home's templates folder. */

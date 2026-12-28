@@ -36,8 +36,6 @@ src/                             The governor: the CLI, the chain of guards, the
     uninstall.ts                 `ai-eng uninstall`: two scopes, sweeping every file the lock declares ai-eng's
     update-binary.ts             The binary half of `ai-eng update`: one registry read, the install delegated to the package manager
     update.ts                    `ai-eng update`: the binary first, then the machine and this repository brought up to date
-    work.ts                      `ai-eng work`: the lane board and its three doors out — tidy, park, drop
-    worktree.ts                  The `ai-eng worktree` parser; merge transactions live in src/git/merge.ts
   embed.ts                       The binary is the payload: every skill and template is read from folders the binary carries
   env.ts                         Machine and repo paths, session identity and config reads: the floor every module needs
   floor/                         What the three-line git shims exec into: commits and pushes judged without an agent
@@ -45,20 +43,15 @@ src/                             The governor: the CLI, the chain of guards, the
     hooks.ts                     The hooks the floor answers, named once: the shims to install, check and remove
     index.ts                     The git floor itself: the DECISIONS.md gate, the secret scan, the added-line hygiene scan and the push rules
     template.ts                  Uninstall's restore of global Git template state recorded by older versions
-  git/                           Git: the one runner, the context resolver, lanes, merges and worktree reads
-    context.ts                   resolveContext: root, branch or detached head, linked worktree, and the base with where it came from
-    lanes.ts                     The lane model: one task, one branch, one folder and, where there is a forge, one PR
-    merge.ts                     Reviewed-SHA merge transaction: exact parents and tree, base-ref compare-and-swap, safe refresh
-    run.ts                       The one Git runner: status, raw stdout and stderr, optional config isolation, commit identity — `isolatedGit` for every read outside a hook, `personalGit` for the declared exceptions that need the person's own config
-    shared-worktree.ts           Where a worktree lives, what a slug may be, and the git argv every `ai-eng worktree` verb runs
-    worktree.ts                  The reads every worktree verb shares: location, registered list, cleanliness, in-progress operation
+  git/                           Git: the one runner, and which branch the work merges into
+    context.ts                   The base branch: `[git] base` when the project names one, otherwise what the local refs say
+    run.ts                       The one Git runner: status, raw stdout and stderr, optional config isolation — `isolatedGit` for every read outside a hook, `personalGit` for the declared exceptions that need the person's own config
   guards/                        The guards, each a predicate over the payload or over the shared shell model
     arch-rules.ts                The one place that finds a project's layer rules: dependency-cruiser, import-linter, depguard, cargo-deny wrappers and ArchUnitNET
     aws-key-write.ts             The edits and commands that write an AWS access key into a file
     computed-ref.ts              Which computed words of a git command are taken as refs, from what their own line shows
     indirect-readers.ts          What find -exec, tar, git, interpreters and the search tool would print without naming the file as a reader does
     injection.ts                 The label on text that reads like instructions to the agent, and a project's own block rules
-    lease.ts                     Which session wrote in a folder last, so no lane is tidied away under one that is still working
     local-rules.ts               The declarative local rules the injection guard matches against a scope of the input
     main-branch.ts               Whether a shell line force pushes onto the main or master branch
     no-verify.ts                 A command that skips the git hooks, and the note on a comment that silences a linter or type checker
@@ -93,8 +86,6 @@ src/                             The governor: the CLI, the chain of guards, the
   theme.ts                       GENERATED from brand/tokens.json by `bun scripts/brand.ts gen`; never edited by hand
   ui.ts                          The CLI's prompts and messages over @clack/prompts, styled by src/theme.ts
   version.ts                     The product version read from package.json, the one place a version number is written
-  workflow/                      The workflow checkpoint the chain gates on
-    checkpoint.ts                Checkpoint codec, legacy normalization and lifecycle transitions
   wrap/                          The deterministic test-output filter `ai-eng wrap test`
     index.ts                     `ai-eng wrap test --base64 <cmd>`: run the real command, print only failures and a summary
     paint.ts                     Pure painters for `ai-eng wrap test`: text in, failure blocks out, one shape per runner
@@ -117,7 +108,7 @@ scripts/                         Maintenance and release tooling, none of it on 
   packed-binary.ts               What the packed tarball may carry, and the hook line a shipped target must name: prebuilt/ai-eng-<target>
   proof-bare-folder.sh           The compiled binary on a folder nothing governs: init, doctor, uninstall, on a throwaway runner
   proof-cli-ux.sh                Sandbox proofs for the CLI experience gates: EVIDENCE lines, exit 0 only when all hold
-  proof-cli.sh                   Every human verb and lane flow end to end, against a real binary in a bare repo
+  proof-cli.sh                   Every human verb end to end, against a real binary in a bare repo
   proof-installed-ci.sh          The pipeline the governor installs into a repo, exercised on this commit's code: machine side, workflow, gate, pins
   quickstart-video.ts            Analyze the real VHS quickstart recording, then render the brand cards, captions and highlights
   readme-assets.ts               Render the README's five figures, dark and light, from the repository, with no image model
@@ -189,14 +180,13 @@ docs/
   surface-capability-matrix.md What each host can enforce, measured; the registry decides the standing docs print
   install.md                   Install edge cases: from source, no administrator rights, the Windows gitleaks fallback
   cli.md                       Every CLI verb, by who runs it
-  lanes.md                     One task, one lane: list, tidy, park, drop, worktrees
   configuration.md             config.toml tables, a rule of your own, the guard exceptions, the per-host standing table
   git-floor.md                 Every commit route, which ones the subject rule (convention and length) judges, and the bypasses it writes down
   troubleshooting.md           Symptom, cause, fix
   what-this-misses.md          Every known way past the guards, open, by design and closed, each with a test, a line or a command
   posts/                       Research posts, drafted here and published by the captain: the fail-open finding first
   issues-draft/                Good-first-issue drafts, written and checked, not yet opened on GitHub
-  skills.md                    The build loop, its triggers and the catalogue of all 28 skills
+  skills.md                    Which change calls for which skill, and the catalogue of all 21
   web-floor.md                 The web floor: what it measures, the project's config, where it runs, and what it is not
   v6/
     design.md                  The v6 design: the specification spec/design.lock hashes and spec/requirements.json cites
@@ -207,8 +197,6 @@ spec/
   requirements.json            Every requirement record: id, statement, level, design source and the check that proves it
   tasks/                       One brief per task, <ID>.json, the task record design 25.1 defines
 .ai-engineering/
-  PRD.html                     Product scope, roles, business rules
-  brainstorm.html              The interview behind this feature: what was wanted, what was refused
   config.toml                  This project's settings: surfaces, your own rules, CI provider, git base
   overrides.toml               The only guard-off switch: one guard key per entry, a reason, an end date at most 30 days out
   ai-eng.lock                  Every file the install wrote, by sha256, and the version that wrote it
@@ -216,20 +204,12 @@ spec/
   allowlist-baseline.txt       Doctor's recorded secrets allow-list: .gitleaksignore fingerprints and .gitleaksrc.toml paths
   research/                    Numbered research records, kept as written (001-… .html)
   workflow/
-    checkpoints/               /ai-orchestrator plans (<slug>.json) + viewer.html
-    features/                  /ai-orchestrator feature records
     test-plans/                /ai-test-planner plans (<slug>.json)
-    reviews/                   /ai-adversarial-loop debate threads
 skills/                        Installed skill canon
-  ai-brainstorm/SKILL.md       Interview, classify and record approved feature intent
-  ai-orchestrator/SKILL.md     Gated feature workflow in the selected checkout
-  ai-pr/SKILL.md               Provider-neutral PR base selection and review loop
   ai-verify/                   Verification router, setup guide and shared review conventions
   ai-triage/                   Provider-neutral GitHub and Azure backlog analysis
   ai-design-md-planner/        Product taste interview and DESIGN.md creation
   ai-audit-design/             Measured browser-based interface audit
-  ai-visual-recap/             User-invoked HTML recap procedure and assets
-  ai-writing-behavior/         Agent behavior specification and calibration
   ai-stress-test/              Adversarial stress-test planning
   ai-geo-seo/                  Search, answer-engine and agent discoverability: probe, recipes, human checklist
   <skill-name>/                Every other shipped skill and its resources
@@ -237,24 +217,19 @@ templates/                     Scaffolds init and update write into a governed r
   *.tpl                        Page, settings, hook and config shells, installed or embedded
   FILEMAP.md.tpl               The file map a governed project starts from
 agents/
-  checkpoint-planner.md        Checkpoint plan schema and initial lifecycle
-  adversarial-reviewer.md      The reviewer that hunts what the diff breaks
-  fixer.md                     The reviewer's counterpart: fixes each open finding or disputes it with evidence
   ui-behavior-reviewer.md      Prototype against live UI behavior, from the capture fingerprints; read-only
   ui-visual-reviewer.md        State-matched screenshot pairs, judged proportionally; read-only
 tests/
-  git-context.spec.ts          Git runner and context resolver over real temp repos with isolated config
-  workflow-checkpoint.spec.ts  Checkpoint codec, legacy normalization and lifecycle transitions
+  git-context.spec.ts          Git runner and base-branch reader over real temp repos with isolated config
   readme-assets.spec.ts        Every README image exists and is used; alt text, captions and text versions match the figures
   docs-lint.spec.ts            CLI verb citations and relative Markdown/HTML link integrity
   filemap.spec.ts              FILEMAP's source tree matches the tree, and every file is described
-  worktree-command.spec.ts     CLI contracts for worktree creation, registered-checkout lifecycle and safe removal
+  skill-citations.spec.ts      The 21 skills and two agents that ship; no living page names one that is gone
   skills-lint.spec.ts          Skill frontmatter, Lifecycle, relative links and workflow contracts
   token-budget.spec.ts         Core token budgets and silent successful-hook output
   brand-templates.spec.ts      Exact-byte brand marker splice, drift and parity line
   artifact-a11y.spec.ts        The static accessibility gate on every page, and one failing fixture per rule
-  skills.spec.ts               Skill contracts, including the local recap handoff
-  ceremony-contract.spec.ts    Every skill, agent, script and template ai-orchestrator cites exists and ships embedded
+  skills.spec.ts               Skill contracts: triggers, Lifecycle blocks and what each body must say
   arch.spec.ts                 The layer rules in .ai-engineering/arch.rules.json, enforced
   generated-payload.spec.ts   Assert generated assets match their source files
   triage-*.spec.ts             Synthetic GitHub, Azure, routing and report contract tests for skills/ai-triage
@@ -287,7 +262,6 @@ tests/
     git-recorder.ts            Records the git commands a test's code starts, on every platform
     gitleaks-shim.ts           Compiles and configures a `gitleaks` stand-in the floor finds on PATH
     gitleaks-shim-main.ts      The program behind gitleaks-shim.ts; answers from gitleaks-shim.json
-    worktree-command.ts        In-process worktree command harness with isolated cwd, env and captured output
     triage-azure-signals-preview.mjs  Synthetic writer preview on loopback, memory-only reports
     verify-tiers/evals/        Test-only verifier scoring tools and evaluation fixtures
 ```

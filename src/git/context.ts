@@ -1,50 +1,25 @@
-// src/git/context.ts — where am I and what does my work merge into.
-// The base order is: explicit argument, then `[git] base` in config.toml, then the
-// default branch of the current branch's upstream remote (or origin) read from local
-// refs, else ask. A base equal to the current branch also asks. Resolving the base
-// through the forge lives in ai-pr, never here: this module does not touch the network.
+// src/git/context.ts — which branch does this repository's work merge into.
+// The order is: `[git] base` in config.toml, then the default branch of the current branch's
+// upstream remote (or origin) read from local refs, else nothing. This module does not touch
+// the network.
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { isolatedGit } from "./run.ts";
 
-export type BaseSource = "explicit" | "config" | "remote-head" | "ask";
-
-export interface GitContext {
-  /** The realpathed toplevel of the checkout or linked worktree holding cwd. */
-  root: string;
-  /** Short branch name; null when HEAD is detached. */
-  branch: string | null;
-  isDetached: boolean;
-  isLinkedWorktree: boolean;
-  /** Short branch name of the base; null exactly when baseSource is "ask". */
-  base: string | null;
-  baseSource: BaseSource;
-  /** The remote whose HEAD named the base (base lives at refs/remotes/<baseRemote>/<base>);
-   *  non-null exactly when baseSource is "remote-head". */
-  baseRemote: string | null;
-}
+/** A base and the remote whose HEAD named it; a base from config.toml names no remote. */
+type NamedBase = { base: string; remote: string | null };
 
 const HEADS = "refs/heads/";
 const REMOTES = "refs/remotes/";
 const FALLBACK_REMOTE = "origin";
 
-function realpathOr(path: string): string {
-  try {
-    return realpathSync.native(path);
-  } catch {
-    return path;
-  }
-}
-
-function locate(cwd: string): { root: string; isLinkedWorktree: boolean } {
-  const done = isolatedGit(cwd, ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir"]);
-  const lines = done.stdout.split("\n").filter((line) => line !== "");
-  const [toplevel, gitDir, commonDir] = lines;
-  if (done.status !== 0 || lines.length !== 3 || toplevel === undefined || gitDir === undefined || commonDir === undefined) {
-    const reason = done.stderr.trim() === "" ? "" : ` (${done.stderr.trim()})`;
-    throw new Error(`not inside a Git working tree: ${cwd}${reason}; run from inside the repository or one of its worktrees`);
-  }
-  return { root: realpathSync.native(toplevel), isLinkedWorktree: realpathOr(gitDir) !== realpathOr(commonDir) };
+/** The realpathed toplevel of the checkout or linked worktree holding cwd; throws outside one. */
+function toplevel(cwd: string): string {
+  const done = isolatedGit(cwd, ["rev-parse", "--path-format=absolute", "--show-toplevel"]);
+  const path = done.stdout.trim();
+  if (done.status === 0 && path !== "") return realpathSync.native(path);
+  const reason = done.stderr.trim() === "" ? "" : ` (${done.stderr.trim()})`;
+  throw new Error(`not inside a Git working tree: ${cwd}${reason}; run from inside the repository or one of its worktrees`);
 }
 
 /** The checked-out branch, or null for a detached HEAD; anything else fails closed. */
@@ -139,38 +114,21 @@ function remoteDefault(root: string, remote: string): string | null {
   return resolves.status === 0 ? target.slice(prefix.length) : null;
 }
 
-type DetectedBase = Pick<GitContext, "baseSource" | "baseRemote"> & { base: string };
-
-function detectBase(root: string, branch: string | null, explicitBase: string | undefined): DetectedBase | null {
-  if (explicitBase !== undefined) {
-    const base = requireBranchName(root, explicitBase, "the explicit base", "pass a plain branch name such as release/2.6");
-    return { base, baseSource: "explicit", baseRemote: null };
-  }
+function detectBase(root: string, branch: string | null): NamedBase | null {
   const fromConfig = configuredBase(root);
-  if (fromConfig !== undefined) return { base: fromConfig, baseSource: "config", baseRemote: null };
+  if (fromConfig !== undefined) return { base: fromConfig, remote: null };
   const remote = baseRemote(root, branch);
   const fromRemote = remoteDefault(root, remote);
-  return fromRemote === null ? null : { base: fromRemote, baseSource: "remote-head", baseRemote: remote };
-}
-
-/** Throws, naming cwd, when cwd is not inside a Git working tree. */
-export function resolveContext(cwd: string, opts: { explicitBase?: string } = {}): GitContext {
-  const { root, isLinkedWorktree } = locate(cwd);
-  const branch = currentBranch(root);
-  const where = { root, branch, isDetached: branch === null, isLinkedWorktree };
-  const detected = detectBase(root, branch, opts.explicitBase);
-  // The first source that answers decides: a base equal to the current branch asks, it never falls through.
-  if (detected === null || detected.base === branch) return { ...where, base: null, baseSource: "ask", baseRemote: null };
-  return { ...where, ...detected };
+  return fromRemote === null ? null : { base: fromRemote, remote };
 }
 
 /** The base the repository names — config or the remote default — even when it is the
- *  branch cwd has checked out; null when nothing names one. Worktree creation, branch
- *  removal and the pre-push guard need this: the checkout sitting on its base still has
- *  that base, and a checked-out branch alone never stands in for one (LEARNINGS R4, R36). */
+ *  branch cwd has checked out; null when nothing names one. The pre-push guard needs this:
+ *  the checkout sitting on its base still has that base, and a checked-out branch alone
+ *  never stands in for one (LEARNINGS R4, R36). */
 export function namedBase(cwd: string): string | null {
-  const { root } = locate(cwd);
-  return detectBase(root, currentBranch(root), undefined)?.base ?? null;
+  const root = toplevel(cwd);
+  return detectBase(root, currentBranch(root))?.base ?? null;
 }
 
 /** Where the remote keeps the named base, as this clone last fetched it: the line a new
@@ -180,11 +138,11 @@ export function namedBase(cwd: string): string | null {
  *  `commit` is null when that ref is not in this clone: nothing here can say what the
  *  remote has, and the caller must not guess. Null when no base is named at all. */
 export function namedBaseTrackingRef(cwd: string): { base: string; ref: string; commit: string | null } | null {
-  const { root } = locate(cwd);
+  const root = toplevel(cwd);
   const branch = currentBranch(root);
-  const detected = detectBase(root, branch, undefined);
+  const detected = detectBase(root, branch);
   if (detected === null) return null;
-  const ref = `${REMOTES}${detected.baseRemote ?? baseRemote(root, branch)}/${detected.base}`;
+  const ref = `${REMOTES}${detected.remote ?? baseRemote(root, branch)}/${detected.base}`;
   const resolved = isolatedGit(root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
   return { base: detected.base, ref, commit: resolved.status === 0 ? resolved.stdout.trim() : null };
 }

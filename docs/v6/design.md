@@ -79,7 +79,7 @@ The rest of the document describes the command-line design of 2026-12-14. Its te
 | 5 | The plan says 24 hours; `SECURITY.md` says 72 and covers 3.x only | Section 11.6: 24 hours, version 5.x, and a named person who reads the address every day | task 0.3 (AIE-70) |
 | 6 | `README.md` announces 7 of 10 agent hosts; DV43 promised two | Section 0.2 and decision DV54: seven measured, seven documented, the rest git and CI only. The README count matches | none |
 | 7 | The Stop stage asks for 20 seconds; the hook cuts it at 5 | Section 7.3: the hook entry carries the stage's number, and a test compares them | task 0.7 (AIE-28) |
-| 8 | `ai-geo-seo` exists but is not in the list of skills | Section 7.8: it moves out of the engine's list, to Web Quality or its own package, as the other four moving skills do | none |
+| 8 | `ai-geo-seo` exists but is not in the list of skills | Section 7.8: it is one of the 21 skills that stay in AI Engineering (D-030) | none |
 | 9 | DV31 to DV33 are "unverified", with no command that checks them | Section 22: the checks are V2-17 and V2-18, which stay open. They are not in section 21 | task AIE-12 and AIE-3 |
 | 10 | The plan describes version 4.0.0 and 21,850 lines; today they are 5.1.0 and 28,517 | Section 1.2 and section 7.7: the figures are dated, and re-measured before V2-08 | task AIE-12 |
 
@@ -138,7 +138,7 @@ The Arcasiles platform lets one person run several coding agents across many pro
 25. **Windows is a first-class platform** (section 5.4, DV22 revised). On 2026-12-13 you said the second and third points of the WSL2 analysis — a company that switches WSL off, and the regulated profile's secret store — "lo vamos a tener en muchas empresas", so native Windows is now the first mode, not the exception. It gets a native installer and `doctor` (winget and MSI, PowerShell, proxy detection, a per-user install when there is no administrator), the Windows Credential Manager through keyring-rs so the regulated profile is satisfied without the file fallback, .NET Framework, MSBuild and Visual Studio detected as a stack, hooks and guards that start one native executable and no shell, long paths and CRLF handled and tested, a Windows leg in the CI matrix and in the parity tests, and Claude Code and Pi on Windows (DV43); other agents stay information and not tested. WSL2 stays an option where it fits (Linux-only toolchains, Claude Code's sandbox, Windows on ARM). V8 grows from 11 to 14 days, V1 and V2 by two each.
 26. **Build or adopt, tool by tool** (sections 15.12, DV23-DV25). Build only the Azure DevOps adapter (in Rust, after the cutover): ado-axi puts a personal account on a bank's credential path. Wrap quota-axi, adopt treehouse behind a port, adopt the rest. Rust for what we build.
 27. **firstmate's state, model roles, Enola** (sections 17.3, 17.4, 15.13, DV26). 24 firstmate records and behaviours are each kept (5), improved (13) or dropped (6); nothing you rely on is lost. Each model role has named skills, tools and a "never" list. From Enola we take four ideas and test it in a one-day spike.
-28. **Today's ai-engineering, audited and redesigned** (sections 7.7-7.9, DV31-DV33). Every command, module, guard, skill, agent and template has a verdict with its reason. AI Engineering is two products in one today: an engine and a second orchestrator (a planning workflow and a lane manager). v6 keeps the engine and gives the rest to the Agent Orchestrator: 12 skills instead of 27, no agents, 18 templates instead of 31, about 5,540 source lines deleted. The planning workflow was measured first: one feature in 21 days, stopped by you as too slow, so it goes, and the brief-and-board flow the fleet already uses takes its place (DV32). The pull request body gains an ordered "What changed". TDD is the rule (`quality.test-first`); Gherkin stays skipped (section 18).
+28. **Today's ai-engineering, audited and redesigned** (sections 7.7-7.9, DV31-DV33). Every command, module, guard, skill, agent and template has a verdict with its reason. AI Engineering is two products in one today: an engine and a second orchestrator (a planning workflow and a lane manager). v6 keeps the engine and gives the rest to the Agent Orchestrator: 21 skills and two agents stay (D-030; 12 and none were approved first), 18 templates instead of 31, about 5,540 source lines deleted. The planning workflow was measured first: one feature in 21 days, stopped by you as too slow, so it goes, and the brief-and-board flow the fleet already uses takes its place (DV32). The pull request body gains an ordered "What changed". TDD is the rule (`quality.test-first`); Gherkin stays skipped (section 18).
 29. **Dependencies** (sections 11.7, DV29). Measured on 2026-12-12: 16 known vulnerabilities (1 critical, 3 high), all in development tools, none in what ships; all 11 direct dependencies are outdated. CI audits every push, but nothing runs on a schedule and nothing checks for outdated packages. A weekly job and a daily audit are added in V0.
 30. **Human days or agent time** (section 21.7). Section 21.1 counts the working days of one or two people. Calibrated on this fleet's 153 merged pull requests (median 1.8 hours from spawn to merge, about 3 lanes at once), the fleet compresses implementation, not your reviews, live verification, the 15-day shadow or external waits. The roadmap now plans on the agentic estimate: the cutover decision between 2027-02-05 and 2027-02-23.
 31. **Changing what setup chose** (section 2.6). `aorc config` shows your name, the coding agents, the away channel and the projects; `aorc config set <key> <value>` and `aorc project add|remove` change one answer each. Each command is idempotent, asks nothing, and records a `config.changed` event; re-running `aorc setup` asks again with your answers as defaults.
@@ -1441,14 +1441,14 @@ Codex documents the same blocking model (learn.chatgpt.com/docs/hooks): `Stop` p
 
 **Verdict: dispensable.** The workflow was used for one feature in the 21-day window, you stopped it for being slow, and the fleet delivered everything else with a lighter flow. v6 deletes it from AI Engineering and keeps the flow that worked, as the orchestrator's intake (7.8, DV32).
 
-**Counts, before and after.**
+**Counts, before and after.** Changed on 2026-12-28 by D-030 (`DECISIONS.md`): no skill moves to another product or merges into another skill, so 21 skills and the two agents of `ai-review-ui` stay.
 
 | Area | Today | v6 AI Engineering | Moves to the orchestrator | Moves to Web Quality | Deleted or merged |
 |---|---|---|---|---|---|
 | Commands (`ai-eng --help`, plus the unlisted `contract`) | 11 | 10, plus 2 hidden | — | — | `config`, `work`, `worktree`; `git` and `contract` merge into others |
 | Guards wired in the hook dispatcher (`src/chain/mod.ts:46-64`) | 10 | 9 | — | — | `checkpoint` |
-| Skills (`skills/*/SKILL.md`) | 27 | 12 (11 kept or rewritten, 1 new) | 3 (plus 3 new) | 4 | 6 deleted, 3 merged |
-| Agents (`agents/*.md`) | 5 | 0 | — | 2 | 3 |
+| Skills (`skills/*/SKILL.md`) | 27, and `ai-geo-seo` since | 21 (D-030; 12 were approved first) | — (3 new) | — | 7 deleted |
+| Agents (`agents/*.md`) | 5 | 2 (D-030; none was approved first) | — | — | 3 |
 | Templates (`templates/`) | 31 | 18 (17 kept, 1 new) | — | — | 14 |
 | Source lines in `src/` | 21,850 | about 16,300 | — | — | about 5,540 |
 | Test lines for deleted features | — | — | 5,882 (triage tests move) | — | 8,719 (5,591 lane manager, 3,128 planning workflow) |
@@ -1502,7 +1502,7 @@ The report's earlier claim of "13 guards in `src/guards/`" counted files. Three 
 | `spoken-secret` | a secret typed into the prompt (UserPromptSubmit) | **keep** |
 | `checkpoint` | a plan write without an approved brainstorm (`src/guards/checkpoint.ts:298-324`), and the Stop gate on checkpoints | **delete** (DV32). Its Stop wiring becomes stage 2, which runs `check run --stage stop` (7.2) |
 
-**Skills.** "Referenced by" means another skill, agent, template or source file names it; five skills are named only in the README, `docs/skills.md` and tests.
+**Skills.** Changed on 2026-12-28 by D-030: `ai-adversarial-loop`, `ai-brainstorm`, `ai-codegraph`, `ai-orchestrator`, `ai-pr`, `ai-visual-recap` and `ai-writing-behavior` are deleted, and the other 21 stay in AI Engineering under their own names. The table keeps the verdicts as they were first approved. "Referenced by" means another skill, agent, template or source file names it; five skills are named only in the README, `docs/skills.md` and tests.
 
 | Skill | What it does | Referenced by | v6 verdict | Why |
 |---|---|---|---|---|
@@ -1534,11 +1534,11 @@ The report's earlier claim of "13 guards in `src/guards/`" counted files. Three 
 | `ai-write` | documentation against one writing standard, with the voice reference | `ai-orchestrator`, `AGENTS.md:39-44` | **keep**; `aorc-voice` reuses its `voice.md` instead of a copy | one voice standard |
 | `ai-writing-behavior` | authors `BEHAVIOR.md` agent specs | none; its Lifecycle claims `ai-verify` reads its output, and `ai-verify` never names it | **delete** | no reader |
 
-New in v6: `ai-review-lens` in AI Engineering (one rubric per lens: risk, resilience, readability, reliability; it absorbs `ai-audit-code`, the review lanes of `ai-verify` and the rubric of `adversarial-reviewer`). `aorc-intake`, `aorc-lane-contract` and `aorc-voice` in the orchestrator (17.4 named the last two `lane-contract` and `orchestrator-voice`; the prefix now says which product ships them).
+New in v6, as first approved: `ai-review-lens` in AI Engineering (one rubric per lens: risk, resilience, readability, reliability; it absorbs `ai-audit-code`, the review lanes of `ai-verify` and the rubric of `adversarial-reviewer`). `aorc-intake`, `aorc-lane-contract` and `aorc-voice` in the orchestrator (17.4 named the last two `lane-contract` and `orchestrator-voice`; the prefix now says which product ships them).
 
-Every surviving `SKILL.md` keeps its Lifecycle block but drops the `Lane:` line (finding 2).
+Every surviving `SKILL.md` keeps its Lifecycle block but drops the `Lane:` line (finding 2). That line waits (D-030).
 
-**Agents.**
+**Agents.** Changed on 2026-12-28 by D-030: the two reviewers stay here with `ai-review-ui`.
 
 | Agent | What it does | v6 verdict | Why |
 |---|---|---|---|
@@ -1547,7 +1547,7 @@ Every surviving `SKILL.md` keeps its Lifecycle block but drops the `Lane:` line 
 | `checkpoint-planner` | writes checkpoint plans as JSON | **delete** (DV32) | the orchestrator splits work into tasks (DV14) |
 | `ui-visual-reviewer`, `ui-behavior-reviewer` | read-only screenshot and behaviour comparison (`Read, Glob, Grep`) | **move to** Web Quality with `web-review-ui` | they serve that skill only |
 
-AI Engineering ships no agents in v6. An agent is a role of the orchestrator (17.4), or a subagent of the person's own coding agent.
+AI Engineering ships two agents in v6, both read-only and used by `ai-review-ui` alone. Any other agent is a role of the orchestrator (17.4), or a subagent of the person's own coding agent.
 
 **Templates.**
 
@@ -1610,7 +1610,7 @@ AI Engineering ships no agents in v6. An agent is a role of the orchestrator (17
 2. **One runner for every stage.** The agent hooks, the git shims and CI all call `ai-eng check run --stage <stage>`, so each check is written once.
 3. **Detect, never ask.** One file holds the personal-data declaration every project has, and optional declarations and exceptions, each exception with a reason and an expiry (8.6).
 4. **A skill ships with the product whose commands or knowledge it carries.** A skill that only wraps one command is deleted: that command's `--help` is enough.
-5. **No agents.** An agent is a role of the orchestrator, or the person's own coding agent.
+5. **No agent that plans, writes or repairs code.** That is a role of the orchestrator, or the person's own coding agent. The two read-only reviewers of `ai-review-ui` stay (D-030).
 6. **Every command follows AXI** (15.10): TOON output, `--json`, structured errors with exit codes, idempotent writes, no prompts, a home view, `help[]`.
 
 **Commands.**
@@ -1629,11 +1629,11 @@ AI Engineering ships no agents in v6. An agent is a role of the orchestrator (17
 | `ai-eng evidence pack [--commit <sha>]` | collects one commit's records, SBOM and attestations into one signed folder | CI, at release |
 | hidden: `ai-eng hook <event>`, `ai-eng wrap` | the hook entry (today `chain`) and the test-output wrapper | the hosts |
 
-**Skills: 12.** `ai-explore`, `ai-research`, `ai-debug`, `ai-test-planner`, `ai-verify`, `ai-review-lens`, `ai-security`, `ai-stress-test`, `ai-write`, `ai-note`, `ai-refresh-project`, `ai-issue-report`. Each serves a role of 17.4 and works with any coding agent, with or without the orchestrator.
+**Skills: 21** (D-030; 12 were approved first). `ai-architect`, `ai-audit-code`, `ai-audit-design`, `ai-audit-docs`, `ai-debug`, `ai-design-md-planner`, `ai-explore`, `ai-geo-seo`, `ai-issue-report`, `ai-note`, `ai-prototype`, `ai-read-docs`, `ai-refresh-project`, `ai-research`, `ai-review-ui`, `ai-security`, `ai-stress-test`, `ai-test-planner`, `ai-triage`, `ai-verify` and `ai-write`. Each works with any coding agent, with or without the orchestrator. Where another section gives a role `ai-review-lens`, or names one of these skills with an `aorc-` or `web-` prefix, read the skill of this list that does the job.
 
 **Guards: 5** (D-029; 9 were approved first). Three stop a call: `spoken-secret`, `no-verify` and `main-branch`. `injection` labels a text and `wrap` shortens test output. Where another section names `self-protect`, `policy`, `no-stash`, `loop` or `lease` as the control, that control is gone and the system that starts the agent has to give it. Stage 2 is not a guard: the Stop hook runs `check run --stage stop`.
 
-**Templates: 18.** Three git shims, seven host carriers, two CI files, `config.toml`, `AGENTS.md`, `DECISIONS.md`, `LEARNINGS.md`, `.gitignore` and `docs/architecture.md`.
+**Templates: 18**, the target: 26 remain until the rest of this section is built (D-030). Three git shims, seven host carriers, two CI files, `config.toml`, `AGENTS.md`, `DECISIONS.md`, `LEARNINGS.md`, `.gitignore` and `docs/architecture.md`.
 
 **Repository layout.** The folders say what the product does:
 
@@ -1650,15 +1650,16 @@ ai-engineering/
     git/        base branch, diff, runner
     evidence/   records, pr prepare, evidence pack
     install/    init, update, uninstall, doctor: idempotent writes
-  skills/       12 skills
-  templates/    18 templates
+  skills/       21 skills
+  agents/       the two reviewers of ai-review-ui
+  templates/    18 templates (26 today)
   tests/        one spec per module; tests/arch.spec.ts enforces the layers
 ```
 
 The layers in `.ai-engineering/arch.rules.json`: `cli` may use every module and nothing uses `cli`; `install`, `checks`, `guards` and `evidence` may use `detect`, `rules`, `stages`, `hosts` and `git`; those five use only each other's types. No module imports the orchestrator.
 
 **Install and update.**
-1. **On a machine.** `aorc setup` installs the compiled binary (16.3, tier 1) and runs `ai-eng init --global`. That writes the hook carriers at user scope for each installed agent, and mirrors the skills into each agent's skill folder; today `src/surfaces/canon-install.ts:27-34` does this for four folders. When Web Quality is installed (16.3, tier 3), the same installer adds its four skills; without the orchestrator, `ai-eng init --global` does the same.
+1. **On a machine.** `aorc setup` installs the compiled binary (16.3, tier 1) and runs `ai-eng init --global`. That writes the hook carriers at user scope for each installed agent, and mirrors the skills into each agent's skill folder; today `src/surfaces/canon-install.ts:27-34` does this for four folders. Without the orchestrator, you run `ai-eng init --global` yourself.
 2. **In a repository.** `ai-eng init` writes only files it manages: the lock (`.ai-engineering/ai-eng.lock`), the git shims, the repository-scope carriers (Cursor, Copilot), the CI workflow, the `AGENTS.md` managed block and the `.gitignore` lines. It writes `.ai-engineering/config.toml` with the personal-data declaration set to "not declared yet"; everything else in the file stays optional.
 3. **Updates.** `ai-eng update` checks the new binary's signature and hash, swaps it and re-syncs the managed files. With the orchestrator, a new pinned version in `toolchain.lock` becomes one "Update AI Engineering" pull request per project, because the orchestrator never writes into a project (1.4).
 
@@ -1669,17 +1670,17 @@ The layers in `.ai-engineering/arch.rules.json`: `cli` may use every module and 
 | Install | you run `ai-eng init` | `aorc project add` queues the install pull request (2.6) |
 | Stages 1-2 | your coding agent's hooks | the lane agent's hooks: the same files |
 | Stages 3-4 | the git shims | the git shims |
-| Stage 5, review | optional: run `ai-review-lens` in your coding agent | the orchestrator's `reviewer` role, bounded (DV5) |
+| Stage 5, review | optional: run `ai-verify` in your coding agent | the orchestrator's `reviewer` role, bounded (DV5) |
 | Stage 6, pull request | `ai-eng pr prepare --items changes.md > body.md`, then your forge CLI | the orchestrator: `ai-eng pr prepare`, then gh-axi or ado-axi |
 | Stage 7, CI | the generated workflow | the same workflow |
 | Merge | you | you (DV6) |
 | Records | `.ai-engineering/runs/`, ignored by git | the same records; the lane's launch also names an event file, and AI Engineering appends the same records there |
 
-**Done when:** `ai-eng --help --json` lists exactly the commands above; `git ls-files skills agents templates` gives 12 skill folders, no agent and 18 templates; a repository with no exception has a `.ai-engineering/config.toml` with only the personal-data declaration; `bun test tests/arch.spec.ts` passes on the layout; and no file under `src/` imports a forge client or a model SDK.
+**Done when:** `ai-eng --help --json` lists exactly the commands above; `git ls-files skills agents templates` gives 21 skill folders, two agents and 18 templates; a repository with no exception has a `.ai-engineering/config.toml` with only the personal-data declaration; `bun test tests/arch.spec.ts` passes on the layout; and no file under `src/` imports a forge client or a model SDK.
 
 ### 7.9 Migration: what is deleted, rewritten and moved, and when
 
-**Outcome.** The move happens in three milestones that already exist. Nothing new is built for it except one skill (`ai-review-lens`) and one rewrite (`ai-verify`).
+**Outcome.** The move happens in three milestones that already exist. Changed on 2026-12-28 by D-030: the deletions of V2 are done, and nothing merges into another skill or moves to another product. Command renames, `config`, the `Lane:` line and the cut to 18 templates wait. The table keeps the plan as it was first approved.
 
 | Milestone | AI Engineering | Web Quality | Agent Orchestrator |
 |---|---|---|---|
@@ -3609,9 +3610,9 @@ All roles run with full permissions (DS2); the "Never" column is enforced by the
 
 **Where each skill lives** (section 7.7 audits each one).
 
-1. **AI Engineering ships 12** (7.8): `ai-explore`, `ai-research`, `ai-debug`, `ai-test-planner`, `ai-verify`, `ai-review-lens`, `ai-security`, `ai-stress-test`, `ai-write`, `ai-note`, `ai-refresh-project`, `ai-issue-report`.
-2. **Web Quality ships 4**, installed only with Web Quality (16.3, tier 3): `web-audit-design`, `web-review-ui` with its two read-only subagents, `web-prototype`, `web-design-system`.
-3. **The orchestrator ships 6**, installed only in its home: `aorc-intake`, `aorc-voice`, `aorc-lane-contract`, `aorc-triage`, `aorc-architect`, `aorc-recap`.
+1. **AI Engineering ships 21** (D-030; the list is in 7.8), with the two read-only subagents of `ai-review-ui`.
+2. **Web Quality ships none** (D-030; four were approved first). Its engine is what `ai-audit-design` runs.
+3. **The orchestrator ships 3**, installed only in its home: `aorc-intake`, `aorc-voice` and `aorc-lane-contract` (D-030; six were approved first, and `ai-triage` and `ai-architect` stay in AI Engineering).
 4. `ai-plan`, `ai-build`, `ai-spec`, `ai-review` and `ai-ship` ship nowhere. They are 19 stale Claude Code commands on this Mac, dated 2026-08-29, that forward to a quarantined v1 skill set; no repository holds them. `ai-eng doctor` reports such stale commands so a person can remove them.
 5. `ai-orchestrator` is deleted (DV32): the product of the same name does its job.
 
@@ -4469,7 +4470,7 @@ V2 is the milestone that makes the promise true for every stack. Its tasks are t
 | V2-05 | The back-end, data and documentation packs | 9.7, 11.2 | Spectral, contract tests, authz tests, squawk, the docs generator, lychee | one planted OpenAPI error, one unsafe migration and one broken link each fail at the stage the catalogue names | V2-04 | 9.7, 11.2 |
 | V2-06 | The infrastructure packs | 9.7, DV20 | Terraform, OpenTofu, Bicep, CloudFormation and SAM, Dockerfile, Kubernetes, Helm, Kustomize, conftest | one planted defect per kind fails, with no cloud account and no credentials present | V2-04 | 9.7 |
 | V2-07 | The suppression guard and the machine paths | 10.10 | the markers of every stack, the home-directory regex, the commit and CI scans | a planted suppression marker of each stack and a planted home-directory path each fail the commit; the 24 existing paths are gone | V2-01 | 10.10 |
-| V2-08 | AI Engineering's v6 shape | 7.7, 7.8, 7.9, DV32, DV33 | the deletions: planning workflow, lane manager, `ai-eng work`, `ai-eng worktree`, 3 skills merged, 6 deleted, 14 templates removed | `git ls-files skills agents templates` prints 12 skill folders, no agent and 18 templates, and `ai-eng --help --json` lists exactly the commands of 7.8 | V2-04 | 7.9 |
+| V2-08 | AI Engineering's v6 shape | 7.7, 7.8, 7.9, DV32, DV33 | the deletions: planning workflow, lane manager, `ai-eng work`, `ai-eng worktree`, 7 skills and 3 agents deleted (D-030), 14 templates removed | `git ls-files skills agents templates` prints 21 skill folders, two agents and 18 templates, and `ai-eng --help --json` lists exactly the commands of 7.8 | V2-04 | 7.9 |
 | V2-09 | The speed budget machinery | 7.3, DV47 | the background set, the tree-hash cache, the durations in every record, the CPU gate, `speed.budget`, `pipeline.parity`, the guard's switch to warnings after three wrong refusals in one day | every class reports under its ceiling for 20 consecutive CI runs, a second push of the same tree reads the stored result in under 2 s, and a planted 30 s blocking check is refused by the catalogue test. The three harmless commands of 7.3 pass (the process-substitution `diff`, the `python3` read of `~/.claude/settings.json`, and the `grep` naming the hook-skipping flag); the timing loop whose command name came from a variable is refused with that part quoted, and the planted attacks in the current suite are still refused; after you decide that a guard was wrong three times in one day in one project, that guard warns there instead of refusing; the agent that was refused never decides it; guards of secrets and deletion never relax (DV47) | V2-03 | 7.3, DV47 |
 | V2-10 | Windows as a first-class platform | 5.4, DV22 revised | the native hook launcher with no shell in the hot path, .NET Framework and MSBuild detection, long paths and CRLF, the Windows CI leg | `windows-latest` runs the install, every planted-defect fixture and P1 to P24, and a red Windows leg blocks the merge | V1-07, V2-04 | 5.4 |
 | V2-11 | AXI for the two surfaces it does not cover | 15.10, S1 of 24.1 | the brand MCP's TOON and error shape, the skill scripts' one error shape | `tests/axi.spec.ts` runs the same ten assertions against the brand MCP and each shipped script, and a byte budget fails a response that grows past it | V1-03 | 15.10 |
@@ -4638,7 +4639,7 @@ A decision that cannot be checked is a preference. Every decision has a check in
 | DV30 | `spec/roadmap.json` sums to the published totals, and each milestone's days match the design | `conformance.drift` | deterministic |
 | DV31 | no file under AI Engineering's `src/` imports a forge client or a model SDK | `tests/arch/no-forge-or-model.spec.ts` | deterministic |
 | DV32 | the `checkpoint` guard, the planner and the two HTML artefacts are absent from AI Engineering | DV27's check, extended | deterministic |
-| DV33 | `ai-eng work`, `ai-eng worktree` and `src/git/lanes.ts` are absent, and `no-stash` and `lease` remain | `--help --json` plus the file list | deterministic |
+| DV33 | `ai-eng work`, `ai-eng worktree` and `src/git/lanes.ts` are absent (D-029 and D-030 also removed `no-stash` and `lease`) | `--help --json` plus the file list | deterministic |
 | DV34 | ~~a low-risk change with no web surface merges on green, never on the `regulated` profile, and a red `main` reverts it; high risk still waits (DV6)~~ **Replaced by DV61** on 2026-12-22 by AIE-18. | V4's acceptance fixture (21.6): a low-risk merge, a planted high-risk change, a planted UI change and a red-main revert | deterministic |
 | DV35 | no issue, label or work-item intake path exists; tasks enter from a conversation only | `tests/tasks/intake-only-conversation.spec.ts` | deterministic |
 | DV36 | the pack is signed and pinned, loads at task start, and precedence is project over organisation over baseline; a relaxation older than 30 days is refused | 10.11's done-when plus `tests/policy/precedence.spec.ts` | deterministic |

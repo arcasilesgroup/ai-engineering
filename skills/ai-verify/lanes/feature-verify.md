@@ -229,6 +229,6 @@ No edits to application code, config, or the user's existing tests — not to fi
 
 Lane: standard, full
 Writes: the browser verification report
-Read by: the human, ai-orchestrator
+Read by: the human, and the agent that built the feature
 Dies: after the feature's routes and dependencies are checked
 Next: ai-verify

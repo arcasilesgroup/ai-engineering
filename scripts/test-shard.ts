@@ -1,9 +1,8 @@
 #!/usr/bin/env bun
 // scripts/test-shard.ts — one time-balanced shard of the test suite, for the four
 // Windows pull-request runners. The weights come from a Windows platforms log, so the
-// slowest file on Windows (worktree-command.spec.ts) gets a shard of its own and the
-// other three shards finish together. A shard that selects no file exits non-zero: an
-// empty shard must fail, never pass as a green job.
+// four shards finish together. A shard that selects no file exits non-zero: an empty
+// shard must fail, never pass as a green job.
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";

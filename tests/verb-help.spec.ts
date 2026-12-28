@@ -2,8 +2,8 @@
 // global menu must say which group runs which verb.
 //
 // Both were false for every verb at once: cli.ts intercepted --help before dispatch, so
-// `ai-eng worktree --help` printed the ten-line menu and not one flag was discoverable
-// from the CLI. A unit test over the data would have stayed green while the dispatch kept
+// each verb's --help printed the whole menu and not one flag was discoverable from the
+// CLI. A unit test over the data would have stayed green while the dispatch kept
 // short-circuiting, so the gate for the first is the spawned binary, verb by verb.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
@@ -100,8 +100,8 @@ describe("the global menu labels its two groups", () => {
   function placement(stdout: string): Map<string, number> {
     const lines = stdout.split("\n");
     const seen = new Map<string, number>();
-    // `ai-eng work` is a prefix of `ai-eng worktree`: the verb column ends where the
-    // padding starts, so the match has to end on whitespace.
+    // One verb can be the start of another: the verb column ends where the padding
+    // starts, so the match has to end on whitespace.
     const verbLine = (verb: string): RegExp => new RegExp(`^\\s*ai-eng ${verb}\\s`);
     for (const [index, line] of lines.entries()) {
       for (const header of MENU_HEADERS) if (line.trim() === header) seen.set(header, index);

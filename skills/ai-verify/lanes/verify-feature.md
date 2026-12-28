@@ -211,6 +211,6 @@ worse than none — it makes the next verification confidently wrong.
 
 Lane: standard, full
 Writes: the feature requirements verification verdict
-Read by: the human, ai-orchestrator
+Read by: the human, and the agent that built the feature
 Dies: with the feature review
 Next: ai-verify

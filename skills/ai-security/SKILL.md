@@ -122,8 +122,8 @@ These are the mistakes that make security audits useless:
    before it. Every confirmed finding carries a `disposition` — `open`, or `fixed`
    with the sha of the commit that carries the fix — so the ledger can tell a live
    vulnerability from a closed one.
-2. When the milestone includes an audit, its phases become executable gates of the
-   checkpoint plan: "findings validated against the schema" and "zero open HIGH findings"
+2. When the milestone includes an audit, its phases become executable gates of that
+   milestone: "findings validated against the schema" and "zero open HIGH findings"
    are acceptance gates — not courtesy reading. The second one
    reads `disposition`: on `verdict` alone every finding stays `confirmed` forever,
    fixed or not, and the CHECK has nothing to evaluate.

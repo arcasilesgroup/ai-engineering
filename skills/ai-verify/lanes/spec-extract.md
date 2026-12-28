@@ -188,6 +188,6 @@ load-bearing invariant in a spec nobody opens again.
 
 Lane: standard
 Writes: the project's numbered requirements specification
-Read by: ai-orchestrator, verify-feature, design-check
+Read by: verify-feature, design-check
 Dies: when the feature ships and durable decisions are graduated
-Next: ai-orchestrator
+Next: ai-verify

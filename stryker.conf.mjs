@@ -1,7 +1,7 @@
 // stryker.conf.mjs — the mutation tier's single config (§17.1). Every odd-looking
 // setting below has a measured reason; none of them is a default we forgot to think
 // about. The spike that produced them is written up in
-// .ai-engineering/research/005-mutation-tier-facts.html and .ai-engineering/brainstorm.md.
+// .ai-engineering/research/005-mutation-tier-facts.html.
 //
 // `bun run mutation` locally, `bunx stryker run` in CI (the CLI declares a node
 // shebang and bunx honours it; the test children still run under Bun).

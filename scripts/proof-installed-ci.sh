@@ -35,7 +35,7 @@ die() { printf 'PROOF FAIL: %s\n' "$*" >&2; FAILED=1; }
 # ── P1: the machine side installs with no repo in sight (the template's own step) ──
 P1DIR="$(mktemp -d)"; cd "$P1DIR" || exit 1
 $AI_ENG_BIN init --global --yes >/dev/null 2>&1 || die "P1: init --global exited non-zero"
-[ -f "$AI_ENG_HOME/skills/ai-orchestrator/SKILL.md" ] || die "P1: the installed canon is missing ai-orchestrator"
+[ -f "$AI_ENG_HOME/skills/ai-verify/SKILL.md" ] || die "P1: the installed canon is missing ai-verify"
 [ ! -d "$P1DIR/.ai-engineering" ] || die "P1: init --global wrote into the cwd"
 say "P1 evidence: canon installed under AI_ENG_HOME, cwd untouched"
 

@@ -43,19 +43,9 @@ provider = "{{ci}}"
 # Git — optional; leave commented out to let ai-eng detect it.
 # base: the branch your work merges into. Without it the base is the default branch
 # of the current branch's upstream remote (or origin), read from local refs; when
-# nothing answers, or it equals the current branch, ai-eng asks.
-# worktrees_dir: where `ai-eng worktree new` creates worktrees.
+# nothing answers, the pre-push check refuses the push and says to set it here.
 # [git]
 # base = "develop"
-# worktrees_dir = "../<repo>.worktrees"
-
-# Lanes (ai-eng work): how many may be active at once, how many days without a commit,
-# a PR or a park make a lane an orphan, and for how many minutes after a session's last
-# call its folder is not tidied away. Uncomment to change.
-# [work]
-# max_active = 3
-# orphan_days = 3
-# lease_minutes = 15
 
 [gc]
 # What `ai-eng doctor --gc` keeps. The artifact folders are research/, reports/,

@@ -13,7 +13,6 @@ import type { Payload } from "../payload.ts";
 import { deny, allow, allowRewrite, review, reviewReplacing, readRootOverrides, overrideActive, overrideProblem, type Dialect, type Override, type RootOverrides } from "./dialect.ts";
 import { runNoVerify } from "../guards/no-verify.ts";
 import { isNote, noted, type GuardNote, type GuardResult, type NotedRule, type ToolResultReplacement } from "../guards/result.ts";
-import { leaseMinutes, readLease, recordLease, releaseLease } from "../guards/lease.ts";
 import { runMainBranch } from "../guards/main-branch.ts";
 import { runInjection } from "../guards/injection.ts";
 import { runSpokenSecret, runSpokenSecretResult } from "../guards/spoken-secret.ts";
@@ -21,8 +20,6 @@ import { runStopChecks } from "../guards/stop-checks.ts";
 import { isTestCommand, rewrite } from "../guards/wrap.ts";
 import { writeReceipt, upsertDenyLedger, retainReceipts, isSyntheticProbe, type Receipt, type OverrideUse } from "../receipts.ts";
 import { refreshInBackground, sessionStartContext } from "../notice.ts";
-import { closeLane, lanes, laneSummary } from "../git/lanes.ts";
-import { isolatedGit } from "../git/run.ts";
 
 export type GuardName = "no-verify" | "main-branch" | "injection" | "spoken-secret" | "stop-checks" | "wrap";
 
@@ -64,14 +61,10 @@ export const TABLE: Record<string, GuardRow[]> = {
   // No guard: a session start only tells the agent what the version cache and the lock
   // say (sessionStartContext). It never denies, and chainMain answers it before runChain.
   SessionStart: [],
-  // No guard either: the ending session frees the folder it holds (lease.ts).
-  SessionEnd: [],
 };
 
 const HOT_PATH_BUDGET_MS = 200;
 const UNREADABLE_PAYLOAD = "the hook payload could not be read";
-/** The tools that change files or run commands: where they work is what a lease records. */
-const WORK_TOOLS = /^(Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|shell|command)$/;
 
 export type ChainOptions = {
   surface?: string;
@@ -217,7 +210,6 @@ export function runChain(rawPayload: unknown, event: string, options: ChainOptio
   }
   call.tool = payload.tool_name;
   const roots = governedRoots(root);
-  if (event === "PreToolUse" && WORK_TOOLS.test(call.tool)) recordWork(payload, roots);
   return judgeCall(payload, fp, call, { repoRoot: root, roots, overrides: options.ignoreOverrides === true ? [] : readRootOverrides(roots) });
 }
 
@@ -301,15 +293,6 @@ function unreadableOutcome(call: CallRecord, why: string): ChainOutcome {
 }
 
 const sentenceEnd = (text: string): string => (text.endsWith(".") ? text : `${text}.`);
-
-/** Which session works where (lease.ts). A record that cannot be written stops nothing. */
-function recordWork(payload: Payload, roots: readonly string[]): void {
-  try {
-    for (const root of roots) recordLease(payload, root);
-  } catch {
-    /* the lease only keeps a folder from being tidied; the action does not wait for it */
-  }
-}
 
 const latencyOf = (call: CallRecord): number => Math.max(1, Date.now() - call.started);
 
@@ -455,34 +438,6 @@ function rewriteOutcome(command: string, call: CallRecord, excused: OverrideUse[
   allowRewrite(command, call.options.dialect ?? "claude", call.event, note);
 }
 
-/** The lanes that need a decision, in one line — from git and the cached forge answer,
- *  never the network. A lane whose landing is proven is closed first, without asking (D-015):
- *  its tip goes to refs/archive, and a folder with uncommitted work, the branch checked out
- *  here, or a folder another session is writing in is left alone. A board that cannot be
- *  read says nothing: this event never blocks. */
-function laneLine(root: string, session: string): string | null {
-  try {
-    const board = lanes(root, { refresh: false });
-    const current = isolatedGit(root, ["symbolic-ref", "--quiet", "--short", "HEAD"]).stdout.trim() || null;
-    const minutes = leaseMinutes(root);
-    const isHeldElsewhere = (path: string): boolean => {
-      const lease = readLease(path);
-      return lease !== null && lease.session !== session && Date.now() - lease.ts < minutes * 60_000;
-    };
-    const closed = board.lanes
-      .filter((lane) => lane.state === "landed")
-      .filter((lane) => closeLane(root, lane, current, isHeldElsewhere).isClosed)
-      .map((lane) => lane.name);
-    const open = { ...board, lanes: board.lanes.filter((lane) => !closed.includes(lane.name)) };
-    const closedLine = closed.length === 0
-      ? null
-      : `lanes: closed ${closed.join(", ")} (landed; each tip kept in refs/archive/<branch>, back with git branch <branch> refs/archive/<branch>)`;
-    return [closedLine, laneSummary(open)].filter((line) => line !== null).join("\n") || null;
-  } catch {
-    return null;
-  }
-}
-
 /** SessionStart: information only. In a governed repo, the version lines go to the
  *  agent as additionalContext — the JSON shape Claude Code and Codex both read (Codex
  *  rejects plain text). Anything unreadable is silence: this event never blocks. */
@@ -495,28 +450,9 @@ export function sessionStart(raw: string): void {
   }
   const root = repoRoot(hostCwd(body));
   if (root === null || !isGoverned(root)) return;
-  const session = body !== null && typeof body === "object" && typeof (body as Record<string, unknown>)["session_id"] === "string"
-    ? String((body as Record<string, unknown>)["session_id"])
-    : "";
-  const context = [sessionStartContext(root, refreshInBackground), laneLine(root, session)].filter((line) => line !== null).join("\n");
-  if (context === "") return;
+  const context = sessionStartContext(root, refreshInBackground);
+  if (context === null) return;
   process.stdout.write(`${JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: context } })}\n`);
-}
-
-/** SessionEnd: the session that holds this folder lets it go now, instead of in fifteen
- *  minutes. Only its own lease: another session's is never released from here. */
-export function sessionEnd(raw: string): void {
-  let body: Record<string, unknown> = {};
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) body = parsed as Record<string, unknown>;
-  } catch {
-    return;
-  }
-  const session = typeof body["session_id"] === "string" ? body["session_id"] : "";
-  const root = repoRoot(hostCwd(body));
-  if (root === null || session === "" || !isGoverned(root)) return;
-  for (const governedRoot of governedRoots(root)) releaseLease(governedRoot, session);
 }
 
 /** stdio entry used by `ai-eng chain <event>`: stdin payload → verdict on stdout. */
@@ -525,10 +461,9 @@ export function chainMain(event: string, raw: string, options: ChainOptions = {}
     sessionStart(raw);
     process.exit(0);
   }
-  if (event === "SessionEnd") {
-    sessionEnd(raw);
-    process.exit(0);
-  }
+  // Releases up to 5.1 installed this hook to free a folder, and `update` leaves it in the
+  // person's settings: it must keep answering 0, or every session ends with a hook error.
+  if (event === "SessionEnd") process.exit(0);
   if (!raw.trim()) process.exit(0); // nothing was decided, so there is nothing to judge
   const body = parsedJson(raw);
   const isGrok = body !== null && typeof body === "object" && isGrokPayload(body as Record<string, unknown>);

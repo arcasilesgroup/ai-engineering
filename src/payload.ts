@@ -356,7 +356,7 @@ function grokGuardName(tool: string, input: Record<string, unknown>): string {
 /** Grok Build → the one shape the guards read, or a throw the chain turns into a note. */
 function normaliseGrok(out: Record<string, unknown>, strict: boolean): void {
   const parentSession = typeof out["transcriptPath"] === "string" ? GROK_PARENT_SESSION.exec(out["transcriptPath"])?.[1] : undefined;
-  // One session: a subagent's work in a folder is recorded as its parent's (guards/lease.ts).
+  // One session: a subagent's calls are recorded under its parent's id.
   if (parentSession !== undefined) out.session_id = parentSession;
   out.stop_reason ??= out["reason"];
   if (typeof out.tool_name !== "string" || out.tool_name.length === 0) return;

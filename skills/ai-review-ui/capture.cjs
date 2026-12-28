@@ -12,7 +12,7 @@ const path = require("path");
 
 const argv = process.argv.slice(2);
 const si = argv.indexOf("--scope");
-// Scope = the regions (data-region names) the current checkpoint has built; null = whole screen.
+// Scope = the regions (data-region names) the change under review has built; null = whole screen.
 const scope = si >= 0 ? argv.splice(si, 2)[1].split(",").map((s) => s.trim()).filter(Boolean) : null;
 const [name, base = "http://localhost:3000"] = argv;
 if (!name) { console.error("usage: <skill-dir>/capture.cjs <prototype-name> [baseUrl] [--scope region1,region2]"); process.exit(1); }

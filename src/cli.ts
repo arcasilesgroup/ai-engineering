@@ -16,8 +16,6 @@ import { initMain } from "./commands/init.ts";
 import { updateMain } from "./commands/update.ts";
 import { uninstallMain } from "./commands/uninstall.ts";
 import { configMain } from "./commands/config.ts";
-import { worktreeMain } from "./commands/worktree.ts";
-import { workMain } from "./commands/work.ts";
 import { checkMain } from "./commands/check.ts";
 import { detectMain } from "./commands/detect.ts";
 import { infinitaryMain } from "./commands/infinitary.ts";
@@ -33,7 +31,7 @@ import { suggestVerb, renderVerbHelp, renderHelpJson, HUMAN_VERBS, MACHINE_VERBS
 const isRefreshChild = process.env[REFRESH_ENV] === "1";
 
 const argv = process.argv.slice(2);
-const BOOLS: Record<string, true> = { yes: true, global: true, help: true, version: true, gc: true, force: true, json: true, verbose: true };
+const BOOLS: Record<string, true> = { yes: true, global: true, help: true, version: true, gc: true, json: true, verbose: true };
 const boolFlags: Record<string, true> = {};
 const valueFlags: Record<string, string> = {};
 const positionals: string[] = [];
@@ -191,7 +189,6 @@ const verbMain: Record<string, () => number | Promise<number>> = {
   },
   git: () => floor(String(flags._[1] ?? ""), flags._[2] != null ? String(flags._[2]) : undefined),
   wrap: () => wrapMain(process.argv.slice(3).map(String)),
-  worktree: () => worktreeMain(flags._.slice(1).map(String), flags.force === true),
   init: () => initMain({ yes: flags.yes === true, global: flags.global === true, surface: surfaceList, ...(typeof flags.ci === "string" ? { ci: flags.ci } : {}) }),
   doctor: () => doctorMain({ gc: flags.gc === true, verbose: flags.verbose === true, json: flags.json === true }),
   config: () => {
@@ -202,7 +199,6 @@ const verbMain: Record<string, () => number | Promise<number>> = {
     return configMain(configFlags);
   },
   update: () => updateMain({ yes: flags.yes === true }),
-  work: () => workMain(flags._.slice(1).map(String), { json: flags.json === true, ...(typeof flags.until === "string" ? { until: flags.until } : {}) }),
   check: () =>
     checkMain(flags._.slice(1).map(String), {
       json: flags.json === true,

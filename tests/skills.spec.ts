@@ -222,7 +222,7 @@ describe("G8 — official names only", () => {
   });
 });
 
-// ── G9-G14 · the graph ────────────────────────────────────────────────────────
+// ── G9-G11 · the graph ────────────────────────────────────────────────────────
 // Every skill declares its own node in a `## Lifecycle` block, so the graph is the
 // union of those blocks and there is no central map to fall out of sync.
 // The parser is the same one the runtime uses: a second implementation would be a
@@ -232,9 +232,6 @@ const LANES = ["light", "standard", "full", "any"];
 const TRIGGER_IDS = ["ui", "security", "open-questions", "arch-change", "public-interface"];
 /** Declared by every node; the rest of the vocabulary belongs to specific kinds of node. */
 const REQUIRED_KEYS = ["Lane", "Writes", "Read by", "Dies", "Next"];
-/** The four slot files are shared by design — several nodes write into one milestone
- *  slot (states, evidence), so ownership is exclusive for everything BUT these. */
-const SLOTS = ["spec.html", "plan.html", "brainstorm.html", "recap.html"];
 
 function skillName(dir: string): string {
   return /^name:\s*(\S+)/m.exec(readFileSync(join(dir, "SKILL.md"), "utf8"))?.[1] ?? basename(dir);
@@ -250,14 +247,6 @@ function lifecycleFields(dir: string): Record<string, string> {
     if (field && fields[field[1]!] === undefined) fields[field[1]!] = field[2]!;
   }
   return fields;
-}
-
-function markdownSection(content: string, heading: string): string {
-  const start = content.indexOf(heading);
-  if (start < 0) return "";
-  const bodyStart = start + heading.length;
-  const nextHeading = /^#{1,3} /m.exec(content.slice(bodyStart));
-  return content.slice(bodyStart, nextHeading ? bodyStart + nextHeading.index : undefined);
 }
 
 describe("G9 — every skill declares its node", () => {
@@ -294,7 +283,6 @@ describe("G10 — the graph is closed and ends", () => {
       }
       const written = (fields["Writes"] ?? "").split(",")[0]!.trim();
       if (written.length === 0 || written.startsWith("nothing")) continue;
-      if (SLOTS.some((slot) => written.endsWith(slot))) continue;
       const previous = owners.get(written);
       if (previous) problems.push(`${written}: owned by ${previous} and by ${skill}`);
       owners.set(written, skill);
@@ -333,55 +321,11 @@ describe("G11 — lanes and triggers come from a closed vocabulary", () => {
   });
 });
 
-describe("G12 — the human speaks words", () => {
-  test("every stop declares its words, what it confirms and the command the agent runs", () => {
-    const problems: string[] = [];
-    const declared = new Map<string, string>();
-    for (const dir of listSkillDirs()) {
-      const skill = skillName(dir);
-      const fields = lifecycleFields(dir);
-      const stop = fields["Stop"];
-      if (!stop) continue;
-      const previous = declared.get(stop);
-      if (previous) problems.push(`stop "${stop}" declared by ${previous} and by ${skill}`);
-      declared.set(stop, skill);
-      if (!fields["Stop words"]) problems.push(`${stop}: no words the human can say`);
-      if (!fields["Stop confirms"]) problems.push(`${stop}: nothing named as confirmed`);
-      if (!(fields["Stop runs"] ?? "").trim()) problems.push(`${stop}: runs no command`);
-    }
-    for (const required of ["approve", "close"]) {
-      if (!declared.has(required)) problems.push(`no "${required}" stop declared anywhere in the canon`);
-    }
-    expect(problems).toEqual([]);
-  });
-});
-
-describe("G13 — the lane is named where the classification happens", () => {
-  test("ai-brainstorm routes all three lanes: plan, verify, and research or architect", () => {
-    const next = lifecycleFields(join(SKILLS, "ai-brainstorm"))["Next"] ?? "";
-    expect(next).toMatch(/\bai-verify\b/);
-    expect(/\bai-research\b/.test(next) || /\bai-architect\b/.test(next)).toBe(true);
-  });
-});
-
-describe("G14 — every condition reaches the planner", () => {
-  test("no skill still names ai-plan or ai-goal as the feature path", () => {
-    const offenders: string[] = [];
-    for (const dir of listSkillDirs()) {
-      const text = readFileSync(join(dir, "SKILL.md"), "utf8");
-      if (/\bai-plan\b|\bai-goal\b/.test(text)) offenders.push(skillName(dir));
-    }
-    expect(offenders).toEqual([]);
-  });
-});
-
-// ── Workflow kit · checkpoint 1 ───────────────────────────────────────────────
+// ── Workflow kit ───────────────────────────────────────────────
 const WORKFLOW_KIT_SKILLS = [
-  "ai-orchestrator",
   "ai-test-planner",
   "ai-prototype",
   "ai-review-ui",
-  "ai-adversarial-loop",
   "ai-design-md-planner",
 ] as const;
 
@@ -392,7 +336,7 @@ function workflowKitSkillDirectory(skill: (typeof WORKFLOW_KIT_SKILLS)[number]):
 const KIT_FORBIDDEN_PATH =
   /CLAUDE\.md|docs\/checkpoints|docs\/PRD\.md|docs\/LEARNINGS\.md|docs\/FILEMAP\.md|docs\/PERMISSIONS\.md|docs\/CHANGELOG\.md/;
 
-describe("workflow kit — six skills ship with valid frontmatter", () => {
+describe("workflow kit — four skills ship with valid frontmatter", () => {
   test("U1: each kit skill has SKILL.md with canonical name, license SPDX, folded description", () => {
     const problems: string[] = [];
     for (const skill of WORKFLOW_KIT_SKILLS) {
@@ -429,255 +373,5 @@ describe("workflow kit — six skills ship with valid frontmatter", () => {
       }
     }
     expect(offenders).toEqual([]);
-  });
-});
-
-describe("workflow kit — visual recap is opt-in", () => {
-  test("the orchestrator never requires or automatically invokes a recap", () => {
-    const orchestratorSkill = readFileSync(join(SKILLS, "ai-orchestrator", "SKILL.md"), "utf8");
-    const recapSkillPath = join(SKILLS, "ai-visual-recap", "SKILL.md");
-    expect(existsSync(recapSkillPath)).toBe(true);
-    const recapSkill = readFileSync(recapSkillPath, "utf8");
-    const agents = readFileSync(join(SKILLS, "..", "AGENTS.md"), "utf8");
-    const agentsTemplate = readFileSync(join(SKILLS, "..", "templates", "AGENTS.md.tpl"), "utf8");
-    const blueprint = readFileSync(join(SKILLS, "..", "docs", "history", "blueprint.html"), "utf8");
-
-    const phase3 = markdownSection(orchestratorSkill, "## Phase 3: Wrap-up").replace(/\s+/g, " ");
-    const appReview = markdownSection(orchestratorSkill, "## Phase 4: Human stop 2, app review");
-    const approval = appReview.split("- **Approve:**")[1]?.split("- **Stop here:**")[0] ?? "";
-    expect(appReview).toContain("Never invoke `ai-visual-recap` automatically");
-    expect(appReview).toContain("Only when the user explicitly invokes `/ai-visual-recap` themselves");
-    const rebase = phase3.indexOf("run `git rebase <detected base>`");
-    const behaviorGates = phase3.indexOf("rerun affected behavior checks");
-    const uiGates = phase3.indexOf("rerun affected UI checks");
-    const reviewGate = phase3.indexOf("rerun the affected review gate");
-    const appReviewHandoff = phase3.indexOf("Only then proceed to Phase 4");
-    expect(rebase).toBeGreaterThanOrEqual(0);
-    expect(behaviorGates).toBeGreaterThan(rebase);
-    expect(uiGates).toBeGreaterThan(behaviorGates);
-    expect(reviewGate).toBeGreaterThan(uiGates);
-    expect(appReviewHandoff).toBeGreaterThan(reviewGate);
-    const approved = approval.indexOf("lifecycle.app_review: approved");
-    const readyToMerge = approval.indexOf("lifecycle.phase: ready-to-merge", approved);
-    const mergeCommand = approval.indexOf("ai-eng worktree merge <slug>", readyToMerge);
-    expect(approval).toContain("retain the exact full `lifecycle.reviewed_base`");
-    expect(approval).toContain("`lifecycle.reviewed_feature` SHAs");
-    expect(approved).toBeGreaterThanOrEqual(0);
-    expect(readyToMerge).toBeGreaterThan(approved);
-    expect(mergeCommand).toBeGreaterThan(readyToMerge);
-    expect(approval).toContain("compare-and-swap transaction");
-    expect(appReview).toContain("Never write lifecycle phase `complete`.");
-    expect(appReview).toContain("its absence must not delay approval, merge, or worktree removal");
-    expect(appReview).not.toContain(
-      "follow the repository-owned procedure at `skills/ai-visual-recap/SKILL.md`",
-    );
-    expect(recapSkill).toContain("manually invoked by the user");
-    expect(agents).toContain("optional and never required for merge");
-    expect(agentsTemplate).toContain("optional and never required for merge");
-    expect(blueprint).toContain("nunca es requisito para merge ni limpieza");
-    expect(orchestratorSkill).toContain(
-      "Next: none — Phase 4 closes after app review approval; recap is optional and user-invoked.",
-    );
-    expect(recapSkill).toContain("Start with `templates/recap.html.tpl`");
-    expect(recapSkill).toContain("`.ai-engineering/recap.html`");
-  });
-});
-
-describe("worktree lifecycle — skill preflight contract (checkpoint 3)", () => {
-  test("U12: brainstorm and orchestrator use the same read-only local worktree listing before work", () => {
-    const cases = [
-      {
-        skill: "ai-brainstorm",
-        heading: "### 0. Check what already exists",
-      },
-      {
-        skill: "ai-orchestrator",
-        heading: "## Phase 0: Preflight",
-      },
-    ];
-    const commands: string[] = [];
-
-    for (const { skill, heading } of cases) {
-      const text = readFileSync(join(SKILLS, skill, "SKILL.md"), "utf8");
-      const preflight = markdownSection(text, heading);
-      const command = /`(ai-eng worktree list)`/.exec(preflight)?.[1] ?? "";
-
-      expect(preflight).toMatch(/read.only/i);
-      expect(preflight).toMatch(/\blocal\b/i);
-      commands.push(command);
-    }
-
-    expect(commands).toEqual(["ai-eng worktree list", "ai-eng worktree list"]);
-  });
-
-  test("U16: preflights stay local, avoid remote sync and keep plans in the selected checkout", () => {
-    const preflights = [
-      { skill: "ai-brainstorm", heading: "### 0. Check what already exists" },
-      { skill: "ai-orchestrator", heading: "## Phase 0: Preflight" },
-    ];
-
-    for (const { skill, heading } of preflights) {
-      const text = readFileSync(join(SKILLS, skill, "SKILL.md"), "utf8");
-      const preflight = markdownSection(text, heading);
-      expect(preflight).toMatch(/\bcurrent clone\b|\blocal\b/i);
-      expect(preflight).toMatch(/(?:never|do not|no)[\s\S]{0,100}(?:fetch|remote sync|sync remote)/i);
-      expect(preflight).toMatch(
-        /(?:never|do not)[\s\S]{0,100}(?:merge[\s\S]{0,100}unapproved sibling|unapproved sibling[\s\S]{0,100}merge)/i,
-      );
-    }
-
-    const orchestrator = readFileSync(join(SKILLS, "ai-orchestrator", "SKILL.md"), "utf8");
-    const phase1 = markdownSection(orchestrator, "## Phase 1: Plan");
-    expect(phase1).toMatch(/selected checkout/i);
-    expect(phase1).toContain(".ai-engineering/workflow/checkpoints/<slug>.json");
-    expect(phase1).not.toMatch(/never create a checkpoint plan in the primary checkout/i);
-  });
-
-  test("U16b: lifecycle approvals are surfaced without a pre-worktree approval projection", () => {
-    const preflights = [
-      { skill: "ai-brainstorm", heading: "### 0. Check what already exists" },
-      { skill: "ai-orchestrator", heading: "## Phase 0: Preflight" },
-    ];
-
-    for (const { skill, heading } of preflights) {
-      const text = readFileSync(join(SKILLS, skill, "SKILL.md"), "utf8");
-      const preflight = markdownSection(text, heading)
-        .replace(/[`*]/g, "")
-        .replace(/\s+/g, " ")
-        .toLowerCase();
-      expect(preflight).toContain("awaiting-plan-approval");
-      expect(preflight).toContain("plan_approval: pending");
-      expect(preflight).toContain("awaiting-app-review");
-      expect(preflight).toContain("app_review: pending");
-      expect(preflight).toContain("ready-to-merge");
-      expect(preflight).toContain("app_review: approved");
-      expect(preflight).toMatch(/ask the human to approve, edit, or stop/);
-      expect(preflight).toMatch(/ask the human to approve, request changes, or stop here/);
-      expect(preflight).toMatch(/ask whether to continue the merge before any merge action/);
-      expect(preflight).toMatch(/unknown lifecycle state is not approval/);
-      expect(preflight).not.toContain("approval-before-start");
-      expect(preflight).toMatch(/no pre-worktree approval projection|does not project a pre-worktree approval/);
-    }
-  });
-
-  test("U24-U27: Phase 3 pins reviewed SHAs before app review and Phase 4 commits approval before CLI merge", () => {
-    const orchestrator = readFileSync(join(SKILLS, "ai-orchestrator", "SKILL.md"), "utf8");
-    const phase3 = markdownSection(orchestrator, "## Phase 3: Wrap-up")
-      .replace(/[`*]/g, "")
-      .replace(/\s+/g, " ")
-      .toLowerCase();
-    const phase4 = markdownSection(orchestrator, "## Phase 4: Human stop 2, app review");
-    const approval = phase4.split("- **Approve:**")[1]?.split("- **Stop here:**")[0] ?? "";
-    const normalized = approval.replace(/[`*]/g, "").replace(/\s+/g, " ").toLowerCase();
-    const baseTip = phase3.indexOf("git rev-parse <base_ref>");
-    const rebase = phase3.indexOf("git rebase <detected base>", baseTip);
-    const featureTip = phase3.indexOf("git rev-parse <selected branch ref>", rebase);
-    const recordReviewedBase = phase3.indexOf("lifecycle.reviewed_base", baseTip);
-    const recordReviewedFeature = phase3.indexOf("lifecycle.reviewed_feature", featureTip);
-    const awaitingReview = phase3.indexOf("lifecycle.phase to awaiting-app-review", recordReviewedFeature);
-    const pendingReview = phase3.indexOf("lifecycle.app_review to pending", awaitingReview);
-    const reviewCommit = phase3.indexOf("checkpoint-only commit", pendingReview);
-    const approveAppReview = normalized.indexOf("app_review: approved");
-    const readyToMerge = normalized.indexOf("phase: ready-to-merge", approveAppReview);
-    const approvalCommit = normalized.indexOf("checkpoint-only commit", readyToMerge);
-    const mergeCommand = normalized.indexOf("ai-eng worktree merge <slug>", readyToMerge);
-    const artifactCommit = phase3.indexOf("commit those artifacts");
-    const recordedApprovalSha = normalized.indexOf("reviewed_feature_sha=");
-
-    expect(baseTip).toBeGreaterThanOrEqual(0);
-    expect(artifactCommit).toBeGreaterThanOrEqual(0);
-    expect(rebase).toBeGreaterThan(artifactCommit);
-    expect(featureTip).toBeGreaterThan(rebase);
-    expect(recordReviewedBase).toBeGreaterThan(baseTip);
-    expect(recordReviewedFeature).toBeGreaterThan(featureTip);
-    expect(phase3).toContain("exact full commit as lifecycle.reviewed_feature");
-    expect(awaitingReview).toBeGreaterThan(recordReviewedFeature);
-    expect(pendingReview).toBeGreaterThan(awaitingReview);
-    expect(reviewCommit).toBeGreaterThan(pendingReview);
-    expect(approveAppReview).toBeGreaterThanOrEqual(0);
-    expect(recordedApprovalSha).toBeGreaterThanOrEqual(0);
-    expect(approveAppReview).toBeGreaterThan(recordedApprovalSha);
-    expect(readyToMerge).toBeGreaterThan(approveAppReview);
-    expect(approvalCommit).toBeGreaterThan(readyToMerge);
-    expect(mergeCommand).toBeGreaterThan(approvalCommit);
-    expect(normalized).toMatch(/retain the exact full lifecycle\.reviewed_base and lifecycle\.reviewed_feature/);
-    expect(normalized).toMatch(/base_ref/);
-    expect(normalized).toMatch(/command owns the compare-and-swap transaction/);
-    expect(normalized).toMatch(/preserve the feature (?:files|branch)/);
-    expect(normalized).toMatch(/rerun affected gates[\s\S]{0,100}renewed human app review/);
-    expect(normalized).not.toMatch(/\bgit merge\b|\bgit update-ref\b|\bgit worktree rm\b/);
-    expect(normalized).not.toContain("phase: complete");
-    expect(normalized).not.toContain("commit those artifacts");
-  });
-
-  test("U17: Phase 1 initializes lifecycle approval in the selected checkout", () => {
-    const orchestrator = readFileSync(join(SKILLS, "ai-orchestrator", "SKILL.md"), "utf8");
-    const phase1 = markdownSection(orchestrator, "## Phase 1: Plan")
-      .replace(/\s+/g, " ")
-      .toLowerCase();
-
-    expect(phase1).toContain("selected checkout");
-    expect(phase1).toContain(".ai-engineering/workflow/checkpoints/<slug>.json");
-    expect(phase1).toMatch(/lifecycle[\s\S]{0,100}awaiting-plan-approval/);
-    expect(phase1).toMatch(/plan_approval: pending/);
-    expect(phase1).toMatch(/app_review: not-started/);
-    expect(phase1).toMatch(/base_ref: null/);
-    expect(phase1).toMatch(/reviewed_base: null/);
-  });
-
-  test("U20-U22: Phase 3 rebases the selected checkout and fails closed", () => {
-    const orchestrator = readFileSync(join(SKILLS, "ai-orchestrator", "SKILL.md"), "utf8");
-    const phase3 = markdownSection(orchestrator, "## Phase 3: Wrap-up").replace(/\s+/g, " ");
-    const normalized = phase3.replace(/[`*_]/g, "").replace(/\s+/g, " ").toLowerCase();
-    const dirtyCheck = normalized.indexOf("git status --porcelain --untracked-files=all");
-    const localRebase = normalized.indexOf("git rebase <detected base>");
-    const clearConflict = normalized.indexOf("if a conflict is clear");
-    const afterSync = normalized.indexOf("after a clean rebase or clear resolution", clearConflict);
-    const behaviorRerun = normalized.indexOf("rerun affected behavior checks", afterSync);
-    const uiRerun = normalized.indexOf("rerun affected ui checks only when the checkpoint has a ui gate", behaviorRerun);
-    const reviewRerun = normalized.indexOf("rerun the affected review gate", uiRerun);
-    const unclearConflict = normalized.indexOf("if either side's intent is unclear");
-    const abortConflict = normalized.indexOf("git rebase --abort first", unclearConflict);
-    const verifyConflictRestoration = normalized.indexOf("verify the original branch, feature commit, tree id and clean status", abortConflict);
-    const blockAfterConflictRestoration = normalized.indexOf(
-      "before writing lifecycle.phase: blocked",
-      verifyConflictRestoration,
-    );
-    const failedCheck = normalized.indexOf("on any failed check");
-    const abortFailedCheck = normalized.indexOf("abort an active rebase first", failedCheck);
-    const verifyFailedCheckRestoration = normalized.indexOf(
-      "verify the original branch, feature commit, tree id and clean status",
-      abortFailedCheck,
-    );
-    const blockAfterFailedCheckRestoration = normalized.indexOf(
-      "before writing blocked",
-      verifyFailedCheckRestoration,
-    );
-
-    expect(dirtyCheck).toBeGreaterThanOrEqual(0);
-    expect(localRebase).toBeGreaterThan(dirtyCheck);
-    expect(clearConflict).toBeGreaterThanOrEqual(0);
-    expect(afterSync).toBeGreaterThan(clearConflict);
-    expect(behaviorRerun).toBeGreaterThan(afterSync);
-    expect(uiRerun).toBeGreaterThan(behaviorRerun);
-    expect(reviewRerun).toBeGreaterThan(uiRerun);
-    expect(abortConflict).toBeGreaterThan(unclearConflict);
-    expect(verifyConflictRestoration).toBeGreaterThan(abortConflict);
-    expect(blockAfterConflictRestoration).toBeGreaterThan(verifyConflictRestoration);
-    expect(abortFailedCheck).toBeGreaterThan(failedCheck);
-    expect(verifyFailedCheckRestoration).toBeGreaterThan(abortFailedCheck);
-    expect(blockAfterFailedCheckRestoration).toBeGreaterThan(verifyFailedCheckRestoration);
-    expect(normalized).not.toMatch(/git rebase main\b/);
-    expect(phase3).toMatch(/(?:never|do not)[\s\S]{0,120}(?:fetch|remote sync)/i);
-    expect(phase3).toMatch(
-      /(?:never|do not)[\s\S]{0,120}(?:merge[\s\S]{0,100}unapproved sibling|unapproved sibling[\s\S]{0,100}merge)/i,
-    );
-    expect(phase3).toMatch(/conflict is clear[\s\S]{0,160}resolve[\s\S]{0,120}selected checkout/i);
-    expect(phase3).toMatch(/ui checks only when the checkpoint has a ui gate/i);
-    expect(phase3).toMatch(/without changing lifecycle state or claiming a clean restoration/i);
-    expect(phase3).toMatch(/without changing checkpoint state or claiming clean preservation/i);
-    expect(phase3).toMatch(/if either side's intent is unclear[\s\S]{0,160}git rebase --abort/i);
-    expect(phase3).toMatch(/(?:failed|failing)[\s\S]{0,100}check[\s\S]{0,180}(?:restore|reset|abort)/i);
-    expect(phase3).toMatch(/blocked/i);
   });
 });

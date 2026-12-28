@@ -10,14 +10,11 @@ LEARNINGS.md                   Append-only failure log + promoted Rules
 FILEMAP.md                     This file
 PERMISSIONS.md                 Endpoint × role access matrix (n/a until the product has endpoints)
 .ai-engineering/
-  PRD.html                     Product scope, roles, business rules
   DESIGN.md                    Design system (created by /ai-design-md-planner)
   workflow/
-    checkpoints/               /ai-orchestrator plans (<slug>.json) + viewer.html
     test-plans/                /ai-test-planner plans (<slug>.json)
-    reviews/                   /ai-adversarial-loop debate threads
 skills/                        Installed skill canon
-agents/                        Specialist agents for the feature workflow
+agents/                        The two read-only reviewers /ai-review-ui starts
 prototypes/                    /ai-prototype HTML mockups + <name>.states.json scenarios
 .ai-engineering/workflow/playwright/  Sign-in sessions and review screenshots (gitignored)
 ```

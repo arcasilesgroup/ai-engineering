@@ -4,7 +4,7 @@ Load this in phase (e), when the repository has code and its layer rules are mis
 
 Choosing layers is judgement. Base it on evidence, in this order:
 
-1. **The real graph.** Map who imports whom with CodeGraph (`/ai-codegraph`) when the repo is indexed, otherwise with the language's own tool. Name the folders that exist and the directions that already hold.
+1. **The real graph.** Map who imports whom with CodeGraph when the repo is indexed, otherwise with the language's own tool. Name the folders that exist and the directions that already hold.
 2. **The stack's guidelines.** Look up how this language and framework layer an application (`/ai-research`): the framework's own docs first, then Clean or hexagonal architecture where the project's size earns it. Cite each source on the page.
 3. **The project's documents.** AGENTS.md, DECISIONS.md and the README say what the people here already decided. They win over a general guideline.
 

@@ -9,7 +9,7 @@ import { join } from "node:path";
 
 export const MAX_SKILL_NAME_LENGTH = 64;
 export const MAX_SKILL_DESCRIPTION_LENGTH = 1024;
-/** Body budget in bytes/4 tokens: the largest shipped skill (ai-orchestrator) is 8,199. */
+/** Body budget in bytes/4 tokens: the largest shipped skill (ai-architect) is about 8,000. */
 export const SKILL_BODY_TOKEN_BUDGET = 10_000;
 /** The token estimate scripts/tokens.ts already uses: one token per four bytes. */
 const BYTES_PER_TOKEN = 4;

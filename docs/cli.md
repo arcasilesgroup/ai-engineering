@@ -1,6 +1,6 @@
 # CLI
 
-Every `ai-eng` verb, by who runs it. The lanes have their own page: [lanes.md](lanes.md).
+Every `ai-eng` verb, by who runs it.
 
 `ai-eng --help` lists the verbs in two groups. `ai-eng <command> --help` prints that verb's own
 usage, its flags and the one thing the flags cannot say; the global menu is only the answer when no
@@ -12,27 +12,25 @@ verb was named.
 with its `name`, `usage`, `description`, `audience` (`human` or `machine`), `subcommands`, `flags` and
 `note`. It is read from the same entries as the menu and each verb's `--help`.
 
-Nine commands for people:
+Eight commands for people:
 
 ```bash
 ai-eng init        # install the contract here (--global: this machine only)
 ai-eng doctor      # run every check, plus one real attack payload
 ai-eng config      # change the surfaces or the CI provider
 ai-eng update      # install a newer version if you agree, then sync this repo
-ai-eng work        # list the lanes; tidy, park or drop one
 ai-eng infinitary add    # guard Infinitary's agents; after remove, turn them off there too (infinitary.md)
 ai-eng contract suggest  # AGENTS.md lines the repeated refusals argue for; prints, never writes
 ai-eng uninstall   # remove everything it installed, keep your files
 ai-eng rules       # list the engineering rules, or explain one record
 ```
 
-Six commands for hooks, CI and agents:
+Five commands for hooks, CI and agents:
 
 ```bash
 echo "$PAYLOAD" | ai-eng chain PreToolUse   # judge one tool call: JSON in, JSON out
 ai-eng git pre-commit                       # the pre-commit, commit-msg and pre-push checks
 ai-eng wrap test --base64 <encoded command> # run tests, print only the failures
-ai-eng worktree new <branch>                # start a lane checkout (also: list, merge, rm, request-changes)
 ai-eng check run conformance.traceability   # refuse the seven traceability failures and check the design lock
 ai-eng check run skills.lint                # check SKILL.md headers, name, description and body budget
 ai-eng check run hygiene.diff --base <ref>  # refuse suppressions and home paths on added lines

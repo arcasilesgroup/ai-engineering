@@ -75,7 +75,7 @@ keep this skill's gate as the last step before publishing.
 
 In scope: reproducible faults bound for a team, an upstream project, or an incident review.
 Not for: undiagnosed faults (/ai-debug), internal findings worth remembering (/ai-note),
-decisions (/ai-brainstorm), the docs themselves (/ai-write).
+decisions (the project's decision record), the docs themselves (/ai-write).
 
 ## Lifecycle
 

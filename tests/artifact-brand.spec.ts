@@ -1,7 +1,7 @@
 /**
  * Artifact brand gate — one token set for every HTML artifact ai-engineering
- * generates. `spec.html` and `plan.html` carry the tokens inline (they must
- * render standalone, with no request of their own), and the canon's artifact
+ * generates. Each page carries the tokens inline (it must render standalone,
+ * with no request of its own), and the canon's artifact
  * design system is the reference every other generator copies from. A token that
  * differs between them is a defect, not a preference: the artifacts are read side
  * by side, and two of them in two palettes read as two products.

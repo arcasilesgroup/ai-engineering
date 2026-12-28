@@ -1,6 +1,6 @@
 # Permissions
 
-Who can call what. This is the authorization spec: any change to access must update this file in the same commit, and the adversarial reviewer checks endpoints against it.
+Who can call what. This is the authorization spec: any change to access must update this file in the same commit, and a reviewer checks endpoints against it.
 
 **Status: n/a** — this product has no endpoints yet. Replace this note with the matrix below when the first endpoint ships.
 

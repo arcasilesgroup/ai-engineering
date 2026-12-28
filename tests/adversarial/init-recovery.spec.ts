@@ -76,7 +76,7 @@ test("init recovers a repo whose lock was uninstalled (no update↔init deadlock
   expect(run.status).toBe(0);
   expect(existsSync(join(repo, ".ai-engineering", "ai-eng.lock"))).toBe(true);
   expect(existsSync(join(repo, ".git", "hooks", "pre-commit"))).toBe(true);
-  expect(existsSync(join(engHome, "skills", "ai-brainstorm", "SKILL.md"))).toBe(true);
+  expect(existsSync(join(engHome, "skills", "ai-explore", "SKILL.md"))).toBe(true);
   // The recovered init still reaches the machine side: ours merged in, the user's key kept.
   expect(output).toInclude("installed  ~/.claude/settings.json · machine carrier");
   const machineSettingsAfter = readFileSync(machineSettings, "utf8");
@@ -89,7 +89,7 @@ test("init recovers a repo whose lock was uninstalled (no update↔init deadlock
 test("an intact-looking canon without version.json is repaired, not skipped", () => {
   // A canon with its marker files intact but an empty version.json must be
   // repaired and given the real version, never reported as "unknown".
-  const marker = join(engHome, "skills", "ai-brainstorm", "SKILL.md");
+  const marker = join(engHome, "skills", "ai-explore", "SKILL.md");
   expect(existsSync(marker)).toBe(true); // intact-looking
   expect(existsSync(join(engHome, "version.json"))).toBe(true); // repaired by run #1
   const doc = JSON.parse(readFileSync(join(engHome, "version.json"), "utf8")) as { version: string };
@@ -100,10 +100,10 @@ test("an intact-looking canon without version.json is repaired, not skipped", ()
 test("a canon missing payload files is repaired, not called intact", () => {
   // A canon missing payload files must be repaired, not called intact: one marker
   // file is not a measurement, and health is a byte comparison against the payload.
-  rmSync(join(engHome, "skills", "ai-orchestrator"), { recursive: true, force: true });
+  rmSync(join(engHome, "skills", "ai-verify"), { recursive: true, force: true });
   const run = eng(["init", "--yes"]);
   expect(run.stdout + run.stderr).toInclude("re-installing");
-  expect(existsSync(join(engHome, "skills", "ai-orchestrator", "SKILL.md"))).toBe(true);
+  expect(existsSync(join(engHome, "skills", "ai-verify", "SKILL.md"))).toBe(true);
   expect(run.status).toBe(0);
 });
 
@@ -228,8 +228,8 @@ test('install honors the "sha256:" sentinel: a recorded file takes ours, edited 
 });
 
 test("update repairs missing global canon files and rewrites an edited shipped page", () => {
-  const locallyEdited = join(engHome, "skills", "ai-brainstorm", "SKILL.md");
-  const shippedBrainstorm = readFileSync(join(import.meta.dir, "../../skills/ai-brainstorm/SKILL.md"));
+  const locallyEdited = join(engHome, "skills", "ai-explore", "SKILL.md");
+  const shippedExplore = readFileSync(join(import.meta.dir, "../../skills/ai-explore/SKILL.md"));
   const missing = join(engHome, "skills", "ai-debug", "SKILL.md");
   const expectedPayload = readFileSync(join(import.meta.dir, "../../skills/ai-debug/SKILL.md"), "utf8");
   expect(eng(["init", "--yes"]).status).toBe(0);
@@ -242,7 +242,7 @@ test("update repairs missing global canon files and rewrites an edited shipped p
   expect(run.stdout + run.stderr).toContain("global canon outdated or incomplete — re-installed");
   expect(run.stdout + run.stderr).not.toContain("local change");
   // The shipped page is ai-eng's: the edit is replaced, the missing file comes back.
-  expect(readFileSync(locallyEdited)).toEqual(shippedBrainstorm);
+  expect(readFileSync(locallyEdited)).toEqual(shippedExplore);
   expect(readFileSync(missing, "utf8")).toBe(expectedPayload);
 
   // A second update has nothing to repair and leaves zero drift.
@@ -285,7 +285,7 @@ test("the canon is swept of what we no longer ship, and nothing else is touched"
   // have is stale and doctor names it; update sweeps it only while its bytes match the
   // hash an earlier install recorded writing. Anything else in the canon home is somebody's.
   expect(eng(["init", "--yes"]).status).toBe(0);
-  const staleFile = join(engHome, "skills", "ai-visual-recap", "assets", "highlight.js");
+  const staleFile = join(engHome, "skills", "ai-prototype", "assets", "highlight.js");
   const foreignFile = join(engHome, "skills", "my-own-skill", "SKILL.md");
   mkdirSync(dirname(staleFile), { recursive: true });
   mkdirSync(dirname(foreignFile), { recursive: true });
@@ -296,7 +296,7 @@ test("the canon is swept of what we no longer ship, and nothing else is touched"
   const ownership = existsSync(ownershipPath)
     ? (JSON.parse(readFileSync(ownershipPath, "utf8")) as { files: Record<string, string> })
     : { files: {} as Record<string, string> };
-  ownership.files["skills/ai-visual-recap/assets/highlight.js"] = sha256("// a file this binary no longer ships\n");
+  ownership.files["skills/ai-prototype/assets/highlight.js"] = sha256("// a file this binary no longer ships\n");
   writeFileSync(ownershipPath, JSON.stringify(ownership));
 
   const dirty = eng(["doctor"]);

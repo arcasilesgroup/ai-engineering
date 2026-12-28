@@ -1,8 +1,8 @@
 /**
  * The static accessibility gate, proven on both sides.
  *
- * One side: every page that ships — the eight templates and the gallery, found
- * by glob so a ninth is covered the day it lands — carries no problem, and the
+ * One side: every page that ships — the two templates and the gallery, found
+ * by glob so a third is covered the day it lands — carries no problem, and the
  * one script the pages share is a classic script that writes text.
  *
  * Other side: each rule is shown to fire. A gate nobody has seen fail is a gate
@@ -48,10 +48,10 @@ function broken(edit: (page: string) => string): string[] {
 }
 
 describe("every shipped page passes the static gate", () => {
-  test("the eight templates and the gallery carry no problem", () => {
+  test("the two templates and the gallery carry no problem", () => {
     const carriers = carrierPaths(ROOT);
     // The glob is the list: a page added tomorrow is covered without an edit here.
-    expect(carriers.filter((path) => path.startsWith("templates/")).length).toBe(8);
+    expect(carriers.filter((path) => path.startsWith("templates/")).length).toBe(2);
     expect(carriers).toContain("brand/gallery.html.tpl");
     const problems: string[] = [];
     for (const relativePath of carriers) {

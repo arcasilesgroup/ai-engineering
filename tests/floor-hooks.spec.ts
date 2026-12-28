@@ -18,7 +18,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { commitMsg, preCommit, prePush } from "../src/floor/index.ts";
 import { floor } from "../src/floor/entry.ts";
-import { resolveContext } from "../src/git/context.ts";
+import { namedBase } from "../src/git/context.ts";
 import { writeReceipt } from "../src/receipts.ts";
 import { compileGitleaksShim, GITLEAKS_SHIM_BUILD_TIMEOUT_MS, gitleaksInstallHint, pathWithOnlyGit, useGitleaksShim } from "./fixtures/gitleaks-shim.ts";
 
@@ -408,11 +408,11 @@ describe("prePush — exactly the commits the push sends, and dated overrides", 
     const sha = run("git", repo, ["rev-parse", "HEAD"]).stdout.trim();
     run("git", repo, ["branch", "main", sha]);
     expect(run("git", repo, ["show-ref", "--verify", "--hash", "refs/heads/main"]).stdout.trim()).toBe(sha);
-    expect(resolveContext(repo)).toMatchObject({ base: null, baseSource: "ask" });
+    expect(namedBase(repo)).toBeNull();
 
     write(repo, ".ai-engineering/config.toml", '[surfaces]\nenabled = ["claude-code"]\n\n[git]\nbase = "main"\n');
 
-    expect(resolveContext(repo)).toMatchObject({ branch, base: "main", baseSource: "config" });
+    expect(namedBase(repo)).toBe("main");
 
     pathWithoutGitleaks();
     const previousRefs = process.env.AI_ENG_PUSH_REFS;
@@ -460,7 +460,7 @@ describe("prePush — exactly the commits the push sends, and dated overrides", 
     try {
       for (const spelling of ["main", "origin/main", "refs/heads/main", "refs/remotes/origin/main"]) {
         write(repo, ".ai-engineering/config.toml", `[git]\nbase = "${spelling}"\n`);
-        expect(resolveContext(repo), spelling).toMatchObject({ branch, base: "main", baseSource: "config" });
+        expect(namedBase(repo), spelling).toBe("main");
         expect(prePush(repo), spelling).toEqual({
           ok: false,
           lines: ["direct push to detected base refs/heads/main is not allowed — open a PR instead."],

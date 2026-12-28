@@ -1,24 +1,23 @@
-// tests/git-context.spec.ts — the one Git runner (src/git/run.ts) and the one Git
-// context resolver (src/git/context.ts), floating-core checkpoint 3 (U8, U9, I9–I19).
-// The brainstorm fixes the base order: explicit, then `[git] base`, then the default
-// branch of the current branch's upstream remote (or origin) read from local refs, else
-// ask — and a base equal to the current branch also asks. The forge step lives in ai-pr.
+// tests/git-context.spec.ts — the one Git runner (src/git/run.ts) and the one reader of the
+// base branch (src/git/context.ts). The base is `[git] base`, then the default branch of the
+// current branch's upstream remote (or origin) read from local refs, else nothing: a guess
+// would let a push to the real base through.
 //
 // Every case runs real git in a throwaway repo under os.tmpdir(). GIT_CONFIG_GLOBAL and
 // GIT_CONFIG_SYSTEM point at an empty file for the whole suite (and are handed back as
 // found), so the machine's own config can never decide what a case sees (LEARNINGS R8). Each case
 // proves its fixture first — branch, HEAD, remote HEAD — before it asserts what the
-// resolver derives from it (LEARNINGS R5).
+// reader derives from it (LEARNINGS R5).
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve, sep } from "node:path";
 import { embeddedTemplate } from "../src/embed.ts";
 import { loadConfig } from "../src/env.ts";
-import { resolveContext } from "../src/git/context.ts";
-import { commitIdentityEnv, isolatedGit, personalGit, runGit } from "../src/git/run.ts";
+import { namedBase, namedBaseTrackingRef } from "../src/git/context.ts";
+import { isolatedGit, personalGit, runGit } from "../src/git/run.ts";
 import { restoreSandboxEnv, snapshotSandboxEnv } from "./fixtures/sandbox-env.ts";
 
 const sandboxEnv = snapshotSandboxEnv();
@@ -126,17 +125,13 @@ function writeConfig(root: string, toml: string): void {
 // ---------------------------------------------------------------------------------------
 // The case table.
 
-type BaseSource = "explicit" | "config" | "remote-head" | "ask";
-
-interface ContextView {
-  root: string;
-  branch: string | null;
-  isDetached: boolean;
-  isLinkedWorktree: boolean;
+/** What the reader answers: the base, and where the remote keeps it as last fetched. */
+interface BaseView {
   base: string | null;
-  baseSource: BaseSource;
-  baseRemote: string | null;
+  ref: string | null;
 }
+
+const baseView = (cwd: string): BaseView => ({ base: namedBase(cwd), ref: namedBaseTrackingRef(cwd)?.ref ?? null });
 
 /** One fixture fact: `git args` run at `at` prints `out` (trimmed), or fails when `out` is null. */
 interface GitPremise {
@@ -149,14 +144,13 @@ interface GitPremise {
 
 interface Arranged {
   cwd: string;
-  explicitBase?: string;
   premises: GitPremise[];
-  /** What loadConfig must read as `[git] base` at this root before the resolver runs. */
+  /** What loadConfig must read as `[git] base` at this root before the reader runs. */
   configBase: { root: string; value: string | undefined };
-  expected: ContextView;
+  expected: BaseView;
 }
 
-interface ContextCase {
+interface BaseCase {
   id: string;
   name: string;
   arrange: () => Arranged;
@@ -178,10 +172,10 @@ function developClone(): { bare: string; work: string } {
   return { bare, work: cloneOf(bare) };
 }
 
-const cases: ContextCase[] = [
+const cases: BaseCase[] = [
   {
     id: "I9",
-    name: "normal checkout, called from a subdirectory: root is the toplevel, the current branch, not a linked worktree",
+    name: "called from a subdirectory, the base is the one of the checkout that holds it",
     arrange: () => {
       const { work } = developClone();
       git(work, "checkout", "--quiet", "-b", "feature");
@@ -196,13 +190,13 @@ const cases: ContextCase[] = [
           remoteHead(work, "origin", "develop"),
         ],
         configBase: { root: work, value: undefined },
-        expected: { root: work, branch: "feature", isDetached: false, isLinkedWorktree: false, base: "develop", baseSource: "remote-head", baseRemote: "origin" },
+        expected: { base: "develop", ref: "refs/remotes/origin/develop" },
       };
     },
   },
   {
     id: "I10",
-    name: "linked worktree: root is the worktree path, its own branch, isLinkedWorktree true, remote HEAD read through the common dir",
+    name: "in a linked worktree the remote HEAD is read through the common dir",
     arrange: () => {
       const { work } = developClone();
       const tree = join(freshDir("wt-"), "feat-x");
@@ -219,13 +213,13 @@ const cases: ContextCase[] = [
           remoteHead(wt, "origin", "develop"),
         ],
         configBase: { root: wt, value: undefined },
-        expected: { root: wt, branch: "feat/x", isDetached: false, isLinkedWorktree: true, base: "develop", baseSource: "remote-head", baseRemote: "origin" },
+        expected: { base: "develop", ref: "refs/remotes/origin/develop" },
       };
     },
   },
   {
     id: "I11 (S16)",
-    name: "detached HEAD is reported as detached with no branch, never as a branch name",
+    name: "a detached HEAD has no upstream, so origin names the base",
     arrange: () => {
       const { work } = developClone();
       git(work, "checkout", "--quiet", "--detach");
@@ -237,7 +231,7 @@ const cases: ContextCase[] = [
           remoteHead(work, "origin", "develop"),
         ],
         configBase: { root: work, value: undefined },
-        expected: { root: work, branch: null, isDetached: true, isLinkedWorktree: false, base: "develop", baseSource: "remote-head", baseRemote: "origin" },
+        expected: { base: "develop", ref: "refs/remotes/origin/develop" },
       };
     },
   },
@@ -252,13 +246,13 @@ const cases: ContextCase[] = [
         cwd: repo,
         premises: [onBranch(repo, "feature"), noRemotes(repo)],
         configBase: { root: repo, value: "trunk" },
-        expected: { root: repo, branch: "feature", isDetached: false, isLinkedWorktree: false, base: "trunk", baseSource: "config", baseRemote: null },
+        expected: { base: "trunk", ref: "refs/remotes/origin/trunk" },
       };
     },
   },
   {
     id: "I12b (S15)",
-    name: "no remote and no [git] base: the result asks, with no base and no guessed main",
+    name: "no remote and no [git] base: no base, and no guessed main",
     arrange: () => {
       const repo = initRepo("main");
       git(repo, "checkout", "--quiet", "-b", "feature");
@@ -266,23 +260,7 @@ const cases: ContextCase[] = [
         cwd: repo,
         premises: [onBranch(repo, "feature"), noRemotes(repo), { at: repo, args: ["rev-parse", "--verify", "--quiet", "refs/heads/main"], out: git(repo, "rev-parse", "HEAD") }],
         configBase: { root: repo, value: undefined },
-        expected: { root: repo, branch: "feature", isDetached: false, isLinkedWorktree: false, base: null, baseSource: "ask", baseRemote: null },
-      };
-    },
-  },
-  {
-    id: "I13 (S6)",
-    name: "an explicit base (release/2.6) beats [git] base and origin/HEAD",
-    arrange: () => {
-      const { work } = developClone();
-      git(work, "checkout", "--quiet", "-b", "feature");
-      writeConfig(work, '[git]\nbase = "trunk"\n');
-      return {
-        cwd: work,
-        explicitBase: "release/2.6",
-        premises: [onBranch(work, "feature"), remoteHead(work, "origin", "develop")],
-        configBase: { root: work, value: "trunk" },
-        expected: { root: work, branch: "feature", isDetached: false, isLinkedWorktree: false, base: "release/2.6", baseSource: "explicit", baseRemote: null },
+        expected: { base: null, ref: null },
       };
     },
   },
@@ -297,7 +275,7 @@ const cases: ContextCase[] = [
         cwd: work,
         premises: [onBranch(work, "feature"), remoteHead(work, "origin", "develop")],
         configBase: { root: work, value: "trunk" },
-        expected: { root: work, branch: "feature", isDetached: false, isLinkedWorktree: false, base: "trunk", baseSource: "config", baseRemote: null },
+        expected: { base: "trunk", ref: "refs/remotes/origin/trunk" },
       };
     },
   },
@@ -319,26 +297,26 @@ const cases: ContextCase[] = [
           noRef(work, "refs/remotes/origin/main"),
         ],
         configBase: { root: work, value: undefined },
-        expected: { root: work, branch: "feature", isDetached: false, isLinkedWorktree: false, base: "develop", baseSource: "remote-head", baseRemote: "origin" },
+        expected: { base: "develop", ref: "refs/remotes/origin/develop" },
       };
     },
   },
   {
     id: "I16a (S18)",
-    name: "the remote default equals the current branch: the result asks",
+    name: "the remote default is the base even while it is the branch checked out",
     arrange: () => {
       const { work } = developClone();
       return {
         cwd: work,
         premises: [onBranch(work, "develop"), remoteHead(work, "origin", "develop")],
         configBase: { root: work, value: undefined },
-        expected: { root: work, branch: "develop", isDetached: false, isLinkedWorktree: false, base: null, baseSource: "ask", baseRemote: null },
+        expected: { base: "develop", ref: "refs/remotes/origin/develop" },
       };
     },
   },
   {
     id: "I16b (S18)",
-    name: "[git] base equals the current branch: the result asks rather than falling through to origin/HEAD",
+    name: "[git] base is the base even while it is the branch checked out, never origin/HEAD instead",
     arrange: () => {
       const { work } = developClone();
       git(work, "checkout", "--quiet", "-b", "feature");
@@ -347,7 +325,7 @@ const cases: ContextCase[] = [
         cwd: work,
         premises: [onBranch(work, "feature"), remoteHead(work, "origin", "develop")],
         configBase: { root: work, value: "feature" },
-        expected: { root: work, branch: "feature", isDetached: false, isLinkedWorktree: false, base: null, baseSource: "ask", baseRemote: null },
+        expected: { base: "feature", ref: "refs/remotes/origin/feature" },
       };
     },
   },
@@ -372,7 +350,7 @@ const cases: ContextCase[] = [
           remoteHead(work, "origin", "develop"),
         ],
         configBase: { root: work, value: undefined },
-        expected: { root: work, branch: "feature", isDetached: false, isLinkedWorktree: false, base: "release", baseSource: "remote-head", baseRemote: "upstream" },
+        expected: { base: "release", ref: "refs/remotes/upstream/release" },
       };
     },
   },
@@ -395,7 +373,7 @@ const cases: ContextCase[] = [
           remoteHead(work, "origin", "develop"),
         ],
         configBase: { root: work, value: undefined },
-        expected: { root: work, branch: "feature", isDetached: false, isLinkedWorktree: false, base: "develop", baseSource: "remote-head", baseRemote: "origin" },
+        expected: { base: "develop", ref: "refs/remotes/origin/develop" },
       };
     },
   },
@@ -417,7 +395,7 @@ const cases: ContextCase[] = [
           remoteHead(repo, "origin", "develop"),
         ],
         configBase: { root: repo, value: undefined },
-        expected: { root: repo, branch: "feature", isDetached: false, isLinkedWorktree: false, base: "develop", baseSource: "remote-head", baseRemote: "origin" },
+        expected: { base: "develop", ref: "refs/remotes/origin/develop" },
       };
     },
   },
@@ -435,13 +413,13 @@ const cases: ContextCase[] = [
           remoteHead(work, "origin", "develop"),
         ],
         configBase: { root: work, value: undefined },
-        expected: { root: work, branch: "feature", isDetached: false, isLinkedWorktree: false, base: "develop", baseSource: "remote-head", baseRemote: "origin" },
+        expected: { base: "develop", ref: "refs/remotes/origin/develop" },
       };
     },
   },
   {
     id: "I21",
-    name: "a dangling refs/remotes/origin/HEAD (its target ref is gone) names no base: the result asks",
+    name: "a dangling refs/remotes/origin/HEAD (its target ref is gone) names no base",
     arrange: () => {
       const { work } = developClone();
       git(work, "checkout", "--quiet", "-b", "feature");
@@ -450,20 +428,15 @@ const cases: ContextCase[] = [
         cwd: work,
         premises: [onBranch(work, "feature"), remoteHead(work, "origin", "develop"), noRef(work, "refs/remotes/origin/develop")],
         configBase: { root: work, value: undefined },
-        expected: { root: work, branch: "feature", isDetached: false, isLinkedWorktree: false, base: null, baseSource: "ask", baseRemote: null },
+        expected: { base: null, ref: null },
       };
     },
   },
 ];
 
-function view(context: ContextView): ContextView {
-  const { root, branch, isDetached, isLinkedWorktree, base, baseSource, baseRemote } = context;
-  return { root, branch, isDetached, isLinkedWorktree, base, baseSource, baseRemote };
-}
-
 const MAX_RESOLVE_MS = 5_000;
 
-describe("resolveContext — root, branch, worktree and base in the recorded order", () => {
+describe("namedBase — config first, then the remote default, never a guess", () => {
   for (const contextCase of cases) {
     test(`${contextCase.id}: ${contextCase.name}`, () => {
       const arranged = contextCase.arrange();
@@ -482,21 +455,18 @@ describe("resolveContext — root, branch, worktree and base in the recorded ord
       expect(loadConfig(arranged.configBase.root)["git"]?.["base"]).toBe(arranged.configBase.value);
 
       const started = performance.now();
-      const context =
-        arranged.explicitBase === undefined ? resolveContext(arranged.cwd) : resolveContext(arranged.cwd, { explicitBase: arranged.explicitBase });
+      const answered = baseView(arranged.cwd);
       expect(performance.now() - started).toBeLessThan(MAX_RESOLVE_MS);
 
-      expect(view(context)).toEqual(arranged.expected);
-      if (context.baseSource === "ask") expect(context.base).toBeNull();
-      expect(context.baseRemote === null).toBe(context.baseSource !== "remote-head");
+      expect(answered).toEqual(arranged.expected);
     });
   }
 
-  test("I19: outside a Git repository resolveContext fails closed with a message naming the path", () => {
+  test("I19: outside a Git repository the reader fails closed with a message naming the path", () => {
     const outside = freshDir("no-repo-");
     // Premise: git itself finds no repository above this directory.
     expect(gitRaw(outside, ["rev-parse", "--show-toplevel"]).status).not.toBe(0);
-    expect(() => resolveContext(outside)).toThrow(outside);
+    expect(() => namedBase(outside)).toThrow(outside);
   });
 });
 
@@ -509,7 +479,7 @@ function featureClone(): string {
 
 const configFile = (root: string): string => join(root, ".ai-engineering", "config.toml");
 
-describe("resolveContext — every refusal fails closed and names the next step (LEARNINGS R8, P8)", () => {
+describe("namedBase — every refusal fails closed and names the next step (LEARNINGS R8, P8)", () => {
   test("F1: a config.toml that declares [git] base but does not parse throws naming the file, never falls through to remote-head", () => {
     const work = featureClone();
     writeConfig(work, '[git]\nbase = "release"\n\n[broken\n');
@@ -517,8 +487,8 @@ describe("resolveContext — every refusal fails closed and names the next step 
     expect(loadConfig(work)).toEqual({});
     expect(gitRaw(work, ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]).stdout.trim()).toBe("refs/remotes/origin/develop");
 
-    expect(() => resolveContext(work)).toThrow(`cannot read ${configFile(work)}`);
-    expect(() => resolveContext(work)).toThrow("fix the TOML so it parses, or remove the file");
+    expect(() => namedBase(work)).toThrow(`cannot read ${configFile(work)}`);
+    expect(() => namedBase(work)).toThrow("fix the TOML so it parses, or remove the file");
   });
 
   test("F1: git that is not a [git] table throws instead of reading as no base", () => {
@@ -527,41 +497,39 @@ describe("resolveContext — every refusal fails closed and names the next step 
     // Premise: the file parses, and git is a plain string rather than a table.
     const loaded: unknown = loadConfig(work);
     expect(loaded).toEqual({ git: "release" });
-    expect(() => resolveContext(work)).toThrow(`git in ${configFile(work)} must be a [git] table`);
+    expect(() => namedBase(work)).toThrow(`git in ${configFile(work)} must be a [git] table`);
   });
 
   test("a non-string [git] base throws naming the file and the fix", () => {
     const work = featureClone();
     writeConfig(work, "[git]\nbase = 5\n");
     expect(loadConfig(work)["git"]?.["base"]).toBe(5);
-    expect(() => resolveContext(work)).toThrow(`[git] base in ${configFile(work)} must be a string; set [git] base to a branch name in ${configFile(work)}`);
+    expect(() => namedBase(work)).toThrow(`[git] base in ${configFile(work)} must be a string; set [git] base to a branch name in ${configFile(work)}`);
   });
 
   for (const name of ["-x", "HEAD", "a..b"]) {
-    test(`an explicit base ${JSON.stringify(name)} that git rejects as a branch name throws`, () => {
+    test(`a [git] base ${JSON.stringify(name)} that git rejects as a branch name throws`, () => {
       const work = featureClone();
       expect(gitRaw(work, ["check-ref-format", "--branch", name]).status).not.toBe(0);
-      expect(() => resolveContext(work, { explicitBase: name })).toThrow(
-        `the explicit base is not a valid branch name: ${JSON.stringify(name)}; pass a plain branch name such as release/2.6`,
-      );
+      writeConfig(work, `[git]\nbase = ${JSON.stringify(name)}\n`);
+      expect(() => namedBase(work)).toThrow(`[git] base in ${configFile(work)} is not a valid branch name: ${JSON.stringify(name)}; set [git] base`);
     });
   }
 
-  test("an explicit or configured @{-1} that git expands to another branch is refused, never followed", () => {
+  test("a configured @{-1} that git expands to another branch is refused, never followed", () => {
     const work = featureClone();
     git(work, "checkout", "--quiet", "develop");
     git(work, "checkout", "--quiet", "feature");
     // Premise: git accepts @{-1} here and expands it to develop — only the name check stands between it and a base.
     expect(gitRaw(work, ["check-ref-format", "--branch", "@{-1}"])).toEqual({ status: 0, stdout: "develop\n", stderr: "" });
 
-    expect(() => resolveContext(work, { explicitBase: "@{-1}" })).toThrow('the explicit base is not a valid branch name: "@{-1}"');
     writeConfig(work, '[git]\nbase = "@{-1}"\n');
-    expect(() => resolveContext(work)).toThrow(`[git] base in ${configFile(work)} is not a valid branch name: "@{-1}"; set [git] base`);
+    expect(() => namedBase(work)).toThrow(`[git] base in ${configFile(work)} is not a valid branch name: "@{-1}"; set [git] base`);
   });
 
   test("outside a repository the refusal names the next step", () => {
     const outside = freshDir("no-repo-");
-    expect(() => resolveContext(outside)).toThrow("run from inside the repository or one of its worktrees");
+    expect(() => namedBase(outside)).toThrow("run from inside the repository or one of its worktrees");
   });
 });
 
@@ -576,7 +544,7 @@ describe("isolated runs ignore the repository-discovery environment a hook inher
     }
   }
 
-  test("F2: GIT_DIR and GIT_WORK_TREE naming another repo change nothing — root, branch and base all come from cwd", () => {
+  test("F2: GIT_DIR and GIT_WORK_TREE naming another repo change nothing — the base comes from cwd", () => {
     const work = featureClone();
     const other = initRepo("other");
     const foreign = { GIT_DIR: join(other, ".git"), GIT_WORK_TREE: other, GIT_INDEX_FILE: join(other, ".git", "index") };
@@ -587,15 +555,7 @@ describe("isolated runs ignore the repository-discovery environment a hook inher
 
       // git prints paths with `/` on every platform (C:/repo/... on Windows).
       expect(runGit(["rev-parse", "--show-toplevel"], { cwd: work, isolated: true })).toEqual({ status: 0, stdout: `${work.split(sep).join("/")}\n`, stderr: "" });
-      expect(view(resolveContext(work))).toEqual({
-        root: work,
-        branch: "feature",
-        isDetached: false,
-        isLinkedWorktree: false,
-        base: "develop",
-        baseSource: "remote-head",
-        baseRemote: "origin",
-      });
+      expect(baseView(work)).toEqual({ base: "develop", ref: "refs/remotes/origin/develop" });
     });
   });
 
@@ -621,7 +581,7 @@ describe("isolated runs ignore the repository-discovery environment a hook inher
     mkdirSync(deep, { recursive: true });
     withEnv({ GIT_DIR: ".git" }, () => {
       expect(spawnSync("git", ["rev-parse", "--show-toplevel"], { cwd: deep, encoding: "utf8", env: process.env }).status).not.toBe(0);
-      expect(view(resolveContext(deep))).toMatchObject({ root: work, branch: "feature", base: "develop", baseSource: "remote-head" });
+      expect(namedBase(deep)).toBe("develop");
     });
   });
 });
@@ -688,6 +648,31 @@ describe("isolatedGit — the one call every module makes", () => {
     expect(read.status).toBe(0);
     expect(read.stdoutBytes).toEqual(bytes);
     expect(read.stdout.includes("\uFFFD")).toBe(true);
+  });
+
+  // Intent: Windows sets core.autocrlf in the system config, which isolation drops. Without that
+  // one value every CRLF checkout reads as edited, and the end-of-turn checks run on nothing.
+  test("a CRLF checkout made under the person's core.autocrlf reads as clean", () => {
+    const repo = initRepo("trunk");
+    writeFileSync(join(repo, "notes.txt"), "one\ntwo\n");
+    git(repo, "add", "notes.txt");
+    git(repo, "commit", "--quiet", "-m", "add notes");
+    const crlfConfig = join(freshDir("crlf-"), "gitconfig");
+    writeFileSync(crlfConfig, "[core]\n\tautocrlf = true\n");
+    const priorGlobal = process.env.GIT_CONFIG_GLOBAL;
+    process.env.GIT_CONFIG_GLOBAL = crlfConfig;
+    try {
+      const tree = join(freshDir("crlf-tree-"), "tree");
+      expect(personalGit(repo, ["worktree", "add", "--quiet", "--detach", tree]).status).toBe(0);
+      expect(readFileSync(join(tree, "notes.txt"), "utf8")).toBe("one\r\ntwo\r\n");
+
+      expect(isolatedGit(tree, ["status", "--porcelain"]).stdout).toBe("");
+      // Git trusts a file's timestamp before its bytes; a rewritten file forces it to compare them.
+      writeFileSync(join(tree, "notes.txt"), "one\r\ntwo\r\n");
+      expect(isolatedGit(tree, ["status", "--porcelain"]).stdout).toBe("");
+    } finally {
+      restoreVar("GIT_CONFIG_GLOBAL", priorGlobal);
+    }
   });
 });
 
@@ -757,63 +742,29 @@ describe("personalGit — the declared exception: a run whose answer is the pers
       }
     }
   });
-
-  test("an identity injected through the environment is the identity a commit records", () => {
-    const repo = initRepo("trunk");
-    const injected = {
-      GIT_CONFIG_COUNT: "2",
-      GIT_CONFIG_KEY_0: "user.name",
-      GIT_CONFIG_VALUE_0: "ci-bot",
-      GIT_CONFIG_KEY_1: "user.email",
-      GIT_CONFIG_VALUE_1: "ci@example.invalid",
-    };
-    const prior = Object.fromEntries(Object.keys(injected).map((name) => [name, process.env[name]]));
-    Object.assign(process.env, injected);
-    try {
-      // Premise: git itself, in this environment, answers with the injected identity.
-      expect(plainGit(repo, ["var", "GIT_AUTHOR_IDENT"]).status).toBe(0);
-
-      expect(commitIdentityEnv(repo)).toEqual({
-        GIT_AUTHOR_NAME: "ci-bot",
-        GIT_AUTHOR_EMAIL: "ci@example.invalid",
-        GIT_COMMITTER_NAME: "ci-bot",
-        GIT_COMMITTER_EMAIL: "ci@example.invalid",
-      });
-      // Isolated, the same question never answers with the injected identity.
-      expect(isolatedGit(repo, ["var", "GIT_AUTHOR_IDENT"]).stdout).not.toContain("ci-bot");
-    } finally {
-      for (const [name, value] of Object.entries(prior)) {
-        if (value === undefined) delete process.env[name];
-        else process.env[name] = value;
-      }
-    }
-  });
 });
 
-describe("[git] config keys — read through loadConfig, shipped commented out", () => {
-  test("U9: loadConfig reads [git] base and [git] worktrees_dir; absent keys are undefined", () => {
-    const withKeys = freshDir("cfg-");
-    writeConfig(withKeys, '[git]\nbase = "develop"\nworktrees_dir = "../trees"\n');
-    expect(loadConfig(withKeys)["git"]).toEqual({ base: "develop", worktrees_dir: "../trees" });
+describe("[git] base — read through loadConfig, shipped commented out", () => {
+  test("U9: loadConfig reads [git] base; an absent key is undefined", () => {
+    const withKey = freshDir("cfg-");
+    writeConfig(withKey, '[git]\nbase = "develop"\n');
+    expect(loadConfig(withKey)["git"]).toEqual({ base: "develop" });
 
-    const withoutKeys = freshDir("cfg-");
-    writeConfig(withoutKeys, "[gc]\nmax_files = 25\n");
-    const loaded = loadConfig(withoutKeys);
+    const withoutKey = freshDir("cfg-");
+    writeConfig(withoutKey, "[gc]\nmax_files = 25\n");
+    const loaded = loadConfig(withoutKey);
     // Premise: the file parsed — loadConfig answers {} for a TOML it cannot read.
     expect(loaded["gc"]?.["max_files"]).toBe(25);
     expect(loaded["git"]?.["base"]).toBeUndefined();
-    expect(loaded["git"]?.["worktrees_dir"]).toBeUndefined();
   });
 
-  test("U9: the rendered config.toml template defines neither key and documents both commented out", () => {
+  test("U9: the rendered config.toml template documents the base commented out and defines none", () => {
     const rendered = embeddedTemplate("config.toml.tpl", { surfaces: '"claude-code"' });
     const repo = freshDir("cfg-");
     writeConfig(repo, rendered);
     const loaded = loadConfig(repo);
     expect(loaded["gc"]?.["max_files"]).toBe(25);
     expect(loaded["git"]?.["base"]).toBeUndefined();
-    expect(loaded["git"]?.["worktrees_dir"]).toBeUndefined();
     expect(rendered).toMatch(/^#\s*base\s*=/m);
-    expect(rendered).toMatch(/^#\s*worktrees_dir\s*=/m);
   });
 });

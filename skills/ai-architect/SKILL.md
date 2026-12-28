@@ -4,8 +4,8 @@ description: >-
   Advises on project strategy, architecture, stacks, services, costs, comparables,
   prior art, or repo design before, during, or after a build. Trigger: "how should
   I build this", "state of the art", "has anyone solved this", or "am I rebuilding
-  something that exists". Not for narrow bugs (/ai-debug) or deciding scope
-  (/ai-orchestrator).
+  something that exists". Not for narrow bugs (/ai-debug) or for
+  deciding scope, which is the person's.
 license: Apache-2.0
 ---
 
@@ -468,9 +468,9 @@ Trigger: arch-change
 Trigger kind: judgment
 Trigger when: the milestone adds a subsystem, changes a layer contract, or points a dependency a different way
 Writes: nothing — layer rules go through /ai-refresh-project
-Read by: ai-orchestrator
+Read by: the person who decides, and the agent that builds
 Dies: on completion
-Next: ai-orchestrator
+Next: none
 
 Source: headstart (MIT; license declared in its upstream metadata, no LICENSE file in the
 source). Attribution: headstart by the claude-design-skills collection.

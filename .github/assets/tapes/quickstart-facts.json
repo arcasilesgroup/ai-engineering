@@ -1,24 +1,19 @@
 {
-  "version": "3.3.1",
-  "rulesCount": 47,
-  "rulesLines": 89,
+  "version": "5.1.0",
+  "rulesCount": 45,
+  "rulesLines": 87,
   "mirrorsOk": 4,
   "mirrorsTotal": 4,
-  "canonVerified": 107,
-  "canonTotal": 107,
-  "lockAssets": 6,
-  "denyMs": 10,
-  "receiptP50Ms": 7,
-  "receiptP95Ms": 7,
-  "checksTotal": 16,
-  "checksOk": 16,
+  "canonVerified": 109,
+  "canonTotal": 109,
+  "lockAssets": 7,
+  "denyMs": 3,
+  "receiptP50Ms": 2,
+  "receiptP95Ms": 2,
+  "checksTotal": 17,
+  "checksOk": 17,
   "checksWarn": 0,
   "checksFail": 0,
-  "branch": "feat/auth",
-  "baseBranch": "main",
-  "activeLanes": 1,
-  "maxLanes": 3,
-  "uncommitted": 7,
   "surfacesAfterAdd": [
     "claude-code",
     "cursor"
@@ -27,5 +22,5 @@
   "width": 1920,
   "height": 1080,
   "fps": 25,
-  "durationSeconds": 56.7
+  "durationSeconds": 45.2
 }

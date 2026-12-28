@@ -37,20 +37,6 @@ export const OUT_DIR = join(ROOT, ".github", "assets", "readme");
 export type { Mode };
 export const MODES: readonly Mode[] = ["dark", "light"];
 
-/** The skills, grouped by job, in the order the README lists them. */
-export type SkillGroup = { title: string; skills: readonly string[] };
-
-// tests/readme-assets.spec.ts proves these lists are exactly the directories under skills/, and
-// that the README names each group and each skill under it.
-export const SKILL_GROUPS: readonly SkillGroup[] = [
-  { title: "Shape the idea", skills: ["ai-brainstorm", "ai-research", "ai-architect", "ai-read-docs"] },
-  { title: "Build it", skills: ["ai-orchestrator", "ai-test-planner", "ai-prototype", "ai-design-md-planner"] },
-  { title: "Understand the code", skills: ["ai-explore", "ai-codegraph", "ai-debug", "ai-note"] },
-  { title: "Check the work", skills: ["ai-verify", "ai-adversarial-loop", "ai-security", "ai-stress-test", "ai-audit-code", "ai-audit-design", "ai-review-ui"] },
-  { title: "Ship and write it up", skills: ["ai-pr", "ai-write", "ai-audit-docs", "ai-visual-recap", "ai-issue-report", "ai-geo-seo"] },
-  { title: "Keep the repo in order", skills: ["ai-triage", "ai-refresh-project", "ai-writing-behavior"] },
-];
-
 /** One PreToolUse attempt judged by the guard chain before the tool runs. `attempt` is how the README names it. */
 export type GuardLane = {
   kind: "bash-deny" | "bash-rewrite";

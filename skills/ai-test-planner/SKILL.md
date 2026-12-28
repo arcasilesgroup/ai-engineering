@@ -1,12 +1,12 @@
 ---
 name: ai-test-planner
-description: Plan and write the tests for a feature, bottom-up. Everything that code or the CLI can verify (pure logic, API endpoints, DB constraints, auth/role rules) is tested without a browser. UI end-to-end tests come last and cover only what the lower layers can't. Use when the user asks to plan tests, write tests, or add test coverage for a feature or checkpoint (e.g. "/ai-test-planner discount rules").
+description: Plan and write the tests for a feature, bottom-up. Everything that code or the CLI can verify (pure logic, API endpoints, DB constraints, auth/role rules) is tested without a browser. UI end-to-end tests come last and cover only what the lower layers can't. Use when the user asks to plan tests, write tests, or add test coverage for a feature (e.g. "/ai-test-planner discount rules").
 license: Apache-2.0
 ---
 
 # Test planner
 
-**If you're running as a subagent** (for example, launched by `/ai-orchestrator`), you can't launch subagents. Do the steps marked "subagent" yourself, and do only the steps and checkpoint cases you were asked for.
+**If you're running as a subagent**, you can't launch subagents. Do the steps marked "subagent" yourself, and do only the steps and cases you were asked for.
 
 **Project specifics** (test file locations, commands, frameworks, how to act as a role, e2e sign-in) come from the **Project config** section of `AGENTS.md`. Read it first. If a value you need is missing there, infer it from the existing tests and config files, and say so in your report.
 
@@ -33,8 +33,6 @@ Send an `Explore` subagent to return a compact map of the feature:
 - the pages, forms and client code that call the endpoints;
 - the existing tests and fixtures.
 
-If `.ai-engineering/workflow/checkpoints/<slug>.json` exists, have it include that file too, so the tests line up with the checkpoints.
-
 ## 2. Write the plan
 
 Write `.ai-engineering/workflow/test-plans/<slug>.json`:
@@ -46,17 +44,16 @@ Write `.ai-engineering/workflow/test-plans/<slug>.json`:
   "order": ["unit", "api", "cli", "ui"],
   "gating": "Run layers in order. Do not run a layer until every case in the layer before it passes.",
   "layers": {
-    "unit": [{ "id": "U1", "case": "percentage discount never goes below zero", "file": "<unit test path>", "checkpoint": 1 }],
-    "api":  [{ "id": "A1", "case": "non-admin cannot create a discount → 403", "file": "<api test path>", "checkpoint": 2 }],
-    "cli":  [{ "id": "C1", "case": "app builds", "command": "<build command>", "checkpoint": 3 }],
-    "ui":   [{ "id": "E1", "case": "admin creates a discount and sees it in the list", "file": "<e2e spec path>", "checkpoint": 4, "why_ui": "Form wiring from the button to the save call, and list refresh" }]
+    "unit": [{ "id": "U1", "case": "percentage discount never goes below zero", "file": "<unit test path>" }],
+    "api":  [{ "id": "A1", "case": "non-admin cannot create a discount → 403", "file": "<api test path>" }],
+    "cli":  [{ "id": "C1", "case": "app builds", "command": "<build command>" }],
+    "ui":   [{ "id": "E1", "case": "admin creates a discount and sees it in the list", "file": "<e2e spec path>", "why_ui": "Form wiring from the button to the save call, and list refresh" }]
   },
   "not_tested": ["Anything deliberately skipped, and why"]
 }
 ```
 
 - Every `ui` case needs a `why_ui` field saying why no lower layer can prove it.
-- `checkpoint` is optional; use it only when a checkpoint file exists. When it does, also add each checkpoint's test commands to that checkpoint's `verify` array in the checkpoint JSON.
 - Cover the unhappy paths as well as the happy path: wrong role, someone else's record (403/404), duplicates (409), bad input (422), and races (a conditional update that matches no row → 409).
 
 ## 3. Write the tests with parallel subagents
@@ -72,7 +69,7 @@ Once they finish, run layers 1 and 2 yourself. For failures, fix the tests; if t
 
 Do this only after layers 1–3 pass.
 
-- If `@playwright/test` isn't installed where Project config → *E2E tests* says, **ask before adding it**, because it's a new dependency. `/ai-orchestrator` does not approve dependencies through a plan review; get approval for a missing dependency separately before installing it.
+- If `@playwright/test` isn't installed where Project config → *E2E tests* says, **ask before adding it**, because it's a new dependency.
 - Load the signed-in session from `.ai-engineering/workflow/playwright/auth.json`, the same file `/ai-review-ui` uses; per-role files are `.ai-engineering/workflow/playwright/auth-<role>.json`. If it's missing, ask the user to run `! npx -y playwright codegen --save-storage=.ai-engineering/workflow/playwright/auth.json <web URL><sign-in path>` (both from Project config).
 - Keep the tests few and flow-shaped: one spec per user journey, not one per assertion.
 - Use role and label locators (`getByRole`, `getByLabel`), not CSS selectors.
@@ -92,6 +89,6 @@ Add new test files and `.ai-engineering/workflow/test-plans/` to `FILEMAP.md`.
 
 Lane: standard, full
 Writes: .ai-engineering/workflow/test-plans
-Read by: ai-orchestrator, implement workers
-Dies: when the feature plan is closed
+Read by: the agent that writes the tests, humans
+Dies: when the feature ships
 Next: none

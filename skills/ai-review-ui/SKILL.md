@@ -9,7 +9,7 @@ license: Apache-2.0
 This skill runs in one of two modes. Work out which one you're in first.
 
 - **Standalone** (a human ran `/ai-review-ui`): run steps 1–5. The output is a findings report. Don't fix anything; step 5 ends by offering fixes, and fixing happens only if the user accepts.
-- **Gate** (`/ai-orchestrator` Gate 2): run steps 2–4 only, with the checkpoint's `ui.scope`. Before capturing, check that `route` in `.ai-engineering/workflow/prototypes/<name>.states.json` equals the checkpoint's `ui.route`; if not, fix the scenario file to use `ui.route`, since the capture script only reads the scenario. Return `PASS` or `FAIL` and the merged findings to the orchestrator. Never offer or apply fixes; failures go through the orchestrator's failure path. The gate passes when every in-scope, live-reproducible state is `match` and there are no `high` or `med` findings, other than ones tagged `[intentional?]`.
+- **Gate** (another agent runs this as a check on its own work): run steps 2–4 only, on the route and the regions it names. Before capturing, check that `route` in `.ai-engineering/workflow/prototypes/<name>.states.json` equals that route; if not, fix the scenario file, since the capture script only reads the scenario. Return `PASS` or `FAIL` and the merged findings to that agent. Never offer or apply fixes. The gate passes when every in-scope, live-reproducible state is `match` and there are no `high` or `med` findings, other than ones tagged `[intentional?]`.
 
 ## 1. Resolve the pair
 
@@ -49,14 +49,14 @@ Never compare a prototype in one state with the live page in another, like an em
 }
 ```
 
-- **Regions and scope:** a checkpoint often builds only part of a screen, while its prototype shows the finished screen. The prototype marks each part with `data-region="<name>"`. `regions` lists them, and each state says which regions it exercises. With `--scope page-header,balances`:
+- **Regions and scope:** one change often builds only part of a screen, while its prototype shows the finished screen. The prototype marks each part with `data-region="<name>"`. `regions` lists them, and each state says which regions it exercises. With `--scope page-header,balances`:
   - the script captures only the states whose regions are all in scope;
   - it fingerprints only the prototype elements inside in-scope regions, so parts that aren't built yet can't cause a MISMATCH;
   - the reviewers judge only in-scope regions.
 
-  Region names match the checkpoint's `ui.scope`.
+  In gate mode, the scope is the regions the calling agent named.
 
-- **`login`** is the sign-in path from Project config (default `/login`). Landing there means the saved session expired. Without `--scope`, every state runs and the whole screen is compared (standalone mode, or the final checkpoint for a screen).
+- **`login`** is the sign-in path from Project config (default `/login`). Landing there means the saved session expired. Without `--scope`, every state runs and the whole screen is compared (standalone mode, or a finished screen).
 
 - **Steps:** `fill`/`select`/`check` target a field by its visible label. `click` targets a button by its name (add `"role"` for links or tabs). `scroll` targets a CSS selector and accepts `"to": "top"` or `"bottom"`; it scrolls the element when scrollable and the page otherwise. There's also `press`, `waitFor` (text) and `wait` (ms). The same steps run on both sides, so the prototype and the live page must use the same labels and button text; a step that works on only one side is a finding in itself.
 - **Data states:** loading, error and empty lists are reached on the prototype with `proto_query`, and on live with `live_query` or a different role's session (`"auth": ".ai-engineering/workflow/playwright/auth-<role>.json"`). If live can't reproduce the state, set `"live": false`. That state is then reviewed on the prototype alone and never compared.
@@ -83,11 +83,11 @@ Hand the comparison to reviewers with fresh context, so they judge the screensho
 
 **Default: two agents in parallel.** Launch `ui-visual-reviewer` and `ui-behavior-reviewer` in a single message. Their method, output format and rules are in their agent definitions (installed in `~/.ai-engineering/agents/`, mirrored for hosts that read their own agent folder), which also:
 - give them a fixed model (visual: `opus`; behavior: `sonnet`);
-- tell them to ignore `AGENTS.md`, so they judge against the prototype and `.ai-engineering/DESIGN.md` without the implementer's reasoning. Don't pass them the checkpoint's goal, tasks or implementation notes either.
+- tell them to ignore `AGENTS.md`, so they judge against the prototype and `.ai-engineering/DESIGN.md` without the implementer's reasoning. Don't pass them the task's goal or implementation notes either.
 
 Give each one only:
 - the capture folder `.ai-engineering/workflow/playwright/review/<name>/`;
-- the scope (`ui.scope`, or "whole screen");
+- the scope (the regions, or "whole screen");
 - `.ai-engineering/workflow/prototypes/<name>.html`, plus `.ai-engineering/workflow/prototypes/<name>.states.json` for the behavior reviewer;
 - the live source paths (the page and its components).
 
@@ -107,6 +107,6 @@ Merge the two lists and drop duplicates, meaning the same element and the same d
 
 Lane: standard, full
 Writes: nothing
-Read by: ai-orchestrator, humans
+Read by: humans, and the agent that called it as a gate
 Dies: on completion
 Next: none

@@ -36,8 +36,7 @@ const ACT1_HOLD_HOOKS = 4.2;
 const ACT2_HOLD_OVERVIEW = 3.6;
 const ACT2_HOLD_DENY = 5.6;
 const ACT2_HOLD_VERIFIED = 5.6;
-const ACT3_HOLD_LANES = 5.6;
-const ACT4_HOLD_SURFACES = 5.8;
+const ACT3_HOLD_SURFACES = 5.8;
 
 const FONTS = "https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@92,400;92,600;92,700;92,800&family=JetBrains+Mono:wght@500;600;700&display=block";
 const SANS = "'Archivo', sans-serif";
@@ -84,11 +83,6 @@ export type QuickstartFacts = {
   checksOk: number;
   checksWarn: number;
   checksFail: number;
-  branch: string;
-  baseBranch: string;
-  activeLanes: number;
-  maxLanes: number;
-  uncommitted: number;
   surfacesAfterAdd: [string, string];
   mirrorTargets: number;
 };
@@ -152,10 +146,6 @@ function parseAscii(asciiText: string): ParsedAscii {
     (frame) => frame.includes("doctor · my-app · ai-eng") && frame.includes("Chain verified."),
     "ai-eng doctor",
   );
-  const workFrame = findLast(
-    (frame) => frame.includes("active lanes:") && frame.includes("feat/auth"),
-    "ai-eng work",
-  );
   const configFrame = findLast(
     (frame) => frame.includes("config · my-app · ai-eng") && frame.includes("Surfaces changed") && frame.includes("Mirrors verified"),
     "ai-eng config --add cursor",
@@ -169,9 +159,6 @@ function parseAscii(asciiText: string): ParsedAscii {
   const denyMs = Number(mustMatch(doctorFrame, /chain test · adversarial payload \(git commit -n\) → DENY in (\d+)ms/, "live deny latency")[1]);
   const receiptsMatch = mustMatch(doctorFrame, /p50 (\d+)ms · p95 (\d+)ms/, "receipt latency");
   const checksMatch = mustMatch(doctorFrame, /(\d+) checks: (\d+) OK · (\d+) WARN · (\d+) FAIL/, "doctor checks summary");
-  const workHeader = mustMatch(workFrame, /my-app · base ([A-Za-z0-9._/-]+) · \d+ active/, "work header");
-  const workLane = mustMatch(workFrame, /active\s+([A-Za-z0-9._/-]+)\s+\d+\s+d\s+checked out · (\d+) uncommitted/, "work lane");
-  const workActive = mustMatch(workFrame, /active lanes:\s+(\d+)\/(\d+)/, "active lanes");
   const configSurfaces = mustMatch(configFrame, /2 enabled:\s+([a-z0-9-]+),\s+([a-z0-9-]+)/, "enabled surfaces");
   const configTargets = Number(mustMatch(configFrame, /✓\s+(\d+) targets/, "mirror targets")[1]);
 
@@ -205,11 +192,6 @@ function parseAscii(asciiText: string): ParsedAscii {
       checksOk: Number(checksMatch[2]),
       checksWarn: Number(checksMatch[3]),
       checksFail: Number(checksMatch[4]),
-      branch: workLane[1] as string,
-      baseBranch: workHeader[1] as string,
-      activeLanes: Number(workActive[1]),
-      maxLanes: Number(workActive[2]),
-      uncommitted: Number(workLane[2]),
       surfacesAfterAdd: [configSurfaces[1] as string, configSurfaces[2] as string],
       mirrorTargets: configTargets,
     },
@@ -220,7 +202,7 @@ function parseAscii(asciiText: string): ParsedAscii {
   };
 }
 
-/** Detect the exact start, output, and settled frame of all four recorded acts in raw.mp4. */
+/** Detect the exact start, output, and settled frame of all three recorded acts in raw.mp4. */
 function analyzeActs(rawMp4: string): { acts: ActBounds[]; totalFrames: number } {
   const probeW = 433;
   const probeH = 194;
@@ -278,8 +260,8 @@ function analyzeActs(rawMp4: string): { acts: ActBounds[]; totalFrames: number }
       starts.push(frame);
     }
   }
-  if (starts.length !== 4) {
-    throw new Error(`Expected 4 acts in raw.mp4, detected ${starts.length} starts at frames [${starts.join(", ")}]`);
+  if (starts.length !== 3) {
+    throw new Error(`Expected 3 acts in raw.mp4, detected ${starts.length} starts at frames [${starts.join(", ")}]`);
   }
 
   const acts: ActBounds[] = starts.map((startFrame, index) => {
@@ -410,8 +392,7 @@ function introCardHtml(facts: ParsedAscii["facts"]): string {
   const steps = [
     { num: "01", cmd: "ai-eng init", role: "Write contract" },
     { num: "02", cmd: "ai-eng doctor", role: "Live deny + verify" },
-    { num: "03", cmd: "ai-eng work", role: "Git lane board" },
-    { num: "04", cmd: "ai-eng config", role: "Add Cursor" },
+    { num: "03", cmd: "ai-eng config", role: "Add Cursor" },
   ];
   const chips = steps
     .map(
@@ -432,7 +413,7 @@ function introCardHtml(facts: ParsedAscii["facts"]): string {
       <i class="plus tl"></i><i class="plus tr"></i><i class="plus bl"></i><i class="plus br"></i>
       ${withAccent("Try it on one repo", "one repo")}
     </h1>
-    <p class="sub">Install the contract, fire a real refusal, check lanes, and add a second agent host.</p>
+    <p class="sub">Install the contract, fire a real refusal, and add a second agent host.</p>
     <div class="steps">${chips}</div>
   </main>
   <footer class="foot">
@@ -456,7 +437,7 @@ h1 em{color:${PALETTE.accent};text-decoration:underline;text-decoration-thicknes
 .plus::before{left:7px;top:0;width:2.5px;height:16px}.plus::after{top:7px;left:0;height:2.5px;width:16px}
 .plus.tl{left:-52px;top:-16px}.plus.tr{right:-52px;top:-16px}.plus.bl{left:-52px;bottom:-16px}.plus.br{right:-52px;bottom:-16px}
 .sub{max-width:1180px;font:400 32px/1.4 ${SANS};color:${PALETTE.body}}
-.steps{margin-top:16px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px;width:100%;max-width:1460px}
+.steps{margin-top:16px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;width:100%;max-width:1180px}
 .step{border:1.5px solid ${PALETTE.border};border-radius:12px;background:${PALETTE.raised};padding:18px 22px;display:flex;flex-direction:column;align-items:flex-start;gap:8px;text-align:left}
 .step-num{font:700 14px/1 ${MONO};letter-spacing:.14em;color:${PALETTE.accentText}}
 .step-cmd{font:700 20px/1.2 ${MONO};color:${PALETTE.ink}}
@@ -530,7 +511,7 @@ type StageActMeta = {
   windowBadge: string;
 };
 
-const STAGE_STEPS = ["01 INIT", "02 DOCTOR", "03 WORK", "04 CONFIG"] as const;
+const STAGE_STEPS = ["01 INIT", "02 DOCTOR", "03 CONFIG"] as const;
 
 function stageHtml(act: StageActMeta, facts: ParsedAscii["facts"]): string {
   const pills = STAGE_STEPS.map((label, idx) => {
@@ -758,7 +739,6 @@ function buildFiltergraph(
   const act1 = acts[0] as ActBounds;
   const act2 = acts[1] as ActBounds;
   const act3 = acts[2] as ActBounds;
-  const act4 = acts[3] as ActBounds;
 
   const act1RunDur = (act1.settledFrame - act1.startFrame + 1) / FPS;
   const act1Hold = ACT1_HOLD_CONTRACT + ACT1_HOLD_HOOKS;
@@ -769,10 +749,7 @@ function buildFiltergraph(
   const act2Total = act2RunDur + act2Hold;
 
   const act3RunDur = (act3.settledFrame - act3.startFrame + 1) / FPS;
-  const act3Total = act3RunDur + ACT3_HOLD_LANES;
-
-  const act4RunDur = (act4.settledFrame - act4.startFrame + 1) / FPS;
-  const act4Total = act4RunDur + ACT4_HOLD_SURFACES;
+  const act3Total = act3RunDur + ACT3_HOLD_SURFACES;
 
   const introIdx = pushImg("intro.png", INTRO_DURATION);
   const outroIdx = pushImg("outro.png", OUTRO_DURATION);
@@ -780,7 +757,6 @@ function buildFiltergraph(
   const stage1Idx = pushImg("stage-act1.png", act1Total);
   const stage2Idx = pushImg("stage-act2.png", act2Total);
   const stage3Idx = pushImg("stage-act3.png", act3Total);
-  const stage4Idx = pushImg("stage-act4.png", act4Total);
 
   const cap1aIdx = pushStatic("cap-1a.png");
   const cap1bIdx = pushStatic("cap-1b.png");
@@ -793,9 +769,6 @@ function buildFiltergraph(
 
   const cap3aIdx = pushStatic("cap-3a.png");
   const cap3bIdx = pushStatic("cap-3b.png");
-
-  const cap4aIdx = pushStatic("cap-4a.png");
-  const cap4bIdx = pushStatic("cap-4b.png");
 
   const hlDenyStart = act2RunDur + ACT2_HOLD_OVERVIEW;
   const hlVerifiedStart = hlDenyStart + ACT2_HOLD_DENY;
@@ -838,37 +811,26 @@ function buildFiltergraph(
   lines.push(`[s2_4][${cap2cIdx}:v]overlay=0:0:enable='between(t,${fmt(hlDenyStart)},${fmt(hlVerifiedStart)})'[s2_5];`);
   lines.push(`[s2_5][${cap2dIdx}:v]overlay=0:0:enable='gte(t,${fmt(hlVerifiedStart)})'[act2];`);
 
-  // Act 3: work
+  // Act 3: config --add cursor
   lines.push(
-    `[0:v]trim=start_frame=${act3.startFrame}:end_frame=${act3.settledFrame + 1},setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=${fmt(ACT3_HOLD_LANES)},fps=${FPS},format=rgba[raw3];`,
+    `[0:v]trim=start_frame=${act3.startFrame}:end_frame=${act3.settledFrame + 1},setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=${fmt(ACT3_HOLD_SURFACES)},fps=${FPS},format=rgba[raw3];`,
   );
   lines.push(`[${stage3Idx}:v]fps=${FPS},format=rgba,setpts=PTS-STARTPTS[st3];`);
   lines.push(`[st3][raw3]overlay=${TERM_X}:${TERM_Y}:shortest=1[s3_0];`);
   lines.push(`[s3_0][${cap3aIdx}:v]overlay=0:0:enable='lt(t,${fmt(act3RunDur)})'[s3_1];`);
   lines.push(`[s3_1][${cap3bIdx}:v]overlay=0:0:enable='gte(t,${fmt(act3RunDur)})'[act3];`);
 
-  // Act 4: config --add cursor
-  lines.push(
-    `[0:v]trim=start_frame=${act4.startFrame}:end_frame=${act4.settledFrame + 1},setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=${fmt(ACT4_HOLD_SURFACES)},fps=${FPS},format=rgba[raw4];`,
-  );
-  lines.push(`[${stage4Idx}:v]fps=${FPS},format=rgba,setpts=PTS-STARTPTS[st4];`);
-  lines.push(`[st4][raw4]overlay=${TERM_X}:${TERM_Y}:shortest=1[s4_0];`);
-  lines.push(`[s4_0][${cap4aIdx}:v]overlay=0:0:enable='lt(t,${fmt(act4RunDur)})'[s4_1];`);
-  lines.push(`[s4_1][${cap4bIdx}:v]overlay=0:0:enable='gte(t,${fmt(act4RunDur)})'[act4];`);
-
-  // Chain all 6 segments with clean fades (no whooshes, no whips — terminal and type only).
+  // Chain all 5 segments with clean fades (no whooshes, no whips — terminal and type only).
   const off1 = INTRO_DURATION - CARD_XFADE;
   const off2 = off1 + act1Total - ACT_XFADE;
   const off3 = off2 + act2Total - ACT_XFADE;
-  const off4 = off3 + act3Total - ACT_XFADE;
-  const off5 = off4 + act4Total - CARD_XFADE;
-  const durationSeconds = Number((off5 + OUTRO_DURATION).toFixed(1));
+  const off4 = off3 + act3Total - CARD_XFADE;
+  const durationSeconds = Number((off4 + OUTRO_DURATION).toFixed(1));
 
   lines.push(`[intro][act1]xfade=transition=fade:duration=${fmt(CARD_XFADE)}:offset=${fmt(off1)}[v01];`);
   lines.push(`[v01][act2]xfade=transition=fade:duration=${fmt(ACT_XFADE)}:offset=${fmt(off2)}[v02];`);
   lines.push(`[v02][act3]xfade=transition=fade:duration=${fmt(ACT_XFADE)}:offset=${fmt(off3)}[v03];`);
-  lines.push(`[v03][act4]xfade=transition=fade:duration=${fmt(ACT_XFADE)}:offset=${fmt(off4)}[v04];`);
-  lines.push(`[v04][outro]xfade=transition=fade:duration=${fmt(CARD_XFADE)}:offset=${fmt(off5)},format=yuv420p[vout]`);
+  lines.push(`[v03][outro]xfade=transition=fade:duration=${fmt(CARD_XFADE)}:offset=${fmt(off4)},format=yuv420p[vout]`);
 
   // Serialize ffmpeg input args one per line so the shell script passes them safely.
   const argLines: string[] = [];
@@ -953,28 +915,14 @@ async function main(): Promise<void> {
     },
     {
       id: "cap-3a",
-      badge: "03 · WORK",
-      tone: "accent",
-      textHtml: `Run <code>ai-eng work</code> to read the live git lane board.`,
-      meta: metaTag,
-    },
-    {
-      id: "cap-3b",
-      badge: "03 · LANE BOARD",
-      tone: "accent",
-      textHtml: `Tracks <code>${escapeHtml(facts.branch)}</code> against <code>${escapeHtml(facts.baseBranch)}</code> (${facts.activeLanes}/${facts.maxLanes} active lanes, ${facts.uncommitted} uncommitted files).`,
-      meta: metaTag,
-    },
-    {
-      id: "cap-4a",
-      badge: "04 · ADD SURFACE",
+      badge: "03 · ADD SURFACE",
       tone: "accent",
       textHtml: `Add a second agent host: <code>ai-eng config --add cursor</code>.`,
       meta: metaTag,
     },
     {
-      id: "cap-4b",
-      badge: "✓ 04 · MULTI-HOST",
+      id: "cap-3b",
+      badge: "✓ 03 · MULTI-HOST",
       tone: "pass",
       textHtml: `Writes <code>.cursor/hooks.json</code> and verifies ${facts.mirrorTargets} skill mirrors — now 2 enforced hosts: ${escapeHtml(facts.surfacesAfterAdd[0])} and ${escapeHtml(facts.surfacesAfterAdd[1])}.`,
       meta: metaTag,
@@ -1000,13 +948,7 @@ async function main(): Promise<void> {
     },
     {
       file: "stage-act3.png",
-      html: stageHtml({ index: 2, windowTitle: "my-app — bash", windowBadge: `$ ai-eng work · ${facts.branch} → ${facts.baseBranch}` }, facts),
-      transparent: false,
-      families: monoOnly,
-    },
-    {
-      file: "stage-act4.png",
-      html: stageHtml({ index: 3, windowTitle: "my-app — bash", windowBadge: "$ ai-eng config --add cursor" }, facts),
+      html: stageHtml({ index: 2, windowTitle: "my-app — bash", windowBadge: "$ ai-eng config --add cursor" }, facts),
       transparent: false,
       families: monoOnly,
     },

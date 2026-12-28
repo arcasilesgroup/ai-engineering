@@ -22,6 +22,11 @@ const DOCUMENT_PATHS = [
 ];
 const DOCUMENT_EXTENSION = /\.(?:md|markdown|html|htm)$/i;
 
+/** Verbs D-030 took out. The records of what was true may still name them; living docs may not. */
+const RETIRED_VERBS: ReadonlySet<string> = new Set(["work", "worktree"]);
+const RECORDS = ["DECISIONS.md", "docs/history"].map((recordPath) => resolve(ROOT, recordPath));
+const isRecord = (path: string): boolean => RECORDS.some((record) => path === record || path.startsWith(`${record}${sep}`));
+
 // shortcut: CHANGELOG.md cites verbs from past releases (`ai-eng spec`, `ai-eng briefing`
 // under 2.x), which the verb lint would flag because they are gone from ALL_VERBS — a
 // changelog is history, not living docs. Re-evaluate when CHANGELOG gains a new
@@ -65,7 +70,8 @@ function unknownVerbCitations(documents: Document[]): string[] {
     for (const snippet of codeSnippets(document.content)) {
       for (const match of snippet.matchAll(/\bai-eng\s+([a-z][\w-]*)\b/g)) {
         const verb = match[1] ?? "";
-        if (!allowedVerbs.has(verb)) problems.push(`${relative(ROOT, document.path)}: ai-eng ${verb}`);
+        if (allowedVerbs.has(verb) || (RETIRED_VERBS.has(verb) && isRecord(document.path))) continue;
+        problems.push(`${relative(ROOT, document.path)}: ai-eng ${verb}`);
       }
     }
   }
@@ -248,6 +254,9 @@ describe("CP17 docs lint", () => {
       content: "Run `ai-eng recap` and see [missing](docs-lint-missing-target.md) or [#lost](README.md#docs-lint-missing-anchor).",
     };
     expect(unknownVerbCitations([fixture])).toEqual(["README.md: ai-eng recap"]);
+    const retired = "`ai-eng work` and `ai-eng recap`";
+    expect(unknownVerbCitations([{ path: resolve(ROOT, "DECISIONS.md"), content: retired }])).toEqual(["DECISIONS.md: ai-eng recap"]);
+    expect(unknownVerbCitations([{ path: resolve(ROOT, "docs/cli.md"), content: retired }]).map((line) => line.replaceAll("\\", "/"))).toEqual(["docs/cli.md: ai-eng work", "docs/cli.md: ai-eng recap"]);
     expect(brokenLinks(fixture)).toEqual([
       "README.md: missing target docs-lint-missing-target.md",
       "README.md: missing anchor README.md#docs-lint-missing-anchor",

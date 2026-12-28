@@ -85,8 +85,8 @@ that could not be assessed; never present a partial inventory as complete.
 
 Lane: light
 Writes: `.ai-engineering/triage.html` for GitHub and Azure DevOps
-Read by: the human deciding what to work on next; ai-brainstorm when an item becomes work
+Read by: the human deciding what to work on next, and the agent that starts the item they pick
 Dies: replaced by the next triage of the same repository
-Next: ai-brainstorm when the human picks an item to build; none when the report only closes items
+Next: none — the human picks the item to build
 
 Source: ai-engineering (own), Apache-2.0.

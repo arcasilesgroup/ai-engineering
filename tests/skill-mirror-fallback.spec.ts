@@ -5,6 +5,7 @@
 // the user's own folders, judged by the only proof there is: byte equality with the canon.
 
 import { afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -102,6 +103,36 @@ describe("skill mirrors without symlinks", () => {
       }
     }
     expect(readFileSync(join(base, ".claude", "skills", "ai-debug", "SKILL.md"), "utf8")).toBe("mine\n");
+  });
+
+  // AIE-322: an update of an older installation removes the seven retired skills, and where
+  // links are refused each mirror holds them as folders that no sweep of links reaches.
+  test("an update takes a retired skill's copy out of every mirror and keeps an edited one", () => {
+    const base = useHome("copy-retired");
+    const retired = { "ai-pr": "# ai-pr as 5.1.0 shipped it\n", "ai-brainstorm": "# ai-brainstorm as 5.1.0 shipped it\n" };
+    const refuse = refuseDirSymlinks();
+    try {
+      installCanon(VERSION);
+      for (const [name, body] of Object.entries(retired)) {
+        write(join(base, "skills", name, "SKILL.md"), body);
+        for (const target of mirrorTargets()) write(join(target.dir, name, "SKILL.md"), body);
+      }
+      const recordPath = join(base, "canon-owned.json");
+      const record = JSON.parse(readFileSync(recordPath, "utf8")) as { files: Record<string, string> };
+      for (const [name, body] of Object.entries(retired)) record.files[`skills/${name}/SKILL.md`] = createHash("sha256").update(body).digest("hex");
+      writeFileSync(recordPath, JSON.stringify(record));
+      const edited = join(base, ".agents", "skills", "ai-pr", "SKILL.md");
+      writeFileSync(edited, "edited by hand\n");
+
+      installCanon(VERSION);
+
+      expect(canonSkillNames(base)).not.toContain("ai-pr");
+      const left = mirrorTargets().flatMap((target) => Object.keys(retired).map((name) => join(target.dir, name))).filter((path) => existsSync(path));
+      expect(left).toEqual([join(base, ".agents", "skills", "ai-pr")]);
+      expect(readFileSync(edited, "utf8")).toBe("edited by hand\n");
+    } finally {
+      refuse();
+    }
   });
 
   test("the removal sweeps ai-eng's verified copies and keeps the user's own and edited folders", () => {

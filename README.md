@@ -105,42 +105,41 @@ Each file is named `<ISO stamp>-<event>-<operation_id>.json`, so the name says w
 <a name="skills"></a>
 ## Skills, sorted by the job
 
-<p>28 skills, grouped by job. One finds a bug's cause before it touches code; another builds a feature in small steps and asks for your yes twice.</p>
+<p>21 skills, grouped by job. One finds a bug's cause before it touches code; another measures a rendered page before it fixes it.</p>
 
-<p>Every skill is a plain instruction file your agent follows; the full list, one line each, follows figure 2.</p>
+<p>Every skill is a plain instruction file your agent follows; the full list, one line each, follows figure 2. Planning a build, running it and opening its pull request is your agent's own work, or the work of the tool you run agents with.</p>
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/figure-2-loop-dark.webp">
-    <img src=".github/assets/readme/figure-2-loop-light.webp" alt="Figure 2. The build loop of ai-orchestrator. Your idea goes to a plan after you approve the idea. The plan becomes numbered checkpoints, built one at a time and each gated before the next; a checkpoint that fails a gate does not move on. You review the app, and it ships as a pull request or a local merge." width="880">
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/figure-2-skills-dark.webp">
+    <img src=".github/assets/readme/figure-2-skills-light.webp" alt="Figure 2. The 21 skills in six groups, by the job you have. Shape the idea: ai-research, ai-architect and ai-read-docs. Build it: ai-test-planner, ai-prototype and ai-design-md-planner. Understand the code: ai-explore, ai-debug and ai-note. Check the work: ai-verify, ai-security, ai-stress-test, ai-audit-code, ai-audit-design and ai-review-ui. Write it up: ai-write, ai-audit-docs, ai-issue-report and ai-geo-seo. Keep the repo in order: ai-triage and ai-refresh-project." width="880">
   </picture>
-  <br/><sub><b>Figure 2.</b> The build loop. A checkpoint that fails a gate does not move on, and the loop stops for you twice: to approve the idea before it builds, and to review the app before it ships.</sub>
+  <br/><sub><b>Figure 2.</b> The skills, by the job you have. Each does its one job and hands the result back: none of them plans or runs a whole build.</sub>
 </p>
 
 <details>
 <summary>Text version of figure 2</summary>
 
-1. You give `ai-orchestrator` a feature, in your own words. You approve the idea: that is the first stop.
-2. It splits the work into numbered checkpoints, smallest first.
-3. It builds one checkpoint at a time and gates each before the next. A checkpoint that fails a gate does not move on.
-4. You review the app: that is the second stop.
-5. On your approval, it ships as a pull request or a local merge.
+1. Shape the idea (what to build, and on what): `ai-research`, `ai-architect` and `ai-read-docs`.
+2. Build it (tests, a prototype, a design file): `ai-test-planner`, `ai-prototype` and `ai-design-md-planner`.
+3. Understand the code (where it lives, why it breaks): `ai-explore`, `ai-debug` and `ai-note`.
+4. Check the work (is it right, safe and fast): `ai-verify`, `ai-security`, `ai-stress-test`, `ai-audit-code`, `ai-audit-design` and `ai-review-ui`.
+5. Write it up (docs, reports, being found): `ai-write`, `ai-audit-docs`, `ai-issue-report` and `ai-geo-seo`.
+6. Keep the repo in order (the backlog, the instructions): `ai-triage` and `ai-refresh-project`.
 
 </details>
 
 <details>
-<summary>All 28 skills, one line each</summary>
+<summary>All 21 skills, one line each</summary>
 
 **Shape the idea**
 
-- `ai-brainstorm`: Questions a fuzzy idea until it fits in plain words, then asks for approval.
 - `ai-research`: Answers from outside the repository with numbered sources, or marks a claim `[unsourced]`.
 - `ai-architect`: Advises on approach, stack, cost and prior art before the build starts.
 - `ai-read-docs`: Reads the current docs before you depend on external or versioned behavior.
 
 **Build it**
 
-- `ai-orchestrator`: Builds a feature end to end in gated checkpoints.
 - `ai-test-planner`: Plans and writes tests from the bottom layer up.
 - `ai-prototype`: Builds a clickable single-file HTML prototype of a screen or flow.
 - `ai-design-md-planner`: Writes a `DESIGN.md` design system and lints it with the official CLI.
@@ -148,26 +147,22 @@ Each file is named `<ISO stamp>-<event>-<operation_id>.json`, so the name says w
 **Understand the code**
 
 - `ai-explore`: Answers "where does this live", with `file:line` evidence.
-- `ai-codegraph`: Maps call chains, blast radius and cross-file links.
 - `ai-debug`: Names the root cause at `file:line` and writes the failing check before the fix.
 - `ai-note`: Saves a hard-won finding as committed Markdown, stamped so staleness shows.
 
 **Check the work**
 
 - `ai-verify`: Checks finished work at the right depth and returns a verdict with evidence.
-- `ai-adversarial-loop`: Debates a critic and a fixer, round after round, until the code is clean.
 - `ai-security`: Runs a six-phase security audit; the finder never verifies its own findings.
 - `ai-stress-test`: Finds the load that breaks the system.
 - `ai-audit-code`: Finds the simplest solution that works: least code, fewest dependencies.
 - `ai-audit-design`: Finds and fixes visual defects in a rendered page, by measurement.
 - `ai-review-ui`: Screenshots the live UI and its prototype, then compares them.
 
-**Ship and write it up**
+**Write it up**
 
-- `ai-pr`: Runs the pull request: cut, push, open, watch CI, merge. Your words decide how far it goes.
 - `ai-write`: Writes a README, wiki page or API doc verified against the tree, and screen text that follows its interface rules.
 - `ai-audit-docs`: Checks the docs against the repository: dead links, false claims, stale versions.
-- `ai-visual-recap`: Turns a diff into an interactive recap: diagrams, file map, annotated diff.
 - `ai-issue-report`: Drafts a bug report locally, with sensitive fields removed; sends nothing without your yes.
 - `ai-geo-seo`: Gets a product found, quoted and recommended by search engines, answer engines and agents; hands account steps to a person with exact URLs.
 
@@ -175,9 +170,8 @@ Each file is named `<ISO stamp>-<event>-<operation_id>.json`, so the name says w
 
 - `ai-triage`: Ranks one GitHub or Azure DevOps backlog in a read-only report.
 - `ai-refresh-project`: Aligns `AGENTS.md`, the docs, the governance files and the branches with the tree.
-- `ai-writing-behavior`: Writes `BEHAVIOR.md` specs for agent conduct that can be judged.
 
-None of this is required to get the refusals above. The triggers that send a change to a skill are in [docs/skills.md](docs/skills.md).
+None of this is required to get the refusals above. Which change calls for which skill is in [docs/skills.md](docs/skills.md). Coming from 5.1.0 or earlier? [D-030](DECISIONS.md#d-030-the-planner-leaves-and-21-skills-stay) says what does the job of each skill that left.
 
 </details>
 
@@ -231,9 +225,9 @@ Want the figure for your repo? `ai-eng doctor` counts refusals per 1,000 real to
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/figure-3-layers-dark.webp">
-    <img src=".github/assets/readme/figure-3-layers-light.webp" alt="Figure 3. Five layers, in the order a change meets them, each with the one thing only it stops. The guard chain stops an attempt to skip a check. Git hooks stop a secret in a commit. CI workflows stop a push that skipped the hooks. External review catches a test that was deleted or weakened, which every layer above passes. A merge stops a change nobody approved." width="880">
+    <img src=".github/assets/readme/figure-3-layers-light.webp" alt="Figure 3. Five layers, in the order a change meets them, each with the one thing only it stops. The guard chain stops an attempt to skip a check. Git hooks stop a secret in a commit. CI workflows stop a push that skipped the hooks. External review catches a test that was deleted or weakened: the layers above compare only the ArchUnitNET test file with HEAD and pass every other test. A merge stops a change nobody approved." width="880">
   </picture>
-  <br/><sub><b>Figure 3.</b> The layers, in the order a change meets them. The dashed row is a gap: no layer above external review reads what a test checks.</sub>
+  <br/><sub><b>Figure 3.</b> The layers, in the order a change meets them. The dashed row is a gap: the ArchUnitNET test file is compared with HEAD when a turn ends, and no layer above external review reads any other test.</sub>
 </p>
 
 <details>
@@ -242,7 +236,7 @@ Want the figure for your repo? `ai-eng doctor` counts refusals per 1,000 real to
 1. Guard chain, before the tool runs: it alone stops an attempt to skip a check, because a hook cannot see the flag that skips it.
 2. Git hooks, at commit and push: they alone read the staged diff for a secret, and they run for a person as well as an agent.
 3. CI workflows, on the server after the push: they alone stop a push that skipped the local hooks, because a laptop cannot switch them off.
-4. External review: it alone catches a test that was deleted or weakened. ai-eng does not read test content, so every layer above passes it.
+4. External review: it alone catches a test that was deleted or weakened. ai-eng compares one test file with HEAD when a turn ends, the ArchUnitNET one, and reads no other test, so every layer above passes the rest.
 5. Merge: a person decides whether the change ships. A release reaches npm only from a signed tag that a person approved.
 
 </details>
@@ -408,29 +402,28 @@ That command copies the chosen skill folders into the agent's project skills fol
 **All skills on one computer, with no guards.** `ai-eng init --global` installs every skill from this release into the machine home and mirrors them into each agent's skills folder. It writes no repository files and adds no hooks; run `ai-eng init` in a repository when you want the contract and the hooks there.
 
 <p align="center">
-  <a href=".github/assets/quickstart.mp4"><b>Watch the walkthrough</b></a> · <code>ai-eng 3.3.1</code> · 56.7 s MP4 · no autoplay · burned-in captions
-  <br/><sub>A real terminal walkthrough: <code>ai-eng init</code> writes the contract, <code>ai-eng doctor</code> fires a live <code>DENY</code> and verifies the chain, <code>ai-eng work</code> reads the lane board, and <code>ai-eng config --add cursor</code> adds a second host. Recorded with <a href=".github/assets/tapes/quickstart.tape"><code>quickstart.tape</code></a> and edited with <a href=".github/assets/tapes/quickstart-video.sh"><code>quickstart-video.sh</code></a>.</sub>
+  <a href=".github/assets/quickstart.mp4"><b>Watch the walkthrough</b></a> · <code>ai-eng 5.1.0</code> · 45.2 s MP4 · no autoplay · burned-in captions
+  <br/><sub>A real terminal walkthrough: <code>ai-eng init</code> writes the contract, <code>ai-eng doctor</code> fires a live <code>DENY</code> and verifies the chain, and <code>ai-eng config --add cursor</code> adds a second host. Recorded with <a href=".github/assets/tapes/quickstart.tape"><code>quickstart.tape</code></a> and edited with <a href=".github/assets/tapes/quickstart-video.sh"><code>quickstart-video.sh</code></a>.</sub>
 </p>
 
 <details>
-<summary>Text transcript of ai-eng init, doctor, work and config</summary>
+<summary>Text transcript of ai-eng init, doctor and config</summary>
 
-1. **01 · Write the contract** — `ai-eng init --surface claude-code --yes` in `my-app` (`ai-eng` 3.3.1):
-   - Installs editable contract files `AGENTS.md` and `DECISIONS.md`, plus `.ai-engineering/config.toml`, `.github/workflows/ai-eng-check.yml`, marker-managed hooks in `.git/hooks/`, and `.ai-engineering/ai-eng.lock` (`6 assets`).
+1. **01 · Write the contract** — `ai-eng init --surface claude-code --yes` in `my-app` (`ai-eng 5.1.0`):
+   - Installs the contract files you edit, `AGENTS.md`, `DECISIONS.md` and `.gitignore`. It then adds `.ai-engineering/config.toml`, `.github/workflows/ai-eng-check.yml`, marker-managed hooks in `.git/hooks/` and `.ai-engineering/ai-eng.lock` (`7 assets with sha256`).
    - Reminds you to trust the workspace in your editor, prints `Nothing committed.`, and ends with `Next: ai-eng doctor`.
 2. **02 · Verify the chain** — `ai-eng doctor` in `my-app`:
-   - Passes 16 checks (`16 OK · 0 WARN · 0 FAIL`), including `AGENTS.md` (`47 rules · 89 lines`), `canon` (`107/107 verified · 0 drift`), `git floor` (`.git/hooks/ · gitleaks`), and the live chain test: `git commit -n` returns `DENY · exit 2 · 8ms` from `no-verify` (`[ai-eng] no-verify: git commit -n skips the git hooks, which every commit here goes through, from an agent or a person. Whatever the hooks would have said is what needs fixing. Run the command without it.`).
-   - Ends with `16 checks: 16 OK · 0 WARN · 0 FAIL` and `Chain verified.`
-3. **03 · Track your lanes** — `ai-eng work` in `my-app`:
-   - Shows `my-app · base main · 2 active · 1 parked`: `active feat/auth` (`0 d`, `checked out`), `active feat/search` (`0 d`, `no folder`), and `parked feat/billing` (`0 d`, `waiting on API key`).
-   - Reports `active lanes: 2/3` (`tidy · park · drop`).
-4. **04 · Change surfaces** — `ai-eng config --add cursor` in `my-app`:
+   - Checks `AGENTS.md` (`45 rules · 87 lines`), the canon (`109/109 files verified · 0 drift · 0 missing`), the git floor (`marker hooks in .git/hooks/ · gitleaks present`) and 14 more.
+   - Tries `git commit -n` against the live chain, which answers `DENY in 3ms`. Receipts read `p50 2ms · p95 2ms`.
+   - Ends with `17 checks: 17 OK · 0 WARN · 0 FAIL` and `Chain verified.`
+3. **03 · Add a second agent** — `ai-eng config --add cursor` in `my-app`:
    - Installs `.cursor/hooks.json` as a repo carrier, changes enabled surfaces to `2 enabled: claude-code, cursor`, writes the `cursor` adapter and skill mirror, verifies `4 targets`, and prints `Next: ai-eng doctor`.
-5. **The recording** — the same four commands at human reading pace in the 56.7 s `quickstart.mp4` linked above; it never autoplays, and it carries burned-in captions. It is its own run, so the numbers that move belong to that run: the live probe reports `DENY in 10ms`, receipt latency `p50 7ms · p95 7ms`, and `active lanes: 1/3` with `7 uncommitted`.
+
+The recording never autoplays and carries burned-in captions. Every number above comes from that run.
 
 </details>
 
-More: [vision](VISION.md) (what v6 is for, what it refuses and when a change fits) · [install edge cases](docs/install.md) (from source, no administrator rights, Windows) · [CLI](docs/cli.md) · [lanes](docs/lanes.md) · [configuration](docs/configuration.md) · [troubleshooting](docs/troubleshooting.md) · [skills](docs/skills.md) (the triggers that send a change to a skill) · [the stack packs](docs/stacks.md) (the commands `init` writes for each language) · [the web floor](docs/web-floor.md) · [the commit rule on every route](docs/git-floor.md).
+More: [vision](VISION.md) (what v6 is for, what it refuses and when a change fits) · [install edge cases](docs/install.md) (from source, no administrator rights, Windows) · [CLI](docs/cli.md) · [configuration](docs/configuration.md) · [troubleshooting](docs/troubleshooting.md) · [skills](docs/skills.md) (which change calls for which skill) · [the stack packs](docs/stacks.md) (the commands `init` writes for each language) · [the web floor](docs/web-floor.md) · [the commit rule on every route](docs/git-floor.md).
 
 <a name="build-with-us"></a>
 ## Found a way past it?

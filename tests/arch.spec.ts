@@ -146,9 +146,6 @@ describe("architecture (arch.rules.json — single source of truth)", () => {
     ["git", "cli"],
     ["git", "chain"],
     ["git", "guards"],
-    ["workflow", "commands"],
-    ["workflow", "cli"],
-    ["workflow", "chain"],
   ] as const;
 
   for (const rule of config.rules) {
@@ -216,19 +213,5 @@ describe("architecture (arch.rules.json — single source of truth)", () => {
       .toEqual([{ file: "uncovered.ts", matches: [] }]);
     expect(layerCoverageIssues(["shared.ts"], fixtureLayers))
       .toEqual([{ file: "shared.ts", matches: ["first", "second"] }]);
-  });
-
-  test("checkpoint JSON file I/O is owned by src/workflow/checkpoint.ts", () => {
-    const checkpointReaders = files
-      .filter((path) => path.endsWith(".ts"))
-      .filter((path) => {
-        const source = readFileSync(join(SRC, path), "utf8");
-        const readsCheckpointPath = /readFileSync\s*\(\s*(?:absolutePath|checkpointPath|checkpointFile)\b/i.test(source) ||
-          /readFileSync\s*\(\s*(?:join|resolve)\([^)]*checkpoints/i.test(source);
-        const parsesCheckpointContents = /JSON\.parse\s*\(\s*[A-Za-z_$][\w$]*checkpoint[\w$]*/i.test(source);
-        return readsCheckpointPath || parsesCheckpointContents;
-      })
-      .sort();
-    expect(checkpointReaders).toEqual(["workflow/checkpoint.ts"]);
   });
 });

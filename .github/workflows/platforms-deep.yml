@@ -1,7 +1,7 @@
 name: platforms-deep
 # The exhaustive cross-OS pass. platforms.yml is the pull-request gate: the suite, the
-# binary and an init/doctor/uninstall smoke. This one proves every human verb and every
-# lane flow end to end, three ways — from the source, from the compiled binary, and from
+# binary and an init/doctor/uninstall smoke. This one proves every human verb
+# end to end, three ways — from the source, from the compiled binary, and from
 # the package installed the way a person installs it — on Linux (x64 and ARM), macOS and
 # Windows. It costs too much for every push: run it by hand before a release, and every
 # night against main.

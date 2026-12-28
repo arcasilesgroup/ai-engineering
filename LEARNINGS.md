@@ -1,6 +1,6 @@
 # Learnings
 
-Accumulated failures and lessons from building features, mostly written by `/ai-orchestrator`. Every planner, implementer, test writer and reviewer reads **Rules** before starting.
+Failures and lessons from building this project. Read **Rules** before you plan, write, test or review a change.
 
 - **Log** lives in [docs/history/learnings-log.md](docs/history/learnings-log.md) and is
   append-only: never edit or delete an entry; new entries are appended there, continuing its

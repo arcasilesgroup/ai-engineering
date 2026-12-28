@@ -40,38 +40,10 @@ To test the CLI against real repos: `bun link`, then run `ai-eng` anywhere.
 - Add or update tests for the code you change, even if nobody asked.
 - After moving files or changing imports, re-run lint and typecheck.
 - Match the existing architecture: `src/cli.ts` dispatches to command entry
-  points; implementation lives in `src/{chain,floor,guards,git,surfaces,workflow,wrap}/`.
+  points; implementation lives in the other folders of `src/`.
   The source and its tests define behavior; `docs/history/` keeps the early design
   records. Update the user-facing docs and tests when behavior changes.
-- When a feature needs synchronization, use native `git rebase <detected base>`
-  from the selected feature checkout after its implementation checkpoints and
-  behavior and review gates pass (a UI gate may be `n/a`). The CLI does not run
-  rebases. Resolve conflicts in that checkout or abort with `git rebase --abort`.
-  If the base moves during the rebase, synchronize again and rerun affected gates.
-- Run `ai-eng worktree merge <slug>` only after human app review. The checkpoint
-  must be `ready-to-merge`, have every planned gate complete, and record the
-  approved review against the exact `reviewed_base` and `reviewed_feature` commit
-  IDs. The command creates a normal hook-running merge in a temporary detached
-  worktree. It publishes to the detected local base only if that ref still equals
-  `reviewed_base`, then refreshes any matching base checkout and verifies the
-  exact merge parents and ancestry. The feature worktree and branch remain in
-  place after publication; remove them later with `ai-eng worktree rm <slug>`.
-- A conflicting merge stays in the temporary detached worktree, not the
-  feature. The command attempts to abort and remove that temporary transaction
-  and returns an error; the reviewed feature remains available. If temporary
-  cleanup cannot be verified, follow the path and state in the error. A refusal
-  or pre-publication hook failure also leaves the feature available. If the base
-  moved before publication and no matching merge was already published,
-  synchronize again, rerun affected gates, and obtain renewed app review. If a
-  commit hook fails, fix its reported cause before retrying; rerun affected
-  checks and review if the feature or reviewed refs change. After publication,
-  refresh or verification failures preserve the feature worktree; resolve the
-  obstruction and retry `ai-eng worktree merge <slug>`, which recognizes its
-  already-published reviewed merge. Before removing a feature, use
-  `ai-eng worktree list` to confirm its exact path and branch, then run
-  `ai-eng worktree rm <slug>` when the checkout is safe to remove. A successful
-  removal deletes the checkpoint with the worktree; no separate completion
-  record or declaration manifest remains.
+- Keep your branch up to date with `git rebase <base>`, then run the affected checks again.
 
 ## Commit and PR conventions
 
@@ -83,13 +55,6 @@ To test the CLI against real repos: `bun link`, then run `ai-eng` anywhere.
 - PR title: `<area>: <imperative summary>` (e.g. `chain: cache verdicts per tool_use_id`).
 - No pull request needs a spec or a task file. A weekly run lists merged changes without a
   complete record in one issue and blocks nothing (design 0.10).
-- Local flow: create a feature worktree with `ai-eng worktree new <branch>`,
-  synchronize with native `git rebase <detected base>` when needed, publish the
-  reviewed merge with `ai-eng worktree merge <slug>`, then remove the worktree
-  explicitly when it is no longer needed.
-- When the user requests a PR, `ai-pr` pushes and verifies the current branch
-  from the current checkout or selected worktree before opening it. It does not
-  create or switch branches, and it uses the selected base without assuming local `main`.
 - A pull request waits for typecheck, lint, the layer test, build, one full Linux run
   of the suite and gitleaks (`check.yml`). When its changed lines name Windows or macOS,
   it also waits for that system's run (`platforms.yml`, check `systems`). Your commit must

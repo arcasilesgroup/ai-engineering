@@ -370,7 +370,7 @@
     },
     {
       "id": "REQ-DEC-033",
-      "statement": "ai-eng work, ai-eng worktree and the lane manager are deleted; no-stash and lease stay.",
+      "statement": "ai-eng work, ai-eng worktree and the lane manager are deleted.",
       "level": "unverified",
       "source": {
         "sections": [
