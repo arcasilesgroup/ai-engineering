@@ -16,6 +16,8 @@ Measure the built page, judge what a machine cannot, then fix. The rules hold fo
 
 Read `AGENTS.md` for the design guide it names. With none named, take the first that exists:
 `.ai-engineering/DESIGN.md`, then `DESIGN.md`.
+If a guide AGENTS.md names cannot be opened, say its name, try the next source, and never
+treat the project as having no guide in silence.
 With no guide, every rule below holds and the report says so; offer ai-design-md-planner.
 
 - Where the guide states something else, the guide wins. Where it is silent, these rules hold.
