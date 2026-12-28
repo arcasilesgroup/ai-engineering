@@ -127,9 +127,8 @@ types if available, and avoid presenting the result as confirmed-current.
 ## The ai-engineering seam
 
 1. Name change only: this is BuilderIO's read-the-damn-docs method, kept intact
-   under the official ai-engineering name. Docs reading is a duty in
-   ai-research and ai-architect (blueprint §11.6), which cite this skill rather than
-   re-stating its triggers.
+   under the official ai-engineering name. Docs reading is also a duty in
+   ai-research and ai-architect (blueprint §11.6).
 
 ## Lifecycle
 

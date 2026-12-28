@@ -5,7 +5,7 @@ They write the skill files and never run them. Attribution for upstream skills t
 them: [NOTICE.md](../NOTICE.md) and [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md).
 
 Each skill works on its own, with any coding agent. None needs another one to run first, and
-none plans your work for you: your coding agent does that.
+none plans the whole change for you: your coding agent does that.
 
 ## Which change calls for which skill
 
@@ -46,4 +46,4 @@ A **path** trigger is read from the diff. A **judgment** trigger is not, so the 
 | `ai-write` | Writes a README, wiki page or API doc verified against the tree, edits drafts so they read like their writer and not like AI, and writes screen text (buttons, labels, errors, empty states, tooltips) that follows its interface rules |
 
 Seven skills left after version 5.1.0. [D-030](../DECISIONS.md#d-030-the-planner-leaves-and-21-skills-stay)
-names each one and what does its job now.
+names each one and says what does its job now.

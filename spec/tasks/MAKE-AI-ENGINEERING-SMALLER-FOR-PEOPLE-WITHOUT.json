@@ -221,7 +221,7 @@
     "ai-eng work, ai-eng worktree, the checkpoint files and the templates only they need are gone",
     "no page, skill, template or script that people read names a removed skill, agent or command",
     "Figure 3 of the README says the ArchUnitNET test file is compared with HEAD",
-    "an update from 5.1.0 removes the seven skills, edited or not, names an edited copy it leaves where links are refused, and in a project writes only ai-eng's own files, such as its lock and hooks",
+    "an update from 5.1.0 removes the seven skills, edited or not, names a different folder it leaves under one of their names, and in a project writes only ai-eng's own files, such as its lock and hooks",
     "D-030 names each removed skill, what does its job and the last version that held it"
   ],
   "depends_on": [

@@ -30,7 +30,7 @@ typecheck: bun run typecheck (oxlint --type-aware --type-check) · lint: bun run
 
 ## Lifecycle
 - Every skill declares its own contract — size of change, artifact, successor — in a `## Lifecycle` block inside its SKILL.md: follow the `Next:` a skill hands you instead of asking what comes first.
-- A skill's `Lane:` line names the size of change it is for: light (a spike or a small fix), standard (a feature) or full (a change to the architecture).
+- A skill's `Lane:` line names the size of change it is for: light (a spike or a small fix), standard (a feature), full (a change to the architecture) or any (every size).
 - Approvals are spoken: when the human says approve, ok, or go, record that approval in the appropriate artifact and follow its next step. Never ask the human to type a command; never approve on your own initiative.
 
 ## Architecture layers

@@ -43,7 +43,7 @@ List what git holds: `git worktree list` for the folders, and `git branch -vv --
 
 - **Land** it: open the pull request, or merge the branch where there is no forge.
 - **Keep** it: say why and until when, in the branch's pull request or issue.
-- **Drop** it: `git worktree remove <folder>`, then `git branch -d <branch>`. When git refuses because the branch has work no other branch holds, show the person those commits before anything is forced.
+- **Drop** it: `git branch -d <branch>`, after `git worktree remove <folder>` when a folder has it checked out. When git refuses because the branch has work no other branch holds, show the person those commits before anything is forced.
 
 Never decide for the person, and never touch a branch or a folder another session is writing in.
 

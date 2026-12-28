@@ -236,7 +236,7 @@ Want the figure for your repo? `ai-eng doctor` counts refusals per 1,000 real to
 1. Guard chain, before the tool runs: it alone stops an attempt to skip a check, because a hook cannot see the flag that skips it.
 2. Git hooks, at commit and push: they alone read the staged diff for a secret, and they run for a person as well as an agent.
 3. CI workflows, on the server after the push: they alone stop a push that skipped the local hooks, because a laptop cannot switch them off.
-4. External review: it alone catches a test that was deleted or weakened. ai-eng compares one test file with HEAD when a turn ends, the ArchUnitNET one, and reads no other test, so every layer above passes the rest.
+4. External review: it alone catches a test that was deleted or weakened. When a turn ends, ai-eng compares the ArchUnitNET test files with HEAD. It reads no other test, so every layer above passes the rest.
 5. Merge: a person decides whether the change ships. A release reaches npm only from a signed tag that a person approved.
 
 </details>

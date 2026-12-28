@@ -14,14 +14,13 @@ grammar the `commit-msg` hook asks on its own:
 
 | What | Where |
 |---|---|
-| the eleven accepted types and the `type(scope): description` shape | [`src/floor/index.ts:177`](../src/floor/index.ts#L177) |
-| the 50-character limit on the subject, from `AGENTS.md` | [`src/floor/index.ts:182`](../src/floor/index.ts#L182) |
-| the verdict both hooks share: the cause, and the fix it prints | [`src/floor/index.ts:197`](../src/floor/index.ts#L197) |
-| the subjects `ai-eng` writes for the commits it makes itself, cut to the same limit | [`src/floor/index.ts:225`](../src/floor/index.ts#L225) |
-| the `Assisted-by: <harness>/<model>` trailer grammar | [`src/floor/index.ts:258`](../src/floor/index.ts#L258) |
-| which trailing lines form the final footer block and which are comments or diff | [`src/floor/index.ts:265`](../src/floor/index.ts#L265) |
-| asked when a commit message is written | [`src/floor/index.ts:348`](../src/floor/index.ts#L348) |
-| asked again over the commits a push introduces | [`src/floor/index.ts:446`](../src/floor/index.ts#L446) |
+| the eleven accepted types and the `type(scope): description` shape | [`src/floor/index.ts:205`](../src/floor/index.ts#L205) |
+| the 50-character limit on the subject, from `AGENTS.md` | [`src/floor/index.ts:210`](../src/floor/index.ts#L210) |
+| the verdict both hooks share: the cause, and the fix it prints | [`src/floor/index.ts:225`](../src/floor/index.ts#L225) |
+| the `Assisted-by: <harness>/<model>` trailer grammar | [`src/floor/index.ts:271`](../src/floor/index.ts#L271) |
+| which trailing lines form the final footer block and which are comments or diff | [`src/floor/index.ts:289`](../src/floor/index.ts#L289) |
+| asked when a commit message is written | [`src/floor/index.ts:368`](../src/floor/index.ts#L368) |
+| asked again over the commits a push introduces | [`src/floor/index.ts:507`](../src/floor/index.ts#L507) |
 
 The push asks about the commits that push introduces: the new tips, minus what the remote
 already has, minus the base the branch inherits, merge commits excepted. Judging the

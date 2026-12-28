@@ -641,11 +641,11 @@ footer{font-size:12px;letter-spacing:.02em}
       <div class="canvas">
         <svg viewBox="0 0 960 200" role="img" aria-labelledby="g-dg-title g-dg-desc">
           <title id="g-dg-title">Three source files feed one generator, which writes every page</title>
-          <desc id="g-dg-desc">A tokens file and two component files point into a generator box. The generator points to one page box that stands for all eight templates.</desc>
+          <desc id="g-dg-desc">A tokens file and two component files point into a generator box. The generator points to one page box that stands for both templates.</desc>
           <g class="dg-node is-source"><rect x="20" y="40" width="210" height="60" rx="8"/><text class="t" x="36" y="68">tokens.json</text><text class="d" x="36" y="88">every value</text></g>
           <g class="dg-node is-source"><rect x="20" y="112" width="210" height="60" rx="8"/><text class="t" x="36" y="140">components.css</text><text class="d" x="36" y="160">every part</text></g>
           <g class="dg-node is-gate"><rect x="370" y="76" width="200" height="60" rx="8"/><text class="t" x="392" y="104">brand.ts gen</text><text class="d" x="392" y="124">inlines</text></g>
-          <g class="dg-node"><rect x="710" y="76" width="220" height="60" rx="8"/><text class="t" x="732" y="104">eight templates</text><text class="d" x="732" y="124">one family</text></g>
+          <g class="dg-node"><rect x="710" y="76" width="220" height="60" rx="8"/><text class="t" x="732" y="104">two templates</text><text class="d" x="732" y="124">one family</text></g>
           <path class="dg-edge" d="M230 70 L310 70 L310 96 L370 96"/>
           <path class="dg-edge" d="M230 142 L310 142 L310 116 L370 116"/>
           <path class="dg-edge is-check" d="M570 106 L710 106"/>
@@ -659,7 +659,7 @@ footer{font-size:12px;letter-spacing:.02em}
         <ol>
           <li><code>brand/tokens.json</code> and <code>brand/components.css</code> are the two sources.</li>
           <li><code>bun scripts/brand.ts gen</code> reads them and inlines the result.</li>
-          <li>The eight templates come out carrying the same bytes.</li>
+          <li>Both templates come out carrying the same bytes.</li>
         </ol>
       </details>
     </figure>

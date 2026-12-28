@@ -61,7 +61,7 @@ See **Where to work** for checkout, worktree, and integration choices.
 
 ## Lifecycle
 - Follow each skill's `## Lifecycle` and its `Next:` handoff.
-- Its `Lane:` is the size of change: light (spike, small fix), standard (feature), full (architecture).
+- Its `Lane:` is the size of change: light (spike, small fix), standard (feature), full (architecture), any (every size).
 - Record spoken approval in the artifact and follow its next step. Never ask for a command or approve yourself.
 
 ## Architecture layers

@@ -1200,7 +1200,7 @@ Arcasiles Web Quality (section 13) is a separate package because it needs Chrome
 
 **Speed, measured.** No stage may make an agent or you wait longer than its ceiling. Stages 1-4 block only for what is cheap and must not slip past; the full set runs in the background from each commit, and stages 5-6 run in the orchestrator's child terminal while the agent goes on. With the orchestrator, the implementer never pushes (17.4), so even a push that waits for the background result waits in the pipeline's terminal, not in an agent's turn. Section 7.3 sets the ceilings and how CI proves them.
 
-**Without the orchestrator,** stages 5 and 6 are yours: run the `ai-review-lens` skill in your coding agent if you want a review, then write the list of changes in `changes.md`, run `ai-eng pr prepare --items changes.md > body.md` (`--intent` takes your issue or brief when you have one), and your forge's own command, for example `gh pr create --body-file body.md`.
+**Without the orchestrator,** stages 5 and 6 are yours: run the `ai-verify` skill in your coding agent if you want a review, then write the list of changes in `changes.md`, run `ai-eng pr prepare --items changes.md > body.md` (`--intent` takes your issue or brief when you have one), and your forge's own command, for example `gh pr create --body-file body.md`.
 
 #### Every no-mistakes step runs, on every change
 

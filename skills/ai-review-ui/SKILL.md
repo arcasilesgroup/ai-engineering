@@ -9,7 +9,7 @@ license: Apache-2.0
 This skill runs in one of two modes. Work out which one you're in first.
 
 - **Standalone** (a human ran `/ai-review-ui`): run steps 1–5. The output is a findings report. Don't fix anything; step 5 ends by offering fixes, and fixing happens only if the user accepts.
-- **Gate** (another agent runs this as a check on its own work): run steps 2–4 only, on the route and the regions it names. Before capturing, check that `route` in `.ai-engineering/workflow/prototypes/<name>.states.json` equals that route; if not, fix the scenario file, since the capture script only reads the scenario. Return `PASS` or `FAIL` and the merged findings to that agent. Never offer or apply fixes. The gate passes when every in-scope, live-reproducible state is `match` and there are no `high` or `med` findings, other than ones tagged `[intentional?]`.
+- **Gate** (another agent runs this as a check on its own work): run steps 2–4 only, on the prototype, the route, the source files and the regions it names. Before capturing, check that `route` in `.ai-engineering/workflow/prototypes/<name>.states.json` equals that route; if not, fix the scenario file, since the capture script only reads the scenario. Return `PASS` or `FAIL` and the merged findings to that agent. Never offer or apply fixes. The gate passes when every in-scope, live-reproducible state is `match` and there are no `high` or `med` findings, other than ones tagged `[intentional?]`.
 
 ## 1. Resolve the pair
 
