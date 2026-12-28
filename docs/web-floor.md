@@ -109,7 +109,7 @@ nine design checks as warnings — and a raw hex is not a finding. The design ch
 `--design`, `--checks design` or `"design": true` in `web-floor.config.*`; the generated job
 turns them on with `--design` because their findings only ever warn and stop no merge.
 
-Chrome is preinstalled on `ubuntu-latest`, and the floor downloads no browser of its own.
+The first run downloads the Chromium build Playwright pins into Playwright's cache; without network access to download it the job stops.
 
 `ai-eng doctor` reads the same facts the gate was decided from, once, and answers two
 questions: what evidence a person can check, and whether the `a11y` job for this tree has a page
@@ -151,6 +151,6 @@ and Python repository for a check about the web.
 
 - Locally, before a change that touches UI, through the `ai-audit-design` skill.
 - In this repository's own CI, through the `a11y` job in `.github/workflows/scheduled.yml` (each night and
-  before every release), which drives the Chrome the hosted runner already has.
+  before every release), which runs the engine with its pinned Chromium.
 - In a governed project, through the `a11y` job in its generated gate, which asks the project's
   script first and falls back to the published engine.

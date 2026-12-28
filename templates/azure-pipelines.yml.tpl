@@ -235,7 +235,7 @@ jobs:
           elif [ -f package.json ]; then echo "package.json without a lockfile — the job builds and starts the app without installing"
           else echo "no package.json — the project brings its own runtime"; fi
         displayName: Dependencies (only when the project is a JavaScript one)
-      # Chrome is preinstalled on ubuntu-latest, and the floor downloads no browser of its own.
+      # The first run downloads the Chromium build Playwright pins into Playwright's cache; without network access to download it the job stops.
       # The project's own script wins when it declares one. With none, the published engine
       # measures, in this order: the routes of a `web-floor.config.*` whose `base` is a server
       # the runner can reach; the app its `start` script serves — on the port a local `base`
