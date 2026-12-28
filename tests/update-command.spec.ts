@@ -424,6 +424,13 @@ describe("updateMain · rewriting this repo's assets from the binary", () => {
         expect(refused.out).toInclude("the filesystem refused the change (EACCES)");
         expect(refused.out).toInclude("nothing to write");
         if (folder === repo) expect(refused.out).toInclude("1 agent folder(s) could not be checked");
+
+        // The refused folder stops neither the check nor the repair of the others.
+        const sibling = join(ENG_HOME, ".agents", "skills", "ai-note");
+        rmSync(sibling, { recursive: true });
+        const around = await captured(() => updateMain({ yes: true, binary: false }));
+        expect(around.out).toInclude("the filesystem refused the change (EACCES)");
+        expect(existsSync(join(sibling, "SKILL.md"))).toBe(true);
       } finally {
         chmodSync(mirror, 0o755);
       }
