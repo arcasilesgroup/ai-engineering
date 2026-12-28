@@ -42,6 +42,16 @@ const sandboxRoot = realpathSync.native(mkdtempSync(join(tmpdir(), "ai-eng-git-c
 const emptyGitConfig = join(sandboxRoot, "empty-gitconfig");
 writeFileSync(emptyGitConfig, "");
 
+/** Puts git's own binary first on PATH, and returns the PATH to hand back. The `git` found first
+ *  can be a wrapper that replaces GIT_CONFIG_SYSTEM with a file of its own, and a test that sets
+ *  the system config would then test the wrapper. */
+function useGitWithoutWrapper(): string | undefined {
+  const execPath = spawnSync("git", ["--exec-path"], { encoding: "utf8", env: process.env }).stdout.trim();
+  const priorPath = process.env["PATH"];
+  process.env["PATH"] = `${execPath}${delimiter}${priorPath ?? ""}`;
+  return priorPath;
+}
+
 function restoreVar(name: string, prior: string | undefined): void {
   if (prior === undefined) delete process.env[name];
   else process.env[name] = prior;
@@ -616,11 +626,7 @@ describe("runGit — one runner, status and output, never a throw", () => {
     const systemFile = join(freshDir("system-"), "gitconfig");
     writeFileSync(globalFile, "[aiengtest]\n\tfromglobal = leaked-global\n");
     writeFileSync(systemFile, "[aiengtest]\n\tfromsystem = leaked-system\n");
-    // The `git` first on PATH can be a wrapper that replaces GIT_CONFIG_SYSTEM with a file of
-    // its own, and the premise below then fails. Git's exec path holds the binary behind it.
-    const execPath = spawnSync("git", ["--exec-path"], { encoding: "utf8", env: process.env }).stdout.trim();
-    const priorPath = process.env["PATH"];
-    process.env["PATH"] = `${execPath}${delimiter}${priorPath ?? ""}`;
+    const priorPath = useGitWithoutWrapper();
     process.env.GIT_CONFIG_GLOBAL = globalFile;
     process.env["GIT_CONFIG_SYSTEM"] = systemFile;
     try {
@@ -668,8 +674,8 @@ describe("isolatedGit — the one call every module makes", () => {
     git(repo, "commit", "--quiet", "-m", "add notes");
     const crlfConfig = join(freshDir("crlf-"), "gitconfig");
     writeFileSync(crlfConfig, "[core]\n\tautocrlf = true\n");
-    const priorGlobal = process.env.GIT_CONFIG_GLOBAL;
-    process.env.GIT_CONFIG_GLOBAL = crlfConfig;
+    const priorPath = useGitWithoutWrapper();
+    process.env["GIT_CONFIG_SYSTEM"] = crlfConfig;
     try {
       const tree = join(freshDir("crlf-tree-"), "tree");
       expect(personalGit(repo, ["worktree", "add", "--quiet", "--detach", tree]).status).toBe(0);
@@ -680,7 +686,8 @@ describe("isolatedGit — the one call every module makes", () => {
       writeFileSync(join(tree, "notes.txt"), "one\r\ntwo\r\n");
       expect(isolatedGit(tree, ["status", "--porcelain"]).stdout).toBe("");
     } finally {
-      restoreVar("GIT_CONFIG_GLOBAL", priorGlobal);
+      restoreVar("PATH", priorPath);
+      process.env["GIT_CONFIG_SYSTEM"] = emptyGitConfig;
     }
   });
 });
