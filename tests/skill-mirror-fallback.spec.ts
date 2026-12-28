@@ -12,7 +12,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { digestOfFiles } from "../src/shared-skill-texts.ts";
-import { installCanon, mirrorTargets, outdatedSkillCopies } from "../src/surfaces/canon-install.ts";
+import { inspectSkillCopies, installCanon, mirrorTargets } from "../src/surfaces/canon-install.ts";
 import { removeMachineArtifacts } from "../src/surfaces/carriers-install.ts";
 import { VERSION } from "../src/version.ts";
 
@@ -107,6 +107,8 @@ function writeCopy(folder: string, body: string): void {
   rmSync(folder, { recursive: true, force: true });
   write(join(folder, "SKILL.md"), body);
 }
+
+const outdatedSkillCopies = (): number => inspectSkillCopies().flatMap((mirror) => mirror.outdated).length;
 
 /** Every path under a folder, so a leftover of a replaced copy shows. */
 const pathsUnder = (folder: string): string[] => readdirSync(folder, { recursive: true }).map(String).sort();
@@ -216,6 +218,82 @@ describe("skill mirrors without symlinks", () => {
       expect(readable.filter((target) => existsSync(join(target.dir, "ai-pr")))).toEqual([]);
     } finally {
       chmodSync(unreadable, 0o755);
+      refuse();
+    }
+  });
+
+  // Root ignores the mode, so nothing is refused there.
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)("a removed skill's copy in a read-only folder stays whole, and the next install takes it out although the canon forgot the skill", () => {
+    const base = useHome("retired-locked");
+    const retired = { "ai-pr": "# ai-pr as 5.1.0 shipped it\n" };
+    const locked = join(base, ".claude", "skills");
+    const copy = join(locked, "ai-pr", "SKILL.md");
+    const refuse = refuseDirSymlinks();
+    try {
+      installCanon(VERSION);
+      recordRetired(base, retired);
+      recordEarlierTexts(base, retired);
+      write(copy, retired["ai-pr"]);
+      chmodSync(locked, 0o555);
+
+      installCanon(VERSION);
+
+      expect(readFileSync(copy, "utf8")).toBe(retired["ai-pr"]);
+      expect(canonSkillNames(base)).not.toContain("ai-pr");
+      chmodSync(locked, 0o755);
+      expect(inspectSkillCopies().flatMap((mirror) => mirror.leftover)).toEqual(["~/.claude/skills/ai-pr"]);
+
+      const lines = installCanon(VERSION);
+
+      expect(lines).toContain(`✓ removed 1 copy of skills ai-eng no longer ships: ${join(locked, "ai-pr")}`);
+      expect(pathsUnder(locked)).toEqual(pathsUnder(join(base, "skills")));
+    } finally {
+      chmodSync(locked, 0o755);
+      refuse();
+    }
+  });
+
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)("a removed skill's link in a read-only folder is named, and the next install takes it out", () => {
+    const base = useHome("retired-link-locked");
+    const locked = join(base, ".claude", "skills");
+    const link = join(locked, "ai-pr");
+    installCanon(VERSION);
+    symlinkSync(join(base, "skills", "ai-pr"), link, "dir");
+    chmodSync(locked, 0o555);
+    try {
+      const lines = installCanon(VERSION);
+
+      expect(lines.filter((line) => line.startsWith("⚠"))).toEqual([
+        "⚠ ~/.claude/skills: 1 link(s) to a skill ai-eng no longer ships not removed — the filesystem refused: ai-pr. Make the folder writable, then run ai-eng update",
+      ]);
+      chmodSync(locked, 0o755);
+      expect(inspectSkillCopies().flatMap((mirror) => mirror.leftover)).toEqual(["~/.claude/skills/ai-pr"]);
+      installCanon(VERSION);
+      expect(lstatSync(link, { throwIfNoEntry: false })).toBeUndefined();
+    } finally {
+      chmodSync(locked, 0o755);
+    }
+  });
+
+  test("an install takes out an unedited copy of a skill removed before this run, and leaves an edited one and the person's own skill", () => {
+    const base = useHome("retired-earlier");
+    const earlier = { "ai-pr": "# ai-pr as 5.1.0 shipped it\n", "ai-brainstorm": "# ai-brainstorm as 5.1.0 shipped it\n" };
+    const [unedited, edited, own] = ["ai-pr", "ai-brainstorm", "my-skill"].map((name) => join(base, ".agents", "skills", name));
+    const refuse = refuseDirSymlinks();
+    try {
+      installCanon(VERSION);
+      recordEarlierTexts(base, earlier);
+      write(join(unedited!, "SKILL.md"), earlier["ai-pr"]);
+      write(join(edited!, "SKILL.md"), `${earlier["ai-brainstorm"]}mine\n`);
+      write(join(own!, "SKILL.md"), "mine\n");
+
+      const lines = installCanon(VERSION);
+
+      expect(existsSync(unedited!)).toBe(false);
+      expect(readFileSync(join(edited!, "SKILL.md"), "utf8")).toBe(`${earlier["ai-brainstorm"]}mine\n`);
+      expect(readFileSync(join(own!, "SKILL.md"), "utf8")).toBe("mine\n");
+      expect(lines.filter((line) => line.startsWith("⚠"))).toEqual([]);
+    } finally {
       refuse();
     }
   });

@@ -17,7 +17,7 @@ import { install, buildLock, lockText, parseLock, sha256, mergeSharedText, SEEDE
 import type { PlanEntry } from "../install.ts";
 import { repoRoot, enabledSurfaces, home, isGoverned, ciProvider, CI_PROVIDERS } from "../env.ts";
 import { canonDrift, isFilesystemRefusal, refusedChangeText, type CanonDrift } from "../embed.ts";
-import { installCanon, outdatedSkillCopies } from "../surfaces/canon-install.ts";
+import { installCanon, inspectSkillCopies, type SkillCopies } from "../surfaces/canon-install.ts";
 import { installMachineCarriers, sweepMovedRepoCarriers } from "../surfaces/carriers-install.ts";
 import { machineStateFile } from "../surfaces/machine-state.ts";
 import { retireNpmPowerShellShim } from "../surfaces/adapters.ts";
@@ -75,6 +75,22 @@ function isCanonCurrent(canon: CanonDrift): boolean {
   return canon.drift === 0 && canon.missing === 0 && canon.stale === 0;
 }
 
+/** What the agents' skills folders still owe this binary, one phrase per kind. A matching canon
+ *  says nothing about them: a folder refused during an earlier run stays behind it. */
+function skillFoldersBehind(mirrors: readonly SkillCopies[]): string[] {
+  const count = (kind: "outdated" | "missing" | "leftover"): number => mirrors.reduce((total, mirror) => total + mirror[kind].length, 0);
+  const phrases: Array<[number, string, string]> = [
+    [count("outdated"), "skill copy out of date", "skill copies out of date"],
+    [count("missing"), "skill missing from an agent's folder", "skills missing from agents' folders"],
+    [count("leftover"), "removed skill left behind", "removed skills left behind"],
+  ];
+  return phrases.filter(([total]) => total > 0).map(([total, one, many]) => `${total} ${total === 1 ? one : many}`);
+}
+
+function unreadableRows(mirrors: readonly SkillCopies[]): ui.Row[] {
+  return mirrors.flatMap(({ dir, unreadable }): ui.Row[] => unreadable === null ? [] : [{ mark: "warn", text: refusedChangeText(dir, unreadable) }]);
+}
+
 /** The machine half of an update: the global canon, the declared surfaces' carriers,
  *  the sweep of pre-2.2.0 repo carriers, and the git floor. Carriers live on the
  *  machine — at the home path each host actually reads (the carrier table in
@@ -89,26 +105,29 @@ function isCanonCurrent(canon: CanonDrift): boolean {
  *  verified reads as a half that never looked, and "all 7 assets current" then buries the
  *  only question the run was asked. The rows carry the outcome, so there is no need for
  *  two kinds of proof: `written` for a change, `muted` for a part that checked out. */
-function installMachineSide(root: string, canon: CanonDrift): { rows: ui.Row[]; written: number } {
+function installMachineSide(root: string, canon: CanonDrift): { rows: ui.Row[]; written: number; unchecked: number } {
   const rows: ui.Row[] = [];
   let written = 0;
   // The repair rewrites edited pages and sweeps extras: a write, so it runs here, after Apply.
-  // A copy an earlier run could not refresh stays behind a canon that already matches.
-  const outdatedCopies = outdatedSkillCopies();
-  const canonRepair = isCanonCurrent(canon) && outdatedCopies === 0 ? [] : installCanon(VERSION);
+  const mirrors = inspectSkillCopies();
+  const behind = skillFoldersBehind(mirrors);
+  const canonRepair = isCanonCurrent(canon) && behind.length === 0 ? [] : installCanon(VERSION);
+  // The install names a folder it cannot read itself.
+  const unchecked = canonRepair.length > 0 ? [] : unreadableRows(mirrors);
   if (canonRepair.length > 0) {
     written += 1;
-    const counts: Array<[number, string]> = [[canon.drift, "drifted"], [canon.missing, "missing"], [canon.stale, "stale"], [outdatedCopies, outdatedCopies === 1 ? "skill copy out of date" : "skill copies out of date"]];
-    const why = counts.filter(([count]) => count > 0).map(([count, word]) => `${count} ${word}`).join(" · ");
+    const counts: Array<[number, string]> = [[canon.drift, "drifted"], [canon.missing, "missing"], [canon.stale, "stale"]];
+    const why = [...counts.filter(([count]) => count > 0).map(([count, word]) => `${count} ${word}`), ...behind].join(" · ");
     rows.push({
       mark: "ok",
-      text: isCanonCurrent(canon) ? "skill copies were behind the global canon" : "global canon outdated or incomplete — re-installed",
+      text: isCanonCurrent(canon) ? "agents' skills folders were behind the global canon" : "global canon outdated or incomplete — re-installed",
       dim: why,
     });
     rows.push(...canonRepair.map((line) => installLineRow(line, "sub")));
   } else {
     rows.push({ mark: "muted", text: `global canon · ${canon.verified} files match ai-eng ${VERSION}` });
   }
+  rows.push(...unchecked);
   // Every update, healthy canon or not: npm writes the .ps1 back on a reinstall of the same version.
   const retiredShim = retireNpmPowerShellShim();
   if (retiredShim !== null) {
@@ -131,7 +150,7 @@ function installMachineSide(root: string, canon: CanonDrift): { rows: ui.Row[]; 
   // because it is the file a later `uninstall` reads, and an unreported write is the
   // question this report exists to answer.
   rows.push({ mark: "muted", text: `${machineStateFile()} · version + carrier hashes` });
-  return { rows, written };
+  return { rows, written, unchecked: unchecked.length };
 }
 
 /** The block the machine half prints as — the same one in every path, so "nothing to
@@ -144,10 +163,11 @@ function machineSection(machine: { rows: ui.Row[]; written: number }): void {
 function updateMachineOnly(): number {
   ui.frame(ui.frameTitle("update", "this machine", VERSION));
   const canon = canonDrift(home());
-  if (isCanonCurrent(canon) && outdatedSkillCopies() === 0) {
-    ui.section("Machine side", [{ mark: "muted", text: `global canon · ${canon.verified} files match ai-eng ${VERSION}` }], "nothing to write");
+  const mirrors = inspectSkillCopies();
+  if (isCanonCurrent(canon) && skillFoldersBehind(mirrors).length === 0) {
+    ui.section("Machine side", [{ mark: "muted", text: `global canon · ${canon.verified} files match ai-eng ${VERSION}` }, ...unreadableRows(mirrors)], "nothing to write");
   } else {
-    ui.section("Machine side", installCanon(VERSION).map((line) => installLineRow(line)), isCanonCurrent(canon) ? "skill copies were behind the global canon" : "global canon re-installed");
+    ui.section("Machine side", installCanon(VERSION).map((line) => installLineRow(line)), isCanonCurrent(canon) ? "agents' skills folders were behind the global canon" : "global canon re-installed");
   }
   ui.end("outside a repo: the machine side only. Next: ai-eng update inside a repo.");
   return 0;
@@ -240,11 +260,10 @@ export async function updateMain(opts: { yes?: boolean; binary?: boolean } = {})
     ]);
     const machine = installMachineSide(root, canon);
     machineSection(machine);
-    ui.end(
-      machine.written === 0
-        ? `Nothing written — the repo and the machine already match ai-eng ${VERSION} · Next: ai-eng doctor`
-        : `Machine side updated to ai-eng ${VERSION} · the repo already matched · Next: ai-eng doctor`,
-    );
+    const nothingWritten = machine.unchecked === 0
+      ? `Nothing written — the repo and the machine already match ai-eng ${VERSION} · Next: ai-eng doctor`
+      : `Nothing written — ${machine.unchecked} agent folder(s) could not be checked · Next: make them writable, then ai-eng update`;
+    ui.end(machine.written === 0 ? nothingWritten : `Machine side updated to ai-eng ${VERSION} · the repo already matched · Next: ai-eng doctor`);
     return 0;
   }
   // Concept blocks, not line-spam: one block per idea, and Apply only
