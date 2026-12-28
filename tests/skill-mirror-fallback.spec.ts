@@ -168,7 +168,8 @@ describe("skill mirrors without symlinks", () => {
 
   // Source: D-030. The retired skills are looked for on every update of an older installation, so
   // one mirror the person cannot read must cost a line, never the rest of the update.
-  test.skipIf(process.platform === "win32")("an update names a retired skill it cannot reach and finishes every other mirror", () => {
+  // Root reads every folder, so nothing is refused there.
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)("an update names a retired skill it cannot reach and finishes every other mirror", () => {
     const base = useHome("unreadable-retired");
     const retired = { "ai-pr": "# ai-pr as 5.1.0 shipped it\n" };
     const unreadable = join(base, ".claude", "skills");
@@ -181,8 +182,8 @@ describe("skill mirrors without symlinks", () => {
 
       const lines = installCanon(VERSION);
 
-      expect(lines.filter((line) => line.includes("no longer ships — the filesystem refused"))).toEqual([
-        `⚠ 1 copy(ies) of skills ai-eng no longer ships — the filesystem refused to remove them; delete them yourself: ${join(unreadable, "ai-pr")}`,
+      expect(lines.filter((line) => line.includes("did not let ai-eng check or remove"))).toEqual([
+        `⚠ 1 path(s) under the name of a skill ai-eng no longer ships — the filesystem did not let ai-eng check or remove them; look at each, keep what is yours and delete the rest: ${join(unreadable, "ai-pr")}`,
       ]);
       expect(canonSkillNames(base)).not.toContain("ai-pr");
       const readable = mirrorTargets().filter((target) => target.dir !== unreadable);

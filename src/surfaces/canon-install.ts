@@ -483,7 +483,7 @@ function removeRetiredCopies(canonDir: string): string[] {
     }
   }
   const lines: string[] = [];
-  if (refused.length > 0) lines.push(`⚠ ${refused.length} copy(ies) of skills ai-eng no longer ships — the filesystem refused to remove them; delete them yourself: ${refused.join(", ")}`);
+  if (refused.length > 0) lines.push(`⚠ ${refused.length} path(s) under the name of a skill ai-eng no longer ships — the filesystem did not let ai-eng check or remove them; look at each, keep what is yours and delete the rest: ${refused.join(", ")}`);
   if (kept.length > 0) lines.push(`⚠ ${kept.length} folder(s) under the name of a skill ai-eng no longer ships differ from ai-eng's own copy — kept, yours to delete: ${kept.join(", ")}`);
   return lines;
 }
