@@ -13,6 +13,8 @@
 // branch (clean run, exact empty result) and the deny branch (exact lines).
 // Scratch hygiene is asserted per test: the floor's ai-eng-staged-* dir in
 // tmpdir must be gone after every preCommit call that materialised blobs.
+// tmpdir is this file's own: in the machine's shared one, another run's scratch
+// dirs come and go between the two counts.
 
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
@@ -31,17 +33,26 @@ const PATH_BEFORE = process.env.PATH ?? "";
 const CWD_BEFORE = process.cwd();
 const GIT_CONFIG_GLOBAL_BEFORE = process.env.GIT_CONFIG_GLOBAL;
 const GIT_INDEX_FILE_BEFORE = process.env["GIT_INDEX_FILE"];
+// Every name os.tmpdir() reads: TMPDIR on POSIX, TEMP and TMP on Windows.
+const TEMP_VARS_BEFORE = ["TMPDIR", "TEMP", "TMP"].map((name) => [name, process.env[name]] as const);
 
 let shimDir = "";
+let ownTempDir = "";
 
 beforeAll(() => {
+  ownTempDir = mkdtempSync(join(tmpdir(), "ai-eng-floor-gates-tmp-"));
+  for (const [name] of TEMP_VARS_BEFORE) process.env[name] = ownTempDir;
   process.env.AI_ENG_HOME = mkdtempSync(join(tmpdir(), "ai-eng-floor-gates-home-"));
   shimDir = compileGitleaksShim();
 }, { timeout: GITLEAKS_SHIM_BUILD_TIMEOUT_MS });
 afterAll(() => {
   if (HOME_BEFORE === undefined) delete process.env.AI_ENG_HOME;
   else process.env.AI_ENG_HOME = HOME_BEFORE;
-  if (shimDir) rmSync(shimDir, { recursive: true, force: true });
+  for (const [name, value] of TEMP_VARS_BEFORE) {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  }
+  if (ownTempDir) rmSync(ownTempDir, { recursive: true, force: true });
 });
 afterEach(() => {
   process.chdir(CWD_BEFORE);
