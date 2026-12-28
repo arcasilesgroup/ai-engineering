@@ -98,7 +98,6 @@ describe("ai-eng --help --json", () => {
       doctor: [],
       config: [],
       update: [],
-      work: ["tidy", "park", "resume", "drop", "release"],
       contract: ["suggest"],
       infinitary: ["add", "remove"],
       uninstall: [],
@@ -106,7 +105,6 @@ describe("ai-eng --help --json", () => {
       chain: [],
       git: ["pre-commit", "commit-msg", "pre-push"],
       wrap: ["test"],
-      worktree: ["new", "list", "merge", "request-changes", "rm"],
       check: ["run"],
       detect: [],
     });
