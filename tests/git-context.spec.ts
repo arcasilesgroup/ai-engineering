@@ -462,6 +462,15 @@ describe("namedBase — config first, then the remote default, never a guess", (
     });
   }
 
+  // Windows drops a trailing space from a folder name, so no such folder exists there.
+  test.skipIf(process.platform === "win32")("a repository folder whose name ends in a space is found", () => {
+    const repo = `${freshDir("spaced-")}/project `;
+    mkdirSync(repo);
+    git(repo, "init", "--quiet");
+    writeConfig(repo, '[git]\nbase = "develop"\n');
+    expect(namedBase(repo)).toBe("develop");
+  });
+
   test("I19: outside a Git repository the reader fails closed with a message naming the path", () => {
     const outside = freshDir("no-repo-");
     // Premise: git itself finds no repository above this directory.

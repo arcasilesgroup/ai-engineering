@@ -16,7 +16,7 @@ const FALLBACK_REMOTE = "origin";
 /** The realpathed toplevel of the checkout or linked worktree holding cwd; throws outside one. */
 function toplevel(cwd: string): string {
   const done = isolatedGit(cwd, ["rev-parse", "--path-format=absolute", "--show-toplevel"]);
-  const path = done.stdout.trim();
+  const [path = ""] = done.stdout.split("\n");
   if (done.status === 0 && path !== "") return realpathSync.native(path);
   const reason = done.stderr.trim() === "" ? "" : ` (${done.stderr.trim()})`;
   throw new Error(`not inside a Git working tree: ${cwd}${reason}; run from inside the repository or one of its worktrees`);
