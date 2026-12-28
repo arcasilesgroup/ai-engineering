@@ -56,7 +56,8 @@ describe("no living page points at something that is gone", () => {
   });
 
   test("a page that still names one is caught, and a longer name is not mistaken for it", () => {
-    const text = "Run `/ai-pr`, then ai-eng work tidy. `ai-prototype` and `ai-eng workflow` stay.";
-    expect(stillNamed([{ path: "page.md", text }])).toEqual(["page.md: ai-pr", "page.md: ai-eng work"]);
+    const caught = "Run `/ai-pr`, then ai-eng work tidy.";
+    expect(stillNamed([{ path: "page.md", text: caught }])).toEqual(["page.md: ai-pr", "page.md: ai-eng work"]);
+    expect(stillNamed([{ path: "page.md", text: "`ai-prototype` and `ai-eng workflow` stay." }])).toEqual([]);
   });
 });

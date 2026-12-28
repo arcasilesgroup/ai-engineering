@@ -19,7 +19,6 @@ import { installAgentsCanon } from "../src/surfaces/canon-install.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const AGENTS = join(ROOT, "agents");
-const CANON_INSTALL = join(ROOT, "src", "surfaces", "canon-install.ts");
 
 const KIT_AGENTS = [
   "ui-visual-reviewer",
@@ -75,11 +74,6 @@ describe("workflow kit — the agents ship with matching frontmatter", () => {
     }
     expect(problems).toEqual([]);
   });
-
-  test("installCanon source names the agents canon mirror", () => {
-    const source = readFileSync(CANON_INSTALL, "utf8");
-    expect(source).toContain(".ai-engineering/agents");
-  });
 });
 
 describe("installAgentsCanon under AI_ENG_HOME", () => {
@@ -101,6 +95,11 @@ describe("installAgentsCanon under AI_ENG_HOME", () => {
     process.env["AI_ENG_HOME"] = dir;
     return dir;
   }
+
+  test("the install names the agents folder and how many agents it holds", () => {
+    useHome("report");
+    expect(installAgentsCanon()[0]).toBe(`✓ ~/.ai-engineering/agents/ — ${KIT_AGENTS.length} agents installed`);
+  });
 
   test("canon holds the markdown files and ~/.claude/agents is a symlink", () => {
     const base = useHome("symlink");
