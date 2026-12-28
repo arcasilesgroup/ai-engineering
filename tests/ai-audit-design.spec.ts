@@ -59,6 +59,14 @@ describe("ai-audit-design stays short and follows the project's guide first", ()
     expect(body).not.toContain("The design has the floor");
   });
 
+  test("sends every real crop to fix, never excuses it with a note", () => {
+    const reading = readFileSync(join(ROOT, "skills", "ai-audit-design", "references", "reading.md"), "utf8");
+    expect(normalized(reading)).toContain(
+      "When the crop hides nothing a person needs, report it as an engine false alarm; any other crop hides content a person cannot reach and is fixed, never excused by a note.",
+    );
+    expect(reading).not.toContain("that one is deliberate");
+  });
+
   test("always runs web-quality 1.3.0 with the design pass, even with a project script", () => {
     const { body } = shippedSkill();
     const measure = section(body, "## 2. Measure");

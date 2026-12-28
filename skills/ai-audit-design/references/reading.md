@@ -14,9 +14,9 @@ from what is painted, so an `sr-only` `h2` counts. If a jump still reports, it i
 
 **A cut-off remainder under `overflow: hidden`.** A card that crops a portrait to a circle, a
 marquee waiting to move, a carousel whose track is wider than its window: all report as
-clipped. The finding is real — the content is not reachable — but the answer is often "that
-one is deliberate", written beside the rule. An ellipsis is already exempt, because the
-ellipsis *is* the admission.
+clipped. When the crop hides nothing a person needs, report it as an engine false alarm; any
+other crop hides content a person cannot reach and is fixed, never excused by a note. An
+ellipsis is already exempt, because the ellipsis *is* the admission.
 
 **Two cards whose first ink differs because one starts with a picture.** Measured from the
 container's top edge, an image and a heading usually begin on the same line, which is why the
