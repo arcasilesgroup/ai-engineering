@@ -156,7 +156,7 @@ Each file is named `<ISO stamp>-<event>-<operation_id>.json`, so the name says w
 - `ai-security`: Runs a six-phase security audit; the finder never verifies its own findings.
 - `ai-stress-test`: Finds the load that breaks the system.
 - `ai-audit-code`: Finds the simplest solution that works: least code, fewest dependencies.
-- `ai-audit-design`: Applies the project's design guide and 25 general rules to a rendered page, by measurement, then fixes what it found.
+- `ai-audit-design`: Finds the project's design guide, measures the rendered page with `@arcasiles/web-quality`, lets the guide win, judges the 25 general rules where the guide is silent, then fixes what it found.
 - `ai-review-ui`: Screenshots the live UI and its prototype, then compares them.
 
 **Write it up**

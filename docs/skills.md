@@ -47,7 +47,7 @@ Add it on the card:
 |---|---|
 | `ai-architect` | Advises on approach, stack, cost and prior art before the build starts |
 | `ai-audit-code` | Finds the simplest solution that works: least code, fewest dependencies |
-| `ai-audit-design` | Applies the project's design guide or 25 general rules, measures the rendered page with `@arcasiles/web-quality`, then fixes what it found |
+| `ai-audit-design` | Finds the project's design guide, measures the rendered page with `@arcasiles/web-quality`, lets the guide win, judges the 25 general rules where the guide is silent, then fixes what it found |
 | `ai-audit-docs` | Checks the docs against the repository: dead links, false claims, stale versions |
 | `ai-debug` | Names the root cause at `file:line` and writes the failing check before the fix |
 | `ai-design-md-planner` | Writes a `DESIGN.md` design system and lints it with the official CLI |
