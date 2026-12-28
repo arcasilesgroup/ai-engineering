@@ -61,6 +61,22 @@ describe("skills offered as Infinitary runbooks", () => {
     ]);
   });
 
+  test("a runbook holds every guidance file of its skills", () => {
+    for (const { id, skills } of RUNBOOKS) {
+      const source = skills.flatMap((skill) =>
+        filesUnder(join(ROOT, "skills", skill)).map((file) => `${skill}/${file}`),
+      );
+      expect(filesUnder(join(built, id, "skills")).sort()).toEqual(
+        source.filter((file) => ADMITTED.has(extname(file))).sort(),
+      );
+    }
+  });
+
+  test("building over an earlier build is refused, so no old file ships", () => {
+    const [first] = RUNBOOKS;
+    expect(() => buildRunbook(ROOT, first!, join(built, first!.id))).toThrow("is not empty");
+  });
+
   test("a skill's program is fetched from the commit its fetch note names", () => {
     const skill = readFileSync(join(built, "design-and-web/skills/ai-geo-seo/SKILL.md"), "utf8");
     const commit = / ([0-9a-f]{40})$/m.exec(skill)?.[1] ?? "no commit named";

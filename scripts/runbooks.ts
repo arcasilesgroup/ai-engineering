@@ -164,6 +164,8 @@ export function buildRunbook(root: string, runbook: Runbook, folder: string): vo
   const { id, name, description } = runbook;
   const manifest = { id, name, description, author: "arcasilesgroup", version, skills: "skills" };
   mkdirSync(folder, { recursive: true });
+  // A file left by an earlier build would ship with the runbook, so only an empty folder is filled.
+  if (readdirSync(folder).length > 0) throw new Error(`${folder} is not empty; build into a new folder`);
   writeFileSync(join(folder, "runbook.json"), `${JSON.stringify(manifest, null, 2)}\n`);
   // Infinitary refuses a file without an extension, so the licence takes one.
   copyFileSync(join(root, "LICENSE"), join(folder, "LICENSE.txt"));

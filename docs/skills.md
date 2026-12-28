@@ -32,8 +32,8 @@ Add it on the card:
 | Security and load | `ai-security`, `ai-stress-test` | `https://github.com/arcasilesgroup/ai-engineering.git#origin/runbook/security-and-load` |
 | Advice and backlog | `ai-architect`, `ai-triage` | `https://github.com/arcasilesgroup/ai-engineering.git#origin/runbook/advice-and-backlog` |
 
-- `skills/` is the one source. `scripts/runbooks.ts` builds each branch from it on every
-  change to `main`; never edit a branch by hand.
+- `skills/` is the one source. `scripts/runbooks.ts` rebuilds each branch from it when a
+  skill, the script, the version or a licence file changes on `main`; never edit a branch by hand.
 - A runbook holds no programs or page templates, because Infinitary refuses them. A skill
   that needs one fetches it from this repository at a pinned commit and runs it with `node`.
 - Where Infinitary's Clean UI runbook already says something, the copy points to it
