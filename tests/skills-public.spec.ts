@@ -177,7 +177,9 @@ function pathOffenders(
       offenders.push(`${fileRelative}:${index + 1}: ${message}`);
     };
 
-    for (const link of line.matchAll(/\]\(([^)\s]+)\)/g)) {
+    // A link target is a URL path, so it holds no backslash. Otherwise win32 path rules
+    // read the `\d+` of a regular expression as a path from the drive root.
+    for (const link of line.matchAll(/\]\(([^)\s\\]+)\)/g)) {
       const target = (link[1] ?? "").split("#", 1)[0] ?? "";
       if (target === "" || /^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith("/")) continue;
       const resolvedLink = resolve(dirname(file), target);
@@ -220,5 +222,15 @@ describe("public skills are neutral and self-contained", () => {
       }
     }
     expect(offenders).toEqual([]);
+  });
+
+  // Source: the self-contained skills rule. Text that only looks like a link is
+  // ignored, and a real link out of the folder must still fail.
+  test("a link to another skill's folder is reported", () => {
+    const skillDirectory = join(SKILLS_DIR, "ai-verify");
+    const lines = ["Write it with [the writing skill](../ai-write/)."];
+    expect(pathOffenders(join(skillDirectory, "SKILL.md"), skillDirectory, lines, new Map())).toEqual([
+      `${join("skills", "ai-verify", "SKILL.md")}:1: link "../ai-write/" resolves outside the skill folder`,
+    ]);
   });
 });
