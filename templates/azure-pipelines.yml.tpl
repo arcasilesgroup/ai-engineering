@@ -26,7 +26,7 @@ pr:
       - "*"
 
 variables:
-  AI_ENG_VERSION: v6.0.1
+  AI_ENG_VERSION: v6.1.0
 
 jobs:
   - job: check

@@ -1,5 +1,17 @@
 # Changelog
 
+## 6.1.0
+
+### Minor Changes
+
+- [#1001](https://github.com/arcasilesgroup/ai-engineering/pull/1001) [`74179e2`](https://github.com/arcasilesgroup/ai-engineering/commit/74179e281dbcd9d924013e8835c5c169fea39086) Thanks [@soydachi](https://github.com/soydachi)! - The Infinitary runbook of the engineering rules is now short guidance that blocks nothing, with the rules in one file per topic, and it has a git address: `runbook/arcasiles-engineering-rules`. A second new runbook, `runbook/web-page-check`, asks for the pages a change reaches to be measured before its merge and counts only the faults the change brings.
+
+- [#1005](https://github.com/arcasilesgroup/ai-engineering/pull/1005) [`7a0746a`](https://github.com/arcasilesgroup/ai-engineering/commit/7a0746a808d360c9d7004e64ae4b913b66e14067) Thanks [@soydachi](https://github.com/soydachi)! - `ai-eng detect` and `ai-eng detect --json` now print `project.wants-iso-27001` with `.ai-engineering/config.toml` as its evidence when `[facts] "project.wants-iso-27001" = true` is declared there.
+
+### Patch Changes
+
+- [#1002](https://github.com/arcasilesgroup/ai-engineering/pull/1002) [`2e92689`](https://github.com/arcasilesgroup/ai-engineering/commit/2e92689bc39baf849bcabd182e94915c4af5a467) Thanks [@soydachi](https://github.com/soydachi)! - A commit subject that misses the title format or runs past 50 characters is a warning, not a refusal, and the secret stop ignores masked values, test values and a file that is only named.
+
 ## 6.0.1
 
 ### Patch Changes
