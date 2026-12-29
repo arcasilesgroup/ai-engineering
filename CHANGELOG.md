@@ -1,5 +1,11 @@
 # Changelog
 
+## 6.0.1
+
+### Patch Changes
+
+- [#999](https://github.com/arcasilesgroup/ai-engineering/pull/999) [`b4f1309`](https://github.com/arcasilesgroup/ai-engineering/commit/b4f1309a4a8f18fee91aaf6a17de458cb3e85642) Thanks [@soydachi](https://github.com/soydachi)! - `ai-engineering` 6.0.1 ships the same skills, guard, CLI and templates as 6.0.0; the only change keeps the runbooks test out of mutation runs so the release campaign can pass.
+
 ## 6.0.0
 
 ### Major Changes
