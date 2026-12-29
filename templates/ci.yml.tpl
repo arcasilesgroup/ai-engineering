@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 env:
-  AI_ENG_VERSION: v6.0.0
+  AI_ENG_VERSION: v6.0.1
 
 jobs:
   check:
