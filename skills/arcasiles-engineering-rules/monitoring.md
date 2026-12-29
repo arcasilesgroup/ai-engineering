@@ -1,0 +1,9 @@
+# Monitoring
+
+- `observability.gate-telemetry`: Each pipeline stage emits one span, and each class of check emits one duration metric. Source: house rule: a slow or failing gate is found in numbers, not in complaints.
+- `observability.error-reports`: Every live site sends its errors to Sentry, one project per site, and each report names its environment and version. Only in a project with a web interface. Source: house rule: visitors find unreported errors and leave before anyone fixes them.
+- `observability.performance-traces`: Every live site sends Sentry a performance trace for one visit in ten (sample rate 0.1). Only in a project with a web interface. Source: house rule: one visit in ten shows slow pages without storing every visit.
+- `observability.server-logs`: A site with a server sends its warnings and errors to Sentry logs, and keeps information lines with the host. Only in a project with a server. Source: house rule: a warning without a record is rediscovered on every repeat.
+- `observability.uptime-checks`: Every live address is checked from outside the site at least every five minutes, and a failed check raises an alert. Only in a project with a web interface. Source: house rule: a site should be reported down before visitors find it down.
+- `observability.analytics`: Every live site counts page views and named events in PostHog, told apart by site address; no session recording, heatmap, survey or click capture. Only in a project with a web interface. Source: house rule: page views and named events show use without recording sessions.
+- `observability.provider-setup`: Sites share the group's Sentry organisation and PostHog project in the EU, on free plans, with one Sentry project per site. Only in a project with a web interface. Source: house rule: one shared setup keeps every site comparable and inside the free quota.

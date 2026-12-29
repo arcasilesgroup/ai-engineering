@@ -1,0 +1,26 @@
+{
+  "id": "arcasiles-engineering-rules",
+  "name": "Arcasiles Engineering Rules",
+  "description": "Engineering rules for project work, as guidance that blocks nothing.",
+  "author": "Arcasiles Group",
+  "version": "1.4.0",
+  "crew": [
+    {
+      "file": "crew.md",
+      "when": {
+        "place": [
+          "project"
+        ],
+        "kind": [
+          "plan",
+          "reproduce",
+          "implement",
+          "fix",
+          "chore",
+          "review"
+        ]
+      }
+    }
+  ],
+  "skills": "skills"
+}
