@@ -122,13 +122,14 @@ describe("the embedded payload", () => {
     expect(guide).not.toContain("packs/");
     const references = [...guide.matchAll(/`(skills\/[^`]+)`/g)]
       .map(([, path]) => path)
-      .filter((path): path is string => path !== undefined && !path.includes("<"));
+      .filter((path) => path !== undefined);
 
     expect(references.length).toBeGreaterThan(0);
-    for (const path of references) {
+    const missingPaths = references.filter((path) => {
       const prefix = path.endsWith("/") ? path : `${path}/`;
-      expect([...canon.keys()].some((asset) => asset === path || asset.startsWith(prefix))).toBe(true);
-    }
+      return ![...canon.keys()].some((asset) => asset === path || asset.startsWith(prefix));
+    });
+    expect(missingPaths).toEqual([]);
   });
 
   test("the canon is skills/ alone: no dot-entry and no build artifact rides along", () => {

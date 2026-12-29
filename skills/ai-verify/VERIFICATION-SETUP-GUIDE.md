@@ -5,8 +5,8 @@ output becomes the next node's input.
 
 Covers the three kinds of verification skill, the Skill Creator prompts to generate each,
 how to chain several under one orchestrator, and how to test that a review skill actually
-works. The shipped verification skills under `skills/` contain working implementations
-of everything described here.
+works. The shipped `ai-verify` skill contains working implementations of everything
+described here. It is split into lanes, one file each, in `skills/ai-verify/lanes/`.
 
 ## Read this much
 
@@ -359,8 +359,9 @@ four. That's what [chaining](#10-chain-several-skills-under-one-orchestrator) so
 ### Try the finished ones first
 
 The repository already ships `code-audit`, `security-audit`, `perf-audit`, `a11y-audit`,
-`design-check`, and `build-check` as separate skills under `skills/<skill-name>/`. Read one
-before you write your own. `code-audit` is the best starting point.
+`design-check`, and `build-check`. They are lanes of the `ai-verify` skill: one file each in
+`skills/ai-verify/lanes/`. Read one before you write your own.
+`skills/ai-verify/lanes/code-audit.md` is the best starting point.
 
 ---
 
@@ -881,6 +882,10 @@ end. If you verify only at the end, every agent downstream has already built on 
 mistake, and you're debugging a finished result with no idea which node started it.
 
 ### A working setup
+
+This is the layout when you build each check as its own skill. If you copied `ai-verify`
+instead (§9), `.claude/skills/` holds that one folder, and each check below is a file in
+its `lanes/`.
 
 ```
 .claude/
