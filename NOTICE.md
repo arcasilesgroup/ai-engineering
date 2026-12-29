@@ -18,7 +18,7 @@ Format: skill — source (integrated verbatim) — author — license — URL �
 | ai-note | original | ai-engineering | Apache-2.0 | https://github.com/arcasilesgroup/ai-engineering | verified |
 | ai-issue-report | original | ai-engineering | Apache-2.0 | https://github.com/arcasilesgroup/ai-engineering | verified |
 | ai-research | original | ai-engineering | Apache-2.0 | https://github.com/arcasilesgroup/ai-engineering | verified |
-| ai-audit-design | original; the measurement engine it invokes is `@arcasiles/web-quality` | ai-engineering | Apache-2.0 | https://github.com/arcasilesgroup/ai-engineering | verified |
+| ai-audit-design | original; rules adapted from gwevans/skills and heydamir/unslop; the measurement engine it invokes is `@arcasiles/web-quality` | ai-engineering; rules: Grant Evans (gwevans/skills), Damir Sokolovsky (heydamir/unslop) | Apache-2.0; rules MIT and CC-BY-4.0 | https://github.com/arcasilesgroup/ai-engineering · https://github.com/gwevans/skills · https://github.com/heydamir/unslop | verified |
 | ai-refresh-project | agents.md convention + published sample layouts (`references/agents-md.md`) | agents.md (OpenAI/Codex et al.) | MIT | https://agents.md/ · https://github.com/agentsmd/agents.md | verified |
 | ai-stress-test | original | ai-engineering | Apache-2.0 | https://github.com/arcasilesgroup/ai-engineering | verified |
 | ai-design-md-planner | original; `references/designmd-spec.md` is the DESIGN.md format specification (`docs/spec.md`, tag 0.4.0) | ai-engineering; specification: Google Labs | Apache-2.0 | https://github.com/arcasilesgroup/ai-engineering · https://github.com/google-labs-code/design.md | verified |
