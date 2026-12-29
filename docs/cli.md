@@ -247,6 +247,7 @@ The fact list and the marker each one is read from:
 | `project.has-infrastructure` | any `iac.*` fact below |
 | `project.has-customer-profile` | `.ai-engineering/config.toml` declaring `customer = "<id>"` — never an owner name, never a dependency |
 | `project.has-bff` | `.ai-engineering/config.toml` declaring `"project.has-bff" = true` under `[facts]` — detection does not guess a BFF from a repository name or a framework pair |
+| `project.wants-iso-27001` | `.ai-engineering/config.toml` declaring `"project.wants-iso-27001" = true` under `[facts]`, opting the project in to ISO 27001 rules |
 | `iac.terraform` | `*.tf` |
 | `iac.bicep` | `*.bicep`, `*.bicepparam`, `bicepconfig.json` |
 | `iac.arm` | a JSON template whose `$schema` is a `deploymentTemplate.json` |
@@ -287,7 +288,7 @@ is never printed — only the fact and the path `.git/config` — so a remote ca
 credential never reaches the output. A linked worktree keeps its `.git/config` outside the
 tree, so no `forge.*` fact is printed there. Folders that hold copies of other trees
 (`node_modules`, `vendor`, `dist`, `build`, `.git`, …) and this tool's own `.ai-engineering`
-state are not walked; `config.toml` is read directly by path for its two declarations.
+state are not walked; `config.toml` is read directly by path for its three declarations.
 
 ## `ai-eng check run skills.lint`
 

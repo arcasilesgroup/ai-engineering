@@ -6,10 +6,11 @@
 // is the walk below — depth-, count- and byte-bounded, and refusing symlinks — so a
 // tree this process does not own can neither exhaust it nor lead it outside its root.
 //
-// The fact list is 8.3's table. Two facts there are never guessed: `project.has-bff`
-// (8.3 calls it a heuristic) and `project.has-customer-profile` (1.6: an owner name
-// or a dependency never switches a check on). Both come from a declaration in
-// `.ai-engineering/config.toml`, and from nothing else.
+// The fact list is 8.3's table plus opt-in rule scopes. Three facts are never guessed:
+// `project.has-bff` (8.3 calls it a heuristic), `project.has-customer-profile` (1.6:
+// an owner name or a dependency never switches a check on) and `project.wants-iso-27001`
+// (a standard opt-in no file in the tree implies). They come from `.ai-engineering/config.toml`,
+// and from nothing else.
 
 import { lstatSync, opendirSync, readFileSync, type Dir, type Dirent } from "node:fs";
 import { join } from "node:path";
@@ -628,7 +629,10 @@ function readProjectFacts(tree: Tree, facts: FactList, deps: readonly Dependency
   readDeclarations(tree, facts);
 }
 
-/** `.ai-engineering/config.toml` is read for exactly two declarations (design 8.3, 8.6).
+const DECLARED_BOOLEAN_FACTS = ["project.has-bff", "project.wants-iso-27001"] as const;
+
+/** `.ai-engineering/config.toml` is read for a closed list of declarations (design 8.3, 8.6):
+ *  any other `[facts]` key is ignored, so a typo cannot print a fact no rule knows.
  *  A missing file is not a gap: only what the tree cannot show needs declaring. */
 function readDeclarations(tree: Tree, facts: FactList): void {
   const path = ".ai-engineering/config.toml";
@@ -636,8 +640,9 @@ function readDeclarations(tree: Tree, facts: FactList): void {
   if (typeof document["customer"] === "string" && document["customer"].trim() !== "") {
     facts.add("project.has-customer-profile", [path]);
   }
-  if (asRecord(document["facts"])["project.has-bff"] === true) {
-    facts.add("project.has-bff", [path]);
+  const declaredFacts = asRecord(document["facts"]);
+  for (const id of DECLARED_BOOLEAN_FACTS) {
+    if (declaredFacts[id] === true) facts.add(id, [path]);
   }
 }
 
