@@ -209,13 +209,17 @@ function writeSkill(root: string, skill: string, target: string): void {
   writeFileSync(entry, withNote(readFileSync(entry, "utf8"), fetchNote(skill, fetched, skillCommit(root, skill))));
 }
 
+/** A file left by an earlier build would ship with the runbook, so only an empty folder is filled. */
+function openEmptyFolder(folder: string): void {
+  mkdirSync(folder, { recursive: true });
+  if (readdirSync(folder).length > 0) throw new Error(`${folder} is not empty; build into a new folder`);
+}
+
 export function buildRunbook(root: string, runbook: Runbook, folder: string): void {
   const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { version: string };
   const { id, name, description } = runbook;
   const manifest = { id, name, description, author: "arcasilesgroup", version, skills: "skills" };
-  mkdirSync(folder, { recursive: true });
-  // A file left by an earlier build would ship with the runbook, so only an empty folder is filled.
-  if (readdirSync(folder).length > 0) throw new Error(`${folder} is not empty; build into a new folder`);
+  openEmptyFolder(folder);
   writeFileSync(join(folder, "runbook.json"), `${JSON.stringify(manifest, null, 2)}\n`);
   // Infinitary refuses a file without an extension, so the licence takes one.
   copyFileSync(join(root, "LICENSE"), join(folder, "LICENSE.txt"));
@@ -226,7 +230,11 @@ export function buildRunbook(root: string, runbook: Runbook, folder: string): vo
 /** Every runbook in its own folder under `target`, named by its id; returns the ids. */
 export function buildRunbooks(root: string, target: string): string[] {
   for (const runbook of RUNBOOKS) buildRunbook(root, runbook, join(target, runbook.id));
-  for (const { id, source } of READY_RUNBOOKS) cpSync(join(root, source), join(target, id), { recursive: true });
+  for (const { id, source } of READY_RUNBOOKS) {
+    const folder = join(target, id);
+    openEmptyFolder(folder);
+    cpSync(join(root, source), folder, { recursive: true });
+  }
   return [...RUNBOOKS, ...READY_RUNBOOKS].map(({ id }) => id);
 }
 

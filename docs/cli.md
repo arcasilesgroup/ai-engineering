@@ -70,11 +70,11 @@ values. An unknown id exits 2 and names the closest ids.
 from the pinned `@arcasiles/engineering-rules` catalogue, along with the Arcasiles Light
 and Dark Infinitary themes (`themes.json`) and the measured brief token budget
 (`token-budget.json`). The runbook puts a short pointer in a brief; its skill folder holds
-each rule's statement, source and check in one file per topic, so whoever it guides needs no
-`ai-eng` command to read one. It leaves out the few rules the app already holds. Without
-`--out`, it prints the measured token budget and theme contrast summary; with `--out <dir>`,
-it writes the full pack into `<dir>`. Installing the pack into a person's Infinitary asks
-their permission on a card first.
+each rule's statement, source and any check it names in one file per topic, so whoever it
+guides needs no `ai-eng` command to read one. It leaves out the few rules the app already
+holds. Without `--out`, it prints the measured token budget and theme contrast summary; with
+`--out <dir>`, it writes the full pack into `<dir>`. Installing the pack into a person's
+Infinitary asks their permission on a card first.
 
 `source` is the list of clauses the rule cites. `ai-eng rules explain <id> --json`
 prints the catalogue record itself, not that list document: the same fields the

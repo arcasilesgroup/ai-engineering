@@ -3,7 +3,7 @@
 // publish them as the workflow does.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { extname, join, relative } from "node:path";
 import { buildRunbook, buildRunbooks, publishRunbooks, READY_RUNBOOKS, RUNBOOKS } from "../scripts/runbooks.ts";
@@ -76,6 +76,11 @@ describe("skills offered as Infinitary runbooks", () => {
   test("building over an earlier build is refused, so no old file ships", () => {
     const [first] = RUNBOOKS;
     expect(() => buildRunbook(ROOT, first!, join(built, first!.id))).toThrow("is not empty");
+
+    const target = join(work, "ready-built-before");
+    mkdirSync(join(target, "web-page-check"), { recursive: true });
+    writeFileSync(join(target, "web-page-check", "old.md"), "from an earlier build");
+    expect(() => buildRunbooks(ROOT, target)).toThrow("web-page-check is not empty");
   });
 
   test("a skill's program is fetched from the commit its fetch note names", () => {

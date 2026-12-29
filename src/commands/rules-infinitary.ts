@@ -413,7 +413,7 @@ const TOPICS: readonly Topic[] = [
   {
     file: "secrets.md",
     title: "Secrets, access, personal data and cryptography",
-    when: "touches secrets, sign-in, access rights, personal data, logs, test fixtures, prompts or cryptography",
+    when: "touches secrets, sign-in, access rights, personal data, monitoring, logs, test fixtures, prompts or cryptography",
     areas: ["secrets", "security", "privacy", "pqc"],
   },
   {

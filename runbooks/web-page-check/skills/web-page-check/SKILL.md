@@ -16,7 +16,7 @@ ten minutes, waiting included, stop it, say so in the report and go on.
 3. Measure those pages on both, from an empty folder, into `before.json` and `after.json`:
 
    ```sh
-   npx --yes @arcasiles/web-quality@1.4.0 --base http://127.0.0.1:<port> --routes / /about --json before.json --quiet
+   npx --yes @arcasiles/web-quality@1.4.0 --base http://127.0.0.1:<port> --routes <page> <page> --json before.json --quiet
    ```
 
 4. List the faults your change brings. Older faults do not count:
@@ -27,9 +27,10 @@ ten minutes, waiting included, stop it, say so in the report and go on.
      JSON.parse(require("fs").readFileSync(file, "utf8")).findings.filter((fault) => fault.severity !== "warning"));
    // Numbers, positions, ports and quoted text move with any edit, so they do not make a fault new.
    const nameOf = ({ check, page, width, message }) => {
-     const text = message.replace(/https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?/g, "");
-     const steady = text.replace(/"[^"]*"/g, "").replace(/:nth-[a-z-]+\(\d+\)/g, "").replace(/\d+(\.\d+)?/g, "#");
-     return [check, page, width, check === "links" ? text : steady].join("|");
+     const placed = message.replace(/https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?/g, "").replace(/:nth-[a-z-]+\(\d+\)/g, "");
+     // The quoted address is what tells one broken link from another.
+     const steady = check === "links" ? placed : placed.replace(/"[^"]*"/g, "").replace(/\d+(\.\d+)?/g, "#");
+     return [check, page, width, steady].join("|");
    };
    const known = before.map(nameOf);
    const brought = after.filter((fault) => {

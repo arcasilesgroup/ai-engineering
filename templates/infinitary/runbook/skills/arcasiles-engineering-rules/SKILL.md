@@ -10,7 +10,7 @@ These rules are guidance: none of them stops a task or a merge, and the project'
 Read only the files your task touches:
 
 - `code.md`: your task changes source code, tests or build settings.
-- `secrets.md`: your task touches secrets, sign-in, access rights, personal data, logs, test fixtures, prompts or cryptography.
+- `secrets.md`: your task touches secrets, sign-in, access rights, personal data, monitoring, logs, test fixtures, prompts or cryptography.
 - `commits.md`: your task commits a change, runs its checks or adds a dependency.
 - `release.md`: your task prepares a release.
 - `messages.md`: your task writes a report or a card.

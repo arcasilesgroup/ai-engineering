@@ -38,7 +38,7 @@ one of these git addresses, then choose Add it on the card:
   when its source, the script, the version or a licence file changes on `main`; never edit a
   branch by hand.
 - The Engineering Rules runbook is `templates/infinitary/runbook/`, which
-  `ai-eng rules infinitary` writes from the pinned `@arcasiles/engineering-rules`. The web page
+  `ai-eng rules infinitary --out templates/infinitary` writes from the pinned `@arcasiles/engineering-rules`. The web page
   check is `runbooks/web-page-check/`. Both are advice: neither stops a task or a merge.
 - Each runbook has its own switch in Settings, Runbooks, so one can be turned off alone.
 - Infinitary refuses an id it already holds from another place. Remove a runbook you added
