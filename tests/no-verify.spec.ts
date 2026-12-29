@@ -254,9 +254,9 @@ describe("checkBash", () => {
   });
 
   test.each([
-    ["clean commit", "git commit -m ok"],
-    ["HUSKY=1", "HUSKY=1 git commit -m ok"],
-    ["an untracked-files mode that holds an n", "git commit -uno -m ok"],
+    ["clean commit", "git commit -m 'test: ok'"],
+    ["HUSKY=1", "HUSKY=1 git commit -m 'test: ok'"],
+    ["an untracked-files mode that holds an n", "git commit -uno -m 'test: ok'"],
     ["a message attached to -m", "git commit -mnote"],
     ["a merge that skips signatures, not hooks", "git merge --no-verify-signatures topic"],
     ["a quoted #", "echo \"a # b\"; git status"],
@@ -267,8 +267,8 @@ describe("checkBash", () => {
     ["nice before a test run", "nice -n 5 bun test 2>&1 | tail -3"],
     ["a for loop", "for f in *.ts; do echo $f; done"],
     ["git log -n", "git log -n 5"],
-    ["a commit message naming -n", "git commit -m \"git commit -n is denied\""],
-    ["a commit after a closed heredoc", "cat <<'EOF'\nbody\nEOF\ngit commit -m \"x\""],
+    ["a commit message naming -n", "git commit -m \"test: name the -n flag\""],
+    ["a commit after a closed heredoc", "cat <<'EOF'\nbody\nEOF\ngit commit -m \"test: x\""],
     ["a heredoc body naming the skip flag", "git commit -F - <<'EOF'\n# not a comment\nnever pass --no-verify\nEOF"],
     ["a comment after a word", "echo a # comment; git commit -n"],
   ])("allows %s", (_name, command) => {
@@ -359,7 +359,7 @@ describe("a flag that switches the hooks off", () => {
     ["git log -S", "git log -S 'PRE_COMMIT_ALLOW_NO_VERIFY' --oneline"],
     ["git log --grep", "git log --grep 'HUSKY=0'"],
     ["a commit message naming it", "git commit -m 'docs: never set HUSKY=0'"],
-    ["the flag's other value", "$env:HUSKY = 1; git commit -m x"],
+    ["the flag's other value", "$env:HUSKY = 1; git commit -m 'test: ok'"],
   ])("is only named, and the command runs: %s", (_name, command) => {
     expect(checkBash(command, null)).toBeUndefined();
   });

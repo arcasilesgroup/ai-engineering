@@ -368,7 +368,7 @@ describe("group 3 — a read of a file that holds only credentials", () => {
 describe("quoted mentions and values passed on without being shown", () => {
   test("a quoted mention in a commit message or search pattern passes", () => {
     for (const command of [
-      'git commit -m "refuse gh auth token and cat ~/.aws/credentials"',
+      'git commit -m "test: cite ~/.aws/credentials"',
       'rg "gh auth token" src',
       'rg "~/.aws/credentials" src',
       'grep "~/.aws/credentials" README.md',

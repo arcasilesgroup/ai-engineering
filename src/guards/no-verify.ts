@@ -3,7 +3,7 @@
 // line runs. A word it cannot read, which might turn out to be one, runs with a note. An edit
 // that silences a linter is only noted: the commit check still refuses it.
 
-import { basename, resolve, isAbsolute, join } from "node:path";
+import { basename, resolve, isAbsolute, join, sep } from "node:path";
 import { realpathSync } from "node:fs";
 import type { Payload } from "../payload.ts";
 import { readsOperandsOnly, SUBSTITUTION, type ShellWord } from "./shell.ts";
@@ -12,6 +12,7 @@ import { noted, type GuardResult } from "./result.ts";
 import { isComputedRef, isRefQuery, REF_SUBCOMMANDS, SUBCOMMANDS_WITHOUT_SKIP, unsafelyBoundNames } from "./computed-ref.ts";
 import { guardSettingsEdit } from "./settings-protected.ts";
 import { findSuppressionMarker, INTEGRITY_NO_SUPPRESSION } from "../shared-hygiene.ts";
+import { subjectProblem } from "../floor/subject.ts";
 
 /** What a line does to the git hooks: a skip the guard recognises, or words it cannot read
  *  that may turn out to be one. */
@@ -211,11 +212,45 @@ function stepFindings(step: ShellStep, context: LineContext): Finding[] {
   return findings;
 }
 
+/** The first `-m` subject of a `git commit` the line runs, when the line writes it out. */
+function commitSubject(step: ShellStep): string | undefined {
+  if (step.name !== "git" || !step.args.includes("commit")) return undefined;
+  for (let index = 0; index < step.args.length; index += 1) {
+    const arg = step.args[index] ?? "";
+    if (arg === "-m" || arg === "--message") return readableSubject(step.args[index + 1]);
+    if (arg.startsWith("--message=")) return readableSubject(arg.slice("--message=".length));
+  }
+  return undefined;
+}
+
+/** A subject the line writes out. A substitution is not read: the warning waits until the text is known. */
+function readableSubject(raw: string | undefined): string | undefined {
+  const subject = raw?.split("\n")[0];
+  if (subject === undefined || subject.length === 0 || /[$`]/.test(subject)) return undefined;
+  return subject;
+}
+
+/** A folder this repository does not contain. A subfolder, `git -C sub` included, is still this repository. */
+function isOutsideRepo(folder: string | null, root: string | null): boolean {
+  if (folder === null || root === null) return false;
+  const place = resolve(folder);
+  const base = resolve(root);
+  return place !== base && !place.startsWith(`${base}${sep}`);
+}
+
 /** What a line does to the hooks, in the order its commands run. */
 function lineFindings(line: string, folder: string | null, context: LineContext): Finding[] {
   if (context.depth > MAX_ALIAS_DEPTH) return [unread("git aliases nested too deep to read")];
   const { steps, isWhole } = readSteps(line, folder);
-  const findings = steps.flatMap((step) => stepFindings(step, context));
+  const root = context.repoRoot === null ? null : resolve(context.repoRoot);
+  const initAt = steps.findIndex((step) => step.name === "git" && step.args.includes("init") && step.folder === null);
+  const initsUnreadableScratch = initAt >= 0 && steps.slice(0, initAt).some((step) => step.name === "cd" && step.args.some((arg) => /\$/.test(arg) && !/^\$\{?PWD\}?$/.test(arg)));
+  const findings = steps.flatMap((step, index) => {
+    const found = stepFindings(step, context);
+    const outside = isOutsideRepo(step.folder, root);
+    if (!outside && !(initsUnreadableScratch && index > initAt)) return found;
+    return found.filter((finding) => !finding.what.includes("core.hooksPath"));
+  });
   const runsHookedGit = steps.some((step) => step.name === "git" && step.args.some((arg) => HOOKED.has(arg)));
   if (runsHookedGit && steps.some((step) => environmentWords(step).some((word) => OTHER_GIT_SETTINGS.test(word)))) findings.push(unread(OTHER_SETTINGS));
   if (!isWhole) findings.push(unread("a command whose quoting or nesting cannot be read"));
@@ -230,7 +265,12 @@ export function checkBash(line: string, repoRoot: string | null, cwd: string | n
     return { deny: true, reason: `${skip.what} skips the git hooks, which every commit here goes through. Run the command without it and fix what the hooks report.` };
   }
   const [unclear] = findings;
-  return unclear === undefined ? undefined : noted("unreadable-command", `this command ran with ${unclear.what}, so nothing here can say whether it skips the git hooks.`);
+  if (unclear !== undefined) return noted("unreadable-command", `this command ran with ${unclear.what}, so nothing here can say whether it skips the git hooks.`);
+  const { steps } = readSteps(line, cwd ?? repoRoot);
+  const problem = steps.map(commitSubject).filter((subject): subject is string => subject !== undefined).map(subjectProblem).find((found) => found !== null);
+  return problem === undefined
+    ? undefined
+    : noted("commit-wording", `warning: the message ${problem.cause}. ${problem.fix}`);
 }
 
 /** An edit that silences a linter. The commit check refuses the line, so this only says so early. */

@@ -171,8 +171,8 @@ describe("CP26 pipeline commit routes", () => {
     expect(unknown.map((route) => route.key).filter((key) => !KNOWN_KEYS.has(key))).toEqual(["commit.publish_message"]);
     // With no pin at all the pipeline's own default is what lands: the rejected type.
     expect(subjectProblem(render("no-mistakes({{.Step}}): {{.Summary}}", { Step: "review", Summary: "count the findings" }))).toEqual({
-      cause: 'does not follow the Conventional Commits convention: "no-mistakes(review): count the findings"',
-      fix: "Format: type(scope): description",
+      cause: 'does not follow the title format: "no-mistakes(review): count the findings"',
+      fix: "Format: <area>: <summary> or type(scope): description",
     });
   });
 });

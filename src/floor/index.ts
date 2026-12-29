@@ -17,6 +17,9 @@ import { namedBase, namedBaseTrackingRef } from "../git/context.ts";
 import { isolatedGit, runGit } from "../git/run.ts";
 import type { OverrideUse } from "../receipts.ts";
 import { formatHygieneFinding, scanAddedLines } from "../shared-hygiene.ts";
+import { shownLine, subjectProblem, type SubjectProblem } from "./subject.ts";
+
+export { subjectProblem, type SubjectProblem };
 
 type FloorResult = { ok: boolean; lines: string[]; override?: OverrideUse };
 
@@ -197,47 +200,6 @@ function stageSecrets(cwd: string): FloorResult {
     rmSync(scratch, { recursive: true, force: true });
   }
 }
-/** The eleven Conventional Commit types this repository's history is held to. One list, two
- *  askers: commit-msg judges the subject a person or an agent writes, and pre-push re-judges
- *  the subjects that arrive by a route the commit-msg hook never runs for — the pipeline
- *  writes its own fix commits, and it rewrites subjects after the commit exists. Both read
- *  the rule from here so the two doors can never disagree (LEARNINGS R6). */
-const CONVENTIONAL_SUBJECT = /^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9._/-]+\))?!?: \S/;
-
-/** The longest subject a commit may carry, from AGENTS.md: "Commit messages: subject ≤ 50
- *  chars; body explains WHY when it is not obvious". One number, both doors: a person's
- *  `git commit` and a push carrying a subject no hook ever saw are held to the same rule. */
-const MAX_SUBJECT_CHARS = 50;
-
-/** What a refused subject broke, and what to do about it. `cause` completes "the message …"
- *  at commit-msg and "pre-push: <sha> …" at the push, so both doors report one rule in the
- *  same words. `fix` is the instruction, printed as given by commit-msg and followed by the
- *  push's own rewrite note. */
-export type SubjectProblem = { cause: string; fix: string };
-
-/** A line as a refusal shows it: at most 72 characters, so a two-thousand-character
- *  subject cannot fill the terminal. Code points, so a surrogate pair is never cut in half. */
-function shownLine(line: string): string {
-  return Array.from(line).slice(0, 72).join("");
-}
-
-/** Why a commit subject breaks the rule, or null when it keeps it. */
-export function subjectProblem(subject: string): SubjectProblem | null {
-  if (!CONVENTIONAL_SUBJECT.test(subject)) {
-    return { cause: `does not follow the Conventional Commits convention: "${shownLine(subject)}"`, fix: "Format: type(scope): description" };
-  }
-  // Counted as characters a person reads, not UTF-16 units: an accented or emoji subject is
-  // measured the way its author counts it.
-  const length = Array.from(subject).length;
-  if (length > MAX_SUBJECT_CHARS) {
-    return {
-      cause: `has a ${length}-character subject and the rule allows ${MAX_SUBJECT_CHARS}: "${shownLine(subject)}"`,
-      fix: `Keep the subject to ${MAX_SUBJECT_CHARS} characters or fewer, with the detail in the body`,
-    };
-  }
-  return null;
-}
-
 /** One `Governance-Override:` trailer: the guard key, its end date and the reason, on one
  *  line whatever the reason holds. */
 export function governanceOverrideTrailer(use: OverrideUse): string {
@@ -366,7 +328,9 @@ export function commitMsg(msgFile: string, receiptId: string | (() => string), o
   const message = readableMessageLines(content);
   const first = message[0] ?? "";
   const problem = subjectProblem(first);
-  if (problem !== null) return { ok: false, lines: [`the message ${problem.cause}`, problem.fix] };
+  // Wording is a warning: the commit still lands, and the trailer is still stamped. A malformed
+  // Assisted-by trailer is a different rule and still refuses.
+  if (problem !== null) lines.push(`warning: the message ${problem.cause}`, problem.fix);
   const trailerProblem = assistedByProblem(message);
   if (trailerProblem !== null) return { ok: false, lines: [`the message ${trailerProblem.cause}`, trailerProblem.fix] };
   const derived = overrides.map(governanceOverrideTrailer);
@@ -448,11 +412,22 @@ function outgoingSubjects(cwd: string, revisions: string[]): Array<[string, stri
     });
 }
 
-/** pre-push: block direct pushes to the detected base + hold the outgoing subjects to the
- *  Conventional Commits rule + gitleaks over exactly the commits this push sends. The branch
- *  protection rule (PR required) lives on the forge, but admins can bypass it — this local
- *  guard catches that. The whole history is CI's scan, not this hook's: unpublished refs (a
- *  stash, an archive ref) are not what a push sends. */
+/** A remote that is a folder on this machine, not a network address. A practice repository
+ *  is one of these: pushing its main is not a push of the governed base. */
+function isPracticeRemote(url: string): boolean {
+  const remote = url.trim();
+  if (remote.length === 0) return false;
+  if (remote.startsWith("file:") || remote.startsWith("/") || remote.startsWith("./") || remote.startsWith("../") || remote.startsWith("~")) return true;
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(remote)) return false;
+  if (/^[^/\s]+@[^:\s]+:/.test(remote)) return false;
+  return !remote.includes("://");
+}
+
+/** pre-push: block direct pushes to the detected base on a network remote, warn on a subject
+ *  that misses the title format, and run gitleaks over exactly the commits this push sends.
+ *  The branch protection rule (PR required) lives on the forge, but admins can bypass it — this
+ *  local guard catches that. The whole history is CI's scan, not this hook's: unpublished refs
+ *  (a stash, an archive ref) are not what a push sends. */
 export function prePush(cwd = repoRoot() ?? process.cwd()): FloorResult {
   const lines: string[] = [];
   let baseRef: string;
@@ -471,11 +446,16 @@ export function prePush(cwd = repoRoot() ?? process.cwd()): FloorResult {
   // The pre-push hook shim captures stdin into AI_ENG_PUSH_REFS before calling us,
   // so we read it from the environment instead of fd 0 (which may already be consumed).
   const raw = process.env.AI_ENG_PUSH_REFS ?? "";
+  // The shim passes the remote URL. Absent, the push is treated as a network push: an old shim
+  // cannot show that the remote is only a practice folder.
+  const isPractice = isPracticeRemote(process.env.AI_ENG_PUSH_REMOTE ?? "");
   // The base rule reads the remote ref of every line, parseable or not: it runs first.
-  for (const line of raw.split("\n")) {
-    const remoteRef = line.trim().split(/\s+/)[2];
-    if (remoteRef === baseRef) {
-      return { ok: false, lines: [`direct push to detected base ${baseRef} is not allowed — open a PR instead.`] };
+  if (!isPractice) {
+    for (const line of raw.split("\n")) {
+      const remoteRef = line.trim().split(/\s+/)[2];
+      if (remoteRef === baseRef) {
+        return { ok: false, lines: [`direct push to detected base ${baseRef} is not allowed — open a PR instead.`] };
+      }
     }
   }
   const gitleaks = whichGitleaks();
@@ -506,10 +486,7 @@ export function prePush(cwd = repoRoot() ?? process.cwd()): FloorResult {
   for (const [sha, subject] of subjects) {
     const problem = subjectProblem(subject);
     if (problem === null) continue;
-    return {
-      ok: false,
-      lines: [`pre-push: ${sha.slice(0, 12)} ${problem.cause}`, `${problem.fix} — rewrite that commit's subject before pushing.`],
-    };
+    lines.push(`warning: pre-push: ${sha.slice(0, 12)} ${problem.cause}`, `${problem.fix} — rewrite that commit's subject before pushing.`);
   }
   // Object ids only, handed to gitleaks as one argv element: no ref name reaches a shell.
   const range = revisions.join(" ");
@@ -523,7 +500,7 @@ export function prePush(cwd = repoRoot() ?? process.cwd()): FloorResult {
     execFileSync(gitleaks, ["git", "--redact", "-v", `--log-opts=${range}`, ...(hasConfig ? ["-c", config] : [])], { cwd, stdio: "pipe", env: hasConfig ? process.env : withoutConfig });
   } catch (error) {
     const out = (error as { stdout?: string }).stdout ?? "";
-    return { ok: false, lines: ["gitleaks in pre-push: secret in the unpushed history → BLOCKED.", out.toString().slice(0, 2000)] };
+    return { ok: false, lines: [...lines, "gitleaks in pre-push: secret in the unpushed history → BLOCKED.", out.toString().slice(0, 2000)] };
   }
   return { ok: true, lines };
 }

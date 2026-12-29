@@ -290,15 +290,15 @@ describe("preCommit — diff --check, then the staged-secret scan, then DECISION
 });
 
 describe("commitMsg — the convention and the Receipt-Id trailer", () => {
-  test("refuses a message that breaks Conventional Commits", () => {
+  test("warns on a message that matches neither title format, and still stamps the trailer", () => {
     const msg = write(tempDir("ai-eng-floor-msg-"), "COMMIT_EDITMSG", "just some words\n");
 
     const result = commitMsg(msg, "abc12345");
 
-    expect(result.ok).toBe(false);
-    expect(result.lines[0]).toBe('the message does not follow the Conventional Commits convention: "just some words"');
-    expect(result.lines[1]).toBe("Format: type(scope): description");
-    expect(readFileSync(msg, "utf8")).toBe("just some words\n");
+    expect(result.ok).toBe(true);
+    expect(result.lines[0]).toBe('warning: the message does not follow the title format: "just some words"');
+    expect(result.lines[1]).toBe("Format: <area>: <summary> or type(scope): description");
+    expect(readFileSync(msg, "utf8")).toBe("just some words\n\nReceipt-Id: abc12345\n");
   });
 
   test("accepts a conventional message and appends the Receipt-Id trailer", () => {
@@ -745,7 +745,7 @@ describe("floor — the dispatcher the shims exec into", () => {
     expect(readFileSync(msg, "utf8")).toMatch(/^docs: explain the floor\n\nReceipt-Id: [0-9a-f]{8}\n$/);
   });
 
-  test("commit-msg: a message that breaks the convention exits 1", async () => {
+  test("commit-msg: a message that breaks the title format warns and exits 0", async () => {
     const repo = tempRepo(true);
     process.chdir(repo);
     const msg = write(repo, "COMMIT_EDITMSG", "did some stuff\n");
@@ -757,9 +757,9 @@ describe("floor — the dispatcher the shims exec into", () => {
       err.restore();
     }
 
-    expect(code).toBe(1);
-    expect(err.text()).toContain("does not follow the Conventional Commits convention");
-    expect(readFileSync(msg, "utf8")).toBe("did some stuff\n");
+    expect(code).toBe(0);
+    expect(err.text()).toContain("does not follow the title format");
+    expect(readFileSync(msg, "utf8")).toContain("Receipt-Id:");
   });
 
   test("commit-msg: called without a message file it answers with usage and exit 2", async () => {

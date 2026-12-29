@@ -42,6 +42,7 @@ src/                             The governor: the CLI, the chain of guards, the
     entry.ts                     `ai-eng git <hook>`: the entry the three-line shims exec into
     hooks.ts                     The hooks the floor answers, named once: the shims to install, check and remove
     index.ts                     The git floor itself: the DECISIONS.md gate, the secret scan, the added-line hygiene scan and the push rules
+    subject.ts                   The commit subject rule: the title format and the 50-character warning, shared by the floor and the wording guard
     template.ts                  Uninstall's restore of global Git template state recorded by older versions
   git/                           Git: the one runner, and which branch the work merges into
     context.ts                   The base branch: `[git] base` when the project names one, otherwise what the local refs say
@@ -98,6 +99,7 @@ scripts/                         Maintenance and release tooling, none of it on 
   build.ts                       The one build entry point: compile the binary to a scratch file and rename it into place
   chain-bundle.ts                Build the chain module the in-process hosts import, as one self-contained file
   chain-entry.ts                 The `ai-eng chain` entry point those hosts import: chain(event, payload, opts)
+  commit-wording-warn.ts         The pull-request wording check: a wrong subject warns and the job still passes
   filemap.ts                     This generator: the source tree in FILEMAP.md, derived from the tree
   findings-check.ts              Maintainer instrument: annotate a review round's findings with the evidence Git can check; never a gate
   findings-signals.ts            Pure review-finding signal checks, tallies and round parsing for findings-check.ts

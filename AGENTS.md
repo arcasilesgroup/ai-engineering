@@ -61,8 +61,8 @@ See **Where to work** for checkout, worktree, and integration choices.
 - Before committing, run typecheck, lint and the affected tests; the pull request's required check is the one full run.
 - Add or update tests for the code you change, even if nobody asked.
 - After moving files or changing imports, re-run lint and typecheck.
-- Title format: `<area>: <imperative summary>` (e.g. `chain: cache verdicts per tool_use_id`).
-- Commit messages: subject ≤ 50 chars; body explains WHY when it is not obvious.
+- Title format: `<area>: <imperative summary>` (e.g. `chain: cache verdicts per tool_use_id`). A commit subject may use that format or Conventional Commits (`type(scope): description`).
+- Commit messages: subject ≤ 50 chars; body explains WHY when it is not obvious. A subject that matches neither format, or is longer than 50 characters, is a warning in the guard, the git hooks and the GitHub check. It is not a refusal.
 
 ## Anti-drift
 This list contains only what the agent CANNOT deduce from the project.

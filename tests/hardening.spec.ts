@@ -441,7 +441,9 @@ describe("spoken-secret and floor close raw tokens, my- placeholders, and orphan
     try {
       process.chdir(dir);
       const badMsg = join(dir, "BAD_EDITMSG");
-      writeFileSync(badMsg, "not conventional\n");
+      // A wrong subject warns and would stamp a receipt. A malformed Assisted-by still
+      // refuses, so this probe proves a refusal writes no receipt.
+      writeFileSync(badMsg, "feat: ok\n\nAssisted-by: not a valid value\n");
       expect(await floor("commit-msg", badMsg)).toBe(1);
       const receiptsDir = join(dir, ".ai-engineering", "receipts");
       const beforeFiles = (() => {

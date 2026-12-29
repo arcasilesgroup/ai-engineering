@@ -47,9 +47,11 @@ To test the CLI against real repos: `bun link`, then run `ai-eng` anywhere.
 
 ## Commit and PR conventions
 
-- Conventional Commits, subject at most 50 characters with the detail in the body; both hooks
-  (`commit-msg` and `pre-push`) enforce it. An `Assisted-by` trailer, when present in the final
-  footer block, must read `Assisted-by: <harness>/<model>` with no spaces in the value.
+- A commit subject uses `<area>: <summary>` or Conventional Commits, and is at most 50
+  characters, with the detail in the body. A miss is a warning from the guard, both hooks
+  (`commit-msg` and `pre-push`) and the GitHub check. It does not refuse the commit. An
+  `Assisted-by` trailer, when present in the final footer block, must read
+  `Assisted-by: <harness>/<model>` with no spaces in the value, and a malformed one is still refused.
   Commit messages must carry the `Receipt-Id` trailer
   when the git hooks require it (the hook enforces this).
 - PR title: `<area>: <imperative summary>` (e.g. `chain: cache verdicts per tool_use_id`).

@@ -684,25 +684,70 @@ function envLineValue(rest: string): string {
   return text.startsWith("#") ? "" : text.replace(/\s+#.*$/, "");
 }
 
-/** An example file may carry defaults such as a port, so only a secret counts there. In any
- *  other environment file every value counts, unless it is an obvious placeholder. */
-function envContentHoldsValues(content: string, isExample: boolean): boolean {
-  if (candidates(content).auto.length > 0 || patternMatches(PEM_BEGIN, content).length > 0) return true;
-  return content.split("\n").some((line) => {
+const TEST_VALUE = /placeholder|changeme|example|dummy|sample|redacted|localhost|127\.0\.0\.1|example\.(?:com|invalid|test)|\.invalid\b|\.test\b/i;
+
+/** A value a fixture uses: a placeholder, a local address, an email, a flag, or a short
+ *  string with no provider-token prefix. A known token prefix is never a test value. */
+function isTestValue(value: string): boolean {
+  if (isPlaceholder(value) || TEST_VALUE.test(value) || NOT_A_SECRET[value.toLowerCase()] === true) return true;
+  if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value)) return true;
+  const token = providerTokenBody(value);
+  if (token !== undefined) return isProviderTokenPlaceholder(value);
+  return value.length < 20;
+}
+
+/** A private-key block whose body is an alphabet run, not key material. */
+function isSyntheticKeyLine(line: string): boolean {
+  const body = line.replace(/^MII/i, "");
+  const letters = body.toLowerCase().replace(/[^a-z]/g, "");
+  const alphabet = "abcdefghijklmnopqrstuvwxyz";
+  const reversed = "zyxwvutsrqponmlkjihgfedcba";
+  if (letters.length >= 8 && (alphabet.includes(letters) || reversed.includes(letters))) return true;
+  return new Set(body).size < 8;
+}
+
+function hasRealPrivateKey(content: string): boolean {
+  const blocks = content.match(/-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----/g) ?? [];
+  return blocks.some((block) =>
+    block
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0 && !line.includes("-----"))
+      .some((line) => !isSyntheticKeyLine(line) && line.length >= 16),
+  );
+}
+
+/** An environment file holds a shown secret only when a value is a real key, a provider
+ *  token, or a secret-named value that is not a test value. A port, a local address, a
+ *  placeholder and a short fixture do not count. */
+function withoutSyntheticKeys(content: string): string {
+  return content.replace(/-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----/g, (block) =>
+    hasRealPrivateKey(block) ? block : "",
+  );
+}
+
+function isPemMarker(value: string): boolean {
+  return /-----BEGIN [^-]*PRIVATE KEY-----/.test(value) || /-----END [^-]*PRIVATE KEY-----/.test(value);
+}
+
+function envContentHoldsValues(content: string): boolean {
+  if (hasRealPrivateKey(content)) return true;
+  const stripped = withoutSyntheticKeys(content);
+  if (candidates(stripped).auto.some((candidate) => !isTestValue(candidate.value))) return true;
+  return stripped.split("\n").some((line) => {
     const [, key = "", rest = ""] = ENV_LINE.exec(line) ?? [];
     const value = envLineValue(rest);
-    if (value === "" || isPlaceholder(value)) return false;
-    if (!isExample) return true;
+    if (value === "" || isTestValue(value) || isPemMarker(value) || isSyntheticKeyLine(value)) return false;
     return isEnvSecretKey(key.toUpperCase()) && !PUBLIC_KEY.test(key) && isUsableValue(value);
   });
 }
 
-function envFileHoldsValues(path: string, isExample: boolean): boolean {
+function envFileHoldsValues(path: string): boolean {
   try {
     const stats = statSync(path);
     // A pipe or a device would block the hook, and an oversized file is not read to the end.
     if (!stats.isFile() || stats.size > MAX_ENV_FILE_BYTES) return true;
-    return envContentHoldsValues(readFileSync(path, "utf8"), isExample);
+    return envContentHoldsValues(readFileSync(path, "utf8"));
   } catch {
     return true; // a file that exists and cannot be checked is not proven empty
   }
@@ -733,7 +778,7 @@ function privatePathKind(path: string, bases: Bases): PrivateFileKind | undefine
   // A glob names files the guard has not read.
   if (GLOB_CHARS.test(basename(path))) return kind === "env-file" ? kind : undefined;
   if (!existsSync(landing)) return kind === "env-file" && bases.hasUnknownFolder ? kind : undefined;
-  return envFileHoldsValues(landing, kind === "env-example") ? kind : undefined;
+  return envFileHoldsValues(landing) ? kind : undefined;
 }
 
 const PRIVATE_FILE_DENIALS: Record<PrivateFileKind, (shown: string) => SecretDumpDenial> = {
@@ -755,7 +800,13 @@ const PRIVATE_FILE_DENIALS: Record<PrivateFileKind, (shown: string) => SecretDum
   }),
 };
 
+/** A git pathspec that leaves the file out is a name, not a read. `:!.env` and an exclude magic path are names. */
+function isExclusionPath(rawPath: string): boolean {
+  return /^:(?:\([^)]*exclude[^)]*\)|[/]*[!^])/.test(rawPath);
+}
+
 function privateFileDenial(rawPath: string, bases: Bases): SecretDumpDenial | undefined {
+  if (isExclusionPath(rawPath)) return undefined;
   for (const folder of bases.folders) {
     const path = absolutePath(rawPath, folder);
     if (path === "") return undefined;
@@ -848,13 +899,29 @@ function readTargets(verb: string, args: readonly string[], reads: readonly stri
   return [...readerArguments(verb, args).files, ...reads];
 }
 
+/** A sed substitution that deletes everything after "=" drops the value. One that keeps the match does not. */
+function sedMasksValues(script: string): boolean {
+  if (!script.startsWith("s") || script.length < 4) return false;
+  const marker = script[1] ?? "";
+  if (!"/=|#,".includes(marker)) return false;
+  const parts = script.slice(2).split(marker);
+  const pattern = parts[0] ?? "";
+  const replacement = parts[1] ?? "";
+  if (pattern !== "=.*" && pattern !== "=.+" && pattern !== "=") return false;
+  return !replacement.includes("&") && !/\\[1-9]/.test(replacement);
+}
+
+function masksAssignmentValues(verb: string, args: readonly string[]): boolean {
+  return verb === "sed" && args.some((arg) => sedMasksValues(arg));
+}
+
 function credentialFileDenial(
   verb: string,
   args: readonly string[],
   reads: readonly string[],
   cwd: string,
 ): SecretDumpDenial | undefined {
-  if (verb === "") return undefined;
+  if (verb === "" || isSilentSearch(verb, args) || masksAssignmentValues(verb, args)) return undefined;
   for (const target of readTargets(verb, args, reads)) {
     const rule = credentialFileRule(target, cwd);
     if (rule !== undefined) return rule;
@@ -1014,7 +1081,7 @@ function onStdoutThroughFilters(denial: SecretDumpDenial | undefined): ShownSecr
   return denial === undefined ? undefined : { denial, isOnStdout: true, isOnStderr: false, isShownByFilters: true };
 }
 
-function commandSecret(command: ShellCommand, cwd: string, bases: Bases): ShownSecret | undefined {
+function commandSecret(command: ShellCommand, cwd: string, bases: Bases, isTestKeyExport: boolean): ShownSecret | undefined {
   const plainValues = command.plain.map((word) => word.value);
   if (isLookupCommand(plainValues)) return undefined;
   const verb = programName(plainValues[command.verbIndex] ?? "");
@@ -1026,8 +1093,17 @@ function commandSecret(command: ShellCommand, cwd: string, bases: Bases): ShownS
   const reads = command.stdinReads.map((word) => word.value);
   const credentialFile = credentialFileDenial(verb, args, reads, cwd);
   if (credentialFile !== undefined) return onStdout(credentialFile);
-  if (isSecretKeyExport(verb, args)) return onStdoutThroughFilters(GPG_EXPORT_DENIAL);
+  if (isSecretKeyExport(verb, args)) return isTestKeyExport ? undefined : onStdoutThroughFilters(GPG_EXPORT_DENIAL);
   return onStdoutThroughFilters(privateTargetsDenial(verb, args, reads, bases));
+}
+
+/** A key this same line just generated into a temporary GnuPG home is a fixture, not a stored key. */
+function generatedTestKey(command: ShellCommand, line: string): boolean {
+  const verb = programName(command.plain[command.verbIndex]?.value ?? "");
+  if (verb !== "gpg" && verb !== "gpg2") return false;
+  const args = command.args.map((word) => word.value);
+  const generates = args.some((arg) => arg === "--quick-generate-key" || arg === "--gen-key" || arg.startsWith("--quick-gen-key"));
+  return generates && /GNUPGHOME=(?:\/tmp\b|\$\{?TMPDIR\}?|\$\{?TMP\}?)/.test(line);
 }
 
 /** The command this one pipes into, or undefined when it pipes into none. */
@@ -1154,18 +1230,35 @@ type LineContext = {
   readonly isFilteredOnly: boolean;
 };
 
+/** A later filter that strips assignment values means the secret never reaches the transcript. */
+function pipeMasksValues(commands: readonly ShellCommand[], structure: ShellStructure, index: number): boolean {
+  let next = pipeTarget(commands, structure, index);
+  while (next !== undefined) {
+    const command = commands[next]!;
+    const verb = programName(command.plain[command.verbIndex]?.value ?? "");
+    const args = command.args.map((word) => word.value);
+    if (masksAssignmentValues(verb, args)) return true;
+    if (!isFilter(command)) return false;
+    next = pipeTarget(commands, structure, next);
+  }
+  return false;
+}
+
 function scanCommandLine(command: string, context: LineContext): SecretDumpDenial | undefined {
   const { cwd, isPowerShell, depth, isFilteredOnly } = context;
   const text = normaliseCommandText(command, isPowerShell);
   const { commands, structure } = commandsOf(text);
   let { bases } = context;
+  let hasTestKey = false;
   for (const [index, command_] of commands.entries()) {
     const folder = cdTarget(command_);
     if (folder !== undefined) bases = basesAfterCd(bases, folder);
-    const secret = commandSecret(command_, cwd, bases);
+    if (generatedTestKey(command_, text)) hasTestKey = true;
+    const secret = commandSecret(command_, cwd, bases, hasTestKey);
     if (secret === undefined) continue;
     const isShownByFilters = secret.isShownByFilters === true;
     if (isFilteredOnly && !isShownByFilters) continue;
+    if (pipeMasksValues(commands, structure, index)) continue;
     if (secret.isOnStdout && isCommandShown(commands, structure, index, isShownByFilters)) return secret.denial;
     if (secret.isOnStderr && isStderrShown(commands, structure, index)) return secret.denial;
   }

@@ -43,6 +43,13 @@ jobs:
           cp templates/ci.yml.tpl "$RUNNER_TEMP/ci-tpl.yml"
           actionlint .github/workflows/{check,mutation,platforms,platforms-deep,release,version,ai-eng-check,first-install,scheduled,report-failure,record-list}.yml "$RUNNER_TEMP/ci-tpl.yml"
       - run: bun install --frozen-lockfile
+      # Same predicate as the guard and the git hooks. A miss is a warning, not a failed job.
+      - name: Commit wording
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: bun scripts/commit-wording-warn.ts
       - name: Typecheck
         run: bun run typecheck
       - name: Lint (oxlint)
