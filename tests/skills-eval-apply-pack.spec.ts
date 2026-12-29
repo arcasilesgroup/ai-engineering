@@ -49,6 +49,13 @@ function governedProject(name: string): string {
   return repo;
 }
 
+/** A copy of the example pack under another name; `undefined` leaves the name out. */
+function examplePackNamed(packName: string | undefined): string {
+  const path = join(scratch, `${packName ?? "nameless"}.json`);
+  writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(EXAMPLE_PACK, "utf8")), pack: packName }));
+  return path;
+}
+
 beforeAll(() => {
   mkdirSync(bin);
   mkdirSync(machine);
@@ -82,13 +89,20 @@ describe("apply-pack.ts in a governed project", () => {
     const repo = governedProject("long-name");
     const keyFolder = join(scratch, "long-name-key");
     const packName = "payments-service-authorization-and-session-regressions-v1";
-    const longNamePack = join(scratch, "long-name.json");
-    writeFileSync(longNamePack, JSON.stringify({ ...JSON.parse(readFileSync(EXAMPLE_PACK, "utf8")), pack: packName }));
 
-    applyPack(repo, ["--pack", longNamePack, "--out", keyFolder]);
+    applyPack(repo, ["--pack", examplePackNamed(packName), "--out", keyFolder]);
 
     expect(existsSync(join(keyFolder, "manifest.json"))).toBe(true);
     expect(run("git", ["log", "-1", "--format=%b"], repo)).toContain(packName);
+  });
+
+  test("gives a pack without a name the same default in the commit as in the branch", () => {
+    const repo = governedProject("nameless");
+
+    applyPack(repo, ["--pack", examplePackNamed(undefined), "--out", join(scratch, "nameless-key")]);
+
+    expect(run("git", ["branch", "--show-current"], repo)).toStartWith("eval/pack-");
+    expect(run("git", ["log", "-1", "--format=%b"], repo)).toStartWith("pack\n");
   });
 
   test("does not tell a reviewer who reads the commit how many defects there are", () => {
