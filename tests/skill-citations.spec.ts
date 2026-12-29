@@ -1,6 +1,7 @@
 // tests/skill-citations.spec.ts — a skill, agent, command or template that is gone is named
-// nowhere a person or an agent would follow it. Source: D-030, which took out the planner
-// and the lane manager and asked for every reference to them to be repaired.
+// nowhere a person or an agent would follow it, and a shipped skill names only shipped skills.
+// Source: D-030, which took out the planner and the lane manager and asked for every
+// reference to them to be repaired.
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -19,6 +20,14 @@ const SHIPPED_AGENTS = ["ui-behavior-reviewer", "ui-visual-reviewer"];
 const GONE = [
   "ai-adversarial-loop", "ai-brainstorm", "ai-codegraph", "ai-orchestrator", "ai-pr", "ai-visual-recap", "ai-writing-behavior",
   "adversarial-reviewer", "checkpoint-planner", "fixer", "ai-eng work", "ai-eng worktree",
+];
+
+/** Names inside skills/ that start with `ai-` and are not skills. */
+const OTHER_AI_NAMES = [
+  "ai-engineering", "ai-eng", "ai-eng-check", "ai-eng-linux-x64", // the project, its program and what the program installs
+  "ai-input", "ai-train", // Content-Signal keys in robots.txt
+  "ai-geo-seo-probe", // the probe's user agent
+  "ai-github-triage", "ai-triage-repo", "ai-triage-sha", // marks inside the triage page
 ];
 
 /** Everything a person or an agent reads as current: what is installed and the living docs.
@@ -41,6 +50,16 @@ function stillNamed(pages: readonly Living[]): string[] {
   return pages.flatMap(({ path, text }) => GONE.filter((name) => new RegExp(`(?<![\\w-])${name}(?![\\w-])`).test(text)).map((name) => `${path}: ${name}`));
 }
 
+/** One line per page and `ai-` name it carries that is neither a shipped skill nor a known other name.
+ *  Links are dropped first: another site's path can hold an `ai-` word. */
+function unknownSkillNames(pages: readonly Living[]): string[] {
+  const known = new Set([...SHIPPED_SKILLS, ...OTHER_AI_NAMES]);
+  return pages.flatMap(({ path, text }) => {
+    const names = text.replace(/https?:\/\/\S+/g, "").match(/(?<![\w-])ai-[a-z0-9]+(?:-[a-z0-9]+)*/g) ?? [];
+    return [...new Set(names)].filter((name) => !known.has(name)).map((name) => `${path}: ${name}`);
+  });
+}
+
 describe("what ai-engineering ships", () => {
   test("the skills are these 21 and the agents are the two ai-review-ui uses", () => {
     const folders = readdirSync(join(ROOT, "skills"), { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
@@ -59,5 +78,22 @@ describe("no living page points at something that is gone", () => {
     const caught = "Run `/ai-pr`, then ai-eng work tidy.";
     expect(stillNamed([{ path: "page.md", text: caught }])).toEqual(["page.md: ai-pr", "page.md: ai-eng work"]);
     expect(stillNamed([{ path: "page.md", text: "`ai-prototype` and `ai-eng workflow` stay." }])).toEqual([]);
+  });
+});
+
+describe("a shipped skill sends people only to skills that ship", () => {
+  test("every ai- name inside skills/ is a shipped skill or a known other name", () => {
+    const skillPages = living.filter(({ path }) => path.startsWith("skills/"));
+    expect(skillPages.length).toBeGreaterThan(SHIPPED_SKILLS.length);
+    expect(unknownSkillNames(skillPages)).toEqual([]);
+  });
+
+  test("a skill nobody ships is caught as a command and as a bare name, once per page", () => {
+    const page = { path: "skills/ai-note/SKILL.md", text: "Use /ai-edit, then `ai-review`. /ai-edit again; /ai-review-ui and ai-eng stay." };
+    expect(unknownSkillNames([page])).toEqual(["skills/ai-note/SKILL.md: ai-edit", "skills/ai-note/SKILL.md: ai-review"]);
+  });
+
+  test("an ai- word inside another site's link is not a skill name", () => {
+    expect(unknownSkillNames([{ path: "page.md", text: "See https://example.com/docs/ai-features for the list." }])).toEqual([]);
   });
 });
