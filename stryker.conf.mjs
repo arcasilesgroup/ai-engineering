@@ -50,6 +50,8 @@ export default {
   // - bench-gate measures CPU time and writes a home folder. Inside the sandbox the guards
   //   are instrumented, so its 10 ms CPU budget reads instrumentation overhead and the dry
   //   run fails. It asserts no guard verdict, so it kills no mutant on purpose.
+  // - runbooks clones this repository and reads its history: the sandbox is a copy without
+  //   .git, so git refuses and the dry run fails. It imports no mutated module.
   // `.codegraph/daemon.sock` is a machine-local UNIX socket: copyfile() cannot clone
   // it into the sandbox, and CI never has the directory.
   // dist/ and an interrupted build's *.bun-build scratch are ~250 MB a sandbox, read by no
@@ -58,6 +60,7 @@ export default {
     "tests/generated-payload.spec.ts",
     "tests/release-env-overrides.spec.ts",
     "tests/bench-gate.spec.ts",
+    "tests/runbooks.spec.ts",
     ".codegraph/**",
     "dist/**",
     "*.bun-build",
