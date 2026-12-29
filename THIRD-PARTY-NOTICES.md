@@ -10,8 +10,8 @@ Bundled third-party content:
   by Apache-2.0 and are not claimed: no MongoDB logo, wordmark or leaf glyph is used.
 - cloudflare/security-audit-skill (`ai-security`) — MIT — © Cloudflare
 - ayghri/i-have-adhd (the voice reference in `ai-write`) — MIT
-- gwevans/skills (the interface-text rules in `ai-write`, adapted in our own words) — MIT — © 2026 Grant Evans
-- heydamir/unslop (the interface-text rules in `ai-write`, adapted in our own words) — CC BY 4.0 — © Damir Sokolovsky
+- gwevans/skills (the design rules in `ai-audit-design` and interface-text rules in `ai-write`, adapted in our own words) — MIT — © 2026 Grant Evans
+- heydamir/unslop (the design rules in `ai-audit-design` and interface-text rules in `ai-write`, adapted in our own words) — CC BY 4.0 — © Damir Sokolovsky
 - blader/humanizer 5.0.2, commit 772ddef05eaca885ea74a24eb3ff56c96a200a3b (the rewrite rules in `ai-write`, adapted in our own words) — MIT — © 2025 Siqi Chen
 - hardikpandya/stop-slop, commit 8da1f030185bdfe8471220585162991eaeb970e9 (the rewrite rules in `ai-write`, adapted in our own words) — MIT — © 2025 Hardik Pandya
 - agents.md convention (https://agents.md/, `ai-refresh-project`, `references/agents-md.md`) — MIT
