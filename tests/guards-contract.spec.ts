@@ -265,6 +265,7 @@ describe("no-verify: how a git command is read", () => {
   const label = (command: string): string | null => {
     const result = checkBash(command, null);
     if (result === undefined || !("reason" in result)) return null;
+    if ("rule" in result && result.rule.id === "commit-wording") return null;
     const [, skipped, unread] = /^(?:(.+) skips the git hooks, which every commit here goes through\. Run the command without it and fix what the hooks report\.|this command ran with (.+), so nothing here can say whether it skips the git hooks\.)$/s.exec(result.reason) ?? [];
     expect(result.deny).toBe(skipped !== undefined);
     return skipped?.replaceAll("`", "") ?? `noted: ${unread}`;
@@ -292,17 +293,17 @@ describe("no-verify: how a git command is read", () => {
   });
 
   test("assignments are judged by name; git is read wherever its word stands", () => {
-    expect(label("./GIT_DIR=x git commit -m ok")).toBeNull();
+    expect(label("./GIT_DIR=x git commit -m 'test: ok'")).toBeNull();
     expect(label("./x=1 git commit -n")).toBe("git commit -n");
     expect(label("hg commit -n -m x")).toBeNull();
-    expect(label("git commit -m HOME=x")).toBeNull();
-    expect(label("FOO_HOME=x git commit -m ok")).toBeNull();
+    expect(label("git commit -m 'test: HOME=x'")).toBeNull();
+    expect(label("FOO_HOME=x git commit -m 'test: ok'")).toBeNull();
     expect(label("git -C")).toBeNull();
   });
 
   test("only --git-dir and --exec-path, bare or with a value, point git elsewhere", () => {
     expect(label("git --exec-path commit -m ok")).toBe("noted: git settings from another place");
-    expect(label("git --work-tree --git-dir commit -m ok")).toBeNull();
+    expect(label("git --work-tree --git-dir commit -m 'test: ok'")).toBeNull();
   });
 
   test("a value-taking short option swallows the next word; anything else does not", () => {
@@ -317,7 +318,7 @@ describe("no-verify: how a git command is read", () => {
     expect(label("git commit -an")).toBe("git commit -n");
     expect(label("git commit -na")).toBe("git commit -n");
     expect(label("git push -n")).toBeNull();
-    expect(label("git commit -m ok foo-n")).toBeNull();
+    expect(label("git commit -m 'test: ok' foo-n")).toBeNull();
   });
 
   test("a substitution is trusted only when every one is a read-only git query", () => {
@@ -354,7 +355,7 @@ describe("no-verify: how a git command is read", () => {
     expect(label(`git commit -m "fix "{x,${NV}}`)).toBe("noted: an option that is only known at run time");
     expect(label("git commit -m fix*")).toBe("noted: an option that is only known at run time");
     expect(label("git commit -m $msg")).toBe("noted: an option that is only known at run time");
-    expect(label('git commit -m "fix {a,b}"')).toBeNull();
+    expect(label('git commit -m "test: keep {a,b}"')).toBeNull();
     expect(label('git commit -m "$msg"')).toBeNull();
     expect(label("git commit -m $(git rev-parse HEAD)")).toBeNull();
     expect(label("ls {a,b}")).toBeNull();
@@ -377,15 +378,15 @@ describe("no-verify: how a git command is read", () => {
     expect(label("2>/dev/null git commit -n")).toBe("git commit -n");
     expect(label("env >log git commit -n")).toBe("git commit -n");
     expect(label("git commit -m >log -n")).toBeNull();
-    expect(label("git commit -m ok >-n")).toBeNull();
+    expect(label("git commit -m 'test: ok' >-n")).toBeNull();
   });
 
   test("an escaped or quoted > is a character, never a redirect that hides the next word", () => {
     expect(label(`git commit -m \\> ${NV}`)).toBe(NV);
     expect(label("git commit -m x \\> -n")).toBe("git commit -n");
     expect(label(`git commit -m "a > b" ${NV}`)).toBe(NV);
-    expect(label('git commit -m "a > b"')).toBeNull();
-    expect(label("git commit -m 'x>y'")).toBeNull();
+    expect(label('git commit -m "test: a > b"')).toBeNull();
+    expect(label("git commit -m 'test: x>y'")).toBeNull();
     // `\\` is a backslash, so the `>` after it is a real redirect to a file of that name.
     expect(label(`git commit -m \\\\> ${NV}`)).toBeNull();
   });

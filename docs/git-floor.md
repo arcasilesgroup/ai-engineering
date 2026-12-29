@@ -9,18 +9,17 @@ bypasses that cross no door are named below.
 
 ## The rule
 
-One predicate, asked by two hooks, over the shape of a subject and its length, and a trailer
-grammar the `commit-msg` hook asks on its own:
+One predicate, asked by the guard, both hooks and the GitHub check, over the shape of a subject and its length. A subject that misses `<area>: <summary>` and Conventional Commits, or runs past 50 characters, is a warning. The commit and the push still proceed. A malformed `Assisted-by` trailer is still a refusal. The trailer grammar the `commit-msg` hook asks on its own:
 
 | What | Where |
 |---|---|
-| the eleven accepted types and the `type(scope): description` shape | [`src/floor/index.ts:205`](../src/floor/index.ts#L205) |
-| the 50-character limit on the subject, from `AGENTS.md` | [`src/floor/index.ts:210`](../src/floor/index.ts#L210) |
-| the verdict both hooks share: the cause, and the fix it prints | [`src/floor/index.ts:225`](../src/floor/index.ts#L225) |
-| the `Assisted-by: <harness>/<model>` trailer grammar | [`src/floor/index.ts:271`](../src/floor/index.ts#L271) |
-| which trailing lines form the final footer block and which are comments or diff | [`src/floor/index.ts:289`](../src/floor/index.ts#L289) |
-| asked when a commit message is written | [`src/floor/index.ts:368`](../src/floor/index.ts#L368) |
-| asked again over the commits a push introduces | [`src/floor/index.ts:507`](../src/floor/index.ts#L507) |
+| the eleven accepted types and the `type(scope): description` shape | [`src/floor/subject.ts:5`](../src/floor/subject.ts#L5) |
+| the 50-character limit on the subject, from `AGENTS.md` | [`src/floor/subject.ts:11`](../src/floor/subject.ts#L11) |
+| the verdict every door shares: the cause, and the fix it prints | [`src/floor/subject.ts:22`](../src/floor/subject.ts#L22) |
+| the `Assisted-by: <harness>/<model>` trailer grammar | [`src/floor/index.ts:282`](../src/floor/index.ts#L282) |
+| which trailing lines form the final footer block and which are comments or diff | [`src/floor/index.ts:237`](../src/floor/index.ts#L237) |
+| asked when a commit message is written | [`src/floor/index.ts:320`](../src/floor/index.ts#L320) |
+| asked again over the commits a push introduces | [`src/floor/index.ts:431`](../src/floor/index.ts#L431) |
 
 The push asks about the commits that push introduces: the new tips, minus what the remote
 already has, minus the base the branch inherits, merge commits excepted. Judging the
@@ -32,10 +31,10 @@ rewrite.
 `AGENTS.md` states the rule: "Commit messages: subject ≤ 50 chars; body explains WHY when it is
 not obvious." A rule a person has to remember is a rule half the history breaks — 77 of the 168
 non-merge subjects written since 2026-11-13 were longer than 50 — so it is code now, at both
-doors. A refusal names the length it measured, the rule, and the fix:
+doors. A warning names the length it measured, the rule, and the fix. The commit still lands:
 
 ```
-the message has a 51-character subject and the rule allows 50: "feat(floor): yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+warning: the message has a 51-character subject and the rule allows 50: "feat(floor): yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
 Keep the subject to 50 characters or fewer, with the detail in the body
 ```
 
@@ -114,18 +113,18 @@ step logs under `$NM_HOME/logs/01M84H2Y4395R8PP1894PFCE0M/`:
   replaced the subject of a commit the agent had already made.
 
 Reproduced outside the pipeline with the shims installed: a `git commit --no-verify -m
-"no-mistakes(review): …"` followed by `git push` exited 0 before this change, and the push is
-refused after it. `tests/floor-gates.spec.ts` drives both, over a published base and a
-feature branch, and asserts the exact refusal.
+"no-mistakes(review): …"` followed by `git push` exited 0 before the floor watched the subject.
+The push now warns and proceeds. `tests/floor-gates.spec.ts` drives both, over a published base and a
+feature branch, and asserts the warning.
 
-## What a refusal looks like now
+## What a wording warning looks like now
 
 ```
-pre-push: e82dcfa702a5 does not follow the Conventional Commits convention: "no-mistakes(review): fix findings counts"
-Format: type(scope): description — rewrite that commit's subject before pushing.
+warning: pre-push: e82dcfa702a5 does not follow the title format: "no-mistakes(review): fix findings counts"
+Format: <area>: <summary> or type(scope): description — rewrite that commit's subject before pushing.
 ```
 
-The commit is not lost and nothing is rewritten for you: `git commit --amend` on the tip, or an
+The push is not refused. The commit is not lost and nothing is rewritten for you: `git commit --amend` on the tip, or an
 interactive rebase for a commit further back, then push again.
 
 Rewriting only works for a commit you made. On the pipeline routes — the fix commit and the
@@ -165,11 +164,11 @@ clone with the hooks installed: a merge made elsewhere, or with `--no-verify`, r
 branch with no judgement at all. That is a hole in this rule, and it is named here so it
 cannot be mistaken for a covered route.
 
-A bad subject is refused while the commit is still the pusher's own. Once it lands on the base
-it is inherited history and falls out of range — which is why the three `no-mistakes(review):`
-and `no-mistakes(document):` commits in the record above, now on `main`, are no longer caught:
-the gate stops a bad subject on its first push, it does not clean up history that is already
-published.
+A bad subject is warned about while the commit is still the pusher's own. The push still
+proceeds. Once it lands on the base it is inherited history and falls out of range — which is
+why the three `no-mistakes(review):` and `no-mistakes(document):` commits in the record above,
+now on `main`, are no longer named: the gate warns on a bad subject at its first push, it does
+not clean up history that is already published.
 
 Two bypasses sit outside every route this table maps, and no local hook can see them. The first
 runs the push without the hook: `git push --no-verify`, `git -c core.hooksPath=/dev/null push`,
@@ -182,8 +181,8 @@ Branch protection and review are what cover both, not this floor.
 Two tests hold that:
 
 - [`tests/floor-gates.spec.ts`](../tests/floor-gates.spec.ts) — a commit whose subject the
-  `commit-msg` hook would reject cannot be pushed even when no hook saw it, a conventional
-  subject at exactly 50 characters passes while one character more is refused at both hooks,
+  `commit-msg` hook would warn on is warned at the push too, and the push proceeds, a conventional
+  subject at exactly 50 characters passes while one character more warns at both hooks,
   a conventional subject on the same push still passes, a push
   whose outgoing commits cannot be read is refused instead of waved through, and a branch that
   merges an advanced base whose own commits break the convention is pushed once the pusher's

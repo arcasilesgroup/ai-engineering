@@ -11,6 +11,9 @@
 # whether the push targets main and block it locally.
 AI_ENG_PUSH_REFS="$(cat)"
 export AI_ENG_PUSH_REFS
+# The remote URL, so a push into a practice folder is not judged as a push of the governed base.
+AI_ENG_PUSH_REMOTE="${2-}"
+export AI_ENG_PUSH_REMOTE
 # Point gitleaks at the repository's own config: its rules and its reviewed allow-list.
 export GITLEAKS_CONFIG="$(git rev-parse --show-toplevel)/.gitleaksrc.toml"
 command -v ai-eng >/dev/null 2>&1 && exec ai-eng git pre-push

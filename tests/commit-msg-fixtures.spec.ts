@@ -38,11 +38,12 @@ const VALID_SUBJECTS = [
   "fix(a/b_c.d-e): allow the scope grammar",
   "feat(api)!: break the contract",
   "revert!: drop the old shape",
+  "feature: add a feature",
+  "skills: judge the screen",
 ] as const;
 
 const INVALID_SUBJECTS = [
   { label: "subject without a type", subject: "add a feature" },
-  { label: "unknown type", subject: "feature: add a feature" },
   { label: "uppercase type", subject: "Feat: uppercase type" },
   { label: "missing colon", subject: "feat add a feature" },
   { label: "missing space after colon", subject: "feat:no space" },
@@ -65,30 +66,30 @@ describe("commit-msg fixture matrix — Conventional Commits 1.0.0", () => {
   }
 
   for (const { label, subject } of INVALID_SUBJECTS) {
-    test(`refuses an invalid subject (${label}): ${subject}`, () => {
+    test(`warns on an invalid subject (${label}): ${subject}`, () => {
       const before = `${subject}\n\nWhy it changed.\n`;
       const path = messageFile(before);
 
       const result = commitMsg(path, "abc12345");
 
-      expect(result.ok).toBe(false);
+      expect(result.ok).toBe(true);
       expect(result.lines[0]).toBe(
-        `the message does not follow the Conventional Commits convention: "${subject.slice(0, 72)}"`,
+        `warning: the message does not follow the title format: "${subject.slice(0, 72)}"`,
       );
-      expect(result.lines[1]).toBe("Format: type(scope): description");
-      expect(readFileSync(path, "utf8")).toBe(before);
+      expect(result.lines[1]).toBe("Format: <area>: <summary> or type(scope): description");
+      expect(readFileSync(path, "utf8")).toBe(`${before}\nReceipt-Id: abc12345\n`);
     });
   }
 
-  test("a subject without a type fails even when the body carries a valid Breaking Change footer", () => {
+  test("a subject without a type warns even when the body carries a valid Breaking Change footer", () => {
     const before = "add a feature\n\nBREAKING CHANGE: the contract moved.\n";
     const path = messageFile(before);
 
     const result = commitMsg(path, "abc12345");
 
-    expect(result.ok).toBe(false);
-    expect(result.lines[0]).toBe('the message does not follow the Conventional Commits convention: "add a feature"');
-    expect(readFileSync(path, "utf8")).toBe(before);
+    expect(result.ok).toBe(true);
+    expect(result.lines[0]).toBe('warning: the message does not follow the title format: "add a feature"');
+    expect(readFileSync(path, "utf8")).toContain("Receipt-Id: abc12345");
   });
 
   test("a Conventional Commit with a BREAKING CHANGE footer passes", () => {
@@ -99,7 +100,7 @@ describe("commit-msg fixture matrix — Conventional Commits 1.0.0", () => {
     expect(readFileSync(path, "utf8")).toContain("BREAKING CHANGE: clients read the new field.");
   });
 
-  test("a 50-character subject passes and a 51-character one fails", () => {
+  test("a 50-character subject passes and a 51-character one warns", () => {
     const atLimit = `feat(floor): ${"y".repeat(37)}`;
     const overLimit = `feat(floor): ${"y".repeat(38)}`;
     expect(atLimit.length).toBe(50);
@@ -108,12 +109,13 @@ describe("commit-msg fixture matrix — Conventional Commits 1.0.0", () => {
     const passing = messageFile(`${atLimit}\n`);
     expect(commitMsg(passing, "abc12345")).toEqual({ ok: true, lines: [] });
 
-    const refusing = messageFile(`${overLimit}\n`);
-    const result = commitMsg(refusing, "abc12345");
-    expect(result.ok).toBe(false);
+    const warning = messageFile(`${overLimit}\n`);
+    const result = commitMsg(warning, "abc12345");
+    expect(result.ok).toBe(true);
     expect(result.lines[0]).toBe(
-      `the message has a 51-character subject and the rule allows 50: "${overLimit}"`,
+      `warning: the message has a 51-character subject and the rule allows 50: "${overLimit}"`,
     );
+    expect(readFileSync(warning, "utf8")).toContain("Receipt-Id: abc12345");
   });
 });
 

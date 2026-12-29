@@ -208,9 +208,9 @@ describe("token budgets", () => {
 
       writeFileSync(message, "not a conventional message\n");
       const commitMsg = runAiEng(["git", "commit-msg", message]);
-      expect(commitMsg.status).toBe(1);
+      expect(commitMsg.status).toBe(0);
       expect(outputLineCount(commitMsg)).toBeLessThanOrEqual(3);
-      expect(`${commitMsg.stdout}${commitMsg.stderr}`).toContain("does not follow the Conventional Commits convention");
+      expect(`${commitMsg.stdout}${commitMsg.stderr}`).toContain("does not follow the title format");
     } finally {
       rmSync(index.path, { force: true });
       rmSync(`${index.path}.lock`, { force: true });

@@ -449,37 +449,36 @@ describe("floor gates — commitMsg contract corners", () => {
   test("a conventional word inside the first line is not a conventional message", () => {
     const msg = write(tempDir("ai-eng-gates-msg-"), "COMMIT_EDITMSG", "this mentions feat: but is not it\n");
     const result = commitMsg(msg, "abc12345");
-    expect(result.ok).toBe(false);
+    expect(result.ok).toBe(true);
     expect(result.lines[0]).toBe(
-      'the message does not follow the Conventional Commits convention: "this mentions feat: but is not it"',
+      'warning: the message does not follow the title format: "this mentions feat: but is not it"',
     );
-    expect(readFileSync(msg, "utf8")).toBe("this mentions feat: but is not it\n");
+    expect(readFileSync(msg, "utf8")).toBe("this mentions feat: but is not it\n\nReceipt-Id: abc12345\n");
   });
 
   test("a first line longer than 72 chars is reported truncated to 72", () => {
-    const long = `${"a".repeat(80)}: tail`;
+    const long = `Add ${"a".repeat(80)}`;
     const msg = write(tempDir("ai-eng-gates-msg-"), "COMMIT_EDITMSG", `${long}\n`);
     const result = commitMsg(msg, "abc12345");
-    expect(result.ok).toBe(false);
+    expect(result.ok).toBe(true);
     expect(result.lines[0]).toBe(
-      `the message does not follow the Conventional Commits convention: "${long.slice(0, 72)}"`,
+      `warning: the message does not follow the title format: "${long.slice(0, 72)}"`,
     );
   });
 
   // AGENTS.md, "Commit messages: subject ≤ 50 chars". The prefix `feat(floor): ` is 13
   // characters, so the subject below is 51 and one character over the rule.
-  test("a conventional subject one character over the length rule is refused with the rule named", () => {
+  test("a conventional subject one character over the length rule warns with the rule named", () => {
     const subject = `feat(floor): ${"y".repeat(38)}`;
     expect(subject.length).toBe(51);
     const msg = write(tempDir("ai-eng-gates-msg-"), "COMMIT_EDITMSG", `${subject}\n\nWhy it changed.\n`);
     const result = commitMsg(msg, "abc12345");
     expect(result.lines).toEqual([
-      `the message has a 51-character subject and the rule allows 50: "${subject}"`,
+      `warning: the message has a 51-character subject and the rule allows 50: "${subject}"`,
       "Keep the subject to 50 characters or fewer, with the detail in the body",
     ]);
-    expect(result.ok).toBe(false);
-    // A refusal leaves the message as it was: no trailer, nothing half-stamped.
-    expect(readFileSync(msg, "utf8")).toBe(`${subject}\n\nWhy it changed.\n`);
+    expect(result.ok).toBe(true);
+    expect(readFileSync(msg, "utf8")).toBe(`${subject}\n\nWhy it changed.\n\nReceipt-Id: abc12345\n`);
   });
 
   test("a subject exactly at the length rule passes", () => {
@@ -502,19 +501,19 @@ describe("floor gates — commitMsg contract corners", () => {
     expect(readFileSync(msg, "utf8").endsWith("Receipt-Id: abc12345\n")).toBe(true);
   });
 
-  test("a CRLF message one character over the rule is refused, the refusal quoting no carriage return", () => {
+  test("a CRLF message one character over the rule warns, quoting no carriage return", () => {
     const subject = `feat(floor): ${"y".repeat(38)}`;
     expect(subject.length).toBe(51);
     const before = `${subject}\r\n\r\nWhy it changed.\r\n`;
     const msg = write(tempDir("ai-eng-gates-msg-"), "COMMIT_EDITMSG", before);
     const result = commitMsg(msg, "abc12345");
-    expect(result.ok).toBe(false);
+    expect(result.ok).toBe(true);
     expect(result.lines).toEqual([
-      `the message has a 51-character subject and the rule allows 50: "${subject}"`,
+      `warning: the message has a 51-character subject and the rule allows 50: "${subject}"`,
       "Keep the subject to 50 characters or fewer, with the detail in the body",
     ]);
     expect(result.lines.some((line) => line.includes("\r"))).toBe(false);
-    expect(readFileSync(msg, "utf8")).toBe(before);
+    expect(readFileSync(msg, "utf8")).toContain("Receipt-Id: abc12345");
   });
 
   // git's default cleanup strips trailing spaces and tabs from every line too, so the subject
@@ -529,19 +528,19 @@ describe("floor gates — commitMsg contract corners", () => {
     }
   });
 
-  test("a 51-character subject with a trailing space is refused for its visible 51 characters", () => {
+  test("a 51-character subject with a trailing space warns for its visible 51 characters", () => {
     const subject = `feat(floor): ${"y".repeat(38)}`;
     expect(subject.length).toBe(51);
     const before = `${subject} \n\nWhy it changed.\n`;
     const msg = write(tempDir("ai-eng-gates-msg-"), "COMMIT_EDITMSG", before);
     const result = commitMsg(msg, "abc12345");
-    expect(result.ok).toBe(false);
+    expect(result.ok).toBe(true);
     expect(result.lines).toEqual([
-      `the message has a 51-character subject and the rule allows 50: "${subject}"`,
+      `warning: the message has a 51-character subject and the rule allows 50: "${subject}"`,
       "Keep the subject to 50 characters or fewer, with the detail in the body",
     ]);
     expect(result.lines.some((line) => /[ \t\r]$/.test(line))).toBe(false);
-    expect(readFileSync(msg, "utf8")).toBe(before);
+    expect(readFileSync(msg, "utf8")).toContain("Receipt-Id: abc12345");
   });
 
   test("an already-trailered message is not rewritten — prove it with a read-only file", () => {
@@ -803,6 +802,22 @@ describe("floor gates — pre-push fails closed on the base (checkpoint 24)", ()
     }
   });
 
+  test("a push of main into a practice folder is not a push of the governed base", () => {
+    const { repo, sha } = pushRepo("main", "main");
+    run("git", repo, ["update-ref", "refs/remotes/origin/main", sha]);
+    installStrictShim({ scanExit: 0 });
+    const previous = process.env.AI_ENG_PUSH_REMOTE;
+    process.env.AI_ENG_PUSH_REMOTE = "/tmp/practice-repo.git";
+    const restore = pushRefs("refs/heads/main", sha, "refs/heads/main");
+    try {
+      expect(prePush(repo)).toEqual({ ok: true, lines: [] });
+    } finally {
+      restore();
+      if (previous === undefined) delete process.env.AI_ENG_PUSH_REMOTE;
+      else process.env.AI_ENG_PUSH_REMOTE = previous;
+    }
+  });
+
   test("a push is denied with the next step named when no base can be resolved", () => {
     const { repo, sha } = pushRepo("feature/no-base", null);
     expect(namedBase(repo)).toBeNull();
@@ -859,17 +874,17 @@ describe("floor gates — the commit rule follows every route to the push (check
     return { repo, sha: run("git", repo, ["rev-parse", "HEAD"]).stdout.trim() };
   }
 
-  test("a subject the commit-msg hook would reject cannot be pushed, even with no hook in its way", () => {
+  test("a subject the commit-msg hook would warn on is warned at the push, and the push proceeds", () => {
     const subject = "no-mistakes(review): count the findings";
     const { repo, sha } = branchOverPublishedMain(subject);
     installStrictShim({ scanExit: 0 });
     const restore = pushRefs("refs/heads/feature", sha, "refs/heads/feature");
     try {
       expect(prePush(repo)).toEqual({
-        ok: false,
+        ok: true,
         lines: [
-          `pre-push: ${sha.slice(0, 12)} does not follow the Conventional Commits convention: "${subject}"`,
-          "Format: type(scope): description — rewrite that commit's subject before pushing.",
+          `warning: pre-push: ${sha.slice(0, 12)} does not follow the title format: "${subject}"`,
+          "Format: <area>: <summary> or type(scope): description — rewrite that commit's subject before pushing.",
         ],
       });
     } finally {
@@ -888,7 +903,7 @@ describe("floor gates — the commit rule follows every route to the push (check
     }
   });
 
-  test("a conventional subject over the length rule cannot be pushed either", () => {
+  test("a conventional subject over the length rule warns at the push and still proceeds", () => {
     // The pipeline writes its own commits, so a subject too long for AGENTS.md reaches this
     // door with no commit-msg hook in its way: `chore(review): ` is 15 characters.
     const subject = `chore(review): ${"y".repeat(36)}`;
@@ -898,9 +913,9 @@ describe("floor gates — the commit rule follows every route to the push (check
     const restore = pushRefs("refs/heads/feature", sha, "refs/heads/feature");
     try {
       expect(prePush(repo)).toEqual({
-        ok: false,
+        ok: true,
         lines: [
-          `pre-push: ${sha.slice(0, 12)} has a 51-character subject and the rule allows 50: "${subject}"`,
+          `warning: pre-push: ${sha.slice(0, 12)} has a 51-character subject and the rule allows 50: "${subject}"`,
           "Keep the subject to 50 characters or fewer, with the detail in the body — rewrite that commit's subject before pushing.",
         ],
       });
@@ -973,17 +988,17 @@ describe("floor gates — the commit rule follows every route to the push (check
     }
   });
 
-  test("a bad subject in the pusher's own commit is still refused after that merge", () => {
+  test("a bad subject in the pusher's own commit is still warned after that merge, and the push proceeds", () => {
     const subject = "no-mistakes(review): count the findings";
     const { repo, sha, published } = branchMergingAdvancedBase(subject);
     installStrictShim({ scanExit: 0 });
     const restore = pushRefs("refs/heads/feature", sha, "refs/heads/feature", published);
     try {
       expect(prePush(repo)).toEqual({
-        ok: false,
+        ok: true,
         lines: [
-          `pre-push: ${sha.slice(0, 12)} does not follow the Conventional Commits convention: "${subject}"`,
-          "Format: type(scope): description — rewrite that commit's subject before pushing.",
+          `warning: pre-push: ${sha.slice(0, 12)} does not follow the title format: "${subject}"`,
+          "Format: <area>: <summary> or type(scope): description — rewrite that commit's subject before pushing.",
         ],
       });
     } finally {

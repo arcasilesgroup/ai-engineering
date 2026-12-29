@@ -29,13 +29,13 @@ const FILES: Record<string, string> = {
   "home/.gnupg/openpgp-revocs.d/ABCDEF.rev": "revocation\n",
   "home/.gnupg/gpg.conf": "use-agent\n",
   "home/.gnupg/pubring.kbx": "binary\n",
-  "repo/.env": "PORT=3000\nDB_PASSWORD=hunter2\n",
+  "repo/.env": "PORT=3000\nDB_PASSWORD=k3Jp9xQ2vB7mN4tR8wZ1\n", // gitleaks:allow invented fixture
   "repo/.env.local": "NODE_ENV=development\n",
   "repo/production.env": "export API_URL='https://api.internal.invalid'\n",
   "repo/.env.example": "# copy to .env\nPORT=3000\nDB_PASSWORD=\nAPI_KEY=your-api-key\nDATABASE_URL=postgres://user:password@localhost:5432/app\n",
-  "repo/.env.sample": "API_KEY=\"k3Jp9xQ2vB7mN4tR8wZ1\"\n",
+  "repo/.env.sample": "API_KEY=\"k3Jp9xQ2vB7mN4tR8wZ1\"\n", // gitleaks:allow invented fixture
   "repo/empty/.env": "# nothing yet\nAPI_KEY=\nDB_PASSWORD=<your password>\nTOKEN=\"\"  # set me\n",
-  "repo/sub/.env": "DB_PASSWORD=hunter2\n",
+  "repo/sub/.env": "DB_PASSWORD=k3Jp9xQ2vB7mN4tR8wZ1\n", // gitleaks:allow invented fixture
   "repo/.ai-engineering/config.toml": '[surfaces]\nenabled = ["claude-code"]\n',
 };
 
@@ -395,10 +395,17 @@ describe("configuration stays readable", () => {
 });
 
 describe(".env files", () => {
-  for (const file of [".env", ".env.local", "production.env", ".env.sample"]) {
-    test(`refuses ${file}, which holds values`, () => {
+  for (const file of [".env", ".env.sample"]) {
+    test(`refuses ${file}, which holds a secret-shaped value`, () => {
       expectDenied(read(join(repo, file)), `read ${file}`);
       expectDenied(shell(`cat ${file}`), `cat ${file}`);
+    });
+  }
+
+  for (const file of [".env.local", "production.env"]) {
+    test(`allows ${file}, which names only a harmless or local value`, () => {
+      expectAllowed(read(join(repo, file)), `read ${file}`);
+      expectAllowed(shell(`cat ${file}`), `cat ${file}`);
     });
   }
 

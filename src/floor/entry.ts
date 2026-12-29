@@ -87,8 +87,9 @@ export async function floor(hook: string, msgFile?: string): Promise<number> {
     // in the file stamps nothing (T19).
     const overrides = overridesInForce(root, trailerParents(root));
     const started = Date.now();
-    // Write the receipt only once the message passes validation, so the trailer names
-    // a real on-disk receipt and rejected commit messages never log a false allow.
+    // Write the receipt only once the message is allowed to land. A wording warning still
+    // lands, so it stamps a receipt. A refusal (an unreadable file, a malformed trailer)
+    // returns first and never logs a false allow.
     const mintReceiptId = (): string => {
       const receipt = writeReceipt({
         event: "git-commit-msg",
