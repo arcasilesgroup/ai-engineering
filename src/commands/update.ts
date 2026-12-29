@@ -17,7 +17,7 @@ import { install, buildLock, lockText, parseLock, sha256, mergeSharedText, SEEDE
 import type { PlanEntry } from "../install.ts";
 import { repoRoot, enabledSurfaces, home, isGoverned, ciProvider, CI_PROVIDERS } from "../env.ts";
 import { canonDrift, isFilesystemRefusal, refusedChangeText, type CanonDrift } from "../embed.ts";
-import { installCanon, inspectSkillCopies, type SkillCopies } from "../surfaces/canon-install.ts";
+import { installCanon, inspectSkillCopies, keptRetiredText, type SkillCopies } from "../surfaces/canon-install.ts";
 import { installMachineCarriers, sweepMovedRepoCarriers } from "../surfaces/carriers-install.ts";
 import { machineStateFile } from "../surfaces/machine-state.ts";
 import { retireNpmPowerShellShim } from "../surfaces/adapters.ts";
@@ -87,6 +87,12 @@ function skillFoldersBehind(mirrors: readonly SkillCopies[]): string[] {
   return phrases.filter(([total]) => total > 0).map(([total, one, many]) => `${total} ${total === 1 ? one : many}`);
 }
 
+/** The install names these itself; a run with nothing to repair has to as well. */
+function keptRetiredRows(mirrors: readonly SkillCopies[]): ui.Row[] {
+  const kept = mirrors.flatMap((mirror) => mirror.editedRetired);
+  return kept.length === 0 ? [] : [{ mark: "warn", text: keptRetiredText(kept) }];
+}
+
 function unreadableRows(mirrors: readonly SkillCopies[]): ui.Row[] {
   return mirrors.flatMap(({ dir, unreadable }): ui.Row[] => unreadable === null ? [] : [{ mark: "warn", text: refusedChangeText(dir, unreadable) }]);
 }
@@ -128,6 +134,7 @@ function installMachineSide(root: string, canon: CanonDrift): { rows: ui.Row[]; 
     rows.push({ mark: "muted", text: `global canon · ${canon.verified} files match ai-eng ${VERSION}` });
   }
   rows.push(...unchecked);
+  if (canonRepair.length === 0) rows.push(...keptRetiredRows(mirrors));
   // Every update, healthy canon or not: npm writes the .ps1 back on a reinstall of the same version.
   const retiredShim = retireNpmPowerShellShim();
   if (retiredShim !== null) {
@@ -165,7 +172,7 @@ function updateMachineOnly(): number {
   const canon = canonDrift(home());
   const mirrors = inspectSkillCopies();
   if (isCanonCurrent(canon) && skillFoldersBehind(mirrors).length === 0) {
-    ui.section("Machine side", [{ mark: "muted", text: `global canon · ${canon.verified} files match ai-eng ${VERSION}` }, ...unreadableRows(mirrors)], "nothing to write");
+    ui.section("Machine side", [{ mark: "muted", text: `global canon · ${canon.verified} files match ai-eng ${VERSION}` }, ...keptRetiredRows(mirrors), ...unreadableRows(mirrors)], "nothing to write");
   } else {
     ui.section("Machine side", installCanon(VERSION).map((line) => installLineRow(line)), isCanonCurrent(canon) ? "agents' skills folders were behind the global canon" : "global canon re-installed");
   }

@@ -444,6 +444,30 @@ describe("updateMain · rewriting this repo's assets from the binary", () => {
     }
   });
 
+  test("every update names an edited copy of a skill ai-eng stopped shipping, with nothing else to write", async () => {
+    const repo = governedRepo("repo-dropped-edited");
+    process.chdir(repo);
+    expect((await captured(() => updateMain({ yes: true }))).value).toBe(0);
+    const edited = join(ENG_HOME, ".agents", "skills", "ai-agents-md");
+    mkdirSync(edited, { recursive: true });
+    writeFileSync(join(edited, "SKILL.md"), "edited by hand\n");
+    const outside = join(SANDBOX, "no-repo-dropped-edited");
+    mkdirSync(outside);
+
+    try {
+      for (const folder of [repo, outside]) {
+        process.chdir(folder);
+        const run = await captured(() => updateMain({ yes: true, binary: false }));
+        expect(run.out).toInclude("nothing to write");
+        expect(run.out).toInclude("no longer ships differ from ai-eng's own copy");
+        expect(run.out).toInclude(edited);
+        expect(readFileSync(join(edited, "SKILL.md"), "utf8")).toBe("edited by hand\n");
+      }
+    } finally {
+      rmSync(edited, { recursive: true, force: true });
+    }
+  });
+
   test("an emptied or removed agent folder is filled again by the next update", async () => {
     const repo = governedRepo("repo-emptied-folder");
     process.chdir(repo);

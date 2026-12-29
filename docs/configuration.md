@@ -56,6 +56,10 @@ folder you emptied or deleted included, and removes ai-eng's links and unedited 
 ai-eng no longer ships. A folder that still cannot be read is named until you make it readable,
 and `ai-eng doctor` names it too.
 
+A folder under the name of a skill ai-eng no longer ships, one dropped before 5.1.0 included, that
+differs from what ai-eng published stays where it is. Every `ai-eng update` names it, so you can
+delete it or keep it. That includes a skill of your own that happens to use one of those names.
+
 <!-- The standing table is written from src/surfaces/surfaces.json by `bun scripts/surface-docs.ts`. -->
 
 | Standing | Meaning | Hosts |

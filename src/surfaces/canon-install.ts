@@ -479,6 +479,8 @@ export type SkillCopies = {
   missing: string[];
   /** ai-eng's own links and unedited copies of skills it no longer ships. */
   leftover: string[];
+  /** Full paths of folders under such a skill's name that hold a text ai-eng did not write. */
+  editedRetired: string[];
   /** Set when the filesystem refuses to list the folder, so nothing above was judged. */
   unreadable: NodeJS.ErrnoException | null;
 };
@@ -490,7 +492,7 @@ export function inspectSkillCopies(): SkillCopies[] {
   const knownDigests = knownSkillDigests(home());
   const canonDir = join(home(), "skills");
   return mirrorTargets().map(({ dir, label }) => {
-    const copies: SkillCopies = { dir, current: [], outdated: [], edited: [], missing: [], leftover: [], unreadable: null };
+    const copies: SkillCopies = { dir, current: [], outdated: [], edited: [], missing: [], leftover: [], editedRetired: [], unreadable: null };
     let entries: Dirent[] = [];
     try {
       entries = readdirSync(dir, { withFileTypes: true });
@@ -511,6 +513,7 @@ export function inspectSkillCopies(): SkillCopies[] {
         else copies.edited.push(path);
       } else if (!name.startsWith(".") && !pathEntryExists(join(canonDir, name))) {
         if (isDanglingOwnLink(canonDir, dir, name) || isUneditedCopy(folder, name, knownDigests)) copies.leftover.push(path);
+        else if (entry.isDirectory() && knownDigests.has(name)) copies.editedRetired.push(folder);
       }
     }
     return copies;
@@ -583,8 +586,10 @@ function removeRetiredCopies(canonDir: string, knownDigests: SkillDigests): stri
   const refused: string[] = [];
   const kept: string[] = [];
   for (const { dir } of mirrorTargets()) {
-    const earlier = realFolderNames(dir).filter((name) => !shipped.has(name) && !pathEntryExists(join(canonDir, name)) && isUneditedCopy(join(dir, name), name, knownDigests));
-    for (const name of [...retired, ...earlier]) {
+    // Releases up to 5.1.0 dropped a removed skill from the record, so its name among the
+    // published texts is all that still says a folder under it was ai-eng's.
+    const earlier = realFolderNames(dir).filter((name) => !shipped.has(name) && !pathEntryExists(join(canonDir, name)) && knownDigests.has(name));
+    for (const name of new Set([...retired, ...earlier])) {
       const path = join(dir, name);
       const outcome = removeCanonCopy(canonDir, dir, name, knownDigests);
       if (outcome === "removed") removed.push(path);
@@ -595,8 +600,12 @@ function removeRetiredCopies(canonDir: string, knownDigests: SkillDigests): stri
   const lines: string[] = [];
   if (removed.length > 0) lines.push(`✓ removed ${removed.length} cop${removed.length === 1 ? "y" : "ies"} of skills ai-eng no longer ships: ${removed.join(", ")}`);
   if (refused.length > 0) lines.push(`⚠ ${refused.length} path(s) under the name of a skill ai-eng no longer ships — the filesystem did not let ai-eng check or remove them; look at each, keep what is yours and delete the rest: ${refused.join(", ")}`);
-  if (kept.length > 0) lines.push(`⚠ ${kept.length} folder(s) under the name of a skill ai-eng no longer ships differ from ai-eng's own copy — kept, yours to delete: ${kept.join(", ")}`);
+  if (kept.length > 0) lines.push(`⚠ ${keptRetiredText(kept)}`);
   return lines;
+}
+
+export function keptRetiredText(paths: readonly string[]): string {
+  return `${paths.length} folder(s) under the name of a skill ai-eng no longer ships differ from ai-eng's own copy — kept, yours to delete: ${paths.join(", ")}`;
 }
 
 /** Byte-for-byte equality of two skill folders: same entries, same kinds, same bytes. A
