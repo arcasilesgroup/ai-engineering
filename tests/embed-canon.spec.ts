@@ -132,6 +132,26 @@ describe("the embedded payload", () => {
     expect(missingPaths).toEqual([]);
   });
 
+  test("the full review sends each agent to a lane file that ships with ai-verify", () => {
+    const canon = canonSkills();
+    const fullReviewRef = canon.get("skills/ai-verify/lanes/full-review.md");
+    if (fullReviewRef === undefined) throw new Error("the skills inventory is missing the full review");
+    const fullReview = readFileSync(embeddedPath(fullReviewRef), "utf8");
+    const laneNames = [...fullReview.matchAll(/^\| \w+ \| `([a-z0-9-]+)` \|/gm)]
+      .map(([, name]) => name)
+      .filter((name) => name !== undefined);
+    const agentPrompt = fullReview.split("\n").filter((line) => line.startsWith("> ")).join("\n");
+    const promptPaths = [...agentPrompt.matchAll(/`<skill-dir>\/([^`]+)`/g)]
+      .map(([, path]) => path)
+      .filter((path) => path !== undefined);
+    const openedFiles = laneNames.flatMap((name) =>
+      promptPaths.map((path) => `skills/ai-verify/${path.replace("<name>", name)}`));
+
+    expect(laneNames.length).toBeGreaterThan(0);
+    expect(laneNames.filter((name) => !openedFiles.includes(`skills/ai-verify/lanes/${name}.md`))).toEqual([]);
+    expect(openedFiles.filter((path) => !canon.has(path))).toEqual([]);
+  });
+
   test("the canon is skills/ alone: no dot-entry and no build artifact rides along", () => {
     const canon = canonSkills();
     expect(canon.size).toBeGreaterThan(0);

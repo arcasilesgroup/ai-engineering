@@ -1,14 +1,15 @@
 ---
 name: full-review
 license: Apache-2.0
-description: Run every review skill at once — build-check, then design-check, code-audit, security-audit, a11y-audit and perf-audit fanned out across parallel agents — and merge them into one deduplicated, severity-ranked report. Use when asked for a full/complete review, to review everything before shipping or merging, or to run all the checks.
+description: Run every review lane at once — build-check, then design-check, code-audit, security-audit, a11y-audit and perf-audit fanned out across parallel agents — and merge them into one deduplicated, severity-ranked report. Use when asked for a full/complete review, to review everything before shipping or merging, or to run all the checks.
 ---
 
 # Full review
 
-Orchestrate all six review skills and merge their output into one report the user
-can act on top-down. You are the coordinator: you spawn the agents, then reconcile
-what they return. You do not perform the reviews yourself.
+Orchestrate all six review lanes and merge their output into one report the user
+can act on top-down. Each lane is a file beside this one, not an installed skill.
+You are the coordinator: you spawn the agents, then reconcile what they return.
+You do not perform the reviews yourself.
 
 ## 1. Resolve scope once, up front
 
@@ -33,7 +34,7 @@ report that there is no UI.
 
 ## 2. Build check first, on its own
 
-Run `build-check` yourself, synchronously, before the fan-out. It is fast,
+Follow `build-check.md` yourself, synchronously, before the fan-out. It is fast,
 objective, and decisive:
 
 - **If it FAILS on a compile or type error:** stop. Report the failure and ask
@@ -47,10 +48,10 @@ objective, and decisive:
 
 ## 3. Fan out the reasoning reviews
 
-Spawn one `general-purpose` agent per remaining skill, **all in a single message**
+Spawn one `general-purpose` agent per remaining lane, **all in a single message**
 so they run concurrently:
 
-| Agent | Skill | Lane |
+| Agent | `<name>` | `<lane>` |
 |---|---|---|
 | design | `design-check` | conformance to `design.md` (skip if no spec) |
 | code | `code-audit` | correctness, concurrency, types, error handling, contracts |
@@ -58,13 +59,15 @@ so they run concurrently:
 | a11y | `a11y-audit` | WCAG 2.2 AA (skip if there is no UI) |
 | perf | `perf-audit` | payload size, data access, caching, compute cost |
 
-Give each agent this prompt shape:
+Give each agent this prompt shape. `<skill-dir>` is the installed `ai-verify`
+folder, one level above this file's `lanes/` folder. Write it as a full path: an
+agent starts in the project's folder, where a relative path finds nothing.
 
-> Invoke the `<name>` skill via the Skill tool and complete the review it
-> describes. Scope: `<the exact scope string resolved in step 1>`.
+> Read `<skill-dir>/lanes/<name>.md` and complete the review it describes.
+> Scope: `<the exact scope string resolved in step 1>`.
 > Stack (already detected, do not re-derive): `<the stack string from step 1>`.
-> Follow `../references/review/CONVENTIONS.md` exactly — especially the false-positive
-> gate and the installed-version rule.
+> Follow `<skill-dir>/references/review/CONVENTIONS.md` exactly — especially the
+> false-positive gate and the installed-version rule.
 > Stay strictly in your lane: `<lane>`. If you notice something outside it, note
 > it in one line under "Cross-lane observations" and do not investigate — another
 > agent owns it.
@@ -90,7 +93,7 @@ mark that lane `NOT COVERED`. Never let a silent failure read as a clean pass.
 Read the report files, then reconcile:
 
 **Deduplicate.** The same `file:line` will surface in more than one report — that
-is expected, and the lanes overlap by design. Keep the version from the skill that
+is expected, and the lanes overlap by design. Keep the version from the lane that
 owns the issue (an unlabeled button is a11y's, not code-audit's) and merge the
 others' detail into it. Two lanes independently flagging one line is a **confidence
 signal**: mark it corroborated and raise it, rather than listing it twice.
@@ -159,7 +162,7 @@ process.
 ## Cost
 
 This spawns up to five agents that each read a good deal of code. For a small
-change, `code-audit` alone is usually the right call, and a targeted single skill
+change, `code-audit` alone is usually the right call, and a single targeted lane
 beats the full sweep. Use this before a merge, a release, or on a branch that has
 accumulated real work.
 

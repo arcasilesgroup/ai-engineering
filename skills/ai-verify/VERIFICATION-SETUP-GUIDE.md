@@ -919,6 +919,9 @@ your own.
 
 > Every node invokes `full-review` before returning. Judging nodes run on your strongest model.
 
+If you copied `ai-verify`, no skill is called `full-review`, so make the first sentence "Every
+node runs the `full-review` lane of `ai-verify` before returning."
+
 That's it. Two sentences, because the structure lives in the skills.
 
 ---
