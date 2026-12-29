@@ -292,7 +292,28 @@ describe("skill mirrors without symlinks", () => {
       expect(existsSync(unedited!)).toBe(false);
       expect(readFileSync(join(edited!, "SKILL.md"), "utf8")).toBe(`${earlier["ai-brainstorm"]}mine\n`);
       expect(readFileSync(join(own!, "SKILL.md"), "utf8")).toBe("mine\n");
-      expect(lines.filter((line) => line.startsWith("⚠"))).toEqual([]);
+      expect(lines.filter((line) => line.startsWith("⚠"))).toEqual([keptFolderWarning(edited!)]);
+    } finally {
+      refuse();
+    }
+  });
+
+  // Releases up to 5.1.0 dropped these from the record, so only the published names still say
+  // that a folder under one was once ai-eng's.
+  test("an install keeps and names an edited copy of a skill dropped before 5.1.0, in every mirror", () => {
+    useHome("dropped-edited");
+    const refuse = refuseDirSymlinks();
+    try {
+      installCanon(VERSION);
+      const edited = mirrorTargets().map((target) => join(target.dir, "ai-git-cleanup"));
+      for (const folder of edited) writeCopy(folder, "edited by hand\n");
+
+      const lines = installCanon(VERSION);
+
+      for (const folder of edited) expect(readFileSync(join(folder, "SKILL.md"), "utf8")).toBe("edited by hand\n");
+      expect(lines.filter((line) => line.includes("no longer ships differ"))).toEqual([
+        `⚠ ${edited.length} folder(s) under the name of a skill ai-eng no longer ships differ from ai-eng's own copy — kept, yours to delete: ${edited.join(", ")}`,
+      ]);
     } finally {
       refuse();
     }
