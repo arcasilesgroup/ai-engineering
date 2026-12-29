@@ -161,7 +161,7 @@ Each file is named `<ISO stamp>-<event>-<operation_id>.json`, so the name says w
 
 **Write it up**
 
-- `ai-write`: Writes a README, wiki page or API doc verified against the tree, and screen text that follows its interface rules.
+- `ai-write`: Writes a README, wiki page or API doc verified against the tree, edits drafts so they read like their writer and not like AI, and writes screen text that follows its interface rules.
 - `ai-audit-docs`: Checks the docs against the repository: dead links, false claims, stale versions.
 - `ai-issue-report`: Drafts a bug report locally, with sensitive fields removed; sends nothing without your yes.
 - `ai-geo-seo`: Gets a product found, quoted and recommended by search engines, answer engines and agents; hands account steps to a person with exact URLs.
