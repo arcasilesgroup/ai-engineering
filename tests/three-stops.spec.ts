@@ -23,7 +23,7 @@ beforeAll(() => {
   expect(spawnSync("git", ["init", "-q", "-b", "main", repo]).status).toBe(0);
   mkdirSync(join(repo, ".ai-engineering", "workflow", "checkpoints"), { recursive: true });
   writeFileSync(join(repo, ".ai-engineering", "config.toml"), '[surfaces]\nenabled = ["claude-code"]\n');
-  writeFileSync(join(repo, ".env"), "PORT=3000\n");
+  writeFileSync(join(repo, ".env"), "PORT=3000\nDB_PASSWORD=abcdabcdabcdabcdabcd\n");
 });
 
 afterAll(() => {

@@ -15,11 +15,11 @@ describe("a computed branch, commit or range", () => {
       'git rebase --onto "$base" "$old"', 'git push origin "$branch"', 'git push -u origin "$branch"',
       'git pull origin "$branch"', 'git merge "origin/$branch"', 'git rebase "HEAD~$count"', 'git merge "$base..$head"',
       'git cherry-pick "$sha"', 'git cherry-pick -x "$sha"', "git cherry-pick $first..$last", 'git cherry-pick -- "$sha"',
-      'git revert "$sha"', "git cherry-pick $(cat picks.txt)", 'git commit -m x -- "$path"', 'git merge -- "$branch"',
+      'git revert "$sha"', "git cherry-pick $(cat picks.txt)", 'git commit -m "test: ok" -- "$path"', 'git merge -- "$branch"',
       'base=$(git merge-base main HEAD); git rebase "$base"', 'git rebase "$(git merge-base main HEAD)"',
       'branch=feat/a; git push origin "$branch"', 'for branch in feat/a feat/b; do git merge "$branch"; done',
       'sha=$(git rev-parse HEAD) && git cherry-pick "$sha"', 'for b in $(git branch --format="%(refname:short)"); do git merge "$b"; done',
-      'git rebase -x "bun test" "$base"', 'git commit --all -m x -- "$path"', 'git commit --all -- "$path"',
+      'git rebase -x "bun test" "$base"', 'git commit --all -m "test: ok" -- "$path"', 'git commit --all -- "$path"',
       `x=a; x+=${NV}; git merge $x`, 'git am --signoff -- "$patch"', 'git merge "$(git rev-parse --verify HEAD 2>/dev/null)"',
     ]) isAllowed(command);
   });
