@@ -1,0 +1,29 @@
+{
+  "id": "web-page-check",
+  "name": "Web page check",
+  "description": "Measures the web pages a change reaches before its merge card and names only the faults the change brings. It is advice and never stops a merge.",
+  "author": "arcasilesgroup",
+  "version": "1.0.0",
+  "files": [
+    "*.html",
+    "*.htm",
+    "*.css",
+    "*.scss",
+    "*.sass",
+    "*.less",
+    "*.jsx",
+    "*.tsx",
+    "*.vue",
+    "*.svelte",
+    "*.astro",
+    "*.mdx"
+  ],
+  "crew": {
+    "file": "crew.md",
+    "when": {
+      "place": ["project"],
+      "kind": ["implement", "fix", "chore"]
+    }
+  },
+  "skills": "skills"
+}

@@ -2,9 +2,9 @@
 // Light/Dark theme definitions, and measured brief token budget from the pinned
 // @arcasiles/engineering-rules catalogue.
 //
-// Zero rule IDs are hardcoded here: every section, skill scope, and token count
-// is derived from the catalogue data passed in, so there is never a second list
-// to maintain.
+// Every rule line and count comes from the catalogue passed in. The only rules named
+// here are the few the app already holds (LEFT_OUT); a new area, condition or check
+// without a place stops the generator instead of dropping a rule in silence.
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -47,8 +47,6 @@ export type RunbookManifest = {
   readonly description: string;
   readonly author: string;
   readonly version: string;
-  readonly firstmate: string;
-  readonly firstmateWhen: string;
   readonly crew: readonly RunbookCrewSection[];
   readonly skills: string;
 };
@@ -122,10 +120,6 @@ export const INFINITARY_RUNBOOK_ID = "arcasiles-engineering-rules";
 export const INFINITARY_BUDGET_SCHEMA = "urn:ai-eng:infinitary-budget:1";
 export const INFINITARY_OUTPUT_SCHEMA = "urn:ai-eng:rules-infinitary:1";
 
-// The rule text travels with the guide because a reader's ai-eng may be older than
-// `ai-eng rules`; Infinitary hands a crew every file in a skill's folder.
-const RULE_TEXT_POINTER = "`rules.md` of skill `arcasiles-engineering-rules`";
-
 /** Infinitary's own WCAG contrast and OKLab separation floors (colorThemes.ts). */
 export const INFINITARY_THEME_FLOORS = {
   text: 7,
@@ -135,10 +129,6 @@ export const INFINITARY_THEME_FLOORS = {
   accentDangerDistance: 0.12,
   hotDangerDistance: 0.06,
 } as const;
-
-const VOICE_PREFIXES = new Set(["voice"]);
-const DELIVERY_PREFIXES = new Set(["platform", "release", "pqc"]);
-const REVIEW_PREFIXES = new Set(["conformance", "privacy", "security", "quality", "style"]);
 
 const BRIEF_PROFILES: ReadonlyArray<{ readonly profile: string; readonly facts: BriefFacts }> = [
   { profile: "project-change-pr", facts: { place: "project", kind: "implement", delivery: "direct-pr" } },
@@ -395,187 +385,159 @@ export function buildArcasilesThemes(): readonly InfinitaryThemeSpec[] {
 
 // --- Runbook generation from @arcasiles/engineering-rules ---
 
-function domainOf(rule: CatalogueRule): string {
-  const dot = rule.id.indexOf(".");
-  return dot === -1 ? rule.id : rule.id.slice(0, dot);
+/** Rules the host app already holds, or settles the other way, so no agent is told them. */
+const LEFT_OUT: Readonly<Record<string, string>> = {
+  "platform.never-write-to-a-project": "Each task has its own working copy, and a push to the default branch is refused.",
+  "platform.merge-only-with-a-person": "A change merges by the person's click or standing approval, which the app holds.",
+  "platform.never-delete-unlanded-work": "The app saves a removed working copy's unmerged work.",
+  "platform.workers-never-address-the-person": "In the app a crewmate asks the person on a card.",
+  "integrity.no-hook-bypass": "The app's own instructions and the ai-eng guard already say it.",
+};
+
+type Topic = {
+  readonly file: string;
+  readonly title: string;
+  /** Finishes "your task". */
+  readonly when: string;
+  /** Rule id prefixes, up to the first dot. */
+  readonly areas: readonly string[];
+};
+
+const TOPICS: readonly Topic[] = [
+  {
+    file: "code.md",
+    title: "Code",
+    when: "changes source code, tests or build settings",
+    areas: ["style", "quality", "architecture", "build", "conformance"],
+  },
+  {
+    file: "secrets.md",
+    title: "Secrets, access, personal data and cryptography",
+    when: "touches secrets, sign-in, access rights, personal data, monitoring, logs, test fixtures, prompts or cryptography",
+    areas: ["secrets", "security", "privacy", "pqc"],
+  },
+  {
+    file: "commits.md",
+    title: "Commits, checks and dependencies",
+    when: "commits a change, runs its checks or adds a dependency",
+    areas: ["integrity", "platform", "agents", "supply-chain"],
+  },
+  { file: "release.md", title: "Releases", when: "prepares a release", areas: ["release"] },
+  { file: "messages.md", title: "Reports and cards", when: "writes a report or a card", areas: ["voice"] },
+  { file: "web.md", title: "Web pages", when: "changes a page or a screen", areas: ["web"] },
+  {
+    file: "monitoring.md",
+    title: "Monitoring",
+    when: "changes error reports, traces, logs, uptime checks or analytics",
+    areas: ["observability"],
+  },
+  { file: "api.md", title: "HTTP interfaces", when: "changes an HTTP interface", areas: ["api"] },
+  { file: "database.md", title: "Databases", when: "changes a database schema or migration", areas: ["data"] },
+  {
+    file: "infrastructure.md",
+    title: "Infrastructure and containers",
+    when: "changes infrastructure or container files",
+    areas: ["infra"],
+  },
+  { file: "docs.md", title: "Documentation", when: "changes documentation", areas: ["docs"] },
+  {
+    file: "ai.md",
+    title: "AI features",
+    when: "changes an AI feature of the product, such as a model, a prompt or a tool",
+    areas: ["ai"],
+  },
+];
+
+/** What a rule's `applies-when` fact means for the agent reading it. */
+const CONDITIONS: Readonly<Record<string, string>> = {
+  always: "",
+  "ci.github-actions": "with GitHub Actions workflows",
+  "project.has-web-ui": "with a web interface",
+  "project.has-design-system": "with a design system",
+  "project.has-docs": "with documentation",
+  "project.has-ai-features": "with AI features",
+  "project.has-api": "with an HTTP interface",
+  "project.has-database": "with a database",
+  "project.has-server": "with a server",
+  "project.has-infrastructure": "with infrastructure code",
+  "project.has-containers": "with container files",
+  "project.wants-iso-27001": "that follows ISO 27001",
+};
+
+/** Where a named check runs, so no agent starts a hook or a scheduled check by hand. */
+const CHECK_PLACES: readonly (readonly [command: RegExp, place: string])[] = [
+  [/^ai-eng (chain|git) /, "while you work"],
+  [/^web-quality measure /, "before the merge"],
+  [/^web-quality ready /, "on the live site"],
+  [/^ai-eng check run conformance\.traceability$/, "on a schedule, not by your task"],
+];
+
+const GUIDANCE =
+  "These rules are guidance: none of them stops a task or a merge, and the project's own instructions win over them.";
+
+function areaOf(rule: CatalogueRule): string {
+  return rule.id.slice(0, rule.id.indexOf("."));
 }
 
 function sortById(rules: readonly CatalogueRule[]): CatalogueRule[] {
   return [...rules].sort((left, right) => left.id.localeCompare(right.id));
 }
 
-function groupByDomain(rules: readonly CatalogueRule[]): ReadonlyMap<string, readonly CatalogueRule[]> {
-  const grouped = new Map<string, CatalogueRule[]>();
-  for (const rule of sortById(rules)) {
-    const domain = domainOf(rule);
-    const bucket = grouped.get(domain);
-    if (bucket) bucket.push(rule);
-    else grouped.set(domain, [rule]);
-  }
-  return grouped;
+function checkPlace(command: string): string {
+  const found = CHECK_PLACES.find(([pattern]) => pattern.test(command));
+  if (found === undefined) throw new Error(`Say in CHECK_PLACES where \`${command}\` runs.`);
+  return found[1];
 }
 
-function groupByScope(rules: readonly CatalogueRule[]): ReadonlyMap<string, readonly CatalogueRule[]> {
-  const grouped = new Map<string, CatalogueRule[]>();
-  for (const rule of sortById(rules)) {
-    const scope = rule["applies-when"];
-    const bucket = grouped.get(scope);
-    if (bucket) bucket.push(rule);
-    else grouped.set(scope, [rule]);
-  }
-  return new Map([...grouped.entries()].sort(([left], [right]) => left.localeCompare(right)));
+function ruleLine(rule: CatalogueRule): string {
+  const condition = CONDITIONS[rule["applies-when"]];
+  if (condition === undefined) throw new Error(`Say in CONDITIONS what ${rule["applies-when"]} means.`);
+  const only = condition === "" ? "" : ` Only in a project ${condition}.`;
+  const command = rule["checked-by"];
+  const check = command === null ? "" : ` Check, ${checkPlace(command)}: \`${command}\`.`;
+  return `- \`${rule.id}\`: ${rule.statement}${only} Source: ${rule.source.join("; ")}.${check}`;
 }
 
-function formatRuleGroups(rules: readonly CatalogueRule[]): string[] {
-  const lines: string[] = [];
-  for (const [domain, items] of groupByDomain(rules)) {
-    const ids = items.map((rule) => `\`${rule.id}\``).join(", ");
-    lines.push(`- ${domain}: ${ids}`);
-  }
-  return lines;
+/** The topics that hold at least one rule, each with its rules. */
+function rulesByTopic(rules: readonly CatalogueRule[]): ReadonlyMap<Topic, readonly CatalogueRule[]> {
+  const served = rules.filter((rule) => !Object.hasOwn(LEFT_OUT, rule.id));
+  const stray = served.find((rule) => !TOPICS.some(({ areas }) => areas.includes(areaOf(rule))));
+  if (stray !== undefined) throw new Error(`Give ${stray.id} a topic in TOPICS.`);
+  const grouped = TOPICS.map((topic) => [topic, served.filter((rule) => topic.areas.includes(areaOf(rule)))] as const);
+  return new Map(grouped.filter(([, items]) => items.length > 0));
 }
 
-function formatBlockingLines(rules: readonly CatalogueRule[]): string[] {
-  return sortById(rules)
-    .filter((rule) => rule.level === "blocking")
-    .map((rule) =>
-      rule["checked-by"] ? `- \`${rule.id}\` — check: \`${rule["checked-by"]}\`` : `- \`${rule.id}\``,
-    );
+function renderCrewSection(): string {
+  return `# Arcasiles Engineering Rules
+
+${GUIDANCE}
+Before you start, open skill \`${INFINITARY_RUNBOOK_ID}\` and read only the topic files your task touches.
+In a review, name a broken rule by its id, as advice.
+`;
 }
 
-function formatConditionalIndex(conditionalByScope: ReadonlyMap<string, readonly CatalogueRule[]>): string {
-  const entries = [...conditionalByScope.entries()].map(([scope, items]) => `\`${scope}\` (${items.length})`);
-  return entries.join(", ");
+function renderSkill(version: string, topics: readonly Topic[]): string {
+  return `---
+name: ${INFINITARY_RUNBOOK_ID}
+description: The Arcasiles Engineering Rules by topic. Open for the topics your task touches.
+license: CC-BY-4.0
+---
+
+# Arcasiles Engineering Rules
+
+${GUIDANCE}
+Read only the files your task touches:
+
+${topics.map(({ file, when }) => `- \`${file}\`: your task ${when}.`).join("\n")}
+
+A rule that names a check says where it runs. Where the project has no such command, go on and say the check did not run.
+
+Arcasiles Engineering Rules ${version}, Arcasiles Group, CC-BY-4.0: https://github.com/arcasilesgroup/engineering-rules
+`;
 }
 
-type RuleSectionWording = {
-  readonly title: string;
-  readonly intro: string;
-  readonly advisoryLabel: string;
-  readonly conditionalLead: string;
-};
-
-function renderRuleSection(
-  wording: RuleSectionWording,
-  rules: readonly CatalogueRule[],
-  conditionalByScope: ReadonlyMap<string, readonly CatalogueRule[]>,
-): string {
-  const blocking = rules.filter((rule) => rule.level === "blocking");
-  const advisory = rules.filter((rule) => rule.level !== "blocking");
-  const lines = [wording.title, "", wording.intro, ""];
-  if (blocking.length > 0) {
-    lines.push("Blocking:", ...formatBlockingLines(blocking), "");
-  }
-  if (advisory.length > 0) {
-    lines.push(wording.advisoryLabel, ...formatRuleGroups(advisory), "");
-  }
-  if (conditionalByScope.size > 0) {
-    lines.push(`${wording.conditionalLead}: ${formatConditionalIndex(conditionalByScope)}.`, "");
-  }
-  return lines.join("\n");
-}
-
-const PROJECT_WORDING: RuleSectionWording = {
-  title: "# Arcasiles Engineering Rules — project work",
-  intro: `Read any rule's full statement, source, and check in ${RULE_TEXT_POINTER}.`,
-  advisoryLabel: "Advisory:",
-  conditionalLead: "Conditional scopes (open skill `arcasiles-engineering-rules` only when this brief touches one)",
-};
-
-const REVIEW_WORDING: RuleSectionWording = {
-  title: "# Arcasiles Engineering Rules — review",
-  intro: `Cite violations by rule id; each rule's full text is in ${RULE_TEXT_POINTER}.`,
-  advisoryLabel: "Review checks:",
-  conditionalLead: "If the diff touches a conditional scope, open skill `arcasiles-engineering-rules`",
-};
-
-function renderDeliverySection(deliveryRules: readonly CatalogueRule[]): string {
-  const lines = [
-    "# Arcasiles Engineering Rules — pull request delivery",
-    "",
-    `Rules for pull requests, releases, and cryptography (full text in ${RULE_TEXT_POINTER}):`,
-    "",
-    ...formatRuleGroups(deliveryRules),
-    "",
-  ];
-  return lines.join("\n");
-}
-
-function renderVoiceSection(voiceRules: readonly CatalogueRule[]): string {
-  const ids = sortById(voiceRules)
-    .map((rule) => `\`${rule.id}\``)
-    .join(", ");
-  return [
-    "# Arcasiles Engineering Rules — voice",
-    "",
-    `Apply to reports and cards: ${ids}. Full text in ${RULE_TEXT_POINTER}.`,
-    "",
-  ].join("\n");
-}
-
-function renderFirstmateGuide(
-  catalogue: Catalogue,
-  conditionalByScope: ReadonlyMap<string, readonly CatalogueRule[]>,
-): string {
-  const lines = [
-    "# Arcasiles Engineering Rules",
-    "",
-    `Generated from \`@arcasiles/engineering-rules\` ${catalogue.version} (${catalogue.rules.length} rules).`,
-    "Each crew brief receives only the sections that match its place, kind, and delivery.",
-    "Never copy all rules into a brief; cite applicable rule ids and name any matching conditional scope:",
-    "",
-  ];
-  for (const [scope, items] of conditionalByScope) {
-    const blockingCount = items.filter((rule) => rule.level === "blocking").length;
-    const blockingNote = blockingCount > 0 ? `, ${blockingCount} blocking` : "";
-    const noun = items.length === 1 ? "rule" : "rules";
-    lines.push(`- \`${scope}\`: ${items.length} ${noun}${blockingNote}`);
-  }
-  lines.push("", `Read a single rule's statement, source, and check in ${RULE_TEXT_POINTER}.`, "");
-  return lines.join("\n");
-}
-
-function renderConditionalSkill(
-  catalogue: Catalogue,
-  conditionalByScope: ReadonlyMap<string, readonly CatalogueRule[]>,
-): string {
-  const lines = [
-    "---",
-    "name: arcasiles-engineering-rules",
-    `description: Arcasiles Engineering Rules (${catalogue.version}). Open to read the full text of a cited rule id, or the conditional rules of a scope that matches the current brief.`,
-    "license: CC-BY-4.0",
-    "---",
-    "",
-    "# Conditional Arcasiles Engineering Rules",
-    "",
-    `Generated from \`@arcasiles/engineering-rules\` ${catalogue.version}. Read only the section matching this project and brief.`,
-    "Read any rule's full statement, legal/standard source, and check in `rules.md`, next to this file: search it for the rule id.",
-    "",
-  ];
-  for (const [scope, items] of conditionalByScope) {
-    lines.push(`## ${scope}`, "");
-    for (const rule of items) {
-      const check = rule["checked-by"] ? ` — \`${rule["checked-by"]}\`` : "";
-      lines.push(`- \`${rule.id}\` (${rule.level})${check}`);
-    }
-    lines.push("");
-  }
-  return lines.join("\n");
-}
-
-function renderRuleText(catalogue: Catalogue): string {
-  const lines = [
-    "# Arcasiles Engineering Rules — full text",
-    "",
-    `Rule text from \`@arcasiles/engineering-rules\` ${catalogue.version}, CC-BY-4.0, Arcasiles Group. Search for a rule id; there is no need to read the whole file.`,
-    "",
-  ];
-  for (const rule of sortById(catalogue.rules)) {
-    const check = rule["checked-by"] ? ` Check: \`${rule["checked-by"]}\`` : "";
-    lines.push(`- \`${rule.id}\` (${rule.level}): ${rule.statement} Source: ${rule.source.join("; ")}.${check}`);
-  }
-  lines.push("");
-  return lines.join("\n");
+function renderTopicFile(title: string, rules: readonly CatalogueRule[]): string {
+  return `# ${title}\n\n${rules.map(ruleLine).join("\n")}\n`;
 }
 
 /** Matches Infinitary's runbookMatches(when, facts) contract: every supplied
@@ -611,6 +573,7 @@ function renderReadme(
   catalogue: Catalogue,
   budget: TokenBudgetReport,
   themes: readonly InfinitaryThemeSpec[],
+  servedCount: number,
 ): string {
   const lines = [
     "# Infinitary integration — Arcasiles Engineering Rules and themes",
@@ -618,12 +581,14 @@ function renderReadme(
     `Generated from \`@arcasiles/engineering-rules\` ${catalogue.version} (${catalogue.rules.length} rules) and \`arca-design-system\` primitives.`,
     "Regenerate from a checkout with `bun src/cli.ts rules infinitary --out templates/infinitary`.",
     "",
+    `\`scripts/runbooks.ts\` publishes \`runbook/\` as the branch \`runbook/${INFINITARY_RUNBOOK_ID}\` (docs/skills.md, "As Infinitary runbooks").`,
+    `It serves ${servedCount} of the rules; the app already holds the others.`,
     "Installing the runbook or themes into a person's Infinitary writes outside this repository and requires their permission on a card.",
     "",
     "## Brief token budget",
     "",
     `Copying all ${budget.totalRules} rules into a brief would add ~${budget.fullCatalogueTokens} tokens (${budget.fullCatalogueBytes} bytes).`,
-    "The generated runbook uses Infinitary's `when` selectors and an on-demand skill so each brief carries only the rules that apply to it. The skill's `rules.md` holds every rule's full text and is read only to look one up:",
+    "The generated runbook puts no rule in a brief. A brief names an on-demand skill, whose topic files hold each rule's text, source and check, and the agent reads only the topics its task touches:",
     "",
     "| Brief profile | Matched sections | Rules cited | UTF-8 bytes | Est. tokens |",
     "|---|---|---:|---:|---:|",
@@ -656,72 +621,33 @@ function renderReadme(
 /** Builds the complete Infinitary pack (runbook, themes, token budget, README)
  *  directly from the given catalogue. Pure: writes nothing to disk. */
 export function buildInfinitaryPack(catalogue: Catalogue): GeneratedInfinitaryPack {
-  const allRules = sortById(catalogue.rules);
-  const knownIds = new Set(allRules.map((rule) => rule.id));
-  const alwaysRules = allRules.filter((rule) => rule["applies-when"] === "always");
-  const conditionalRules = allRules.filter((rule) => rule["applies-when"] !== "always");
-  const conditionalByScope = groupByScope(conditionalRules);
-
-  const voiceRules = alwaysRules.filter((rule) => VOICE_PREFIXES.has(domainOf(rule)));
-  const deliveryRules = alwaysRules.filter((rule) => DELIVERY_PREFIXES.has(domainOf(rule)));
-  const projectRules = alwaysRules.filter(
-    (rule) => !VOICE_PREFIXES.has(domainOf(rule)) && !DELIVERY_PREFIXES.has(domainOf(rule)),
-  );
-  const reviewRules = alwaysRules.filter(
-    (rule) => rule.level === "blocking" || REVIEW_PREFIXES.has(domainOf(rule)),
-  );
-
-  const crewSections: RunbookCrewSection[] = [];
-  const runbookFiles = new Map<string, string>();
-
-  if (projectRules.length > 0) {
-    crewSections.push({
-      file: "crew/project.md",
-      when: { place: ["project"], kind: ["plan", "reproduce", "implement", "fix", "chore"] },
-    });
-    runbookFiles.set("crew/project.md", renderRuleSection(PROJECT_WORDING, projectRules, conditionalByScope));
-  }
-  if (reviewRules.length > 0) {
-    crewSections.push({
-      file: "crew/review.md",
-      when: { place: ["project"], kind: ["review"] },
-    });
-    runbookFiles.set("crew/review.md", renderRuleSection(REVIEW_WORDING, reviewRules, conditionalByScope));
-  }
-  if (deliveryRules.length > 0) {
-    crewSections.push({
-      file: "crew/delivery.md",
-      when: { place: ["project"], delivery: ["direct-pr", "queue-pr"] },
-    });
-    runbookFiles.set("crew/delivery.md", renderDeliverySection(deliveryRules));
-  }
-  if (voiceRules.length > 0) {
-    crewSections.push({
-      file: "crew/voice.md",
-      when: { kind: ["plan", "reproduce", "implement", "fix", "chore", "review", "research", "retrieval"] },
-    });
-    runbookFiles.set("crew/voice.md", renderVoiceSection(voiceRules));
-  }
-
+  const knownIds = new Set(catalogue.rules.map((rule) => rule.id));
+  const topics = rulesByTopic(catalogue.rules);
+  const crewSections: readonly RunbookCrewSection[] = [
+    {
+      file: "crew.md",
+      when: { place: ["project"], kind: ["plan", "reproduce", "implement", "fix", "chore", "review"] },
+    },
+  ];
   const manifest: RunbookManifest = {
     id: INFINITARY_RUNBOOK_ID,
     name: "Arcasiles Engineering Rules",
-    description: "Cites the Arcasiles Engineering Rules that apply to each brief by rule id.",
+    description: "Engineering rules for project work, as guidance that blocks nothing.",
     author: "Arcasiles Group",
     version: catalogue.version,
-    firstmate: "firstmate.md",
-    firstmateWhen: "When preparing a task brief or checking which Arcasiles Engineering Rules apply to a project.",
     crew: crewSections,
     skills: "skills",
   };
 
-  runbookFiles.set("runbook.json", `${JSON.stringify(manifest, null, 2)}\n`);
-  runbookFiles.set("firstmate.md", renderFirstmateGuide(catalogue, conditionalByScope));
-  runbookFiles.set(
-    "skills/arcasiles-engineering-rules/SKILL.md",
-    renderConditionalSkill(catalogue, conditionalByScope),
-  );
-  runbookFiles.set("skills/arcasiles-engineering-rules/rules.md", renderRuleText(catalogue));
+  const skillFolder = `skills/${INFINITARY_RUNBOOK_ID}`;
+  const runbookFiles = new Map<string, string>([
+    ["runbook.json", `${JSON.stringify(manifest, null, 2)}\n`],
+    ["crew.md", renderCrewSection()],
+    [`${skillFolder}/SKILL.md`, renderSkill(catalogue.version, [...topics.keys()])],
+  ]);
+  for (const [{ file, title }, rules] of topics) {
+    runbookFiles.set(`${skillFolder}/${file}`, renderTopicFile(title, rules));
+  }
 
   const fullCatalogueText = renderFullCatalogueText(catalogue);
   const fullCatalogueBytes = Buffer.byteLength(fullCatalogueText, "utf8");
@@ -744,7 +670,7 @@ export function buildInfinitaryPack(catalogue: Catalogue): GeneratedInfinitaryPa
   const tokenBudget: TokenBudgetReport = {
     schema: INFINITARY_BUDGET_SCHEMA,
     catalogueVersion: catalogue.version,
-    totalRules: allRules.length,
+    totalRules: catalogue.rules.length,
     fullCatalogueBytes,
     fullCatalogueTokens,
     maxBriefTokens: Math.max(0, ...profiles.map((entry) => entry.tokens)),
@@ -762,7 +688,7 @@ export function buildInfinitaryPack(catalogue: Catalogue): GeneratedInfinitaryPa
     `${JSON.stringify({ schema: "urn:ai-eng:infinitary-themes:1", brandCanon: "5.0.1", themes }, null, 2)}\n`,
   );
   files.set("token-budget.json", `${JSON.stringify(tokenBudget, null, 2)}\n`);
-  files.set("README.md", renderReadme(catalogue, tokenBudget, themes));
+  files.set("README.md", renderReadme(catalogue, tokenBudget, themes, [...topics.values()].flat().length));
 
   return { files, tokenBudget, themes };
 }

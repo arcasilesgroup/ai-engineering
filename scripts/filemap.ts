@@ -132,7 +132,7 @@ const TREE_DESCRIPTIONS: Record<string, string> = {
   "scripts/release-version.ts": "Release test for design 24.2 S10: package and changelog agree, the envelope copy (kept here; platform-contracts is retired at 1.0.0) matches its pin, and a schema field removed since the base commit needs a major bump",
   "scripts/report-scheduled-failure.sh": "One open issue for failed scheduled runs, with the end of each log",
   "scripts/surface-docs.ts": "`bun scripts/surface-docs.ts`: writes docs/configuration.md's standing table and the README's host lines from src/surfaces/surfaces.json",
-  "scripts/runbooks.ts": "Builds the Infinitary runbooks from skills/ and publishes each as the branch runbook/<id>",
+  "scripts/runbooks.ts": "Builds the Infinitary runbooks from skills/, runbooks/ and the generated rules, and publishes each as the branch runbook/<id>",
   "scripts/sync-ci-template-pins.ts": "`bun run version-packages` step: rewrite AI_ENG_VERSION in both CI templates from package.json",
   "scripts/tokens.ts": "`bun run tokens`: skill-frontmatter and AGENTS-template byte counts",
   "scripts/system-scope.ts": "Which systems platforms.yml runs: those whose code a pull request touches, all on a night or a release",

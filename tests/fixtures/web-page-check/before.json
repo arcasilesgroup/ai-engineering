@@ -1,0 +1,14 @@
+{"findings":[
+  {"check":"links","page":"/","width":320,"message":"main > p:nth-of-type(3) > a links to \"/plans-2026\", which answered HTTP 404"},
+  {"check":"axe","page":"/","width":320,"message":"color-contrast on .old — Elements must meet minimum color contrast ratio thresholds"},
+  {"check":"contrast","page":"/","width":320,"message":"\"Old pale text about 3 pl\" in main > p.old:nth-of-type(1) measures 2.32:1 (#aaaaaa on #ffffff at 16px); the floor is 4.5:1"},
+  {"check":"links","page":"/","width":390,"message":"main > p:nth-of-type(3) > a links to \"/plans-2026\", which answered HTTP 404"},
+  {"check":"axe","page":"/","width":390,"message":"color-contrast on .old — Elements must meet minimum color contrast ratio thresholds"},
+  {"check":"contrast","page":"/","width":390,"message":"\"Old pale text about 3 pl\" in main > p.old:nth-of-type(1) measures 2.32:1 (#aaaaaa on #ffffff at 16px); the floor is 4.5:1"},
+  {"check":"links","page":"/","width":820,"message":"main > p:nth-of-type(3) > a links to \"/plans-2026\", which answered HTTP 404"},
+  {"check":"axe","page":"/","width":820,"message":"color-contrast on .old — Elements must meet minimum color contrast ratio thresholds"},
+  {"check":"contrast","page":"/","width":820,"message":"\"Old pale text about 3 pl\" in main > p.old:nth-of-type(1) measures 2.32:1 (#aaaaaa on #ffffff at 16px); the floor is 4.5:1"},
+  {"check":"links","page":"/","width":1440,"message":"main > p:nth-of-type(3) > a links to \"/plans-2026\", which answered HTTP 404"},
+  {"check":"axe","page":"/","width":1440,"message":"color-contrast on .old — Elements must meet minimum color contrast ratio thresholds"},
+  {"check":"contrast","page":"/","width":1440,"message":"\"Old pale text about 3 pl\" in main > p.old:nth-of-type(1) measures 2.32:1 (#aaaaaa on #ffffff at 16px); the floor is 4.5:1"}
+]}

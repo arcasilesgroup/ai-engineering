@@ -1,11 +1,11 @@
 name: runbooks
-# The runbook/<id> branches are built from skills/ (scripts/runbooks.ts), so a merged change
+# scripts/runbooks.ts builds the runbook/<id> branches from the folders below, so a merged change
 # reaches them without a second copy anybody edits. A person who added a runbook still agrees
 # to its update in their app.
 on:
   push:
     branches: [main]
-    paths: ["skills/**", "scripts/runbooks.ts", "package.json", "LICENSE", "NOTICE.md", "THIRD-PARTY-NOTICES.md"]
+    paths: ["skills/**", "runbooks/**", "templates/infinitary/runbook/**", "scripts/runbooks.ts", "package.json", "LICENSE", "NOTICE.md", "THIRD-PARTY-NOTICES.md"]
   workflow_dispatch:
 
 permissions: {}

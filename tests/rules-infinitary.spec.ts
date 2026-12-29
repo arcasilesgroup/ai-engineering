@@ -1,7 +1,9 @@
-// tests/rules-infinitary.spec.ts — Tests for task 0.6 (PLAN-0-6 / AIE-73):
-// Infinitary runbook generation from @arcasiles/engineering-rules, selective
-// brief citation (never all 79 in one brief), Arcasiles Light/Dark theme
-// contrast and OKLab separation, and measured brief token budgets.
+// tests/rules-infinitary.spec.ts — Infinitary runbook generation from
+// @arcasiles/engineering-rules, Arcasiles Light/Dark theme contrast and OKLab
+// separation, and measured brief token budgets.
+//
+// The runbook's intent: the rules are guidance that stops nothing, the same ones the
+// Arcasiles app serves, and a brief spends as few tokens on them as it can.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
@@ -21,6 +23,7 @@ import {
   INFINITARY_THEME_FLOORS,
   runbookSectionMatches,
   type Catalogue,
+  type CatalogueRule,
   type RunbookManifest,
   type TokenBudgetReport,
 } from "../src/commands/rules-infinitary.ts";
@@ -65,68 +68,46 @@ function walkRelativeFiles(root: string): string[] {
   return found.sort();
 }
 
-function extractCitedRuleIds(markdown: string): string[] {
-  const matches = markdown.match(/`([a-z][a-z0-9-]*\.[a-z0-9-]+)`/g) ?? [];
-  const ids = new Set<string>();
-  for (const token of matches) {
-    const candidate = token.slice(1, -1);
-    if (KNOWN_RULE_IDS.has(candidate)) ids.add(candidate);
-  }
-  return [...ids].sort();
-}
-
-describe("PLAN-0-6: selective Infinitary runbook generated from engineering-rules", () => {
+describe("Infinitary runbook generated from engineering-rules", () => {
   const pack = buildInfinitaryPack(RELEASE);
   const manifest = JSON.parse(pack.files.get("runbook/runbook.json") ?? "{}") as RunbookManifest;
+  const ruleLines = [...pack.files]
+    .filter(([path]) => path.startsWith("runbook/skills/"))
+    .flatMap(([, content]) => content.split("\n"))
+    .filter((line) => KNOWN_RULE_IDS.has(/^- `([^`]+)`: /.exec(line)?.[1] ?? ""));
+  const idOf = (line: string) => line.split("`")[1] ?? "";
 
-  test("cites rules by id and never copies all 79 rules into any brief profile", () => {
-    expect(RELEASE.rules.length).toBe(79);
-    for (const profile of pack.tokenBudget.profiles) {
-      expect(profile.ruleCount, profile.profile).toBeLessThan(RELEASE.rules.length);
-      expect(profile.ruleCount, profile.profile).toBeGreaterThan(0);
-    }
-
-    const research = pack.tokenBudget.profiles.find((entry) => entry.profile === "project-research");
-    expect(research?.sections).toEqual(["crew/voice.md"]);
-    expect(research?.ruleCount).toBe(5);
-
-    const projectPr = pack.tokenBudget.profiles.find((entry) => entry.profile === "project-change-pr");
-    expect(projectPr?.sections).toEqual(["crew/project.md", "crew/delivery.md", "crew/voice.md"]);
-    expect(projectPr?.ruleCount).toBe(43);
-
-    const projectLocal = pack.tokenBudget.profiles.find((entry) => entry.profile === "project-change-local");
-    expect(projectLocal?.sections).toEqual(["crew/project.md", "crew/voice.md"]);
-    expect(projectLocal?.ruleCount).toBe(32);
+  test("a project brief gets a pointer under 100 tokens and no rule, and other briefs get nothing", () => {
+    const received = Object.fromEntries(
+      pack.tokenBudget.profiles.map(({ profile, sections, ruleCount }) => [profile, { sections, ruleCount }]),
+    );
+    const pointer = { sections: ["crew.md"], ruleCount: 0 };
+    const nothing = { sections: [], ruleCount: 0 };
+    expect(received).toEqual({
+      "project-change-pr": pointer,
+      "project-change-local": pointer,
+      "project-review": pointer,
+      "project-research": nothing,
+      "personal-workspace": nothing,
+    });
+    expect(pack.tokenBudget.maxBriefTokens).toBeLessThan(100);
   });
 
-  test("keeps conditional domain rules out of crew sections and covers all 79 rules across crew plus on-demand skill", () => {
-    const crewText = manifest.crew.map((section) => pack.files.get(`runbook/${section.file}`) ?? "").join("\n");
-    const crewIds = new Set(extractCitedRuleIds(crewText));
-    const skillText = pack.files.get("runbook/skills/arcasiles-engineering-rules/SKILL.md") ?? "";
-    const skillIds = new Set(extractCitedRuleIds(skillText));
-
-    for (const rule of RELEASE.rules) {
-      if (rule["applies-when"] === "always") {
-        expect(crewIds.has(rule.id), `always rule ${rule.id} must appear in a crew section`).toBe(true);
-      } else {
-        expect(crewIds.has(rule.id), `conditional rule ${rule.id} must not be injected into every brief`).toBe(false);
-        expect(skillIds.has(rule.id), `conditional rule ${rule.id} must appear in the on-demand skill`).toBe(true);
-      }
-    }
-
-    const combined = new Set([...crewIds, ...skillIds]);
-    expect(combined.size).toBe(RELEASE.rules.length);
+  test("the topic files give every rule once, except the five the app already holds", () => {
+    const heldByTheApp = new Set([
+      "integrity.no-hook-bypass",
+      "platform.merge-only-with-a-person",
+      "platform.never-delete-unlanded-work",
+      "platform.never-write-to-a-project",
+      "platform.workers-never-address-the-person",
+    ]);
+    const expected = RELEASE.rules.map((rule) => rule.id).filter((id) => !heldByTheApp.has(id));
+    expect(ruleLines.map(idOf).sort()).toEqual(expected.sort());
   });
 
-  test("carries every cited rule's statement, source and check, so reading one needs no ai-eng command", () => {
-    const ruleText = pack.files.get("runbook/skills/arcasiles-engineering-rules/rules.md") ?? "";
-    const guideFiles = [...pack.files].filter(([path]) => path.startsWith("runbook/") && path.endsWith(".md"));
-    const citedIds = new Set(guideFiles.flatMap(([, content]) => extractCitedRuleIds(content)));
-    const ruleLines = ruleText.split("\n");
-
-    expect(citedIds.size).toBe(RELEASE.rules.length);
-    for (const rule of RELEASE.rules) {
-      const line = ruleLines.find((candidate) => candidate.startsWith(`- \`${rule.id}\` `)) ?? "";
+  test("carries each rule's statement, source and check, so reading one needs no ai-eng command", () => {
+    for (const line of ruleLines) {
+      const rule = RELEASE.rules.find((candidate) => candidate.id === idOf(line))!;
       for (const expected of [rule.statement, ...rule.source, rule["checked-by"] ?? ""]) {
         expect(line, rule.id).toContain(expected);
       }
@@ -134,14 +115,25 @@ describe("PLAN-0-6: selective Infinitary runbook generated from engineering-rule
   });
 
   test("generates from the supplied catalogue, so a rule removed there leaves the guide", () => {
-    const retired = "integrity.no-hook-bypass";
+    const retired = "integrity.no-suppression";
     const smallerCatalogue: Catalogue = { ...RELEASE, rules: RELEASE.rules.filter((rule) => rule.id !== retired) };
 
     const smallerPack = buildInfinitaryPack(smallerCatalogue);
 
-    expect(pack.files.get("runbook/crew/project.md")).toContain(`\`${retired}\``);
+    expect(ruleLines.map(idOf)).toContain(retired);
     expect([...smallerPack.files.values()].join("\n")).not.toContain(retired);
-    expect(smallerPack.tokenBudget.totalRules).toBe(78);
+    expect(smallerPack.tokenBudget.totalRules).toBe(RELEASE.rules.length - 1);
+  });
+
+  test("a new release with an unknown area, condition or check stops the generator instead of losing the rule", () => {
+    const known = RELEASE.rules.find((rule) => rule.id === "quality.tests")!;
+    const withRule = (change: Partial<CatalogueRule>) => () =>
+      buildInfinitaryPack({ ...RELEASE, rules: [{ ...known, ...change }] });
+
+    expect(withRule({})).not.toThrow();
+    expect(withRule({ id: "billing.invoices" })).toThrow("billing.invoices");
+    expect(withRule({ "applies-when": "project.has-payments" })).toThrow("project.has-payments");
+    expect(withRule({ "checked-by": "ai-eng check run billing" })).toThrow("ai-eng check run billing");
   });
 
   test("templates/infinitary/ matches the generator byte-for-byte and satisfies Infinitary's runbook file rules", () => {
@@ -211,10 +203,10 @@ describe("PLAN-0-6: Arcasiles Light and Dark Infinitary themes", () => {
 });
 
 describe("PLAN-0-6: measured brief token budget and CLI subcommand", () => {
-  test("records exact brief token counts strictly below the full 79-rule catalogue", () => {
+  test("records exact brief token counts strictly below the full catalogue", () => {
     const budget = JSON.parse(readFileSync(join(TEMPLATES_DIR, "token-budget.json"), "utf8")) as TokenBudgetReport;
     expect(budget.schema).toBe(INFINITARY_BUDGET_SCHEMA);
-    expect(budget.totalRules).toBe(79);
+    expect(budget.totalRules).toBe(RELEASE.rules.length);
     expect(budget.fullCatalogueTokens).toBeGreaterThan(budget.maxBriefTokens * 5);
 
     for (const profile of budget.profiles) {
