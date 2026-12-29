@@ -133,7 +133,8 @@ same pre-detected stack, same "stay in your lane", same "write the report to dis
 return only the verdict, one line per finding, and the path". That last part is what keeps
 this affordable.
 
-If four or more lanes come out of step 3, stop routing and follow `full-review.md` instead.
+If four or more lanes come out of step 3, stop routing and follow `full-review.md`, the file
+beside this one, instead.
 Its dedupe and global re-rank exist precisely because parallel lanes overlap at that width,
 and reproducing a worse version of that merge here is the one way this skill makes things
 worse rather than cheaper.
