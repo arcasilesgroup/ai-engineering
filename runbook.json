@@ -3,6 +3,6 @@
   "name": "Advice and backlog",
   "description": "Advise on how to build a project, and rank a GitHub or Azure DevOps backlog without changing it.",
   "author": "arcasilesgroup",
-  "version": "6.0.0",
+  "version": "6.0.1",
   "skills": "skills"
 }
