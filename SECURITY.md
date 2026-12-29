@@ -49,7 +49,7 @@ engineering of human approvals, and vulnerabilities in the surfaces ai-engineeri
 ## Hardening notes
 
 - Overrides require an allow-listed guard key, a `reason` and an `until` at most 30 days out; an expired or refused entry excuses nothing, and the guard is live again.
-- gitleaks missing under a governed repo is a HARD FAIL, never silent degradation.
+- gitleaks missing, or older than 8.19.1, under a governed repo is a HARD FAIL, never silent degradation.
 - `update` reinstalls packaged assets locally. The optional registry notice is
   separate from installation.
 - `injection` labels text that reads like instructions to the model, and `no-verify` notes a

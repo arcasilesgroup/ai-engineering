@@ -1,13 +1,13 @@
 // The git floor: what the 3-line shims call. Independent of every agent surface —
-// this runs even for a person committing from Vim. gitleaks missing is HARD
-// FAIL, never silent degradation.
+// this runs even for a person committing from Vim. gitleaks missing or too old is
+// HARD FAIL, never silent degradation.
 //
 // These reads keep the environment git gave this process. The floor runs as a hook inside
 // git's own run, where GIT_DIR and GIT_INDEX_FILE name the repository and index git is
 // operating on; the isolated runner drops them, which in a worktree or a custom index
 // would judge the wrong tree. Everything else in the codebase reads through isolatedGit.
 
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { homedir, tmpdir } from "node:os";
@@ -17,22 +17,12 @@ import { namedBase, namedBaseTrackingRef } from "../git/context.ts";
 import { isolatedGit, runGit } from "../git/run.ts";
 import type { OverrideUse } from "../receipts.ts";
 import { formatHygieneFinding, scanAddedLines } from "../shared-hygiene.ts";
+import { gitleaksInstallHint, gitleaksProblem } from "./gitleaks.ts";
 import { shownLine, subjectProblem, type SubjectProblem } from "./subject.ts";
 
 export { subjectProblem, type SubjectProblem };
 
 type FloorResult = { ok: boolean; lines: string[]; override?: OverrideUse };
-
-/** The install line both gitleaks hints print: pre-commit and pre-push must never drift
- *  apart, and the specs read this same source. Each one works without administrator
- *  rights first, because a managed PC may allow nothing above the user's own folders. */
-export function gitleaksInstallHint(platform: NodeJS.Platform = process.platform): string {
-  if (platform === "win32") {
-    return "winget install --id Gitleaks.Gitleaks -e, or where winget is blocked, fetch gitleaks.exe with the curl and tar built into Windows into a folder on your user PATH (https://github.com/arcasilesgroup/ai-engineering/blob/main/docs/install.md, section Without administrator rights)";
-  }
-  if (platform === "darwin") return "brew install gitleaks";
-  return "download the binary from the gitleaks releases page into ~/.local/bin (or, with sudo, apt install gitleaks)";
-}
 
 /** pre-commit: diff --check · gitleaks --staged · added-line hygiene · DECISIONS.md if >10 files or new dep. */
 export function preCommit(cwd = repoRoot() ?? process.cwd(), homeDirectory = homedir()): FloorResult {
@@ -76,11 +66,6 @@ function stagedHygiene(cwd: string, homeDirectory: string): FloorResult {
     };
   }
   return { ok: false, lines: findings.map(formatHygieneFinding) };
-}
-
-function whichGitleaks(): string | null {
-  const probe = spawnSync("gitleaks", ["version"], { encoding: "utf8" });
-  return probe.status === 0 ? "gitleaks" : null;
 }
 
 /** >10 files touched or a dependency changed → a DECISIONS.md block is required. */
@@ -138,12 +123,12 @@ function headExemptionsEnv(cwd: string, scratch: string): NodeJS.ProcessEnv | un
 }
 
 function stageSecrets(cwd: string): FloorResult {
-  const gitleaks = whichGitleaks();
-  if (!gitleaks) {
+  const gitleaks = gitleaksProblem();
+  if (gitleaks !== null) {
     return {
       ok: false,
       lines: [
-        "gitleaks is not installed — HARD FAIL: the commit is not scanned for secrets, so it is refused.",
+        `${gitleaks.cause} — HARD FAIL: the commit is not scanned for secrets, so it is refused.`,
         `Install it: ${gitleaksInstallHint()}`,
       ],
     };
@@ -180,7 +165,7 @@ function stageSecrets(cwd: string): FloorResult {
     if (present.length === 0) return { ok: true, lines: [] };
     const env = isEditingAllowlist ? undefined : headExemptionsEnv(cwd, scratch);
     const args = ["dir", "--redact", "--no-banner", "--exit-code", "1", "."];
-    execFileSync(gitleaks, args, { cwd: scratch, stdio: "pipe", env });
+    execFileSync("gitleaks", args, { cwd: scratch, stdio: "pipe", env });
     return { ok: true, lines: [] };
   } catch (error) {
     const e = error as { stdout?: unknown; stderr?: unknown; message?: string };
@@ -458,9 +443,9 @@ export function prePush(cwd = repoRoot() ?? process.cwd()): FloorResult {
       }
     }
   }
-  const gitleaks = whichGitleaks();
-  if (!gitleaks) {
-    return { ok: false, lines: [`gitleaks is not installed — HARD FAIL: the push is not scanned for secrets, so it is refused. ${gitleaksInstallHint()}`] };
+  const gitleaks = gitleaksProblem();
+  if (gitleaks !== null) {
+    return { ok: false, lines: [`${gitleaks.cause} — HARD FAIL: the push is not scanned for secrets, so it is refused. ${gitleaksInstallHint()}`] };
   }
   const tuples = pushTuples(raw);
   if ("malformed" in tuples) {
@@ -497,7 +482,7 @@ export function prePush(cwd = repoRoot() ?? process.cwd()): FloorResult {
   const hasConfig = existsSync(config);
   const { GITLEAKS_CONFIG: _unset, ...withoutConfig } = process.env;
   try {
-    execFileSync(gitleaks, ["git", "--redact", "-v", `--log-opts=${range}`, ...(hasConfig ? ["-c", config] : [])], { cwd, stdio: "pipe", env: hasConfig ? process.env : withoutConfig });
+    execFileSync("gitleaks", ["git", "--redact", "-v", `--log-opts=${range}`, ...(hasConfig ? ["-c", config] : [])], { cwd, stdio: "pipe", env: hasConfig ? process.env : withoutConfig });
   } catch (error) {
     const out = (error as { stdout?: string }).stdout ?? "";
     return { ok: false, lines: [...lines, "gitleaks in pre-push: secret in the unpushed history → BLOCKED.", out.toString().slice(0, 2000)] };

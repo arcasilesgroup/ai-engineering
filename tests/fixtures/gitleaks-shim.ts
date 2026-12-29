@@ -25,7 +25,10 @@ export type GitleaksBehaviour =
   /** Like `gitleaks git`: reads the patches of `git log -p` over the --log-opts range — or
    *  over every ref when there is none, as the real binary does — and finds an AWS key id
    *  on an added line. `record` receives the argv and whether GITLEAKS_CONFIG was set. */
-  | { mode: "history"; record?: string };
+  | { mode: "history"; record?: string }
+  /** Like every gitleaks before 8.19.0: `version` prints this text and exits 0, and `dir` and
+   *  `git` are unknown commands that exit 1. */
+  | { mode: "outdated"; version: string };
 
 /** Compiles the stand-in into a fresh directory and returns that directory. */
 export function compileGitleaksShim(): string {
@@ -70,4 +73,4 @@ export function pathWithOnlyGit(): string {
 /** The install hint the floor prints on the OS running the test, so an assertion
  *  on it holds on every CI leg, not only the one that runs brew. Read from the
  *  floor itself so production and assertion can never drift apart. */
-export { gitleaksInstallHint } from "../../src/floor/index.ts";
+export { gitleaksInstallHint } from "../../src/floor/gitleaks.ts";

@@ -208,7 +208,7 @@ describe("floor gates — git() plumbing and the diff --check branch", () => {
   });
 });
 
-describe("floor gates — whichGitleaks missing is a HARD FAIL", () => {
+describe("floor gates — a gitleaks that cannot scan is a HARD FAIL", () => {
   test("preCommit without gitleaks refuses with the install hint, prePush likewise", () => {
     const repo = tempRepo(true);
     declareBase(repo);
@@ -223,13 +223,38 @@ describe("floor gates — whichGitleaks missing is a HARD FAIL", () => {
     expect(push.lines[0]).toBe(`gitleaks is not installed — HARD FAIL: the push is not scanned for secrets, so it is refused. ${gitleaksInstallHint()}`);
   });
 
+  // An old gitleaks answered `version`, so it passed for ready, and then every commit was
+  // refused as if it held a secret. The second text is what the gitleaks 8.16.0 that Ubuntu
+  // 24.04, Ubuntu 26.04 and Debian 13 package really prints.
+  test.each([
+    ["8.16.0", "gitleaks is too old (8.16.0): update it to 8.19.1 or newer"],
+    ["8.19.0", "gitleaks is too old (8.19.0): update it to 8.19.1 or newer"],
+    ["version is set by build process", "gitleaks is too old: update it to 8.19.1 or newer"],
+  ])("an old gitleaks whose version reads '%s' refuses the commit and the push as too old", (version, cause) => {
+    const repo = tempRepo(true);
+    declareBase(repo);
+    stage(repo, { "clean.txt": "clean\n" });
+    useGitleaksShim(shimDir, { mode: "outdated", version }, PATH_BEFORE);
+    expect(preCommit(repo)).toEqual({
+      ok: false,
+      lines: [`${cause} — HARD FAIL: the commit is not scanned for secrets, so it is refused.`, `Install it: ${gitleaksInstallHint()}`],
+    });
+    expect(prePush(repo)).toEqual({
+      ok: false,
+      lines: [`${cause} — HARD FAIL: the push is not scanned for secrets, so it is refused. ${gitleaksInstallHint()}`],
+    });
+  });
+
   test("gitleaksInstallHint returns the non-admin install guidance for win32, darwin, and linux", () => {
     const win32 = gitleaksInstallHint("win32");
     expect(win32).toContain("winget install --id Gitleaks.Gitleaks -e");
     expect(win32).toContain("https://github.com/arcasilesgroup/ai-engineering/blob/main/docs/install.md");
     expect(win32).toContain("Without administrator rights");
     expect(gitleaksInstallHint("darwin")).toBe("brew install gitleaks");
-    expect(gitleaksInstallHint("linux")).toContain("~/.local/bin");
+    // The packaged gitleaks is too old for the floor, so apt is named only to warn it off.
+    expect(gitleaksInstallHint("linux")).toBe(
+      "download the binary from https://github.com/gitleaks/gitleaks/releases into ~/.local/bin and put that folder first on your PATH (not with apt: the gitleaks in Ubuntu 24.04, Ubuntu 26.04 and Debian 13 is too old)",
+    );
     expect(gitleaksInstallHint()).toBe(gitleaksInstallHint(process.platform));
   });
 });

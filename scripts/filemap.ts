@@ -49,6 +49,7 @@ const TREE_DESCRIPTIONS: Record<string, string> = {
   "src/env.ts": "Machine and repo paths, session identity and config reads: the floor every module needs",
   "src/floor/": "What the three-line git shims exec into: commits and pushes judged without an agent",
   "src/floor/entry.ts": "`ai-eng git <hook>`: the entry the three-line shims exec into",
+  "src/floor/gitleaks.ts": "Whether the gitleaks on PATH can run the floor's scans, and the line that installs or updates it",
   "src/floor/index.ts": "The git floor itself: the DECISIONS.md gate, the secret scan, the added-line hygiene scan and the push rules",
   "src/floor/subject.ts": "The commit subject rule: the title format and the 50-character warning, shared by the floor and the wording guard",
   "src/floor/hooks.ts": "The hooks the floor answers, named once: the shims to install, check and remove",
