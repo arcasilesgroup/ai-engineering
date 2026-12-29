@@ -37,8 +37,8 @@ Add it on the card:
 - A runbook holds no programs or page templates, because Infinitary refuses them. A skill
   that needs one fetches it from this repository at a pinned commit and runs it with `node`.
 - Where Infinitary's Clean UI runbook already says something, the copy points to it
-  instead: rules 1 to 3 for screen text in `ai-write`, and judging a view by eye in
-  `ai-audit-design`.
+  instead: rules 1 to 3 for screen text in `ai-write`, and rules 1, 2, 3, 5, 7, 9, 14,
+  18 and 22 of the 25 questions in `ai-audit-design`.
 - To take a newer version, ask your first mate to add the same address again.
 
 ## All 21 skills
@@ -47,7 +47,7 @@ Add it on the card:
 |---|---|
 | `ai-architect` | Advises on approach, stack, cost and prior art before the build starts |
 | `ai-audit-code` | Finds the simplest solution that works: least code, fewest dependencies |
-| `ai-audit-design` | Measures a rendered page with `@arcasiles/web-quality`, then fixes what it found |
+| `ai-audit-design` | Finds the project's design guide, measures the rendered page with `@arcasiles/web-quality`, judges it by that guide and, where the guide is silent, 25 general rules, then fixes what it found; no guide lowers accessibility or a true fact |
 | `ai-audit-docs` | Checks the docs against the repository: dead links, false claims, stale versions |
 | `ai-debug` | Names the root cause at `file:line` and writes the failing check before the fix |
 | `ai-design-md-planner` | Writes a `DESIGN.md` design system and lints it with the official CLI |

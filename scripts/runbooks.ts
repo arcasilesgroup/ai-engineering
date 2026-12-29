@@ -88,10 +88,53 @@ field or step, what is wrong and the fix.
   },
   {
     file: "ai-audit-design/SKILL.md",
-    from: `Screenshots come last and answer one question — *does this read right?* — which no number
-answers. Capture`,
-    to: `Judging by eye whether the view reads right is the work of Infinitary's Clean UI: open the
-clean-ui skill. Capture`,
+    from: `1. Each fact appears once per page.
+2. Nothing stays that a person would not miss.
+3. A number stays only if someone can act on it.
+`,
+    to: `Rules 1, 2, 3, 5, 7, 9, 14, 18 and 22 (one fact per page, nothing a person
+would not miss, numbers someone can act on, hidden sections that do not apply,
+one dominant element, main content above the fold, a control beside what it
+changes, a summary before long lists, and a component reused on every sibling
+page) are already in Infinitary's Clean UI: open the clean-ui skill.
+
+`,
+  },
+  {
+    file: "ai-audit-design/SKILL.md",
+    from: `5. A section that does not apply is hidden. An empty state shows an action only if the person can add the data.
+`,
+    to: "",
+  },
+  {
+    file: "ai-audit-design/SKILL.md",
+    from: `7. One element dominates each view.
+`,
+    to: "",
+  },
+  {
+    file: "ai-audit-design/SKILL.md",
+    from: `9. The main content is above the fold on a 14-inch laptop, and holds at narrow widths.
+`,
+    to: "",
+  },
+  {
+    file: "ai-audit-design/SKILL.md",
+    from: `14. A control sits beside what it changes.
+`,
+    to: "",
+  },
+  {
+    file: "ai-audit-design/SKILL.md",
+    from: `18. A summary comes first; long lists end in "Show more".
+`,
+    to: "",
+  },
+  {
+    file: "ai-audit-design/SKILL.md",
+    from: `22. A component is reused, and a change reaches every sibling page.
+`,
+    to: "",
   },
 ];
 

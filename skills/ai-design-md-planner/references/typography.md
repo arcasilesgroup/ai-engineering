@@ -82,7 +82,7 @@ High contrast, meant for large sizes.
 
 ### Monospace
 
-For code, numerics, identifiers, timestamps, and anything tabular.
+For code, commands, identifiers and other literal machine text.
 
 - **Berkeley Mono** (C) — the current enthusiast standard; genuine technical character.
 - **Commit Mono** (F) — neutral, highly legible, customizable at download.
@@ -115,7 +115,7 @@ Reliable pairing structures:
 | Geometric display + humanist body | Jost + Source Sans 3 | Cultural, event |
 | One superfamily | IBM Plex Sans + Serif + Mono | Systematic, engineered |
 
-**Divide by job, not by size.** The strongest pairings assign each face a role: one carries the *voice* (display, headings, body prose), the other carries the *apparatus* (labels, metadata, numerics, UI chrome). Reader-facing vs. machine-facing is a legible distinction that survives at every size.
+**Divide by job, not by size.** The strongest pairings assign each face a role: one carries the *voice* (display, headings, body prose), the other carries the *apparatus* (labels, metadata, UI chrome). Reader-facing vs. machine-facing is a legible distinction that survives at every size.
 
 **Check the vertical proportions.** Two faces with wildly different x-heights look mismatched at the same nominal size. Either choose faces with compatible proportions, or compensate in the scale (set the smaller-x-height face a step larger).
 
@@ -166,9 +166,6 @@ This is where a system stops looking like defaults. Every one of these is invisi
 | Headline (24–48px) | −0.01 to −0.02em |
 | Body (14–20px) | 0 |
 | Small (11–13px) | +0.005 to +0.01em |
-| Uppercase labels | +0.06 to +0.12em |
-
-Uppercase set at default tracking looks broken rather than emphatic — uppercase letterforms were designed with more space around them than lowercase.
 
 **Line-height moves inversely to size.**
 
@@ -200,9 +197,7 @@ Two related points:
 
 ## Measure and rhythm
 
-**Measure: 60–75 characters** for body text. This is the most-ignored typographic rule on the web and the one with the largest readability impact. Set it explicitly (`max-width: 65ch`) rather than letting the container decide.
-
-Narrower (45–55ch) works for short-form and sidebars. Wider than 80ch and the eye loses the line return.
+**Measure: use the shared page container.** Text takes the full width of the page container, with no extra character cap. A brand that wants shorter lines states that in its guide; do not add a max-width to body text.
 
 **Vertical rhythm.** Set spacing between text blocks as a function of the line height, not as arbitrary pixel values. Space *above* a heading should be noticeably larger than space below it — a heading belongs to the content that follows it, and getting this backwards is a common and very visible error.
 
@@ -216,16 +211,16 @@ Worth setting explicitly; the spec supports `fontFeature` and `fontVariation` on
 - **`onum` (oldstyle figures)** — figures with ascenders and descenders; excellent in editorial body text, wrong in UI.
 - **`ss01`–`ss20` (stylistic sets)** — face-specific alternates. Inter's `cv05`/`cv11` give a single-storey `a` and `g`; Fraunces' `WONK` axis switches to more idiosyncratic forms.
 - **`calt`, `liga`** — contextual alternates and ligatures; on by default, but disable `liga` in code contexts where `!=` shouldn't fuse.
-- **`case`** — adjusts punctuation position for all-caps settings; use it on uppercase labels.
+- **`case`** — adjusts punctuation position for capitals; use it only on literal text set in capitals.
 
 ```yaml
 typography:
-  data-md:
-    fontFamily: JetBrains Mono
+  numeric-md:
+    fontFamily: Archivo
     fontSize: 13px
     fontWeight: 400
     lineHeight: 1.45
-    fontFeature: "'tnum' 1, 'liga' 0"
+    fontFeature: "'tnum' 1"
 ```
 
 ---
@@ -288,14 +283,13 @@ typography:
     fontSize: 16px
     fontWeight: 400
     lineHeight: 1.6
-  label-caps:
+  label-md:
     fontFamily: Archivo
     fontSize: 11px
     fontWeight: 500
     lineHeight: 1.3
-    letterSpacing: 0.12em
-  data-md:
-    fontFamily: JetBrains Mono
+  numeric-md:
+    fontFamily: Archivo
     fontSize: 13px
     fontWeight: 400
     lineHeight: 1.45

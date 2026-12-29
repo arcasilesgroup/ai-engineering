@@ -2,7 +2,7 @@
 
 The official tool — "the hands and eyes for design system work." It's the objective check on a DESIGN.md, and it should be run until clean before handing anything off.
 
-Verified against **v0.4.0**.
+Verified against **v0.4.0**. The commands pin that reviewed release; never use an unpinned version, whose code can change after review.
 
 **Contents**
 - [Invocation](#invocation)
@@ -19,16 +19,16 @@ Verified against **v0.4.0**.
 No install needed:
 
 ```bash
-npx -y @google/design.md@latest lint DESIGN.md
+npx -y @google/design.md@0.4.0 lint DESIGN.md
 ```
 
 **Windows PowerShell** — `design.md` collides with file associations, so use the `designmd` alias:
 
 ```bash
-npx -y -p @google/design.md designmd lint DESIGN.md
+npx -y -p @google/design.md@0.4.0 designmd lint DESIGN.md
 ```
 
-If a project already depends on it, `npm install @google/design.md` and drop the `-y`. All commands accept a file path or `-` for stdin.
+If a project already depends on it, `npm install @google/design.md@0.4.0` and drop the `-y`. All commands accept a file path or `-` for stdin.
 
 Requires Node. If `npx` is unavailable, say so plainly rather than skipping the audit silently — an unaudited DESIGN.md should be flagged as such.
 
@@ -58,7 +58,7 @@ design.md spec [--rules] [--format markdown|json]
 Use JSON — it's parseable and the paths point straight at the problem.
 
 ```bash
-npx -y @google/design.md@latest lint --format json DESIGN.md
+npx -y @google/design.md@0.4.0 lint --format json DESIGN.md
 ```
 
 Output shape:

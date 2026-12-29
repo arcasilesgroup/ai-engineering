@@ -47,24 +47,22 @@ typography:
     fontSize: 14px
     fontWeight: 400
     lineHeight: 1.5
-  label-caps:
+  label-sm:
     fontFamily: Archivo
     fontSize: 11px
     fontWeight: 500
     lineHeight: 1.3
-    letterSpacing: 0.12em
-  data-md:
-    fontFamily: JetBrains Mono
+  numeric-md:
+    fontFamily: Archivo
     fontSize: 13px
     fontWeight: 400
     lineHeight: 1.45
     fontFeature: "'tnum' 1"
-  data-sm:
-    fontFamily: JetBrains Mono
+  numeric-sm:
+    fontFamily: Archivo
     fontSize: 11px
     fontWeight: 400
     lineHeight: 1.4
-    letterSpacing: 0.02em
     fontFeature: "'tnum' 1"
 
 rounded:
@@ -93,7 +91,7 @@ components:
   button-primary:
     backgroundColor: "{colors.primary}"
     textColor: "{colors.surface}"
-    typography: "{typography.label-caps}"
+    typography: "{typography.label-sm}"
     rounded: "{rounded.sm}"
     padding: "{spacing.md}"
   button-primary-hover:
@@ -102,7 +100,7 @@ components:
   button-secondary:
     backgroundColor: "{colors.neutral}"
     textColor: "{colors.primary}"
-    typography: "{typography.label-caps}"
+    typography: "{typography.label-sm}"
     rounded: "{rounded.sm}"
     padding: "{spacing.md}"
   card:
@@ -117,13 +115,13 @@ components:
   chip-firing:
     backgroundColor: "{colors.subtle}"
     textColor: "#693A26"
-    typography: "{typography.data-sm}"
+    typography: "{typography.numeric-sm}"
     rounded: "{rounded.full}"
     padding: "{spacing.xs}"
   status-live:
     backgroundColor: "{colors.tertiary}"
     textColor: "{colors.surface}"
-    typography: "{typography.data-sm}"
+    typography: "{typography.numeric-sm}"
     rounded: "{rounded.sm}"
     padding: "{spacing.xs}"
   input:
@@ -172,25 +170,25 @@ All neutrals are warm-tinted (OKLCH hue ≈ 55–60, chroma 0.004–0.010). No v
 
 ## Typography
 
-Two families, split by job, plus a mono for anything a kiln reports.
+Two families, split by job.
 
 **Fraunces** carries the voice — display and headings. It is a variable serif with genuine optical-size and `SOFT`/`WONK` axes, which is why it holds up at 56px without the thin-stroke fragility that most display serifs show on screen. Its slight oddness is the point: it reads as drawn rather than specified, which is the register a studio notebook wants. Fallback: `Fraunces, "Source Serif 4", Georgia, serif`. SIL Open Font License.
 
 **Archivo** carries the apparatus — body copy, labels, controls. A grotesque with enough neutrality to disappear behind Fraunces and enough width and weight range to handle small labels. It is deliberately not Inter: Inter would work, but its ubiquity would make the pairing read as a default rather than a choice. Fallback: `Archivo, "Helvetica Neue", Arial, sans-serif`. SIL Open Font License.
 
-**JetBrains Mono** carries measured data — cone numbers, temperatures, kiln IDs, timestamps, glaze percentages. Tabular figures are enabled (`'tnum' 1`) so numeric columns align, which matters constantly in recipe tables. Fallback: `"JetBrains Mono", ui-monospace, SFMono-Regular, monospace`.
+Kiln has no monospace face: it shows no code or commands, so machine-looking type would be decoration. Cone numbers, temperatures, kiln IDs, timestamps and glaze percentages use Archivo with tabular figures enabled (`'tnum' 1`), so numeric columns align without a second typeface.
 
-The scale runs 11 → 56px on a ≈1.25 ratio, hand-broken at the top so display sits well clear of headline. Tracking is optical: −0.025em at display, neutral through body, +0.12em on uppercase labels. Line height moves inversely with size, 1.05 at display to 1.65 at body-lg. Only two weights are used — 400 and 600 — and no third is permitted, because hierarchy here comes from family and size, not from weight.
+The scale runs 11 → 56px on a ≈1.25 ratio, hand-broken at the top so display sits well clear of headline. Tracking is optical: −0.025em at display, neutral through body and labels. Line height moves inversely with size, 1.05 at display to 1.65 at body-lg. Only two weights are used — 400 and 600 — and no third is permitted, because hierarchy here comes from family and size, not from weight.
 
 All faces are open-licensed and self-hosted; no third-party font CDN is used.
 
 ## Layout
 
-A **12-column grid** with 24px gutters and 48px outer margins on desktop, collapsing to a single column below 768px. Body measure is capped at **68 characters** — recipe notes are read, not scanned, and an uncapped paragraph is the fastest way to make a studio notebook feel like a form.
+A **12-column grid** with 24px gutters and 48px outer margins on desktop, collapsing to a single column below 768px. Body text runs the full width of the shared page container, with no extra character cap.
 
 Spacing runs on a strict **8px base** with a 4px half-step for micro-adjustment inside chips and data cells. Nothing sits off the scale.
 
-Density is intentionally uneven. Record views — a glaze recipe, a kiln log entry — get generous vertical rhythm and wide margins. Index views (the kiln list, the inventory table) tighten to 8px row padding and `data-md`. This contrast is the primary hierarchy device in the app: the shift in density tells you which kind of screen you are on before you read a word.
+Density is intentionally uneven. Record views — a glaze recipe, a kiln log entry — get generous vertical rhythm and wide margins. Index views (the kiln list, the inventory table) tighten to 8px row padding and `numeric-md`. This contrast is the primary hierarchy device in the app: the shift in density tells you which kind of screen you are on before you read a word.
 
 Layout is asymmetric by default. Content sits flush-left against the grid with the right margin left open for marginal annotations — firing notes, revision dates, who changed what. Centered text appears nowhere in this system.
 
@@ -216,9 +214,9 @@ Borders are 1px solid `border` (`#E8E4DD`) at rest and 1px solid `primary` on fo
 
 ## Components
 
-**Buttons.** Primary is a solid fill in `primary` with Surface text and `label-caps` — uppercase, tracked, small. Secondary is a `neutral` fill with `primary` text. There is no tertiary or ghost button; if a third level of action is needed on a screen, the screen has too many actions. Hover darkens the fill to `#693A26`; there is no lift, scale, or shadow change.
+**Buttons.** Primary is a solid fill in `primary` with Surface text and `label-sm` — sentence case, small. Secondary is a `neutral` fill with `primary` text. There is no tertiary or ghost button; if a third level of action is needed on a screen, the screen has too many actions. Hover darkens the fill to `#693A26`; there is no lift, scale, or shadow change.
 
-**Chips (`chip-firing`).** Pill-shaped, `subtle` fill, `data-sm` type. Used only for firing cycles — bisque, glaze, reduction. Never used as a generic tag.
+**Chips (`chip-firing`).** Pill-shaped, `subtle` fill, `numeric-sm` type. Used only for firing cycles — bisque, glaze, reduction. Never used as a generic tag.
 
 **Status (`status-live`).** The only element permitted to use `tertiary`. Marks a kiln currently firing. Because it is the sole cool color in an otherwise warm interface, it is findable peripherally, which is the entire design requirement.
 
@@ -226,7 +224,7 @@ Borders are 1px solid `border` (`#E8E4DD`) at rest and 1px solid `primary` on fo
 
 **Inputs.** Surface fill with a 1px `border` rule, 2px radius, `body-md` at full size — inputs use body type rather than a smaller UI size because they are often filled in with a stylus, standing up, in poor light. Error state switches text to `error` and the rule to `error`; an inline message and an icon always accompany it, never color alone.
 
-**Data tables.** `data-md` with tabular figures, 8px row padding, hairline rules between rows, no zebra striping, no vertical rules. Numeric columns right-align; identifier columns left-align.
+**Data tables.** `numeric-md` with tabular figures, 8px row padding, hairline rules between rows, no zebra striping, no vertical rules. Numeric columns right-align; identifier columns left-align.
 
 **Tooltips.** `on-surface` fill with Surface text — the one inversion in the system. 150ms delay in, no delay out.
 
@@ -234,11 +232,17 @@ Borders are 1px solid `border` (`#E8E4DD`) at rest and 1px solid `primary` on fo
 
 - **Do** keep `tertiary` (#2F6B62) exclusively on live-firing indicators. It is the only cool color in the interface and its findability depends entirely on scarcity — a second use anywhere destroys the signal.
 - **Don't** introduce a shadow. If something needs to feel raised, use the Surface→Neutral tonal step or a hairline rule. The absence of shadow is a system-level commitment, not an oversight.
-- **Do** use `data-md`/`data-sm` for every cone number, temperature, kiln ID, percentage, and timestamp. Numbers set in Archivo will not align in columns and will look wrong next to numbers that do.
+- **Do** use `numeric-md`/`numeric-sm` for every cone number, temperature, kiln ID, percentage, and timestamp. Tabular figures keep columns aligned at every size.
 - **Don't** add a third font weight. Hierarchy comes from family and size. If a heading isn't reading as a heading, it needs more space above it, not more weight.
-- **Do** cap body text at 68 characters. Recipe and firing notes are read at length.
+- **Do** let body text fill the shared page container. Recipe and firing notes are read at length, and no extra cap belongs on the measure.
 - **Don't** center text. The system is flush-left throughout, including headings, empty states, and modals.
 - **Do** pair every error state with an icon and a written message. Studio lighting is bad and roughly 8% of the audience cannot rely on a red/green distinction.
 - **Don't** use pure `#FFFFFF` or `#000000`, including for imagery backgrounds and PDF exports. Every neutral in this system is warm-tinted, and an untinted value next to them reads as a defect.
 - **Do** let index views be denser than record views. The density difference is the primary wayfinding cue in the app.
 - **Don't** wrap content in a card by default. Cards mean "this is one discrete record." A list of fields is a list, with rules between it.
+
+## Exceptions to the general rules
+
+| Rule | Where | Why | Decided by |
+|---|---|---|---|
+| One label per field | Glaze recipe fields | Potters check the cone range beside each field | Studio owner, 27 December 2026 |

@@ -57,12 +57,11 @@ typography:
     fontSize: 16px
     fontWeight: 400
     lineHeight: 1.6         # loose at body sizes
-  label-caps:
+  label-md:
     fontFamily: <Face>
     fontSize: 11px
     fontWeight: 500
     lineHeight: 1.3
-    letterSpacing: 0.12em   # uppercase needs air
 
 rounded:
   # Hierarchical, or deliberately uniform-zero. One radius on everything is a tell.
@@ -89,7 +88,7 @@ components:
   button-primary:
     backgroundColor: "{colors.tertiary}"
     textColor: "{colors.surface}"
-    typography: "{typography.label-caps}"
+    typography: "{typography.label-md}"
     rounded: "{rounded.sm}"
     padding: "{spacing.md}"
   button-primary-hover:
@@ -143,8 +142,9 @@ components:
 
 ## Layout
 
-<!-- Grid model, spacing base, density posture, symmetric vs asymmetric, measure
-     for body text (60–75ch). Say what the layout does at breakpoints. -->
+<!-- Grid model, spacing base, density posture, symmetric vs asymmetric. State that
+     text uses the shared page container with no extra width cap. Say what the layout
+     does at breakpoints. -->
 
 ## Elevation & Depth
 
@@ -170,3 +170,13 @@ components:
 
 - Do <specific rule>
 - Don't <specific failure this system is prone to>
+
+## Exceptions to the general rules
+
+<!-- One row per departure from a general design rule, and nothing else. An exception
+     never lowers accessibility or invents a fact. Delete the example row when there
+     are no exceptions, and keep this table where any tool can read it. -->
+
+| Rule | Where | Why | Decided by |
+|---|---|---|---|
+| <general rule> | <place> | <reason> | <who and date> |

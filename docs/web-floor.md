@@ -5,12 +5,13 @@ rendered page in a real browser, measured against the standards that already exi
 numbers a person can argue with. The engine is Arcasiles Web Quality, published to npm from
 [its own repository](https://github.com/arcasilesgroup/web-quality) as `@arcasiles/web-quality`,
 whose two binaries are `web-quality` and `web-floor`. That repository's readme is the reference
-for its passes and flags. The generated `a11y` job runs `@arcasiles/web-quality@1.0.2`.
+for its passes and flags. When the project has no script of its own, the generated `a11y` job runs
+`@arcasiles/web-quality@1.3.0` with its design pass on, which reports warnings and stops no merge.
 
 ```bash
-bunx @arcasiles/web-quality@1.0.2 --dir dist     # every .html below a folder
-bunx @arcasiles/web-quality@1.0.2 --base http://127.0.0.1:4399 --routes / /about --json before.json
-bunx @arcasiles/web-quality@1.0.2 --dir dist --tokens tokens.json   # the optional DTCG colour check
+bunx @arcasiles/web-quality@1.3.0 --dir dist     # every .html below a folder
+bunx @arcasiles/web-quality@1.3.0 --base http://127.0.0.1:4399 --routes / /about --json before.json
+bunx @arcasiles/web-quality@1.3.0 --dir dist --tokens tokens.json   # the optional DTCG colour check
 ```
 
 ## The job switches on by detection, with no file to write
@@ -41,13 +42,14 @@ from the tree, and it is the only switch. A project that renders nothing keeps t
 already had, byte for byte.
 
 A file nobody writes is a switch nobody flips. So `web-floor.config.*` is no longer the opt-in:
-it is an optional override of what the run measures — the base URL, the routes, the widths, and
-an optional `storageState` path to the project's own Playwright storage-state file — and only a
-base URL the runner can reach, or a config module the job loads, makes that same file a way in.
-The engine
-reads it on every run, and a command-line flag overrides only the field it names: its storage
-state always applies, its base URL and route list when no target is named, and its widths unless
-`--widths` is given.
+it is an optional override of what the run measures — the base URL, the routes, the widths, an
+optional `storageState` path to the project's own Playwright storage-state file, the `design`
+switch for the design checks, and `exceptions`, one per design check, place and reason (an entry
+with no reason stops the run; floors take no exception) — and only a base URL the runner can
+reach, or a config module the job loads, makes that same file a way in.
+The engine reads it on every run, and a command-line flag overrides only the field it names:
+its storage state always applies, its base URL and route list when no target is named, and its
+widths unless `--widths` is given.
 
 The engine never logs in and never stores credentials: the storage state holds the session
 cookies a signed-in browser would carry, so it must be gitignored and never committed —
@@ -70,7 +72,7 @@ One step, three outcomes, and the project's own script always wins:
    the lockfile names Yarn Classic and `--immutable` for Berry, so each gets the flag its
    format accepts (the last two go through `corepack`) — and runs `bun run build` when the
    project declares one.
-   Then `bunx --bun @arcasiles/web-quality@1.0.2` measures, in this order:
+   Then `bunx --bun @arcasiles/web-quality@1.3.0 --design` measures, in this order:
    - the routes of a `web-floor.config.*` whose `base` is a server the runner can reach — the
      config's routes win where it names one;
    - the same routes when the `base` is local (`localhost`, `127.0.0.1`), once the project's
@@ -103,10 +105,12 @@ shape is not passed, such as a Style Dictionary export that uses `value`, a colo
 the engine does not read (`oklch`), or a hex it cannot parse: an empty palette would turn every
 colour into a finding, and a colour space it refuses would fail the run before it measured
 anything. Without a palette, the job runs every other
-check — axe, contrast, touch targets, reflow, links, overlap, alignment and layout shift — and
-a raw hex is not a finding.
+check — axe, contrast, touch targets, reflow, links, overlap, alignment, layout shift and the
+nine design checks as warnings — and a raw hex is not a finding. The design checks are off without
+`--design`, `--checks design` or `"design": true` in `web-floor.config.*`; the generated job
+turns them on with `--design` because their findings only ever warn and stop no merge.
 
-Chrome is preinstalled on `ubuntu-latest`, and the floor downloads no browser of its own.
+The first run downloads the Chromium build Playwright pins into Playwright's cache; without network access to download it the job stops.
 
 `ai-eng doctor` reads the same facts the gate was decided from, once, and answers two
 questions: what evidence a person can check, and whether the `a11y` job for this tree has a page
@@ -148,6 +152,6 @@ and Python repository for a check about the web.
 
 - Locally, before a change that touches UI, through the `ai-audit-design` skill.
 - In this repository's own CI, through the `a11y` job in `.github/workflows/scheduled.yml` (each night and
-  before every release), which drives the Chrome the hosted runner already has.
+  before every release), which runs the engine with its pinned Chromium.
 - In a governed project, through the `a11y` job in its generated gate, which asks the project's
   script first and falls back to the published engine.

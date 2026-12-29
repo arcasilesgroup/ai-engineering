@@ -23,7 +23,7 @@ const TOOLCHAIN = resolve(ROOT, "scripts/toolchain.sh");
 const template = readFileSync(TEMPLATE, "utf8");
 const azureTemplate = readFileSync(resolve(ROOT, "templates/azure-pipelines.yml.tpl"), "utf8");
 const packageVersion = (JSON.parse(readFileSync(resolve(ROOT, "package.json"), "utf8")) as { version: string }).version;
-const ENGINE_PIN = "@arcasiles/web-quality@1.0.2";
+const ENGINE_PIN = "@arcasiles/web-quality@1.3.0";
 const toolchain = readFileSync(TOOLCHAIN, "utf8");
 
 function pinOf(source: string, name: string): string | undefined {
@@ -57,6 +57,14 @@ function expectSamePin(actual: string, expected: string, regenerate: string): vo
 }
 
 describe("ci template pins track their source of truth", () => {
+  test("the floor engine pin matches docs/web-floor.md and the audit skill", () => {
+    for (const file of ["docs/web-floor.md", "skills/ai-audit-design/SKILL.md", "skills/ai-audit-design/references/fixes.md"]) {
+      const text = readFileSync(resolve(ROOT, file), "utf8");
+      expect(text, `${file} pins the engine the templates pin`).toContain(ENGINE_PIN);
+      expect(text, `${file} keeps no old engine pin`).not.toContain("@arcasiles/web-quality@1.0.2");
+    }
+  });
+
   test("AI_ENG_VERSION in both templates tracks package.json", () => {
     const expected = `v${packageVersion}`;
     expectSamePin(aiEngVersion(template), expected, "templates/ci.yml.tpl (source of truth: package.json)");
@@ -384,6 +392,7 @@ describe("the generated floor step runs something, or fails naming the gap", () 
       const run = runFloorStep(provider, tracked(webProject({ name: "site" }, { "dist/index.html": "<!doctype html>" })));
       expect(run.status, run.stderr).toBe(0);
       expect(run.bunx).toContain(ENGINE_PIN);
+      expect(run.bunx).toContain("--design");
       expect(run.bunx).toContain("--dir dist");
     });
 
@@ -394,7 +403,7 @@ describe("the generated floor step runs something, or fails naming the gap", () 
       );
       const run = runFloorStep(provider, docs);
       expect(run.status, run.stderr).toBe(0);
-      expect(run.bunx).toBe(`--bun ${ENGINE_PIN} --dir dist\n`);
+      expect(run.bunx).toBe(`--bun ${ENGINE_PIN} --design --dir dist\n`);
       expect(run.served).toBe("");
     });
 
@@ -403,7 +412,7 @@ describe("the generated floor step runs something, or fails naming the gap", () 
       writeFileSync(join(root, "web-floor.config.json"), JSON.stringify({ base: "https://staging.example.com/", routes: ["/"] }));
       const run = runFloorStep(provider, root);
       expect(run.status, run.stderr).toBe(0);
-      expect(run.bunx).toBe(`--bun ${ENGINE_PIN}\n`);
+      expect(run.bunx).toBe(`--bun ${ENGINE_PIN} --design\n`);
       expect(run.served).toBe("");
     });
 
@@ -414,14 +423,14 @@ describe("the generated floor step runs something, or fails naming the gap", () 
       );
       const run = runFloorStep(provider, root);
       expect(run.status, run.stderr).toBe(0);
-      expect(run.bunx).toBe(`--bun ${ENGINE_PIN} --base http://127.0.0.1:${run.port}/\n`);
+      expect(run.bunx).toBe(`--bun ${ENGINE_PIN} --base http://127.0.0.1:${run.port}/ --design\n`);
       expect(run.served).toContain("served by start");
     });
 
     test(`${provider}: a server-rendered app is served by its start script, measured, and stopped`, () => {
       const run = runFloorStep(provider, webProject({ scripts: { start: "bun server.ts" } }, SERVED_APP));
       expect(run.status, run.stderr).toBe(0);
-      expect(run.bunx).toBe(`--bun ${ENGINE_PIN} --base http://127.0.0.1:${run.port}/\n`);
+      expect(run.bunx).toBe(`--bun ${ENGINE_PIN} --base http://127.0.0.1:${run.port}/ --design\n`);
       expect(run.served).toContain("served by start");
       expect(spawnSync("curl", ["-s", "-o", "/dev/null", `http://127.0.0.1:${run.port}/`]).status).not.toBe(0);
     });
@@ -430,7 +439,7 @@ describe("the generated floor step runs something, or fails naming the gap", () 
       const files = { ...SERVED_APP, "public/google1234abcd.html": "google-site-verification: google1234abcd.html" };
       const run = runFloorStep(provider, tracked(webProject({ scripts: { build: "echo built", start: "bun server.ts" } }, files)));
       expect(run.status, run.stderr).toBe(0);
-      expect(run.bunx).toBe(`--bun ${ENGINE_PIN} --base http://127.0.0.1:${run.port}/\n`);
+      expect(run.bunx).toBe(`--bun ${ENGINE_PIN} --base http://127.0.0.1:${run.port}/ --design\n`);
       expect(run.served).toContain("served by start");
     });
 
@@ -476,14 +485,14 @@ describe("the generated floor step runs something, or fails naming the gap", () 
       writeFileSync(join(root, "web-floor.config.json"), JSON.stringify({ base: configBase, routes: ["/"] }));
       const run = runFloorStep(provider, root);
       expect(run.status, run.stderr).toBe(0);
-      expect(run.bunx).toBe(`--bun ${ENGINE_PIN}\n`);
+      expect(run.bunx).toBe(`--bun ${ENGINE_PIN} --design\n`);
       expect(run.stdout).toContain(configBase);
     });
 
     test(`${provider}: a plain static site is measured from a copy of the folder of its index.html`, () => {
       const run = runFloorStep(provider, project(null, { "index.html": "<!doctype html>", "about/index.html": "<!doctype html>" }));
       expect(run.status, run.stderr).toBe(0);
-      expect(run.bunx).toBe(`--bun ${ENGINE_PIN} --dir <copy>\n`);
+      expect(run.bunx).toBe(`--bun ${ENGINE_PIN} --design --dir <copy>\n`);
       expect(run.pages).toEqual(["./about/index.html", "./index.html"]);
     });
 
@@ -500,7 +509,7 @@ describe("the generated floor step runs something, or fails naming the gap", () 
       );
       const run = runFloorStep(provider, root);
       expect(run.status, run.stderr).toBe(0);
-      expect(run.bunx).toBe(`--bun ${ENGINE_PIN} --dir <copy>\n`);
+      expect(run.bunx).toBe(`--bun ${ENGINE_PIN} --design --dir <copy>\n`);
       expect(run.pages).toEqual(["./index.html"]);
     });
 
@@ -514,19 +523,19 @@ describe("the generated floor step runs something, or fails naming the gap", () 
       for (const [name, tokens] of notPalettes) {
         const run = runFloorStep(provider, project(null, { "index.html": "<!doctype html>", "tokens.json": JSON.stringify(tokens) }));
         expect(run.status, `${name}: ${run.stderr}`).toBe(0);
-        expect(run.bunx, name).toBe(`--bun ${ENGINE_PIN} --dir <copy>\n`);
+        expect(run.bunx, name).toBe(`--bun ${ENGINE_PIN} --design --dir <copy>\n`);
       }
 
       const srgb = { ink: { $value: { colorSpace: "srgb", components: [0.1, 0.1, 0.1] } } };
       const run = runFloorStep(provider, project(null, { "index.html": "<!doctype html>", "tokens.json": JSON.stringify(srgb) }));
       expect(run.status, run.stderr).toBe(0);
-      expect(run.bunx).toBe(`--bun ${ENGINE_PIN} --dir <copy> --tokens tokens.json\n`);
+      expect(run.bunx).toBe(`--bun ${ENGINE_PIN} --design --dir <copy> --tokens tokens.json\n`);
     });
 
     test(`${provider}: a config that declares a base URL hands the engine its own routes`, () => {
       const run = runFloorStep(provider, withFloorConfig(webProject({ name: "site" }, { "dist/index.html": "<!doctype html>" })));
       expect(run.status, run.stderr).toBe(0);
-      expect(run.bunx).toBe(`--bun ${ENGINE_PIN}\n`);
+      expect(run.bunx).toBe(`--bun ${ENGINE_PIN} --design\n`);
     });
 
     test(`${provider}: a config without a base URL still measures the built pages`, () => {
@@ -534,15 +543,15 @@ describe("the generated floor step runs something, or fails naming the gap", () 
       writeFileSync(join(root, "web-floor.config.json"), JSON.stringify({ storageState: ".auth/state.json" }));
       const run = runFloorStep(provider, root);
       expect(run.status, run.stderr).toBe(0);
-      expect(run.bunx).toBe(`--bun ${ENGINE_PIN} --dir dist\n`);
+      expect(run.bunx).toBe(`--bun ${ENGINE_PIN} --design --dir dist\n`);
     });
 
     test(`${provider}: a .ts config is read, and a name the engine cannot load is not`, () => {
       const config = 'export default { base: "https://staging.example.com/" };\n';
       const readable = webProject({ name: "site" }, { "dist/index.html": "<!doctype html>", "web-floor.config.ts": config });
-      expect(runFloorStep(provider, readable).bunx).toBe(`--bun ${ENGINE_PIN}\n`);
+      expect(runFloorStep(provider, readable).bunx).toBe(`--bun ${ENGINE_PIN} --design\n`);
       const unloadable = tracked(webProject({ name: "site" }, { "dist/index.html": "<!doctype html>", "web-floor.config.mts": config }));
-      expect(runFloorStep(provider, unloadable).bunx).toBe(`--bun ${ENGINE_PIN} --dir dist\n`);
+      expect(runFloorStep(provider, unloadable).bunx).toBe(`--bun ${ENGINE_PIN} --design --dir dist\n`);
     });
 
     test(`${provider}: the committed web UI fixture is measured with its tokens file`, () => {
@@ -551,7 +560,7 @@ describe("the generated floor step runs something, or fails naming the gap", () 
       cpSync(WEB_UI_FIXTURE, root, { recursive: true });
       const run = runFloorStep(provider, root);
       expect(run.status, run.stderr).toBe(0);
-      expect(run.bunx).toBe(`--bun ${ENGINE_PIN} --dir <copy> --tokens tokens.json\n`);
+      expect(run.bunx).toBe(`--bun ${ENGINE_PIN} --design --dir <copy> --tokens tokens.json\n`);
       expect(run.pages).toEqual(["./index.html"]);
     });
   }

@@ -43,7 +43,7 @@ Blending two directions is usually stronger than a pure pick. Blending three can
 
 **Color.** Paper base with one or two ink colors and a restrained accent. Anchors: paper `#F5F2EC`, ink `#1C1917`, accent `#8B3A2F` or a deep ultramarine `#1F3A6E`. Color used in *fields* — a full-bleed colored section — rather than as small highlights.
 
-**Type.** The heart of it. A high-contrast display serif paired with a workmanlike sans for apparatus. Canela, GT Sectra, Ogg, Tiempos Headline (commercial); Fraunces (variable, with real optical axes), Newsreader, Instrument Serif, EB Garamond (open). Display sizes very large (64–120px) with tight leading (1.0–1.1) and negative tracking. Small caps labels tracked +0.1em.
+**Type.** The heart of it. A high-contrast display serif paired with a workmanlike sans for apparatus. Canela, GT Sectra, Ogg, Tiempos Headline (commercial); Fraunces (variable, with real optical axes), Newsreader, Instrument Serif, EB Garamond (open). Display sizes very large (64–120px) with tight leading (1.0–1.1) and negative tracking. Labels in sentence case at a small size.
 
 **Shape & depth.** Radius `0` or `2px`. Hairline rules (0.5–1px) as the primary structural device. No shadows.
 
@@ -67,7 +67,7 @@ Blending two directions is usually stronger than a pure pick. Blending three can
 
 **Color.** Black, white, and one aggressive color. Anchors: `#000000`, `#FFFFFF`, plus something loud — `#FF3B00`, `#0000EE` (the actual default link blue, used deliberately), or `#00FF41`. This is one of the few directions where pure black and white are correct, because rawness is the point.
 
-**Type.** System font stacks used honestly, or a stark grotesque. Helvetica, Arial, or `-apple-system`. Monospace for anything structural. Big size jumps, no intermediate steps.
+**Type.** System font stacks used honestly, or a stark grotesque. Helvetica, Arial, or `-apple-system`. Monospace only for code and identifiers. Big size jumps, no intermediate steps.
 
 **Shape & depth.** Radius `0`. Borders `1–3px` solid, everywhere. No shadows, no gradients.
 
@@ -109,13 +109,13 @@ Blending two directions is usually stronger than a pure pick. Blending three can
 
 ## 5. Terminal Precision
 
-**Thesis.** Built for people who use it all day. Density is a feature, monospace carries the data, borders replace shadows, and nothing is bigger than it needs to be.
+**Thesis.** Built for people who use it all day. Density is a feature, monospace carries code and IDs, borders replace shadows, and nothing is bigger than it needs to be.
 
 **Lineage.** Linear, the Bloomberg Terminal, Retool, early Stripe dashboards, `htop`, Berkeley Systems-era Unix tooling.
 
 **Color.** Dark, but **warm charcoal or true neutral — not navy**. Anchors: bg `#131313` or `#1A1917`, surface `#1E1E1E`, border `#2E2E2E`, text `#E8E6E3`, muted `#8A8580`. One accent, often a cool cyan or a sodium amber: `#4EC9B0` or `#E8A33D`. Semantic colors muted, not saturated.
 
-**Type.** A neutral grotesque for prose, a real mono for anything numeric, tabular, or identifier-like. Berkeley Mono, Commit Mono, JetBrains Mono, IBM Plex Mono, Geist Mono. Small sizes — 13–14px body is correct here. Tabular figures mandatory.
+**Type.** A neutral grotesque for prose and numbers; a real mono for identifiers and commands. Berkeley Mono, Commit Mono, JetBrains Mono, IBM Plex Mono, Geist Mono. Small sizes — 13–14px body is correct here. Tabular figures mandatory.
 
 **Shape & depth.** Radius `2–6px`, small and consistent. Depth via 1px borders and subtle surface lightening, never shadows.
 
@@ -187,7 +187,7 @@ Blending two directions is usually stronger than a pure pick. Blending three can
 
 **Color.** Light-mode-first, low-chroma, with color reserved almost entirely for state. Anchors: bg `#FCFCFB`, surface `#F4F4F2`, border `#DEDEDA`, text `#1F1F1D`, muted `#71716C`. Semantic states muted: `#2F6B4F` positive, `#9B3A2E` negative, `#8A6A1F` caution.
 
-**Type.** A compact grotesque at small sizes with tabular numerics. 13–14px body, 11–12px labels. IBM Plex Sans, Archivo, Public Sans. Mono for IDs and numbers.
+**Type.** A compact grotesque at small sizes with tabular numerics. 13–14px body, 11–12px labels. IBM Plex Sans, Archivo, Public Sans. Mono for IDs and commands; numbers use the text face with tabular figures.
 
 **Shape & depth.** Radius `2–4px`. Borders only. Zero shadows except for genuinely floating layers.
 
@@ -211,7 +211,7 @@ Blending two directions is usually stronger than a pure pick. Blending three can
 
 **Color.** Near-monochrome. Anchors: `#FFFFFF` or a barely-warm `#FDFCFA`, text `#0D0D0D`, one muted neutral `#8C8880`. Accent color often entirely absent — the product imagery is the color.
 
-**Type.** One refined face, sometimes two. Tiny tracked-out uppercase labels (10–11px, +0.15em) against very large display. Weight contrast is minimal — this style often uses a single light or regular weight throughout.
+**Type.** One refined face, sometimes two. Tiny sentence-case labels (10–11px) against very large display. Weight contrast is minimal — this style often uses a single light or regular weight throughout.
 
 **Shape & depth.** Radius `0`. No borders, no shadows, no fills. Separation entirely through space.
 
@@ -277,13 +277,13 @@ Blending two directions is usually stronger than a pure pick. Blending three can
 
 ## 12. Retro-Futurist HUD
 
-**Thesis.** The imagined computer interfaces of 1975–1985. Phosphor glow, monospace, thin rules, tracked-out labels.
+**Thesis.** The imagined computer interfaces of 1975–1985. Phosphor colour, thin rules, small labels, instrument readouts.
 
 **Lineage.** *2001: A Space Odyssey* (Vignelli-adjacent), the Nostromo displays in *Alien*, *Blade Runner*, early Braun and Sony industrial design, oscilloscope and radar UIs.
 
 **Color.** Dark ground with a single phosphor color. Anchors: bg `#0A0B0A` or `#101410`, phosphor amber `#FFB000`, phosphor green `#33FF66`, or CRT white `#E8F0E8`. Sometimes a single alarm red `#FF3B30`. Strictly two or three colors total.
 
-**Type.** Monospace dominant, or a condensed technical sans for display. Departure Mono, JetBrains Mono, IBM Plex Mono (open); Berkeley Mono (commercial). Uppercase labels with heavy tracking (+0.15em). Small sizes.
+**Type.** A condensed technical sans for display; monospace only for machine text. Departure Mono, JetBrains Mono, IBM Plex Mono (open); Berkeley Mono (commercial). Small labels in sentence case, tracked +0.1em.
 
 **Shape & depth.** Radius `0` or `2px`. Thin rules and brackets. Scanline or subtle grain texture is on-style — the one place a background texture is defensible.
 
@@ -355,7 +355,7 @@ Blending two directions is usually stronger than a pure pick. Blending three can
 
 **Color.** Warm-neutral base with a single confident accent that isn't indigo. Anchors: bg `#FCFBF9`, surface `#FFFFFF`, border `#E6E2DC`, text `#1C1A17`, muted `#6E6963`. Accent options: deep teal `#0E6F6B`, burnt orange `#C2571E`, forest `#2D5F3F`, or oxblood `#7A2E2E`.
 
-**Type.** A clean grotesque with a mono companion for code and data. Geist, Public Sans, Archivo, IBM Plex Sans (open); Söhne, Untitled Sans (commercial). Body 15–16px, comfortable but not luxurious.
+**Type.** A clean grotesque with a mono companion for code and identifiers. Geist, Public Sans, Archivo, IBM Plex Sans (open); Söhne, Untitled Sans (commercial). Body 15–16px, comfortable but not luxurious.
 
 **Shape & depth.** Radius `6–8px`, consistent within class but differentiated across classes (inputs 4px, cards 8px). Borders primary; one very subtle shadow level reserved for floating layers.
 
