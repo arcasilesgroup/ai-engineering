@@ -27,6 +27,7 @@ const testedOutsideTheSandbox = [
   "tests/generated-payload.spec.ts",
   "tests/release-env-overrides.spec.ts",
   "tests/bench-gate.spec.ts",
+  "tests/runbooks.spec.ts",
 ] as const;
 
 describe("mutation config", () => {
