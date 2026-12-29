@@ -22,7 +22,8 @@ const CONTRAST_ID = "web.contrast-minimum";
 const CONTRAST_SOURCES = ["WCAG 2.2 SC 1.4.3", "EN 301 549 V3.2.1 clause 9.1.4.3"];
 const CONTRAST_COMMAND = "web-quality measure <url> --checks contrast";
 const ADVISORY_ID = "platform.never-write-to-a-project";
-const CATALOGUE_RULE_COUNT = 79;
+const CATALOGUE_VERSION = "1.4.0";
+const CATALOGUE_RULE_COUNT = 118;
 
 // The published `--help` of @arcasiles/web-quality@1.1.0 (tarball sha512
 // 35s9XITV/HL6Xt/6K1/5qC2I/7vYA8mPXhFtIEVqmbA7NCrrlx6F1Tw2vlGdNPBnD+ntiDnbjEp2GM4A7NEmIQ==):
@@ -196,7 +197,7 @@ function catalogueCases(launchCommand: Launch): void {
     const document = parseJson(run.stdout) as RuleList;
     expect(document.schema).toBe("urn:ai-eng:rules:1");
     expect(document.version).toBe(PACKAGE_VERSION);
-    expect(document.catalogue).toBe("1.0.0");
+    expect(document.catalogue).toBe(CATALOGUE_VERSION);
     expect(document.rules).toHaveLength(CATALOGUE_RULE_COUNT);
     const ids = document.rules.map((rule) => rule.id);
     expect(ids).toEqual(ids.slice().sort());
@@ -286,7 +287,7 @@ describe("the rules command module in process", () => {
     expect(run.stderr).toBe("");
     const document = parseJson(run.stdout) as RuleList;
     expect(document.schema).toBe("urn:ai-eng:rules:1");
-    expect(document.catalogue).toBe("1.0.0");
+    expect(document.catalogue).toBe(CATALOGUE_VERSION);
     expect(document.rules).toHaveLength(CATALOGUE_RULE_COUNT);
   });
 

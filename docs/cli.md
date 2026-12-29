@@ -63,17 +63,18 @@ values. An unknown id exits 2 and names the closest ids.
 |---|---|
 | `schema` | `"urn:ai-eng:rules:1"` — the version of this document |
 | `version` | the running `ai-eng` version |
-| `catalogue` | the catalogue version, `1.0.0` for this release |
+| `catalogue` | the catalogue version, `1.4.0` for this release |
 | `rules` | one entry per rule, sorted by `id`: `{ id, level, source }` |
 
-`ai-eng rules infinitary [--out <dir>] [--json]` generates the selective Infinitary runbook
+`ai-eng rules infinitary [--out <dir>] [--json]` generates the Infinitary runbook
 from the pinned `@arcasiles/engineering-rules` catalogue, along with the Arcasiles Light
 and Dark Infinitary themes (`themes.json`) and the measured brief token budget
-(`token-budget.json`). The runbook's skill folder holds every
-rule's statement, source and check in `rules.md`, so whoever it guides needs no `ai-eng`
-command to read a cited rule. Without `--out`, it prints the measured token budget and theme
-contrast summary; with `--out <dir>`, it writes the full pack into `<dir>`. Installing the
-pack into a person's Infinitary asks their permission on a card first.
+(`token-budget.json`). The runbook puts a short pointer in a brief; its skill folder holds
+each rule's statement, source and check in one file per topic, so whoever it guides needs no
+`ai-eng` command to read one. It leaves out the few rules the app already holds. Without
+`--out`, it prints the measured token budget and theme contrast summary; with `--out <dir>`,
+it writes the full pack into `<dir>`. Installing the pack into a person's Infinitary asks
+their permission on a card first.
 
 `source` is the list of clauses the rule cites. `ai-eng rules explain <id> --json`
 prints the catalogue record itself, not that list document: the same fields the

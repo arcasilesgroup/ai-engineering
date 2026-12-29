@@ -1,10 +1,10 @@
 {
   "schema": "urn:ai-eng:infinitary-budget:1",
-  "catalogueVersion": "1.0.0",
-  "totalRules": 79,
-  "fullCatalogueBytes": 15161,
-  "fullCatalogueTokens": 3791,
-  "maxBriefTokens": 569,
+  "catalogueVersion": "1.4.0",
+  "totalRules": 118,
+  "fullCatalogueBytes": 27849,
+  "fullCatalogueTokens": 6963,
+  "maxBriefTokens": 77,
   "profiles": [
     {
       "profile": "project-change-pr",
@@ -14,13 +14,11 @@
         "delivery": "direct-pr"
       },
       "sections": [
-        "crew/project.md",
-        "crew/delivery.md",
-        "crew/voice.md"
+        "crew.md"
       ],
-      "ruleCount": 43,
-      "bytes": 2275,
-      "tokens": 569
+      "ruleCount": 0,
+      "bytes": 307,
+      "tokens": 77
     },
     {
       "profile": "project-change-local",
@@ -30,12 +28,11 @@
         "delivery": "local"
       },
       "sections": [
-        "crew/project.md",
-        "crew/voice.md"
+        "crew.md"
       ],
-      "ruleCount": 32,
-      "bytes": 1725,
-      "tokens": 432
+      "ruleCount": 0,
+      "bytes": 307,
+      "tokens": 77
     },
     {
       "profile": "project-review",
@@ -45,13 +42,11 @@
         "delivery": "direct-pr"
       },
       "sections": [
-        "crew/review.md",
-        "crew/delivery.md",
-        "crew/voice.md"
+        "crew.md"
       ],
-      "ruleCount": 36,
-      "bytes": 2005,
-      "tokens": 502
+      "ruleCount": 0,
+      "bytes": 307,
+      "tokens": 77
     },
     {
       "profile": "project-research",
@@ -60,12 +55,10 @@
         "kind": "research",
         "delivery": "none"
       },
-      "sections": [
-        "crew/voice.md"
-      ],
-      "ruleCount": 5,
-      "bytes": 248,
-      "tokens": 62
+      "sections": [],
+      "ruleCount": 0,
+      "bytes": 0,
+      "tokens": 0
     },
     {
       "profile": "personal-workspace",
@@ -74,12 +67,10 @@
         "kind": "implement",
         "delivery": "none"
       },
-      "sections": [
-        "crew/voice.md"
-      ],
-      "ruleCount": 5,
-      "bytes": 248,
-      "tokens": 62
+      "sections": [],
+      "ruleCount": 0,
+      "bytes": 0,
+      "tokens": 0
     }
   ]
 }

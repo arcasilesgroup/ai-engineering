@@ -21,19 +21,28 @@ A **path** trigger is read from the diff. A **judgment** trigger is not, so the 
 
 ## As Infinitary runbooks
 
-Eight of the skills can also be added to Infinitary, or an app built on it, without
-`ai-eng`. Ask your first mate to add a runbook from one of these git addresses, then choose
-Add it on the card:
+Eight of the skills, the Engineering Rules and a web page check can also be added to
+Infinitary, or an app built on it, without `ai-eng`. Ask your first mate to add a runbook from
+one of these git addresses, then choose Add it on the card:
 
-| Runbook | Skills | Git address |
+| Runbook | What it holds | Git address |
 |---|---|---|
 | Writing and documents | `ai-write`, `ai-audit-docs` | `https://github.com/arcasilesgroup/ai-engineering.git#origin/runbook/writing-and-documents` |
 | Design and web | `ai-audit-design`, `ai-geo-seo` | `https://github.com/arcasilesgroup/ai-engineering.git#origin/runbook/design-and-web` |
 | Security and load | `ai-security`, `ai-stress-test` | `https://github.com/arcasilesgroup/ai-engineering.git#origin/runbook/security-and-load` |
 | Advice and backlog | `ai-architect`, `ai-triage` | `https://github.com/arcasilesgroup/ai-engineering.git#origin/runbook/advice-and-backlog` |
+| Arcasiles Engineering Rules | the rules by topic | `https://github.com/arcasilesgroup/ai-engineering.git#origin/runbook/arcasiles-engineering-rules` |
+| Web page check | `web-page-check` | `https://github.com/arcasilesgroup/ai-engineering.git#origin/runbook/web-page-check` |
 
-- `skills/` is the one source. `scripts/runbooks.ts` rebuilds each branch from it when a
-  skill, the script, the version or a licence file changes on `main`; never edit a branch by hand.
+- `skills/` is the one source of the first four. `scripts/runbooks.ts` rebuilds each branch
+  when its source, the script, the version or a licence file changes on `main`; never edit a
+  branch by hand.
+- The Engineering Rules runbook is `templates/infinitary/runbook/`, which
+  `ai-eng rules infinitary` writes from the pinned `@arcasiles/engineering-rules`. The web page
+  check is `runbooks/web-page-check/`. Both are advice: neither stops a task or a merge.
+- Each runbook has its own switch in Settings, Runbooks, so one can be turned off alone.
+- Infinitary refuses an id it already holds from another place. Remove a runbook you added
+  from a local folder before you add it from its git address.
 - A runbook holds no programs or page templates, because Infinitary refuses them. A skill
   that needs one fetches it from this repository at a pinned commit and runs it with `node`.
 - Where Infinitary's Clean UI runbook already says something, the copy points to it

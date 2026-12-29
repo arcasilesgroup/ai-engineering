@@ -1,11 +1,12 @@
-// Eight skills are offered as four runbooks a person adds to Infinitary by git address, with
-// `skills/` as their one source. These checks build and publish them as the workflow does.
+// Six runbooks a person adds to Infinitary by git address: four hold eight skills, with `skills/`
+// as their one source, and two are published as their folder stands. These checks build and
+// publish them as the workflow does.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { extname, join, relative } from "node:path";
-import { buildRunbook, publishRunbooks, RUNBOOKS } from "../scripts/runbooks.ts";
+import { buildRunbook, buildRunbooks, publishRunbooks, READY_RUNBOOKS, RUNBOOKS } from "../scripts/runbooks.ts";
 
 const ROOT = join(import.meta.dir, "..");
 // The endings Infinitary admits in an added runbook (its docs/runbooks.md).
@@ -26,7 +27,7 @@ function git(cwd: string, ...args: string[]): string {
 }
 
 beforeAll(() => {
-  for (const runbook of RUNBOOKS) buildRunbook(ROOT, runbook, join(built, runbook.id));
+  buildRunbooks(ROOT, built);
 });
 
 afterAll(() => rmSync(work, { recursive: true, force: true }));
@@ -98,7 +99,10 @@ describe("skills offered as Infinitary runbooks", () => {
     const repeated = publishRunbooks(source, remote);
 
     expect(git(remote, "show", "runbook/design-and-web:runbook.json")).toContain('"skills": "skills"');
-    expect(repeated.filter((line) => line.endsWith("unchanged"))).toHaveLength(4);
+    expect(repeated.filter((line) => line.endsWith("unchanged"))).toHaveLength(6);
+    for (const { id, source: folder } of READY_RUNBOOKS) {
+      expect(git(remote, "rev-parse", `runbook/${id}^{tree}`)).toBe(git(source, "rev-parse", `HEAD:${folder}`));
+    }
     expect(git(remote, "for-each-ref", "--format=%(refname:short) %(objectname)")).toBe(tips);
   });
 });

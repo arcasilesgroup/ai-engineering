@@ -1,15 +1,16 @@
 #!/usr/bin/env bun
 /**
- * runbooks.ts — offers some skills as Infinitary runbooks (docs/skills.md, "As Infinitary runbooks").
+ * runbooks.ts — publishes the Infinitary runbooks (docs/skills.md, "As Infinitary runbooks").
  *
  *   bun scripts/runbooks.ts build <folder>    — write the runbook folders there
  *   bun scripts/runbooks.ts publish [remote]  — push each folder as the branch runbook/<id>
  *
- * `skills/` stays the one source: a runbook folder is built from it and lives only on its
- * generated branch, whose root Infinitary's "add from a git address" reads.
+ * `skills/` stays the one source of the skill runbooks: a runbook folder is built from it and
+ * lives only on its generated branch, whose root Infinitary's "add from a git address" reads.
+ * A ready runbook is published exactly as its folder stands.
  */
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, extname, join, relative } from "node:path";
 
@@ -48,6 +49,12 @@ export const RUNBOOKS: readonly Runbook[] = [
     description: "Advise on how to build a project, and rank a GitHub or Azure DevOps backlog without changing it.",
     skills: ["ai-architect", "ai-triage"],
   },
+];
+
+export const READY_RUNBOOKS: readonly { readonly id: string; readonly source: string }[] = [
+  // `ai-eng rules infinitary` writes it from the pinned rules package, and a test refuses drift.
+  { id: "arcasiles-engineering-rules", source: "templates/infinitary/runbook" },
+  { id: "web-page-check", source: "runbooks/web-page-check" },
 ];
 
 // Infinitary admits guidance only (its docs/runbooks.md), so programs and page templates
@@ -216,6 +223,13 @@ export function buildRunbook(root: string, runbook: Runbook, folder: string): vo
   for (const skill of runbook.skills) writeSkill(root, skill, join(folder, "skills", skill));
 }
 
+/** Every runbook in its own folder under `target`, named by its id; returns the ids. */
+export function buildRunbooks(root: string, target: string): string[] {
+  for (const runbook of RUNBOOKS) buildRunbook(root, runbook, join(target, runbook.id));
+  for (const { id, source } of READY_RUNBOOKS) cpSync(join(root, source), join(target, id), { recursive: true });
+  return [...RUNBOOKS, ...READY_RUNBOOKS].map(({ id }) => id);
+}
+
 /** The commit for `folder`, on top of the branch's tip; the tip itself when nothing changed. */
 function commitFolder(root: string, folder: string, tip: string, message: string): string {
   const index = { GIT_INDEX_FILE: `${folder}.index`, GIT_WORK_TREE: folder };
@@ -229,14 +243,12 @@ function commitFolder(root: string, folder: string, tip: string, message: string
 export function publishRunbooks(root: string, remote: string): string[] {
   const work = mkdtempSync(join(tmpdir(), "ai-eng-runbooks-"));
   try {
-    return RUNBOOKS.map((runbook) => {
-      const branch = `runbook/${runbook.id}`;
-      const folder = join(work, runbook.id);
-      buildRunbook(root, runbook, folder);
+    return buildRunbooks(root, work).map((id) => {
+      const branch = `runbook/${id}`;
       const isPublished = git(root, ["ls-remote", remote, `refs/heads/${branch}`]) !== "";
       if (isPublished) git(root, ["fetch", "--quiet", remote, `refs/heads/${branch}`]);
       const tip = isPublished ? git(root, ["rev-parse", "FETCH_HEAD"]) : "";
-      const commit = commitFolder(root, folder, tip, `chore: build the ${runbook.id} runbook`);
+      const commit = commitFolder(root, join(work, id), tip, `chore: build the ${id} runbook`);
       if (commit === tip) return `${branch} unchanged`;
       git(root, ["push", "--quiet", remote, `${commit}:refs/heads/${branch}`]);
       return `${branch} published`;
@@ -249,7 +261,7 @@ export function publishRunbooks(root: string, remote: string): string[] {
 if (import.meta.main) {
   const [command, target] = process.argv.slice(2);
   if (command === "build" && target) {
-    for (const runbook of RUNBOOKS) buildRunbook(ROOT, runbook, join(target, runbook.id));
+    buildRunbooks(ROOT, target);
   } else if (command === "publish") {
     console.log(publishRunbooks(ROOT, target ?? "origin").join("\n"));
   } else {
