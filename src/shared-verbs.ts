@@ -151,7 +151,7 @@ export const MACHINE_VERBS: readonly VerbEntry[] = [
     description: "the project's facts, each with the file that proves it",
     usage: "ai-eng detect [--json]",
     flags: [{ flag: "--json", helps: "print one JSON document on stdout: the project's facts, schema urn:ai-eng:detect:1" }],
-    note: "Reads the tree at the repository root and prints only the facts a file proves: no configuration is needed, no project code runs and no network path is resolved. A fact with no file behind it is not printed. `.ai-engineering/config.toml` is read only for the two declarations design 8.3 puts there: `customer = \"<id>\"` and `[facts] \"project.has-bff\" = true`.",
+    note: "Reads the tree at the repository root and prints only the facts a file proves: no configuration is needed, no project code runs and no network path is resolved. A fact with no file behind it is not printed. `.ai-engineering/config.toml` is read only for explicit declarations the tree cannot show: `customer = \"<id>\"`, `[facts] \"project.has-bff\" = true` and `[facts] \"project.wants-iso-27001\" = true`.",
   },
 ];
 

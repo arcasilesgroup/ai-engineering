@@ -264,6 +264,24 @@ describe("it prints nothing it cannot prove", () => {
     expect(factOf(facts, "project.has-bff")).toBeUndefined();
   });
 
+  // Engineering Rules applies its ISO 27001 rules only where `project.wants-iso-27001` is
+  // declared, so printing it for anyone else would hold them to a standard they never chose.
+  test("the ISO 27001 opt-in fact is omitted unless config.toml sets it to boolean true", () => {
+    for (const configToml of [
+      '[facts]\n"project.has-bff" = true\n',
+      '[facts]\n"project.wants-iso-27001" = false\n',
+      '[facts]\n"project.wants-iso-27001" = "true"\n',
+    ]) {
+      const facts = proved(
+        fixture({
+          "package.json": json({ name: "x" }),
+          ".ai-engineering/config.toml": configToml,
+        }),
+      );
+      expect(factOf(facts, "project.wants-iso-27001")).toBeUndefined();
+    }
+  });
+
   test("a file called tokens.json holding a credential is not a design system", () => {
     const facts = proved(fixture({ "tokens.json": json({ access_token: "ghp_notarealtoken" }) }));
     expect(factOf(facts, "project.has-design-system")).toBeUndefined();
@@ -718,6 +736,25 @@ describe("each fact names the file that proves it", () => {
     });
     const facts = expectFacts(root, ["language.javascript", "project.has-bff"]);
     expect(factOf(facts, "project.has-bff")?.evidence).toEqual([".ai-engineering/config.toml"]);
+  });
+
+  test("a declared ISO 27001 opt-in comes from config.toml and prints in detect --json", () => {
+    const root = fixture({
+      "package.json": json({ name: "x" }),
+      ".ai-engineering/config.toml": '[facts]\n"project.wants-iso-27001" = true\n',
+    });
+    const facts = expectFacts(root, ["language.javascript", "project.wants-iso-27001"]);
+    expect(factOf(facts, "project.wants-iso-27001")?.evidence).toEqual([".ai-engineering/config.toml"]);
+
+    const run = eng(["detect", "--json"], root);
+    expect(run.status).toBe(0);
+    expect(run.stderr).toBe("");
+    const document = JSON.parse(run.stdout) as { schema: string; facts: DetectedFact[] };
+    expect(document.schema).toBe(DETECT_JSON_SCHEMA);
+    expect(document.facts).toEqual([
+      { id: "language.javascript", evidence: ["package.json"] },
+      { id: "project.wants-iso-27001", evidence: [".ai-engineering/config.toml"] },
+    ]);
   });
 
   test("the Kotlin plugin in a Gradle file is Kotlin's evidence, not Java's", () => {

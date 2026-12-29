@@ -10,7 +10,7 @@ default. You edit it by hand; the chain reads it and never writes it.
 | `[guards]` | your own rules, each a note or a stop |
 | `[gc]` | what `ai-eng doctor --gc` keeps, and how long receipts live |
 | `[git]`, `[notices]` | commented out: the branch your work merges into, the update notice |
-| `customer`, `[facts]` | what the tree cannot prove, read by [`ai-eng detect`](cli.md#ai-eng-detect---json): `customer = "<id>"` and `"project.has-bff" = true` |
+| `customer`, `[facts]` | what the tree cannot prove, read by [`ai-eng detect`](cli.md#ai-eng-detect---json): `customer = "<id>"`, `"project.has-bff" = true` and `"project.wants-iso-27001" = true` |
 
 `[[guards.local_rules]]` adds a **rule of your own**: a text to look for in a call, and what to
 do when it is there. `action = "review"` lets the call run with a note, `action = "block"` refuses
