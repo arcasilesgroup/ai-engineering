@@ -315,7 +315,10 @@ function main(): void {
   resolveLines(repo, bugs);
 
   git(repo, "add", "-A");
-  git(repo, "commit", "-m", `eval: apply ${pyStr(pack.pack)} (${bugs.length} defects)`);
+  // The commit-msg hook of a governed project refuses a subject over 50 characters, and a
+  // pack name has no limit, so the name goes in the body. The number of defects stays out:
+  // a reviewer reads the log, and must not know when to stop looking.
+  git(repo, "commit", "-m", "test: apply defect pack", "-m", pyStr(pack.pack));
   const head = git(repo, "rev-parse", "HEAD");
 
   // Left as given, not resolved: pathlib.Path(args.out) is relative to cwd and
