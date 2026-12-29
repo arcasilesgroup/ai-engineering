@@ -69,7 +69,7 @@ It asks once whether it may send an anonymous count of the rules that stop work,
 It never spends money on its own.
 v6 is for every coding agent and IDE. It promises only those it has tested, and it names what each one can stop.
 AI Engineering is public, works alone and calls no model.
-The orchestrator, Artifacts and the compliance profiles are private.
+The orchestrator, Artifacts and the compliance audit are private.
 
 ## Scope
 
