@@ -22,7 +22,7 @@ import { EXIT_STATUS_DEFAULT, PACKAGED_BINARY_CALL, isOurs, parseLock, portableH
 import { SURFACES, machineCarrier, repoCarrier, carrierDefinition, carrierFiles, carrierPath, hookLauncher, isOnPath, packagedBinaryStamp, surfaceEnforcement, surfaceStanding, type Carrier, type Surface } from "../surfaces/adapters.ts";
 import { machineStateUnavailable, readMachineState } from "../surfaces/machine-state.ts";
 import { declaredStorageState, hasWebFloorConfig, refuseText, webFloorStanding } from "./init-shared.ts";
-import { gitleaksInstallHint, gitleaksProblem, type GitleaksProblem } from "../floor/gitleaks.ts";
+import { gitleaksInstallHint, gitleaksInstallLine, gitleaksProblem, type GitleaksProblem } from "../floor/gitleaks.ts";
 import { FLOOR_HOOKS } from "../floor/hooks.ts";
 import { VERSION, compareVersions } from "../version.ts";
 import { runChain } from "../chain/mod.ts";
@@ -202,7 +202,7 @@ function repairForHooksPath(answered: string, checkout: string): string {
 /** What the git floor row says about gitleaks: the same cause and fix a refused commit names. */
 function gitleaksStanding(problem: GitleaksProblem | null): string {
   if (problem === null) return "gitleaks present";
-  if (problem.kind === "missing") return "gitleaks MISSING (HARD FAIL)";
+  if (problem.kind === "missing") return `gitleaks MISSING (HARD FAIL) — ${gitleaksInstallLine()}`;
   return `${problem.cause} (HARD FAIL) — ${gitleaksInstallHint()}`;
 }
 

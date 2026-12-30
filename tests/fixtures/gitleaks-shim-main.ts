@@ -112,7 +112,10 @@ if (behaviour.mode === "strict") {
   if (args[0] === "dir" && args[1] === "--help") answer("", 0);
   const isStagedScan = args[0] === "dir" && args[1] === "--redact" && args[2] === "--no-banner" && args[3] === "--exit-code" && args[4] === "1" && isDirectory(args[5]);
   const isPushScan = args[0] === "git" && args[1] === "--redact" && args[2] === "-v";
-  if (isStagedScan || isPushScan) answer(behaviour.scanOut ?? "", behaviour.scanExit);
+  if (isStagedScan || isPushScan) {
+    if (behaviour.scanStderr !== undefined) writeSync(2, behaviour.scanStderr);
+    answer(behaviour.scanOut ?? "", behaviour.scanExit);
+  }
 }
 
 writeSync(2, `BADECHO: ${args.join(" ")}\n`);

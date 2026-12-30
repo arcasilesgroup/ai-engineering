@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { doctorMain } from "../src/commands/doctor.ts";
-import { preCommit } from "../src/floor/index.ts";
+import { preCommit, prePush } from "../src/floor/index.ts";
 
 const REPO = join(import.meta.dir, "..");
 
@@ -208,6 +208,35 @@ describe.skipIf(gitleaksBin === null)("gitleaks fixture fingerprints, through th
     const planted = stagePlantedKey(root);
     expect(planted.ok).toBe(false);
     expect(planted.lines[0]).toBe("gitleaks: secret in the staged files → BLOCKED.");
+  });
+
+  test("the pre-push floor names an unreadable .gitleaksrc.toml instead of a secret", () => {
+    if (gitleaksBin === null) return;
+    const root = join(scratchDir("ai-eng-gitleaks-unreadable-config-"), "repo");
+    mkdirSync(join(root, ".ai-engineering"), { recursive: true });
+    git(root, ["init", "-q", "-b", "main"]);
+    git(root, ["config", "user.email", "fixtures@example.com"]);
+    git(root, ["config", "user.name", "fixtures test"]);
+    git(root, ["config", "commit.gpgsign", "false"]);
+    writeFileSync(join(root, ".ai-engineering", "config.toml"), '[surfaces]\nenabled = ["claude-code"]\n\n[git]\nbase = "main"\n');
+    writeFileSync(join(root, ".gitleaksrc.toml"), "[allowlist\npaths = [\n");
+    writeFileSync(join(root, "clean.txt"), "clean\n");
+    git(root, ["add", ".gitleaksrc.toml", ".ai-engineering/config.toml", "clean.txt"]);
+    git(root, ["commit", "-q", "-m", "chore: fixture"]);
+    const sha = spawnSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).stdout.trim();
+    const previousRefs = process.env.AI_ENG_PUSH_REFS;
+    process.env.AI_ENG_PUSH_REFS = `refs/heads/feature ${sha} refs/heads/feature ${sha}`;
+    let result: ReturnType<typeof prePush>;
+    try {
+      result = prePush(root);
+    } finally {
+      if (previousRefs === undefined) delete process.env.AI_ENG_PUSH_REFS;
+      else process.env.AI_ENG_PUSH_REFS = previousRefs;
+    }
+    expect(result.ok).toBe(false);
+    expect(result.lines[0]).toBe("pre-push: cannot read .gitleaksrc.toml — fix the configuration or remove it, then push again.");
+    expect(result.lines[1]).toContain("unable to load gitleaks config");
+    expect(result.lines.join("\n")).not.toContain("secret in the unpushed history");
   });
 });
 

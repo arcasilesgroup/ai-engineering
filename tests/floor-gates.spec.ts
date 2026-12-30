@@ -171,7 +171,7 @@ function stagedScratchCount(): number {
 /** The argv-strict gitleaks shim. The floor's argument contract, executable:
  *  `version` and `dir --help` probes and the two scan shapes must arrive byte-exact or the shim
  *  exits 42 with BADECHO on stderr (so an unexpected run is visible in lines). */
-function installStrictShim(opts: { scanExit: number; scanOut?: string; version?: string; versionExit?: number }): void {
+function installStrictShim(opts: { scanExit: number; scanOut?: string; scanStderr?: string; version?: string; versionExit?: number }): void {
   useGitleaksShim(shimDir, { mode: "strict", ...opts }, PATH_BEFORE);
 }
 
@@ -465,6 +465,35 @@ describe("floor gates — the staged-secret scan contract", () => {
     expect(result.lines[0]).toBe("gitleaks in pre-push: secret in the unpushed history → BLOCKED.");
     expect(result.lines[1]!.length).toBe(2000);
     expect(result.lines[1]).toBe(long.slice(0, 2000));
+  });
+
+  // gitleaks 8.30.0 exits 1 before scanning when it cannot load the config, and its stderr
+  // carries the FTL line while stdout is empty. That is not a secret in the history.
+  test("a pre-push scan whose configuration cannot be read names the config, not a secret", () => {
+    const repo = tempRepo(true);
+    declareBase(repo);
+    write(repo, ".gitleaksrc.toml", "[allowlist\npaths = [\n");
+    write(repo, "app.ts", "clean\n");
+    run("git", repo, ["add", ".gitleaksrc.toml", "app.ts"]);
+    run("git", repo, ["commit", "-q", "-m", "test: scan fixture"]);
+    const sha = run("git", repo, ["rev-parse", "HEAD"]).stdout.trim();
+    const restoreRefs = pushRefs("refs/heads/feature", sha, "refs/heads/feature", sha);
+    installStrictShim({
+      scanExit: 1,
+      scanStderr: "\n\x1b[90m8:30PM\x1b[0m \x1b[31mFTL\x1b[0m \x1b[1munable to load gitleaks config, err: While parsing config: toml: expected character ]\x1b[0m\n",
+    });
+    let result: ReturnType<typeof prePush>;
+    try {
+      result = prePush(repo);
+    } finally {
+      restoreRefs();
+    }
+    expect(result.ok).toBe(false);
+    expect(result.lines).toEqual([
+      "pre-push: cannot read .gitleaksrc.toml — fix the configuration or remove it, then push again.",
+      "unable to load gitleaks config, err: While parsing config: toml: expected character ]",
+    ]);
+    expect(result.lines.join("\n")).not.toContain("secret in the unpushed history");
   });
 });
 
