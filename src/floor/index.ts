@@ -11,18 +11,37 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { homedir, tmpdir } from "node:os";
+import { stripVTControlCharacters } from "node:util";
 import { governedRoots, repoRoot } from "../env.ts";
 import { overrideActive, readRootOverrides } from "../chain/dialect.ts";
 import { namedBase, namedBaseTrackingRef } from "../git/context.ts";
 import { isolatedGit, runGit } from "../git/run.ts";
 import type { OverrideUse } from "../receipts.ts";
 import { formatHygieneFinding, scanAddedLines } from "../shared-hygiene.ts";
-import { gitleaksInstallHint, gitleaksProblem } from "./gitleaks.ts";
+import { gitleaksInstallHint, gitleaksInstallLine, gitleaksProblem } from "./gitleaks.ts";
 import { shownLine, subjectProblem, type SubjectProblem } from "./subject.ts";
 
 export { subjectProblem, type SubjectProblem };
 
 type FloorResult = { ok: boolean; lines: string[]; override?: OverrideUse };
+
+/** execFileSync hands stream output back as a Buffer on some platforms and a string on others. */
+function processOutputText(value: unknown): string {
+  if (Buffer.isBuffer(value)) return value.toString();
+  if (typeof value === "string") return value;
+  return "";
+}
+
+/** Gitleaks' failure line when it could not load the configuration file, or null when the
+ *  failure was not about the configuration. gitleaks logs FTL lines on stderr and findings
+ *  on stdout, so the streams never share this text. */
+function gitleaksConfigFailure(stderr: string): string | null {
+  const line = stripVTControlCharacters(stderr)
+    .split("\n")
+    .map((entry) => entry.trim())
+    .find((entry) => /unable to load (?:gitleaks )?config|failed to load extended (?:default )?config|unable to load config due to/i.test(entry));
+  return line === undefined ? null : line.replace(/^(?:\S+\s+)?FTL\s+/, "");
+}
 
 /** pre-commit: diff --check · gitleaks --staged · added-line hygiene · DECISIONS.md if >10 files or new dep. */
 export function preCommit(cwd = repoRoot() ?? process.cwd(), homeDirectory = homedir()): FloorResult {
@@ -129,7 +148,7 @@ function stageSecrets(cwd: string): FloorResult {
       ok: false,
       lines: [
         `${gitleaks.cause} — HARD FAIL: the commit is not scanned for secrets, so it is refused.`,
-        `Install it: ${gitleaksInstallHint()}`,
+        gitleaksInstallLine(),
       ],
     };
   }
@@ -169,12 +188,7 @@ function stageSecrets(cwd: string): FloorResult {
     return { ok: true, lines: [] };
   } catch (error) {
     const e = error as { stdout?: unknown; stderr?: unknown; message?: string };
-    const asText = (v: unknown): string => {
-      if (Buffer.isBuffer(v)) return v.toString();
-      if (typeof v === "string") return v;
-      return "";
-    };
-    const out = `${asText(e.stdout)}\n${asText(e.stderr)}`.trim() || (e.message ?? "");
+    const out = `${processOutputText(e.stdout)}\n${processOutputText(e.stderr)}`.trim() || (e.message ?? "");
     const findings = out
       .split("\n")
       .filter((l) => l.startsWith("File:") || l.startsWith("RuleID:") || l.startsWith("Finding:"))
@@ -484,8 +498,13 @@ export function prePush(cwd = repoRoot() ?? process.cwd()): FloorResult {
   try {
     execFileSync("gitleaks", ["git", "--redact", "-v", `--log-opts=${range}`, ...(hasConfig ? ["-c", config] : [])], { cwd, stdio: "pipe", env: hasConfig ? process.env : withoutConfig });
   } catch (error) {
-    const out = (error as { stdout?: string }).stdout ?? "";
-    return { ok: false, lines: [...lines, "gitleaks in pre-push: secret in the unpushed history → BLOCKED.", out.toString().slice(0, 2000)] };
+    const failure = error as { stdout?: unknown; stderr?: unknown };
+    const configFailure = gitleaksConfigFailure(processOutputText(failure.stderr));
+    if (configFailure !== null) {
+      return { ok: false, lines: [...lines, "pre-push: cannot read .gitleaksrc.toml — fix the configuration or remove it, then push again.", configFailure] };
+    }
+    const out = processOutputText(failure.stdout);
+    return { ok: false, lines: [...lines, "gitleaks in pre-push: secret in the unpushed history → BLOCKED.", out.slice(0, 2000)] };
   }
   return { ok: true, lines };
 }

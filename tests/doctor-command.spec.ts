@@ -633,7 +633,7 @@ describe("doctor · the git floor", () => {
     gitleaks(1);
     run = await doctor();
     expect(row(run, "git floor")).toContain("▲");
-    expect(detail(run, "git floor")).toBe("marker hooks in .git/hooks/ · gitleaks MISSING (HARD FAIL)");
+    expect(detail(run, "git floor")).toBe(`marker hooks in .git/hooks/ · gitleaks MISSING (HARD FAIL) — Install it: ${gitleaksInstallHint()}`);
   });
 
   // doctor called this gitleaks present and reported no problem, while every commit was refused.

@@ -8,7 +8,7 @@ import { compareVersions } from "../version.ts";
 /** Why no scan can run: `cause` opens the refusal, and names the update when one is due. */
 export type GitleaksProblem = { kind: "missing" | "too-old"; cause: string };
 
-/** The install line every gitleaks message prints. brew and winget update an installed
+/** The install guidance every gitleaks message prints. brew and winget update an installed
  *  gitleaks with the same command, so it serves an update too. Each one works without
  *  administrator rights, because a managed PC may allow nothing above the user's own
  *  folders. */
@@ -18,6 +18,11 @@ export function gitleaksInstallHint(platform: NodeJS.Platform = process.platform
   }
   if (platform === "darwin") return "brew install gitleaks";
   return "download the binary from https://github.com/gitleaks/gitleaks/releases into ~/.local/bin and put that folder first on your PATH (not with apt: the gitleaks in Ubuntu 24.04, Ubuntu 26.04 and Debian 13 is too old)";
+}
+
+/** The install line the refused commit and doctor share, so neither can drift from the other. */
+export function gitleaksInstallLine(platform: NodeJS.Platform = process.platform): string {
+  return `Install it: ${gitleaksInstallHint(platform)}`;
 }
 
 /** The first gitleaks that can do the floor's work: 8.19.0 added the `dir` and `git` scans
