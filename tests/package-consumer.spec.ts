@@ -94,7 +94,16 @@ type SmokeInHomeResult = {
 };
 
 function isolatedHomeEnv(home: string, extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, USERPROFILE: home, ...extra };
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    HOME: home,
+    USERPROFILE: home,
+    // Bun's runtime transpiler cache belongs to the process, not the package
+    // cache; on Linux and Windows it lands in the fake home's .bun/install/cache,
+    // where this test reads package caches.
+    BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0",
+    ...extra,
+  };
   // Ambient cache settings would move the caches this test reads, hiding a real leak.
   delete env.XDG_CACHE_HOME;
   delete env.NPM_CONFIG_CACHE;
