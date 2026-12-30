@@ -253,7 +253,16 @@ describe("floor gates — a gitleaks that cannot scan is a HARD FAIL", () => {
     installStrictShim({ scanExit: 0, version });
     stage(repo, { "clean.txt": "clean\n" });
     expect(preCommit(repo)).toEqual({ ok: true, lines: [] });
-    expect(prePush(repo)).toEqual({ ok: true, lines: [] });
+    run("git", repo, ["commit", "-q", "-m", "test: scan fixture"]);
+    const sha = run("git", repo, ["rev-parse", "HEAD"]).stdout.trim();
+    // Without a pushed ref the push check ends before its scan. This one the remote already
+    // has, so the scan runs over an empty range.
+    const restore = pushRefs("refs/heads/feature", sha, "refs/heads/feature", sha);
+    try {
+      expect(prePush(repo)).toEqual({ ok: true, lines: [] });
+    } finally {
+      restore();
+    }
   });
 
   test("gitleaksInstallHint returns the non-admin install guidance for win32, darwin, and linux", () => {
