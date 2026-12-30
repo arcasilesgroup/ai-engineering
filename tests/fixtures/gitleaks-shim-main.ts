@@ -44,7 +44,16 @@ function answer(stdout: string, code: number): never {
   process.exit(code);
 }
 
-if (args[0] === "version") answer("8.18.0\n", behaviour.mode === "strict" ? behaviour.versionExit ?? 0 : 0);
+if (behaviour.mode === "outdated") {
+  if (args[0] === "version") answer(`${behaviour.version}\n`, 0);
+  writeSync(2, `Error: unknown command "${args[0]}" for "gitleaks"\nRun 'gitleaks --help' for usage.\n`);
+  process.exit(1);
+}
+
+if (args[0] === "version") {
+  if (behaviour.mode === "strict") answer(`${behaviour.version ?? "8.30.0"}\n`, behaviour.versionExit ?? 0);
+  answer("8.30.0\n", 0);
+}
 
 if (behaviour.mode === "grep") {
   const target = args.findLast((arg) => isDirectory(arg)) ?? ".";
@@ -100,6 +109,7 @@ if (behaviour.mode === "history") {
 }
 
 if (behaviour.mode === "strict") {
+  if (args[0] === "dir" && args[1] === "--help") answer("", 0);
   const isStagedScan = args[0] === "dir" && args[1] === "--redact" && args[2] === "--no-banner" && args[3] === "--exit-code" && args[4] === "1" && isDirectory(args[5]);
   const isPushScan = args[0] === "git" && args[1] === "--redact" && args[2] === "-v";
   if (isStagedScan || isPushScan) answer(behaviour.scanOut ?? "", behaviour.scanExit);

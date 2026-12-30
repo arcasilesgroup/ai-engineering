@@ -24,6 +24,7 @@ import * as uiModule from "../src/ui.ts";
 import { VERSION } from "../src/version.ts";
 import { gateOf, runFloorStep, SERVED_APP } from "./fixtures/a11y-floor-step.ts";
 import { writeFakeCommand } from "./fixtures/fake-command.ts";
+import { gitleaksInstallHint } from "./fixtures/gitleaks-shim.ts";
 import { restoreSandboxEnv, snapshotSandboxEnv } from "./fixtures/sandbox-env.ts";
 
 const GOVERNED = '[surfaces]\nenabled = ["claude-code"]\n';
@@ -633,6 +634,21 @@ describe("doctor · the git floor", () => {
     run = await doctor();
     expect(row(run, "git floor")).toContain("▲");
     expect(detail(run, "git floor")).toBe("marker hooks in .git/hooks/ · gitleaks MISSING (HARD FAIL)");
+  });
+
+  // doctor called this gitleaks present and reported no problem, while every commit was refused.
+  // It answers `version` and knows no `dir`, like the 8.16.0 that Ubuntu and Debian package.
+  test("a gitleaks too old to scan is a WARN that says how to update it", async () => {
+    const { root } = sandbox();
+    writeFloor(root);
+    const dir = tempDir("ai-eng-doc-bin-");
+    writeFakeCommand(dir, "gitleaks", { exitCode: 0, stdout: "8.16.0", whenFirstArg: "version" });
+    process.env.PATH = `${dir}${delimiter}${ORIGINAL.path}`;
+    const run = await doctor();
+    expect(row(run, "git floor")).toContain("▲");
+    expect(detail(run, "git floor")).toBe(
+      `marker hooks in .git/hooks/ · gitleaks is too old (8.16.0): update it to 8.19.1 or newer (HARD FAIL) — ${gitleaksInstallHint()}`,
+    );
   });
 
   test("the row names the folder git reads, not .git/hooks/, under a custom core.hooksPath", async () => {

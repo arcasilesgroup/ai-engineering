@@ -22,6 +22,7 @@ import { EXIT_STATUS_DEFAULT, PACKAGED_BINARY_CALL, isOurs, parseLock, portableH
 import { SURFACES, machineCarrier, repoCarrier, carrierDefinition, carrierFiles, carrierPath, hookLauncher, isOnPath, packagedBinaryStamp, surfaceEnforcement, surfaceStanding, type Carrier, type Surface } from "../surfaces/adapters.ts";
 import { machineStateUnavailable, readMachineState } from "../surfaces/machine-state.ts";
 import { declaredStorageState, hasWebFloorConfig, refuseText, webFloorStanding } from "./init-shared.ts";
+import { gitleaksInstallHint, gitleaksProblem, type GitleaksProblem } from "../floor/gitleaks.ts";
 import { FLOOR_HOOKS } from "../floor/hooks.ts";
 import { VERSION, compareVersions } from "../version.ts";
 import { runChain } from "../chain/mod.ts";
@@ -198,8 +199,15 @@ function repairForHooksPath(answered: string, checkout: string): string {
   return `core.hooksPath is yours (${named}): unset it with git config${flag} --unset core.hooksPath and ${init}, or call the ai-eng shim from your own hook`;
 }
 
+/** What the git floor row says about gitleaks: the same cause and fix a refused commit names. */
+function gitleaksStanding(problem: GitleaksProblem | null): string {
+  if (problem === null) return "gitleaks present";
+  if (problem.kind === "missing") return "gitleaks MISSING (HARD FAIL)";
+  return `${problem.cause} (HARD FAIL) — ${gitleaksInstallHint()}`;
+}
+
 function checkGitFloor(root: string | null): CheckResult | null {
-  // 5. git floor: marker-managed shims in .git/hooks/ + gitleaks present.
+  // 5. git floor: marker-managed shims in .git/hooks/ + a gitleaks that can run its scans.
   if (!root) return null;
   // `--git-path hooks` is where git reads them: the shared git dir in a linked worktree,
   // where `.git` is a file and `.git/hooks` does not exist. The declared exception to R8:
@@ -212,14 +220,13 @@ function checkGitFloor(root: string | null): CheckResult | null {
     const p = join(hooksDir, name);
     return existsSync(p) && readFileSync(p, "utf8").includes("ai-eng git floor shim");
   });
-  const gitleaks = spawnSync("gitleaks", ["version"], { encoding: "utf8" });
-  const gitleaksLine = gitleaks.status === 0 ? "present" : "MISSING (HARD FAIL)";
+  const gitleaks = gitleaksProblem();
   const shown = shownHooksDir(root, hooksDir);
   const configured = personalGit(root, ["config", "--show-scope", "--get", "core.hooksPath"]);
   const repair = repairForHooksPath((configured.stdout ?? "").trim(), initCheckout(root));
-  const detail = wired ? `marker hooks in ${shown} · gitleaks ${gitleaksLine}` : `marker hooks missing from ${shown} — ${repair}`;
+  const detail = wired ? `marker hooks in ${shown} · ${gitleaksStanding(gitleaks)}` : `marker hooks missing from ${shown} — ${repair}`;
   let status: CheckResult["status"];
-  if (wired && gitleaks.status === 0) status = "ok";
+  if (wired && gitleaks === null) status = "ok";
   else if (wired) status = "warn";
   else status = "fail";
   return { name: "git floor", status, detail };

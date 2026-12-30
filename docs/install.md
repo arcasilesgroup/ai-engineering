@@ -34,9 +34,14 @@ hook files and the git hooks all live in your user folder or in the repository.
 | `ai-eng` | `bun add -g` (into `~/.bun`), or `npm install -g` (into `%APPDATA%\npm`) | `bun add -g` (into `~/.bun`), or run `npm config set prefix ~/.local` before `npm install -g` |
 | gitleaks | `winget install --id Gitleaks.Gitleaks -e` | the release binary into `~/.local/bin` |
 
-The commit floor needs gitleaks. Where your company blocks winget, use `curl.exe` and
-`tar.exe`, which ship with Windows 10 and 11. In PowerShell, with the version from the
-[gitleaks releases page](https://github.com/gitleaks/gitleaks/releases):
+The commit floor needs gitleaks 8.19.1 or newer. Do not install it with `apt`: Ubuntu 24.04,
+Ubuntu 26.04 and Debian 13 package 8.16.0, which cannot run the commit check, so every commit
+is refused. On Linux, unpack the file for your system from the
+[gitleaks releases page](https://github.com/gitleaks/gitleaks/releases) into `~/.local/bin`,
+and put that folder first on your `PATH`.
+
+Where your company blocks winget, use `curl.exe` and `tar.exe`, which ship with Windows 10
+and 11. In PowerShell, with the version from the same releases page:
 
 ```powershell
 $v = "8.30.0"; $dir = "$env:LOCALAPPDATA\Programs\gitleaks"
