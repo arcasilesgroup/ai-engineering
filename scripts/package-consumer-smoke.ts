@@ -3,6 +3,8 @@ import { createHash } from "node:crypto";
 import {
   chmodSync,
   copyFileSync,
+  cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -13,7 +15,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -57,6 +59,119 @@ const REQUIRED_PACKED_FILES = [
   "skills/ai-verify/SKILL.md",
 ];
 const FORBIDDEN_PACKED_FILES = ["scripts/build.ts"];
+
+type RuntimeManifest = { dependencies?: Record<string, string> };
+
+/** The runtime dependency specs (`name@version`) a manifest declares, sorted by name. */
+function runtimeDependencySpecs(manifest: RuntimeManifest): string[] {
+  return Object.entries(manifest.dependencies ?? {})
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([name, version]) => `${name}@${version}`);
+}
+
+/** The runtime dependency specs the packed tarball itself declares: the manifest that
+ *  travels with the build is the one whose dependencies npm and Bun install. */
+export function tarballDependencySpecs(tarballPath: string): string[] {
+  const extracted = runCommand(
+    "tar",
+    ["-x", "-z", "-O", "-f", "-", "package/package.json"],
+    PACKAGE_ROOT,
+    process.env,
+    readFileSync(tarballPath),
+  );
+  requireCommandSuccess("tar manifest read", extracted);
+  return runtimeDependencySpecs(JSON.parse(extracted.stdout) as RuntimeManifest);
+}
+
+type DependencyCache = { directory: string; manifest: string };
+
+/** Where ordinary registry packages stay between runs. The build being installed is
+ *  never written here: it goes in a per-run cache thrown away with the run's scratch
+ *  folder. Without this shared copy, every run would download its dependencies again. */
+function sharedDependencyCache(folder: "npm-dependencies" | "bun-dependencies"): DependencyCache {
+  const cacheHome = process.env.XDG_CACHE_HOME ?? join(homedir(), ".cache");
+  const directory = join(cacheHome, "ai-engineering", folder);
+  return { directory, manifest: `${directory}.specs` };
+}
+
+/** True when the shared cache was filled for this exact dependency set. */
+function hasSharedDependencies(cache: DependencyCache, dependencySpecs: readonly string[]): boolean {
+  return (
+    existsSync(cache.directory) &&
+    existsSync(cache.manifest) &&
+    readFileSync(cache.manifest, "utf8") === dependencySpecs.join("\n")
+  );
+}
+
+/** Fill the shared npm cache with the ordinary packages a dependency-only install
+ *  resolves. Nothing from the packed build enters it. */
+function warmNpmDependencyCache(dependencySpecs: readonly string[], scratchRoot: string): string {
+  const cache = sharedDependencyCache("npm-dependencies");
+  if (hasSharedDependencies(cache, dependencySpecs)) return cache.directory;
+  const installerRoot = join(scratchRoot, "npm-dependency-install");
+  mkdirSync(installerRoot, { recursive: true });
+  writeFileSync(join(installerRoot, "package.json"), '{"name":"ai-engineering-dependency-cache","private":true}\n');
+  const install = runCommand(
+    "npm",
+    ["install", "--ignore-scripts", "--no-audit", "--no-fund", "--no-package-lock", "--cache", cache.directory, ...dependencySpecs],
+    installerRoot,
+  );
+  requireCommandSuccess("npm dependency cache install", install);
+  mkdirSync(dirname(cache.manifest), { recursive: true });
+  writeFileSync(cache.manifest, dependencySpecs.join("\n"));
+  return cache.directory;
+}
+
+/** An npm cache for one install run. Ordinary packages are seeded from the shared
+ *  cache; the packed build lands only here, inside the run's scratch folder, so it is
+ *  deleted with that folder on success and on failure alike. */
+export function isolatedNpmCache(dependencySpecs: readonly string[], scratchRoot: string): string {
+  const runCache = join(scratchRoot, "npm-cache");
+  mkdirSync(runCache, { recursive: true });
+  if (dependencySpecs.length === 0) return runCache;
+  const sharedContent = join(warmNpmDependencyCache(dependencySpecs, scratchRoot), "_cacache");
+  if (existsSync(sharedContent)) cpSync(sharedContent, join(runCache, "_cacache"), { recursive: true });
+  return runCache;
+}
+
+/** Bun's cache for one install run, isolated the same way: the shared cache holds the
+ *  ordinary packages and the run's copy takes the packed build with it when it goes. */
+function isolatedBunCache(dependencySpecs: readonly string[], scratchRoot: string): string {
+  const runCache = join(scratchRoot, "bun-cache");
+  if (dependencySpecs.length === 0) {
+    mkdirSync(runCache, { recursive: true });
+    return runCache;
+  }
+  const cache = sharedDependencyCache("bun-dependencies");
+  if (!hasSharedDependencies(cache, dependencySpecs)) {
+    const installerRoot = join(scratchRoot, "bun-dependency-install");
+    mkdirSync(installerRoot, { recursive: true });
+    writeFileSync(join(installerRoot, "package.json"), '{"name":"ai-engineering-dependency-cache","private":true}\n');
+    const install = runCommand(
+      process.execPath,
+      ["add", "--cache-dir", cache.directory, "--ignore-scripts", ...dependencySpecs],
+      installerRoot,
+    );
+    requireCommandSuccess("Bun dependency cache install", install);
+    mkdirSync(dirname(cache.manifest), { recursive: true });
+    writeFileSync(cache.manifest, dependencySpecs.join("\n"));
+  }
+  if (existsSync(cache.directory)) cpSync(cache.directory, runCache, { recursive: true });
+  else mkdirSync(runCache, { recursive: true });
+  return runCache;
+}
+
+/** Run `npm pack` with a cache that never touches the user's shared npm cache: npm
+ *  writes to its cache even for a dry run that only reports what would ship.
+ *  The throwaway cache goes when the command returns, on failure too. */
+export function runNpmPack(args: string[], cwd: string): CommandResult {
+  const throwawayCache = mkdtempSync(join(realpathSync(tmpdir()), "ai-eng-npm-pack-cache-"));
+  try {
+    return runCommand("npm", ["pack", ...args, "--cache", throwawayCache], cwd);
+  } finally {
+    rmSync(throwawayCache, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+}
 
 /** npm and npm's `.cmd` shims are batch files on Windows, which only run
  *  through cmd.exe. With `shell`, the command line is joined unquoted, so every
@@ -175,7 +290,7 @@ function packSummary(output: string): { filename: string; files: string[] } {
 }
 
 function packTarball(packDirectory: string): { tarballPath: string; files: string[] } {
-  const pack = runCommand("npm", ["pack", "--json", "--pack-destination", packDirectory], PACKAGE_ROOT);
+  const pack = runNpmPack(["--json", "--pack-destination", packDirectory], PACKAGE_ROOT);
   requireCommandSuccess("npm pack", pack);
   const packed = packSummary(pack.stdout);
   return { tarballPath: join(packDirectory, packed.filename), files: packed.files };
@@ -251,17 +366,22 @@ export async function runPackageConsumerSmoke(
       : packTarball(packDirectory);
     const { tarballPath } = packed;
     const tarballHashBefore = sha256File(tarballPath);
+    const dependencySpecs = options.tarball
+      ? tarballDependencySpecs(tarballPath)
+      : runtimeDependencySpecs(JSON.parse(readFileSync(join(PACKAGE_ROOT, "package.json"), "utf8")) as RuntimeManifest);
+    const npmCache = isolatedNpmCache(dependencySpecs, smokeRoot);
+    const bunCache = isolatedBunCache(dependencySpecs, smokeRoot);
 
     writeFileSync(join(npmConsumer, "package.json"), '{"name":"npm-consumer","private":true}\n');
     writeFileSync(join(bunConsumer, "package.json"), '{"name":"bun-consumer","private":true}\n');
     const npmInstall = runCommand(
       "npm",
-      ["install", "--no-audit", "--no-fund", "--ignore-scripts", tarballPath],
+      ["install", "--no-audit", "--no-fund", "--ignore-scripts", "--cache", npmCache, "--prefer-offline", tarballPath],
       npmConsumer,
     );
     requireCommandSuccess("npm consumer install", npmInstall);
 
-    const bunInstall = runCommand(process.execPath, ["add", tarballPath], bunConsumer);
+    const bunInstall = runCommand(process.execPath, ["add", "--cache-dir", bunCache, tarballPath], bunConsumer);
     requireCommandSuccess("Bun consumer install", bunInstall);
 
     const npmPackageRoot = installPath(npmConsumer);
@@ -344,7 +464,7 @@ function inventoryOf(result: PackageConsumerResult): PackedInventory {
 export function dryRunInventory(): PackedInventory {
   const host = hostTarget();
   if (host === null) throw new Error("this host has no release target, so no binary can be packed for it");
-  const pack = runCommand("npm", ["pack", "--dry-run", "--json"], PACKAGE_ROOT);
+  const pack = runNpmPack(["--dry-run", "--json"], PACKAGE_ROOT);
   requireCommandSuccess("npm pack --dry-run", pack);
   const [summary] = JSON.parse(pack.stdout) as Array<{
     size?: number;

@@ -11,7 +11,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
-import { runCommand } from "../scripts/package-consumer-smoke.ts";
+import { runNpmPack } from "../scripts/package-consumer-smoke.ts";
 
 const root = join(import.meta.dir, "..");
 const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
@@ -38,8 +38,8 @@ let packedFilesCache: string[] | undefined;
 function packedFiles(): string[] {
   if (packedFilesCache) return packedFilesCache;
 
-  // runCommand runs npm through cmd.exe on Windows, where npm is npm.cmd.
-  const result = runCommand("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], root);
+  // runNpmPack runs npm through cmd.exe on Windows, where npm is npm.cmd.
+  const result = runNpmPack(["--dry-run", "--json", "--ignore-scripts"], root);
   if (result.status !== 0) {
     throw new Error(`npm pack dry run failed (${result.status ?? result.errorCode}): ${result.stderr}`);
   }

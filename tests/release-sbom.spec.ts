@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildRuntimeSbom, MissingLicenseError, serialNumberFromDigest } from "../scripts/release-sbom.ts";
@@ -31,6 +31,15 @@ function newConsumerRoot(): string {
   const root = mkdtempSync(join(tmpdir(), "release-sbom-"));
   fixtureRoots.push(root);
   return root;
+}
+
+function isolatedHomeEnv(home: string): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, USERPROFILE: home };
+  // Ambient cache settings would move the npm cache this test reads, hiding a real leak.
+  delete env.XDG_CACHE_HOME;
+  delete env.NPM_CONFIG_CACHE;
+  delete env.npm_config_cache;
+  return env;
 }
 
 function writeManifest(directory: string, manifest: Record<string, unknown>): void {
@@ -406,6 +415,33 @@ describe("the SBOM names the tarball it describes", () => {
   });
 
   test(
+    "a failed consumer install leaves no scratch folder or npm cache behind",
+    () => {
+      const root = newConsumerRoot();
+      const packageDirectory = join(root, "package");
+      writeManifest(packageDirectory, { name: "Bad Name", version: "9.9.9", license: "Apache-2.0" });
+      const tarball = join(root, "ai-engineering.tgz");
+      const packed = spawnSync("tar", ["-czf", "ai-engineering.tgz", "package"], { cwd: root, encoding: "utf8" });
+      expect(packed.status).toBe(0);
+      const home = join(root, "sbom-home");
+      mkdirSync(home);
+      const env = isolatedHomeEnv(home);
+      const before = readdirSync(tmpdir()).filter((name) => name.startsWith("ai-eng-release-sbom-"));
+
+      const run = spawnSync(
+        process.execPath,
+        [SBOM_SCRIPT, "--tarball", tarball, "--out", join(root, "out.cdx.json")],
+        { cwd: root, encoding: "utf8", env },
+      );
+
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain("npm install of");
+      expect(readdirSync(tmpdir()).filter((name) => name.startsWith("ai-eng-release-sbom-"))).toEqual(before);
+    },
+    { timeout: 60_000 },
+  );
+
+  test(
     "the CLI built from --tarball names that file's sha256 and writes the same bytes on every run",
     () => {
       const root = newConsumerRoot();
@@ -416,14 +452,18 @@ describe("the SBOM names the tarball it describes", () => {
       const packed = spawnSync("tar", ["-czf", "ai-engineering.tgz", "package"], { cwd: root, encoding: "utf8" });
       expect(packed.status).toBe(0);
       const tarballSha256 = createHash("sha256").update(readFileSync(tarball)).digest("hex");
+      const home = join(root, "sbom-home");
+      mkdirSync(home);
+      const env = isolatedHomeEnv(home);
       const build = (out: string) =>
-        spawnSync(process.execPath, [SBOM_SCRIPT, "--tarball", tarball, "--out", join(root, out)], { cwd: root, encoding: "utf8" });
+        spawnSync(process.execPath, [SBOM_SCRIPT, "--tarball", tarball, "--out", join(root, out)], { cwd: root, encoding: "utf8", env });
 
       const first = build("first.cdx.json");
       const second = build("second.cdx.json");
 
       expect({ status: first.status, stderr: first.stderr }).toEqual({ status: 0, stderr: "" });
       expect({ status: second.status, stderr: second.stderr }).toEqual({ status: 0, stderr: "" });
+      expect(existsSync(join(home, ".npm", "_cacache"))).toBe(false);
       const bytes = readFileSync(join(root, "first.cdx.json"), "utf8");
       expect(readFileSync(join(root, "second.cdx.json"), "utf8")).toBe(bytes);
       const bom = JSON.parse(bytes) as { serialNumber: string; metadata: { component: Record<string, unknown> } };
