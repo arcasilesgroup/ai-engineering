@@ -11,7 +11,7 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileS
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { runCommand } from "./package-consumer-smoke.ts";
+import { isolatedNpmCache, runCommand, tarballDependencySpecs } from "./package-consumer-smoke.ts";
 
 type Manifest = {
   name?: string;
@@ -213,23 +213,31 @@ export function buildRuntimeSbom(options: { consumerRoot: string; packageName: s
 
 /** Installs the exact tarball the way a consumer does — runtime dependencies only,
  *  no install scripts — in a scratch directory outside the checkout. The bytes that are
- *  hashed are the bytes installed: npm reads a private copy, never the path again. */
+ *  hashed are the bytes installed: npm reads a private copy, never the path again. Its
+ *  npm cache lives in that scratch directory, so the packed build never reaches the
+ *  shared user cache. */
 function installConsumer(tarball: string): { consumerRoot: string; tarballSha256: string } {
   const tarballBytes = readFileSync(resolve(tarball));
+  const dependencySpecs = tarballDependencySpecs(resolve(tarball));
   const consumerRoot = mkdtempSync(join(realpathSync(tmpdir()), "ai-eng-release-sbom-"));
-  const installedCopy = join(consumerRoot, "package.tgz");
-  writeFileSync(installedCopy, tarballBytes);
-  writeFileSync(join(consumerRoot, "package.json"), '{"name":"sbom-consumer","private":true}\n');
-  const install = runCommand(
-    "npm",
-    ["install", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund", installedCopy],
-    consumerRoot,
-  );
-  if (install.status !== 0) {
-    rmSync(consumerRoot, { recursive: true, force: true });
-    throw new Error(`npm install of ${tarball} failed (status ${install.status ?? install.errorCode}).\n${install.stderr || install.stdout}`);
+  try {
+    const installedCopy = join(consumerRoot, "package.tgz");
+    writeFileSync(installedCopy, tarballBytes);
+    writeFileSync(join(consumerRoot, "package.json"), '{"name":"sbom-consumer","private":true}\n');
+    const npmCache = isolatedNpmCache(dependencySpecs, consumerRoot);
+    const install = runCommand(
+      "npm",
+      ["install", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund", "--cache", npmCache, "--prefer-offline", installedCopy],
+      consumerRoot,
+    );
+    if (install.status !== 0) {
+      throw new Error(`npm install of ${tarball} failed (status ${install.status ?? install.errorCode}).\n${install.stderr || install.stdout}`);
+    }
+    return { consumerRoot, tarballSha256: sha256Of(tarballBytes) };
+  } catch (error) {
+    rmSync(consumerRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    throw error;
   }
-  return { consumerRoot, tarballSha256: sha256Of(tarballBytes) };
 }
 
 function main(): void {

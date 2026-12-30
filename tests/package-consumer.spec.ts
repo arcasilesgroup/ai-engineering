@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import {
   packageConsumerFailures,
   runPackageConsumerSmoke,
@@ -14,6 +15,113 @@ const SMOKE_SCRIPT = join(import.meta.dir, "..", "scripts", "package-consumer-sm
 const LAUNCHER = join(import.meta.dir, "..", "bin", "ai-eng.js");
 const DIGEST = "0123456789abcdef".repeat(4);
 const OTHER_DIGEST = "f".repeat(64);
+
+/** A small installable tarball of this package's launcher and runtime dependencies,
+ *  named as a fake release so cache tests can install it quickly. `manifest` overrides
+ *  fields to shape failure cases. */
+function smallPackageTarball(root: string, manifest: Record<string, unknown> = {}): string {
+  const packageRoot = join(root, "package");
+  const checkout = JSON.parse(readFileSync(join(import.meta.dir, "..", "package.json"), "utf8")) as {
+    dependencies: Record<string, string>;
+  };
+  const shipped: Record<string, string> = {
+    "package.json": `${JSON.stringify(
+      {
+        name: "ai-engineering",
+        version: "9.9.9",
+        type: "module",
+        bin: { "ai-eng": "bin/ai-eng.js" },
+        dependencies: checkout.dependencies,
+        ...manifest,
+      },
+      null,
+      2,
+    )}\n`,
+    "src/cli.ts": 'console.log("Arcasiles AI Engineering 9.9.9");\n',
+  };
+  for (const [path, contents] of Object.entries(shipped)) {
+    mkdirSync(dirname(join(packageRoot, path)), { recursive: true });
+    writeFileSync(join(packageRoot, path), contents);
+  }
+  mkdirSync(join(packageRoot, "bin"), { recursive: true });
+  cpSync(LAUNCHER, join(packageRoot, "bin", "ai-eng.js"));
+  chmodSync(join(packageRoot, "bin", "ai-eng.js"), 0o755);
+  const packed = spawnSync("tar", ["-czf", "ai-engineering-9.9.9.tgz", "package"], { cwd: root, encoding: "utf8" });
+  if (packed.status !== 0) throw new Error(`tar could not pack the small package: ${packed.stderr}`);
+  return join(root, "ai-engineering-9.9.9.tgz");
+}
+
+function filePathsIn(directory: string): string[] {
+  if (!existsSync(directory)) return [];
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) return filePathsIn(path);
+    return entry.isFile() ? [path] : [];
+  });
+}
+
+function bytesIn(directory: string): number {
+  return filePathsIn(directory).reduce((total, path) => total + statSync(path).size, 0);
+}
+
+function cacheHolds(directory: string, content: Buffer): boolean {
+  return filePathsIn(directory).some((path) => readFileSync(path).equals(content));
+}
+
+/** Runs the consumer smoke in a fresh Bun process whose home folder is `home`, so the
+ *  npm and Bun caches it would write can be read without touching the person's own. */
+const SMOKE_IN_HOME_RUNNER = `import { runNpmPack, runPackageConsumerSmoke } from ${JSON.stringify(pathToFileURL(SMOKE_SCRIPT).href)};
+const result = await runPackageConsumerSmoke({ tarball: process.env.SMOKE_TARBALL });
+const pack = runNpmPack(["--dry-run", "--json"], process.env.SMOKE_PACKAGE_ROOT);
+const failedPack = runNpmPack(["--json"], process.env.SMOKE_BROKEN_PACKAGE_ROOT);
+process.stdout.write(JSON.stringify({
+  version: result.version,
+  npmInstall: result.npmInstall,
+  bunInstall: result.bunInstall,
+  npmCommand: result.npmCommand,
+  packStatus: pack.status,
+  failedPackStatus: failedPack.status,
+}));
+`;
+
+type SmokeInHomeResult = {
+  version: string;
+  npmInstall: { status: number | null };
+  bunInstall: { status: number | null };
+  npmCommand: { status: number | null; stdout: string };
+  packStatus: number | null;
+  failedPackStatus: number | null;
+};
+
+function isolatedHomeEnv(home: string, extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, USERPROFILE: home, ...extra };
+  // Ambient cache settings would move the caches this test reads, hiding a real leak.
+  delete env.XDG_CACHE_HOME;
+  delete env.NPM_CONFIG_CACHE;
+  delete env.npm_config_cache;
+  delete env.BUN_INSTALL_CACHE_DIR;
+  return env;
+}
+
+function smokeInHome(
+  home: string,
+  tarball: string,
+  packageRoot: string,
+  brokenPackageRoot: string,
+): { status: number | null; stderr: string; result?: SmokeInHomeResult } {
+  const runner = join(dirname(home), "run-smoke.ts");
+  writeFileSync(runner, SMOKE_IN_HOME_RUNNER);
+  const run = spawnSync(process.execPath, [runner], {
+    env: isolatedHomeEnv(home, {
+      SMOKE_TARBALL: tarball,
+      SMOKE_PACKAGE_ROOT: packageRoot,
+      SMOKE_BROKEN_PACKAGE_ROOT: brokenPackageRoot,
+    }),
+    encoding: "utf8",
+    timeout: 180_000,
+  });
+  return { status: run.status, stderr: run.stderr, ...(run.status === 0 ? { result: JSON.parse(run.stdout) as SmokeInHomeResult } : {}) };
+}
 
 const scratchRoots: string[] = [];
 
@@ -136,6 +244,53 @@ function stalePackageTarball(root: string): string {
   if (packed.status !== 0) throw new Error(`tar could not pack the stale package: ${packed.stderr}`);
   return tarball;
 }
+
+test(
+  "installs leave no packed build in the shared npm or Bun cache, and discard their own cache on success and failure",
+  () => {
+    const root = mkdtempSync(join(tmpdir(), "package-consumer-cache-"));
+    scratchRoots.push(root);
+    const home = join(root, "home");
+    mkdirSync(home);
+    const validRoot = join(root, "valid");
+    const tarball = smallPackageTarball(validRoot);
+    const tarballBytes = readFileSync(tarball);
+    const brokenRoot = join(root, "broken");
+    mkdirSync(brokenRoot, { recursive: true });
+    writeFileSync(join(brokenRoot, "package.json"), "{");
+    const scratchBefore = readdirSync(tmpdir()).filter((name) => name.startsWith("ai-eng-package-consumer-"));
+    const packCachesBefore = readdirSync(tmpdir()).filter((name) => name.startsWith("ai-eng-npm-pack-cache-"));
+
+    const valid = smokeInHome(home, tarball, join(validRoot, "package"), brokenRoot);
+    expect({ status: valid.status, stderr: valid.stderr }).toEqual({ status: 0, stderr: "" });
+    expect(valid.result).toMatchObject({
+      version: "9.9.9",
+      npmInstall: { status: 0 },
+      bunInstall: { status: 0 },
+      npmCommand: { status: 0, stdout: "Arcasiles AI Engineering 9.9.9\n" },
+      packStatus: 0,
+    });
+    expect(valid.result?.failedPackStatus).not.toBe(0);
+
+    expect(bytesIn(join(home, ".npm", "_cacache"))).toBe(0);
+    expect(bytesIn(join(home, ".bun", "install", "cache"))).toBe(0);
+    const sharedCaches = join(home, ".cache", "ai-engineering");
+    expect(bytesIn(join(sharedCaches, "npm-dependencies", "_cacache"))).toBeGreaterThan(0);
+    expect(bytesIn(join(sharedCaches, "bun-dependencies"))).toBeGreaterThan(0);
+    expect(cacheHolds(sharedCaches, tarballBytes)).toBe(false);
+    expect(readdirSync(tmpdir()).filter((name) => name.startsWith("ai-eng-package-consumer-"))).toEqual(scratchBefore);
+    expect(readdirSync(tmpdir()).filter((name) => name.startsWith("ai-eng-npm-pack-cache-"))).toEqual(packCachesBefore);
+
+    const failingRoot = join(root, "failing");
+    const failingTarball = smallPackageTarball(failingRoot, { name: "Bad Name" });
+    const failed = smokeInHome(home, failingTarball, join(failingRoot, "package"), brokenRoot);
+    expect(failed.status).not.toBe(0);
+    expect(bytesIn(join(home, ".npm", "_cacache"))).toBe(0);
+    expect(readdirSync(tmpdir()).filter((name) => name.startsWith("ai-eng-package-consumer-"))).toEqual(scratchBefore);
+    expect(readdirSync(tmpdir()).filter((name) => name.startsWith("ai-eng-npm-pack-cache-"))).toEqual(packCachesBefore);
+  },
+  { timeout: 180_000 },
+);
 
 // A shell-script binary only executes on a POSIX kernel; the Windows shim path is
 // covered by the fresh-install case, which the same version assertion guards.
