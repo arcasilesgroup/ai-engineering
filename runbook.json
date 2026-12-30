@@ -3,6 +3,6 @@
   "name": "Security and load",
   "description": "Audit code for exploitable vulnerabilities, and load a system until it breaks, safely.",
   "author": "arcasilesgroup",
-  "version": "6.0.1",
+  "version": "6.1.0",
   "skills": "skills"
 }
