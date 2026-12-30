@@ -169,9 +169,9 @@ function stagedScratchCount(): number {
 }
 
 /** The argv-strict gitleaks shim. The floor's argument contract, executable:
- *  `version` probe and the two scan shapes must arrive byte-exact or the shim
+ *  `version` and `dir --help` probes and the two scan shapes must arrive byte-exact or the shim
  *  exits 42 with BADECHO on stderr (so an unexpected run is visible in lines). */
-function installStrictShim(opts: { scanExit: number; scanOut?: string; versionExit?: number }): void {
+function installStrictShim(opts: { scanExit: number; scanOut?: string; version?: string; versionExit?: number }): void {
   useGitleaksShim(shimDir, { mode: "strict", ...opts }, PATH_BEFORE);
 }
 
@@ -243,6 +243,17 @@ describe("floor gates — a gitleaks that cannot scan is a HARD FAIL", () => {
       ok: false,
       lines: [`${cause} — HARD FAIL: the push is not scanned for secrets, so it is refused. ${gitleaksInstallHint()}`],
     });
+  });
+
+  // 8.19.1 is the version the refusal asks for, so it has to be enough. The second text is
+  // also what the 8.26.0 in newer Debian and Ubuntu releases prints, and that one can scan.
+  test.each(["8.19.1", "version is set by build process"])("a gitleaks that can scan passes a clean commit and push when its version reads '%s'", (version) => {
+    const repo = tempRepo(true);
+    declareBase(repo);
+    installStrictShim({ scanExit: 0, version });
+    stage(repo, { "clean.txt": "clean\n" });
+    expect(preCommit(repo)).toEqual({ ok: true, lines: [] });
+    expect(prePush(repo)).toEqual({ ok: true, lines: [] });
   });
 
   test("gitleaksInstallHint returns the non-admin install guidance for win32, darwin, and linux", () => {
