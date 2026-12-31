@@ -6,10 +6,14 @@ This is the one current version of the design. Every fact is written as it stand
 
 ## 0. What AIE-18 decided on 2026-12-22
 
+> **History.** What this section and the rest of the document say about a desktop app is an earlier plan, kept as a record. The app's plan is kept outside this repository. The merge rule (0.7) and the rule on task records (0.10) still hold.
+
 This section governs the document. Where the rest of the document says something else, this section holds.
 The rest of the document describes the command-line design of 2026-12-14. Its text stays as the record of that design. Its decisions stay in force unless the table in section 22 marks them replaced.
 
 ### 0.1 The base: Infinitary's code, in a private copy
+
+> **History.** An earlier plan for a desktop app. The app's plan is kept outside this repository.
 
 1. We build a desktop app, Arcasiles Agent Orchestrator, from a private copy of Infinitary's code (version 0.8.20).
 2. The copy keeps our code in one folder. We never change Infinitary itself. What helps every user, we propose to its authors.
@@ -18,6 +22,8 @@ The rest of the document describes the command-line design of 2026-12-14. Its te
 5. Why: the audit measured both bases. Building from Infinitary's code is estimated at 53 days, and a new app on our own orchestrator at 82. Measured in a private test copy: it builds with no account and no signing. A small change of ours touched 10 files, 58 lines, and 5 of the files were Infinitary's. The upstream history merged 835 changes with one conflict. A large change does not hold: 97% of 231 open upstream changes conflict after two weeks. So our changes stay small and in their own folder.
 
 ### 0.2 Agents and editors: any that speak ACP
+
+> **History.** What an earlier plan asked of a desktop app. The app's plan is kept outside this repository.
 
 1. The app works with any coding agent or editor that speaks the Agent Client Protocol (ACP). This replaces DV43, which promised Claude Code and Pi only.
 2. The app says, for each agent, what it can stop before an action runs. Three levels:
@@ -28,12 +34,16 @@ The rest of the document describes the command-line design of 2026-12-14. Its te
 
 ### 0.3 The main screen is the work
 
+> **History.** The screens of an earlier plan for a desktop app. The app's plan is kept outside this repository.
+
 1. The app opens on Work. Work shows each project's tasks, what waits for you, what depends on what, and what was verified.
 2. Work orders projects and tasks in one order: the one you set. The list, the map and the summary read that order.
 3. Alcachofil stays small on Work. He sits beside what the orchestrator tells you, so nobody takes his words for an agent's. In the orbit view, tasks 1.13 to 1.15 draw him in wireframe, with every movement.
 4. A request travels along the list (task 1.16). Sparks go down to each task it touches, and answers fly back up. The orbit view keeps the same movement, and nothing moves on Work without a task changing.
 
 ### 0.4 Name, icon and the orchestrator
+
+> **History.** The name and icon of an earlier plan for a desktop app. The app's plan is kept outside this repository. `agent-orchestrator` stays retired.
 
 1. The name is Arcasiles Agent Orchestrator. Task 1.2 keeps the name in one table.
 2. The icon is the A from the Arcasiles wordmark. It stays readable at 16 pixels. The brand file allows that mark only at 32 pixels and smaller today, so task 1.6 widens that rule.
@@ -43,10 +53,14 @@ The rest of the document describes the command-line design of 2026-12-14. Its te
 
 ### 0.5 Look
 
+> **History.** Point 1 belongs to an earlier plan for a desktop app. The app's plan is kept outside this repository. Point 2 still holds.
+
 1. The app keeps the Arcasiles brand: its colors, type and drawings, taken from the brand project (task 1.6).
 2. The open part of ai-engineering keeps its current green. This is the choice the captain made on the card. It is separate from the app's look.
 
 ### 0.6 Rollout
+
+> **History.** The rollout of an earlier plan for a desktop app. The app's plan is kept outside this repository.
 
 1. The app replaces Infinitary after stage 1, and after fifteen working days with both apps running side by side (task 3.8).
 2. The dates are estimates (section 21).
@@ -63,6 +77,8 @@ The rest of the document describes the command-line design of 2026-12-14. Its te
 8. This replaces DV34, which merged only low-risk changes with no web check. It replaces the default in DV6 that a person merges. DV6's rule still holds: the permission is set by you, never deduced.
 
 ### 0.8 Decisions and the plan
+
+> **History.** The plan of seven stages and 60 tasks is an earlier plan for a desktop app. The app's plan is kept outside this repository. The task specs stay as records.
 
 1. The decisions DV53 to DV61 are in section 22. They record each answer above.
 2. The plan has seven stages and 60 tasks (section 21). Its days and dates are estimates.
@@ -3969,6 +3985,8 @@ Not used: reCAPTCHA, hCaptcha, Turnstile or any check that loads a third-party s
 
 ## 21. Roadmap: seven stages and 60 tasks
 
+> **History.** This whole section, with its stages, proofs, tasks and dates, is an earlier plan for a desktop app. Nothing in it is scheduled from here. The app's plan is kept outside this repository.
+
 This replaces the milestones V0 to V9 of 2026-12-14, with their 166 build days and cutover dates. They stay in git history at commit `f840aa2f`.
 
 **Every day and date below is an estimate.** The numbers come from the plan's data file, which the plan's document and the decision card both read. Days are person-days for one person working with agents. Dates start on 2026-12-21, count working days only, and skip the holidays in the schedule. The first real measurement comes at the end of stage 1.
@@ -4068,6 +4086,8 @@ Each task names its repository, its days and the tasks it needs first. A task of
 
 
 ## 22. Decisions
+
+> **History.** What these decisions say about a desktop app, an orchestrator, `aorc` or a cutover (DV1, DV11, DV19 and DV53 to DV60) records earlier plans. The app's plan is kept outside this repository.
 
 **No decision is open on DV1 to DV52, DS1 and DS2.** On 2026-12-22 AIE-18 added DV53 to DV61 (section 0). On 2026-12-25 AIE-238 added DV62 (section 0.10). On 2026-12-19 you decided DV41 to DV46, and the vision approved that day added DV47 to DV52. The audit opened three, DV37 to DV39, and on 2026-12-14 you decided all three with option A, as recommended. On 2026-12-12 you decided DV1 to DV30: "DV1 sí con aorc, resto A", that is DV1 yes with `aorc`, and option A for DV3 to DV30. DV2 was absorbed into DV1. On 2026-12-13 you decided DS2 (full permissions), and, after the measured audit of section 7.7, option A for DV31, DV32 and DV33. Later that day, after the speed and factory pass, you decided DV34 with your own option and DV35 B. DV32 replaces DV27 and DV28.
 
