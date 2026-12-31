@@ -112,6 +112,8 @@ describe.skipIf(process.platform === "win32")("a denied call is blocked on Grok 
 });
 
 describe.skipIf(process.platform === "win32")("the end of a Grok Build turn", () => {
+  // On GitHub's macos-latest this test usually takes 1 to 3 s, but the same code has also run
+  // past Bun's 5 s default.
   test("a failing Stop check sends its message, and the Stop of a closing session does not", () => {
     const repo = governedRepo("stop");
     writeFileSync(join(repo, "build.sh"), "#!/bin/sh\necho $1\n");
@@ -125,7 +127,7 @@ describe.skipIf(process.platform === "win32")("the end of a Grok Build turn", ()
     }
     const fromClaude = { hook_event_name: "Stop", session_id: "claude", cwd: repo, stop_reason: "shutdown", stop_hook_active: false };
     expect(runHook("Stop", fromClaude, claudeFile).status).toBe(2);
-  });
+  }, 20_000);
 });
 
 describe("Grok Build's tool names", () => {
