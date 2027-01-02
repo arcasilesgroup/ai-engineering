@@ -1,5 +1,15 @@
 # Changelog
 
+## 6.3.0
+
+### Minor Changes
+
+- [#1019](https://github.com/arcasilesgroup/ai-engineering/pull/1019) [`29c4863`](https://github.com/arcasilesgroup/ai-engineering/commit/29c48636d99c880115eba55e8d757c808b1b200e) Thanks [@soydachi](https://github.com/soydachi)! - `ai-eng check run delivery` says which delivery rules a project meets, misses or excepts, with the file that proves it, from engineering-rules 1.6.0. With `--release` it stops a release that lacks notes, tests on its commit, a way back or a check afterwards. `ai-eng init` writes the project's kind, and the CI workflow it installs now runs once per pull request, with time limits and cancel, no longer on every push.
+
+### Patch Changes
+
+- [#1019](https://github.com/arcasilesgroup/ai-engineering/pull/1019) [`29c4863`](https://github.com/arcasilesgroup/ai-engineering/commit/29c48636d99c880115eba55e8d757c808b1b200e) Thanks [@soydachi](https://github.com/soydachi)! - Update the bundled engineering rule catalogue to 1.6.0.
+
 ## 6.2.0
 
 ### Minor Changes
