@@ -233,11 +233,13 @@ export async function gather(sources, { github, fetchSite = fetch, known = { liv
 }
 
 function run(command, args) {
-  const result = spawnSync(command, args, {
+  // The app's tools are .cmd files on Windows, which only a shell starts, and a shell splits on
+  // spaces. Every argument passed to them is our own.
+  const needsShell = process.platform === "win32" && command.startsWith("infinitary-");
+  const result = spawnSync(command, needsShell ? args.map((argument) => `"${argument}"`) : args, {
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
-    // The app's tools are .cmd files on Windows. Every argument passed to them is our own.
-    shell: process.platform === "win32" && command.startsWith("infinitary-"),
+    shell: needsShell,
   });
   if (result.status === 0) return result.stdout;
   throw new Error((result.stderr || result.stdout || result.error?.message || `${command} failed`).trim());
