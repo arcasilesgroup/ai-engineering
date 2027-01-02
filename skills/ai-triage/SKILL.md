@@ -14,7 +14,7 @@ license: Apache-2.0
 > ```sh
 > dir="$(mktemp -d)"
 > git -C "$dir" init -q
-> git -C "$dir" fetch -q --depth 1 https://github.com/arcasilesgroup/ai-engineering.git 61521b4bdc0d3b5acb6c8db4f4bd2a28f7a83d7e
+> git -C "$dir" fetch -q --depth 1 https://github.com/arcasilesgroup/ai-engineering.git 7743e537e942937a04fa97bc4cd51ac47a516df7
 > git -C "$dir" checkout -q FETCH_HEAD
 > ```
 >
