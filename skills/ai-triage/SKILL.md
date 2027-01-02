@@ -2,8 +2,9 @@
 name: ai-triage
 description: >-
   Reads one GitHub or Azure DevOps backlog, explains what to work on first, and writes a
-  complete report without changing remote items. Use for backlog triage, not debugging one
-  failure, filing an issue, reviewing a diff, or deciding what to build.
+  complete report without changing remote items. Also runs the daily fault round, which files
+  each new fault of our projects as one task. Use for backlog triage or that round, not
+  debugging one failure, filing an issue, reviewing a diff, or deciding what to build.
 license: Apache-2.0
 ---
 
@@ -14,6 +15,10 @@ organizations, projects, teams, or boards in one report.
 
 ## Routing
 
+- For the daily fault round ("look for faults in our projects", or its schedule), follow
+  [the fault round](references/fault-round.md) alone. It reads every active project of the
+  app and files tasks, so the one-backlog rules and the report below do not apply to it; it
+  still changes no remote item.
 - When no URL is supplied, list remotes with `git remote` and collect each URL with
   `git remote get-url --all <name>`. Pass the URLs and any explicit URL to the exported
   `resolveTarget` function in `scripts/resolve-target.mjs`; an explicit URL takes
@@ -84,7 +89,7 @@ that could not be assessed; never present a partial inventory as complete.
 ## Lifecycle
 
 Lane: light
-Writes: `.ai-engineering/triage.html` for GitHub and Azure DevOps
+Writes: `.ai-engineering/triage.html` for GitHub and Azure DevOps; app tasks for the fault round
 Read by: the human deciding what to work on next, and the agent that starts the item they pick
 Dies: replaced by the next triage of the same repository
 Next: none — the human picks the item to build

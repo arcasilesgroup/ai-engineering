@@ -46,7 +46,8 @@ export const RUNBOOKS: readonly Runbook[] = [
   {
     id: "advice-and-backlog",
     name: "Advice and backlog",
-    description: "Advise on how to build a project, and rank a GitHub or Azure DevOps backlog without changing it.",
+    description:
+      "Advise on how to build a project, rank a GitHub or Azure DevOps backlog without changing it, and file each new fault of your projects as one task once a day.",
     skills: ["ai-architect", "ai-triage"],
   },
 ];

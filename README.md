@@ -168,7 +168,7 @@ Each file is named `<ISO stamp>-<event>-<operation_id>.json`, so the name says w
 
 **Keep the repo in order**
 
-- `ai-triage`: Ranks one GitHub or Azure DevOps backlog in a read-only report.
+- `ai-triage`: Ranks one GitHub or Azure DevOps backlog in a read-only report. In the Infinitary app, its daily fault round files each new fault of your projects as one task.
 - `ai-refresh-project`: Aligns `AGENTS.md`, the docs, the governance files and the branches with the tree.
 
 None of this is required to get the refusals above. Which change calls for which skill is in [docs/skills.md](docs/skills.md). Coming from 5.1.0 or earlier? [D-030](DECISIONS.md#d-030-the-planner-leaves-and-21-skills-stay) says what does the job of each skill that left.
