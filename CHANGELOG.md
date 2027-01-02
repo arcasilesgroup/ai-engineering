@@ -1,5 +1,21 @@
 # Changelog
 
+## 6.2.0
+
+### Minor Changes
+
+- [#1015](https://github.com/arcasilesgroup/ai-engineering/pull/1015) [`61521b4`](https://github.com/arcasilesgroup/ai-engineering/commit/61521b4bdc0d3b5acb6c8db4f4bd2a28f7a83d7e) Thanks [@soydachi](https://github.com/soydachi)! - `ai-triage` gains a daily fault round for the Infinitary app: a script reads new issues, failed checks on main, package alerts, websites that do not answer and Arti's crash and freeze files, and each new fault becomes one task. A round with nothing new files and reports nothing.
+
+### Patch Changes
+
+- [#1016](https://github.com/arcasilesgroup/ai-engineering/pull/1016) [`7743e53`](https://github.com/arcasilesgroup/ai-engineering/commit/7743e537e942937a04fa97bc4cd51ac47a516df7) Thanks [@soydachi](https://github.com/soydachi)! - The `ai-triage` fault round no longer reports a run whose jobs GitHub cancelled without giving them a runner, and it says how each task reaches the project that has the fault.
+
+- [#1009](https://github.com/arcasilesgroup/ai-engineering/pull/1009) [`1e083be`](https://github.com/arcasilesgroup/ai-engineering/commit/1e083be4ffb8533b01ab08a3c6bff17d0909e3f7) Thanks [@soydachi](https://github.com/soydachi)! - When `.gitleaksrc.toml` cannot be read, the pre-push check now says the configuration cannot be read and how to fix or remove it, instead of reporting a secret in the unpushed history. `ai-eng doctor` now prints the same gitleaks install line as a refused commit when gitleaks is missing.
+
+- [#1006](https://github.com/arcasilesgroup/ai-engineering/pull/1006) [`e2aefb0`](https://github.com/arcasilesgroup/ai-engineering/commit/e2aefb032e710cde98efb2dece4805e07502fd82) Thanks [@soydachi](https://github.com/soydachi)! - A gitleaks older than 8.19.1 is now named as too old by `ai-eng doctor` and by the refused commit or push, with how to update it. Before, doctor called it present and every commit was refused as if it held a secret. The Linux install hint no longer offers `apt install gitleaks`, because the version in Ubuntu 24.04, Ubuntu 26.04 and Debian 13 is too old.
+
+- [#1014](https://github.com/arcasilesgroup/ai-engineering/pull/1014) [`c928352`](https://github.com/arcasilesgroup/ai-engineering/commit/c928352d2ca3b2abf49b15f711ed2ae76530e771) Thanks [@soydachi](https://github.com/soydachi)! - Update the bundled engineering rule catalogue to 1.5.0.
+
 ## 6.1.0
 
 ### Minor Changes
