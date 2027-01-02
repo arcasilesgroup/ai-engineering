@@ -84,6 +84,12 @@ describe("ai-triage fault round", () => {
     expect(report).toMatchObject({ faults: [], recovered: [], unread: [`${REPO}: HTTP 502`] });
   });
 
+  test("a data folder that is not there is named, never read as no crashes", async () => {
+    const sources = { repos: [], sites: [], siteLists: [], artiData: join(artiData, "renamed") };
+
+    expect(await gather(sources, { github })).toMatchObject({ faults: [], unread: ["Arti's data folder: not found"] });
+  });
+
   test("the projects come from the app, without the archived ones", () => {
     const listing = [
       "projects[2]:",

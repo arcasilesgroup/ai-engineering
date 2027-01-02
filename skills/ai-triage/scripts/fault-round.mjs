@@ -6,12 +6,10 @@
 import { execFile, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-const APP_DATA_NAME = "arcasiles-agent-orchestrator";
 /** A followup marker holds at most this many characters. */
 const MAX_ID_LENGTH = 64;
 const MAX_OUTSIDE_LENGTH = 100;
@@ -24,7 +22,7 @@ const RECURRING = /^fault:(check|site|alert):/;
 const HELP = `usage: fault-round.mjs [--app] [--repo owner/name]... [--site url]... [options]
 Print the faults of our projects that no task or note holds yet.
 flags:
-  --app                   every active project of the app, its tasks and Arti's files
+  --app                   every active project of the app and its tasks
   --repo <owner/name>     a repository to read: issues, checks on main, package alerts
   --owner <login>         with --app, read only repositories of these accounts
   --site <url>            a website that has to answer
@@ -217,7 +215,9 @@ export async function gather(sources, { github, fetchSite = fetch, known = { liv
     }
   }
   found.push(...(await Promise.all([...sites].map((url) => website(url, fetchSite)))).flat());
-  if (sources.artiData) found.push(...crashes(sources.artiData), ...freezes(sources.artiData));
+  // A renamed or mistyped folder must not read as an app that never crashes.
+  if (sources.artiData && !existsSync(sources.artiData)) unread.push("Arti's data folder: not found");
+  else if (sources.artiData) found.push(...crashes(sources.artiData), ...freezes(sources.artiData));
 
   const always = new Set([...known.live, ...known.noted]);
   const closed = new Set(known.closed);
@@ -300,14 +300,6 @@ function appSources(owners) {
   return { repos, live: markedIds("live"), closed: markedIds("closed") };
 }
 
-function defaultArtiData() {
-  const base = {
-    darwin: () => join(homedir(), "Library", "Application Support"),
-    win32: () => process.env.APPDATA ?? join(homedir(), "AppData", "Roaming"),
-  }[process.platform] ?? (() => process.env.XDG_CONFIG_HOME || join(homedir(), ".config"));
-  return join(base(), APP_DATA_NAME);
-}
-
 function errorLines(message, code, help) {
   return [`error: ${message}`, `code: ${code}`, `help[${help.length}]:`, ...help.map((line) => `  ${line}`)].join("\n") + "\n";
 }
@@ -384,7 +376,7 @@ export async function main(argv = process.argv.slice(2)) {
         repos: [...new Set([...app.repos, ...options.repos])],
         sites: options.sites,
         siteLists: options.siteLists,
-        artiData: options.artiData.at(-1) ?? (options.app ? defaultArtiData() : undefined),
+        artiData: options.artiData.at(-1),
       },
       { github: githubRead, known: { live: app.live, closed: app.closed, noted } },
     );
