@@ -422,7 +422,7 @@ function writeKind(root: string, kind: ProjectKind): number {
   }
   const refusal = rewriteInPlace(root, ".ai-engineering/config.toml", rewritten);
   if (refusal !== null) {
-    ui.fail(`.ai-engineering/config.toml was not written: ${refusal}.`);
+    ui.fail(refuseText({ path: ".ai-engineering/config.toml", reason: refusal }));
     return 2;
   }
   ui.ok(`[delivery] kind = "${kind}"`);

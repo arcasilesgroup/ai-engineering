@@ -312,7 +312,7 @@ jobs:
 
 describe("what the report refuses to read as proof", () => {
   test("a linter that only names a job or a step lints nothing", () => {
-    const named = release("npm publish", "bun test", "curl -f https://example.com/health").replace("- run: bun test", "- name: actionlint\n        run: bun test");
+    const named = release("npm publish", "bun test", "curl -f https://example.com/health").replace("- run: bun test", "- name: actionlint\n        run: bun test").replace("  test:\n", "  zizmor:\n").replace("needs: test", "needs: zizmor");
     const root = project({ ...COMPLETE, ".github/workflows/release.yml": named });
     expect(statuses(root)["supply-chain.ci-hardening"]).toBe("cannot tell");
   });
@@ -430,13 +430,15 @@ describe("the kind init writes", () => {
   test("is not written through a link, nor under a folder another repository governs", () => {
     const home = mkdtempSync(join(scratch, "home-"));
     const initKind = (cwd: string) =>
-      spawnSync(process.execPath, [join(ROOT, "src/cli.ts"), "init", "--kind", "app"], { cwd, encoding: "utf8", env: { ...process.env, HOME: home, AI_ENG_HOME: home, AI_ENG_NO_UPDATE_CHECK: "1" } });
+      spawnSync(process.execPath, [join(ROOT, "src/cli.ts"), "init", "--kind", "app"], { cwd, encoding: "utf8", env: { ...process.env, HOME: home, AI_ENG_HOME: home, AI_ENG_NO_UPDATE_NOTICES: "1" } });
     const outside = join(mkdtempSync(join(scratch, "outside-")), "config.toml");
     writeFileSync(outside, "[delivery]\n");
     const linked = project({}, null);
     mkdirSync(join(linked, ".ai-engineering"));
     symlinkSync(outside, join(linked, ".ai-engineering", "config.toml"));
-    expect(initKind(linked).status).toBe(2);
+    const refused = initKind(linked);
+    expect(refused.status).toBe(2);
+    expect(refused.stdout + refused.stderr).not.toContain("not written: linked");
     const governed = { ".ai-engineering/config.toml": '[surfaces]\nenabled = ["claude-code"]\n', "inner/.ai-engineering/config.toml": "[delivery]\n" };
     const nested = join(project(governed, null), "inner");
     expect(initKind(nested).status).toBe(2);

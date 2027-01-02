@@ -3,8 +3,9 @@
 // Nothing runs and nothing is asked over the network.
 
 import { readFileSync, realpathSync } from "node:fs";
-import { join, relative, sep } from "node:path";
+import { join } from "node:path";
 import { isolatedGit } from "../git/run.ts";
+import { pathIsWithin } from "../shared-project-fs.ts";
 
 export type Verdict = { readonly status: "met" | "missing" | "cannot tell"; readonly proof: string };
 
@@ -65,7 +66,7 @@ const MAX_FILE_LIST_BYTES = 32 * 1024 * 1024;
  *  what it reads, and another file's contents are not the project's own. */
 export function readInside(root: string, path: string): string {
   const real = realpathSync(join(root, path));
-  if (relative(realpathSync(root), real).split(sep)[0] === "..") throw new Error(`${path} leads out of the project`);
+  if (!pathIsWithin(realpathSync(root), real)) throw new Error(`${path} leads out of the project`);
   return readFileSync(real, "utf8");
 }
 
