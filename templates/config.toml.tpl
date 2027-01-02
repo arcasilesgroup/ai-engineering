@@ -14,6 +14,12 @@
 # `ai-eng config` rewrites this list and installs/removes each surface's adapter files.
 enabled = [{{surfaces}}]
 
+[delivery]
+# What this project is, so `ai-eng check run delivery` reads the rules for it:
+# website, app, package or tool. A private repository may name its monthly GitHub
+# ceiling here as github-ceiling = "<amount> a month".
+{{kind}}
+
 [ci]
 # Where this project's merge gate runs: github-actions | azure-pipelines | none.
 # github-actions → .github/workflows/ai-eng-check.yml

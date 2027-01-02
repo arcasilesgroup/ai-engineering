@@ -115,6 +115,9 @@ nothing, because that guard stops nothing any more: `ai-eng doctor` asks you to 
 exception, except the added-line hygiene scan: a `no-verify` entry turns its findings into
 warnings and records the use in the receipt like any other guard.
 
+`[[delivery.except]]` entries in the same file turn off no guard: they record a delivery rule the
+project does not meet, for [`ai-eng check run delivery`](cli.md#ai-eng-check-run-delivery).
+
 An exception leaves three marks. The receipt of a call it let through carries
 `override: [{key, reason, until}]` and the commit HEAD stood at. The next commit carries a
 `Governance-Override: <key> (until <date>) — <reason>` trailer for every exception a

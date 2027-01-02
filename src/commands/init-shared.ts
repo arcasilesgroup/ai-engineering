@@ -12,6 +12,7 @@ import { CI_PROVIDERS, type CiProvider } from "../env.ts";
 import { FLOOR_HOOKS } from "../floor/hooks.ts";
 import { isolatedGit } from "../git/run.ts";
 import { archRules } from "../guards/arch-rules.ts";
+import { isProjectKind, type ProjectKind } from "./delivery-check.ts";
 
 export function repoTemplateRoot(): string {
   // src/commands → repo root is three up.
@@ -498,6 +499,42 @@ function ciGate(templateName: string, root: string): string {
   return gate;
 }
 
+/** The kind config.toml already names, so a later render is the same bytes. */
+function declaredKind(root: string): ProjectKind | undefined {
+  try {
+    const doc = Bun.TOML.parse(readFileSync(join(root, ".ai-engineering", "config.toml"), "utf8"));
+    const kind = objectAt(objectAt(doc)["delivery"])["kind"];
+    return isProjectKind(kind) ? kind : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** What the tree shows the project to be, or undefined when nothing shows it. An installed
+ *  program wins over a page it renders, and a command over the library it also exports. */
+export function detectKind(root: string): ProjectKind | undefined {
+  const manifest = manifestOf(root);
+  const needs = { ...objectAt(manifest["dependencies"]), ...objectAt(manifest["devDependencies"]) };
+  const has = (path: string): boolean => existsSync(join(root, path));
+  const swift = swiftBuildOf(root);
+  const isInstalledApp =
+    (swift !== undefined && !has("Package.swift")) ||
+    has("src-tauri") ||
+    has("android/app") ||
+    ["electron", "expo", "react-native", "@capacitor/core", "@tauri-apps/api"].some((name) => name in needs);
+  if (isInstalledApp) return "app";
+  if (manifest["bin"] !== undefined || has("src/main.rs") || has("main.go")) return "tool";
+  const isPublished = manifest["private"] !== true && ["exports", "files", "publishConfig"].some((field) => manifest[field] !== undefined);
+  if (isPublished || has("src/lib.rs") || has("Package.swift")) return "package";
+  if (hasWebUi(root)) return "website";
+  return has("pyproject.toml") || has("go.mod") || has("Cargo.toml") ? "tool" : undefined;
+}
+
+/** config.toml's kind line: a comment when nothing shows what the project is. */
+function kindLine(kind: ProjectKind | undefined): string {
+  return kind === undefined ? '# kind = "tool"' : `kind = "${kind}"`;
+}
+
 /** The merge gate for one CI provider. It belongs to the project, not to one editor:
  *  it once hung off the claude-code case, so choosing any other surface installed
  *  guards and adapters with no workflow at all, and nothing said so. */
@@ -507,7 +544,7 @@ export function ciEntries(provider: CiProvider, root: string = repoTemplateRoot(
   return [];
 }
 
-export function planEntries(surfaces: string[], ci: CiProvider, root: string = repoTemplateRoot()): PlanEntry[] {
+export function planEntries(surfaces: string[], ci: CiProvider, root: string = repoTemplateRoot(), requestedKind?: ProjectKind): PlanEntry[] {
   return [
     { path: ".ai-engineering/overrides.toml", ours: embeddedTemplate("overrides.toml.tpl") },
     {
@@ -515,6 +552,7 @@ export function planEntries(surfaces: string[], ci: CiProvider, root: string = r
       ours: embeddedTemplate("config.toml.tpl", {
         surfaces: surfaces.map((s) => `"${s}"`).join(", "),
         ci,
+        kind: kindLine(requestedKind ?? declaredKind(root) ?? detectKind(root)),
       }),
     },
     // A review report quotes the vulnerable code it found, and templates/gitignore.tpl is the

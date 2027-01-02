@@ -34,6 +34,7 @@ ai-eng wrap test --base64 <encoded command> # run tests, print only the failures
 ai-eng check run conformance.traceability   # refuse the seven traceability failures and check the design lock
 ai-eng check run skills.lint                # check SKILL.md headers, name, description and body budget
 ai-eng check run hygiene.diff --base <ref>  # refuse suppressions and home paths on added lines
+ai-eng check run delivery                   # what the project meets, misses or excepts of the delivery rules
 ai-eng check run --stage stop --json        # run the Stop stage by hand and print its check-result record
 ai-eng detect --json                        # the project's facts, each with the file that proves it
 ```
@@ -336,8 +337,41 @@ check exits 0; an expired entry refuses again. Exit 1 means at least one finding
 the base ref or the diff could not be read.
 
 The GitHub and Azure gates `ai-eng init` writes run this check on every pull request, against
-the branch the change goes to. A plain push skips the step, because it does not say where the
-branch goes: the commit hook is what judges it.
+the branch the change goes to. The GitHub gate runs once per change, on its pull request, with a
+time limit, and a newer push to it cancels the run before. An Azure run for a plain push skips
+this step, because it does not say where the branch goes: the commit hook is what judges it.
+
+## `ai-eng check run delivery`
+
+`ai-eng check run delivery` prints, for each delivery rule of the project's kind, `met`,
+`missing`, `excepted` or `cannot tell`, with the file or setting behind the answer. The kind is
+`[delivery] kind` in `.ai-engineering/config.toml`: `website`, `app`, `package` or `tool`.
+`ai-eng init` writes it from what the tree shows, and `ai-eng init --kind <kind>` changes it.
+
+The rules, their kinds and which of them hold a release come from the pinned
+[Engineering Rules](https://github.com/arcasilesgroup/engineering-rules). The command reads the
+repository's files and Git history. It runs no project code, asks nothing over the network and
+starts no CI run. A rule only a reader can judge is `cannot tell`.
+
+A daily run exits 0 whatever it finds. Add `--release` in a release step: it exits 1 while a
+rule that holds a release is neither `met` nor `excepted`, `cannot tell` included. Those rules
+are release notes, tests on the released commit, a written way back and a check after release.
+
+An exception is an entry in `.ai-engineering/overrides.toml`:
+
+```toml
+[[delivery.except]]
+rule   = "release.way-back"
+reason = "the way back is being written"
+until  = "2027-03-01"
+```
+
+A decision of the project's owner may carry `owner-decision = "2026-12-29"`, the day it was
+taken, in place of `until`: it stands until they change it. An entry with no reason, no date,
+a past `until` or an unknown rule excuses nothing, and the command says which.
+
+A monthly GitHub ceiling for a private repository is
+`[delivery] github-ceiling = "<amount> a month"` in `config.toml`.
 
 ## `ai-eng check run --stage stop`
 

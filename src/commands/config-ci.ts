@@ -53,32 +53,37 @@ export function changeCi(root: string, next: CiProvider): number {
   return 0;
 }
 
-/** config.toml with [ci].provider set, or null when the edit would change anything else.
- *  Judged by meaning, like the surfaces rewrite: the result must parse and differ from
- *  the original in that one key — so an unusual layout is refused, never mangled. */
+/** config.toml with [ci].provider set, or null when the edit would change anything else. */
 export function withCiProvider(raw: string, next: CiProvider): string | null {
-  const assignment = `provider = "${next}"`;
+  return withTableString(raw, "ci", "provider", next);
+}
+
+/** config.toml with one string of one table set, or null when the edit would change anything
+ *  else. Judged by meaning, like the surfaces rewrite: the result must parse and differ from
+ *  the original in that one key — so an unusual layout is refused, never mangled. */
+export function withTableString(raw: string, table: string, name: string, value: string): string | null {
+  const assignment = `${name} = "${value}"`;
   const lines = raw.split("\n");
-  const header = lines.findIndex((line) => /^\s*\[ci\]\s*(#.*)?\r?$/.test(line));
+  const header = lines.findIndex((line) => new RegExp(`^\\s*\\[${table}\\]\\s*(#.*)?\\r?$`).test(line));
   let rewritten: string;
   if (header === -1) {
-    // A repo governed before the choice existed: its config has no [ci] table yet.
+    // A repo governed before the choice existed: its config has no such table yet.
     const base = raw === "" || raw.endsWith("\n") ? raw : `${raw}\n`;
-    rewritten = `${base}\n[ci]\n${assignment}\n`;
+    rewritten = `${base}\n[${table}]\n${assignment}\n`;
   } else {
     const tableEnd = lines.findIndex((line, index) => index > header && /^\s*\[/.test(line));
     const last = tableEnd === -1 ? lines.length : tableEnd;
-    const key = lines.findIndex((line, index) => index > header && index < last && /^\s*provider\s*=/.test(line));
+    const key = lines.findIndex((line, index) => index > header && index < last && new RegExp(`^\\s*${name}\\s*=`).test(line));
     if (key === -1) lines.splice(header + 1, 0, assignment);
-    else lines[key] = lines[key]!.replace(/^(\s*provider\s*=\s*)"[^"]*"/, `$1"${next}"`);
+    else lines[key] = lines[key]!.replace(new RegExp(`^(\\s*${name}\\s*=\\s*)"[^"]*"`), `$1"${value}"`);
     rewritten = lines.join("\n");
   }
   try {
     const before = Bun.TOML.parse(raw) as Record<string, unknown>;
     const after = Bun.TOML.parse(rewritten) as Record<string, unknown>;
-    const tableBefore = before["ci"];
-    const ci = typeof tableBefore === "object" && tableBefore !== null && !Array.isArray(tableBefore) ? tableBefore : {};
-    return Bun.deepEquals(after, { ...before, ci: { ...ci, provider: next } }) ? rewritten : null;
+    const declared = before[table];
+    const kept = typeof declared === "object" && declared !== null && !Array.isArray(declared) ? declared : {};
+    return Bun.deepEquals(after, { ...before, [table]: { ...kept, [name]: value } }) ? rewritten : null;
   } catch {
     return null;
   }
