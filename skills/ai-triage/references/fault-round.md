@@ -13,7 +13,7 @@ This procedure needs the Infinitary app: its `infinitary-task-axi` tool holds th
 
    > Daily fault round. Start one crewmate to follow `references/fault-round.md` of skill
    > `ai-triage` with `--app --owner <account> [--owner <account>] --sites <owner/name:path>
-   > --site <url> --arti-data <folder>`. It files each new fault as one task and reports nothing when there is none.
+   > --site <url> --arti-data "<folder>"`. It files each new fault as one task and reports nothing when there is none.
 
    `--owner` names each GitHub account that holds our projects; no other repository is read.
    `--sites` names the file that lists our watched websites, and `--site` any address it leaves out.
