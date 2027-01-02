@@ -5,7 +5,7 @@
     "": {
       "name": "ai-engineering",
       "dependencies": {
-        "@arcasiles/engineering-rules": "1.4.0",
+        "@arcasiles/engineering-rules": "1.5.0",
         "@clack/prompts": "1.7.0",
         "fast-wrap-ansi": "0.2.2",
       },
@@ -33,7 +33,7 @@
     "zod": "4.6.7",
   },
   "packages": {
-    "@arcasiles/engineering-rules": ["@arcasiles/engineering-rules@1.4.0", "", {}, "sha512-9fFWGTXKlQoQeLIFa5pPxEILs6v/RLa3JcZzX/6/OZA+MU4KR3kgj+8JmKJDxkUaFJ0tJOfUmhxjaOoxKeZIMw=="],
+    "@arcasiles/engineering-rules": ["@arcasiles/engineering-rules@1.5.0", "", {}, "sha512-9waZpEee8odYG5PHC40d9eUa3yI8/05DqJ0Af3i1gnmxQeyWG/BeYmRvSV+iirbN+rf5DMKcZY1Y5PXIBXdqwQ=="],
 
     "@arcasiles/web-quality": ["@arcasiles/web-quality@1.1.0", "", { "dependencies": { "axe-core": "4.14.1", "playwright-core": "1.66.0" }, "bin": { "web-floor": "dist/cli.js", "web-quality": "dist/cli.js" } }, "sha512-35s9XITV/HL6Xt/6K1/5qC2I/7vYA8mPXhFtIEVqmbA7NCrrlx6F1Tw2vlGdNPBnD+ntiDnbjEp2GM4A7NEmIQ=="],
 
