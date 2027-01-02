@@ -24,4 +24,4 @@ Read only the files your task touches:
 
 A rule that names a check says where it runs. Where the project has no such command, go on and say the check did not run.
 
-Arcasiles Engineering Rules 1.4.0, Arcasiles Group, CC-BY-4.0: https://github.com/arcasilesgroup/engineering-rules
+Arcasiles Engineering Rules 1.5.0, Arcasiles Group, CC-BY-4.0: https://github.com/arcasilesgroup/engineering-rules
