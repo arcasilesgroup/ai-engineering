@@ -72,7 +72,7 @@ one of these git addresses, then choose Add it on the card:
 | `ai-security` | Runs a six-phase security audit; the finder never verifies its own findings |
 | `ai-stress-test` | Finds the load that breaks the system |
 | `ai-test-planner` | Plans and writes tests from the bottom layer up |
-| `ai-triage` | Ranks one GitHub or Azure DevOps backlog in a read-only report |
+| `ai-triage` | Ranks one GitHub or Azure DevOps backlog in a read-only report, and in the Infinitary app files each new fault of your projects as one task once a day |
 | `ai-verify` | Checks finished work at the right depth and returns a verdict with evidence. Its lanes are in `skills/ai-verify/lanes/` |
 | `ai-write` | Writes a README, wiki page or API doc verified against the tree, edits drafts so they read like their writer and not like AI, and writes screen text (buttons, labels, errors, empty states, tooltips) that follows its interface rules |
 

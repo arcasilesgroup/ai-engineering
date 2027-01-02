@@ -147,6 +147,7 @@ function commonRuns(script: string, missingArgArgs: readonly string[]) {
 
 const FIXTURE_BUILDERS: Record<string, FixtureBuilder> = {
   "skills/ai-geo-seo/scripts/probe.mjs": buildProbeFixture,
+  "skills/ai-triage/scripts/fault-round.mjs": buildFaultRoundFixture,
   "skills/ai-verify/scripts/blast_radius.ts": buildBlastRadiusFixture,
   "skills/ai-verify/scripts/second-opinion.sh": buildSecondOpinionFixture,
   "skills/ai-verify/scripts/setup_harness.sh": buildSetupHarnessFixture,
@@ -173,6 +174,25 @@ function buildProbeFixture(script: string): Fixture {
     budget: 304, // measured today: 304 bytes
     aggregate: /^count: 0 of 1 changed$/m,
     emptyState: /^count: 0 of 0 changed$/m,
+  };
+}
+
+function buildFaultRoundFixture(script: string): Fixture {
+  const dir = tempDir("ai-eng-axi-faults-");
+  const empty = join(dir, "empty");
+  mkdirSync(join(dir, "crash-reports"), { recursive: true });
+  mkdirSync(empty);
+  writeFileSync(join(dir, "crash-reports", "abc123.dmp"), "");
+  const args = ["--arti-data", dir];
+  return {
+    ...commonRuns(script, []),
+    success: runScript(script, args),
+    empty: runScript(script, ["--arti-data", empty]),
+    json: runScript(script, ["--arti-data", empty, "--json"]),
+    runtimeFailure: { run: runScript(script, [...args, "--known", join(dir, "absent")]), expectedCode: /^code: ROUND_FAILED$/ },
+    budget: 400,
+    aggregate: /^count: 1 new of 1 found$/m,
+    emptyState: /^count: 0 new of 0 found$/m,
   };
 }
 
@@ -445,7 +465,9 @@ const PRINCIPLES: readonly Principle[] = [
     id: 4,
     name: "pre-computed aggregates and totals",
     applies: (script) =>
-      script === "skills/ai-geo-seo/scripts/probe.mjs" || script === "skills/ai-verify/scripts/blast_radius.ts",
+      script === "skills/ai-geo-seo/scripts/probe.mjs" ||
+      script === "skills/ai-triage/scripts/fault-round.mjs" ||
+      script === "skills/ai-verify/scripts/blast_radius.ts",
     reason: "setup_harness reports one ready status and second-opinion relays one independent reviewer's report verbatim; neither emits a collection an agent would total",
     assert: (_script, fixture) => {
       expect(fixture.aggregate).toBeTruthy();
