@@ -22,8 +22,8 @@ const CONTRAST_ID = "web.contrast-minimum";
 const CONTRAST_SOURCES = ["WCAG 2.2 SC 1.4.3", "EN 301 549 V3.2.1 clause 9.1.4.3"];
 const CONTRAST_COMMAND = "web-quality measure <url> --checks contrast";
 const ADVISORY_ID = "platform.never-write-to-a-project";
-const CATALOGUE_VERSION = "1.5.0";
-const CATALOGUE_RULE_COUNT = 120;
+const CATALOGUE_VERSION = "1.6.0";
+const CATALOGUE_RULE_COUNT = 131;
 
 // The published `--help` of @arcasiles/web-quality@1.1.0 (tarball sha512
 // 35s9XITV/HL6Xt/6K1/5qC2I/7vYA8mPXhFtIEVqmbA7NCrrlx6F1Tw2vlGdNPBnD+ntiDnbjEp2GM4A7NEmIQ==):

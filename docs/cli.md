@@ -64,7 +64,7 @@ values. An unknown id exits 2 and names the closest ids.
 |---|---|
 | `schema` | `"urn:ai-eng:rules:1"` — the version of this document |
 | `version` | the running `ai-eng` version |
-| `catalogue` | the catalogue version, `1.5.0` for this release |
+| `catalogue` | the catalogue version, `1.6.0` for this release |
 | `rules` | one entry per rule, sorted by `id`: `{ id, level, source }` |
 
 `ai-eng rules infinitary [--out <dir>] [--json]` generates the Infinitary runbook
