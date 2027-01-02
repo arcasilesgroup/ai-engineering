@@ -530,9 +530,9 @@ export function detectKind(root: string): ProjectKind | undefined {
   return has("pyproject.toml") || has("go.mod") || has("Cargo.toml") ? "tool" : undefined;
 }
 
-/** config.toml's kind line: a comment when nothing shows what the project is. */
-function kindLine(kind: ProjectKind | undefined): string {
-  return kind === undefined ? '# kind = "tool"' : `kind = "${kind}"`;
+/** The template's commented kind line stays valid TOML until something shows what the project is. */
+function withKind(config: string, kind: ProjectKind | undefined): string {
+  return kind === undefined ? config : config.replace(/^# kind = "tool"$/m, `kind = "${kind}"`);
 }
 
 /** The merge gate for one CI provider. It belongs to the project, not to one editor:
@@ -549,11 +549,10 @@ export function planEntries(surfaces: string[], ci: CiProvider, root: string = r
     { path: ".ai-engineering/overrides.toml", ours: embeddedTemplate("overrides.toml.tpl") },
     {
       path: ".ai-engineering/config.toml",
-      ours: embeddedTemplate("config.toml.tpl", {
+      ours: withKind(embeddedTemplate("config.toml.tpl", {
         surfaces: surfaces.map((s) => `"${s}"`).join(", "),
         ci,
-        kind: kindLine(requestedKind ?? declaredKind(root) ?? detectKind(root)),
-      }),
+      }), requestedKind ?? declaredKind(root) ?? detectKind(root)),
     },
     // A review report quotes the vulnerable code it found, and templates/gitignore.tpl is the
     // person's file once init has written it: the folder ignores itself instead.

@@ -18,7 +18,7 @@ enabled = [{{surfaces}}]
 # What this project is, so `ai-eng check run delivery` reads the rules for it:
 # website, app, package or tool. A private repository may name its monthly GitHub
 # ceiling here as github-ceiling = "<amount> a month".
-{{kind}}
+# kind = "tool"
 
 [ci]
 # Where this project's merge gate runs: github-actions | azure-pipelines | none.
