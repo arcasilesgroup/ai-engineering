@@ -2,7 +2,7 @@
 
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import catalogue from "@arcasiles/engineering-rules" with { type: "json" };
@@ -310,6 +310,36 @@ jobs:
   });
 });
 
+describe("what the report refuses to read as proof", () => {
+  test("a linter that only names a job or a step lints nothing", () => {
+    const named = release("npm publish", "bun test", "curl -f https://example.com/health").replace("- run: bun test", "- name: actionlint\n        run: bun test");
+    const root = project({ ...COMPLETE, ".github/workflows/release.yml": named });
+    expect(statuses(root)["supply-chain.ci-hardening"]).toBe("cannot tell");
+  });
+
+  test("a test configuration that cannot be read may hold a retry", () => {
+    const root = project(COMPLETE);
+    mkdirSync(join(root, "vitest.config.ts.d"));
+    symlinkSync("vitest.config.ts.d", join(root, "vitest.config.ts"));
+    expect(statuses(root)["quality.flaky-tests"]).toBe("cannot tell");
+  });
+
+  test("a link out of the project is not read, so its contents are not quoted", () => {
+    const outside = join(mkdtempSync(join(scratch, "outside-")), "token");
+    writeFileSync(outside, "9.9.9-private-value\n");
+    const root = project({ "README.md": "# A\n" });
+    symlinkSync(outside, join(root, "VERSION"));
+    expect(JSON.stringify(report(root))).not.toContain("private-value");
+    expect(report(root).warnings.join()).toContain("VERSION is there and cannot be read");
+  });
+
+  test("an exception ending on a day no calendar has excuses nothing", () => {
+    const root = project({ ".ai-engineering/overrides.toml": '[[delivery.except]]\nrule = "release.way-back"\nreason = "later"\nuntil = "2027-02-31"\n' });
+    expect(statuses(root)["release.way-back"]).toBe("missing");
+    expect(report(root).warnings.join()).toContain("until is not a date");
+  });
+});
+
 describe("delivery exceptions", () => {
   const withExceptions = (entries: string): string => project({ ".ai-engineering/overrides.toml": entries });
   const except = (fields: string): string => `[[delivery.except]]\nrule = "release.way-back"\n${fields}\n`;
@@ -395,5 +425,22 @@ describe("the kind init writes", () => {
     expect(config()).toContain('\nkind = "app"\n');
     init();
     expect(config()).toContain('\nkind = "app"\n');
+  });
+
+  test("is not written through a link, nor under a folder another repository governs", () => {
+    const home = mkdtempSync(join(scratch, "home-"));
+    const initKind = (cwd: string) =>
+      spawnSync(process.execPath, [join(ROOT, "src/cli.ts"), "init", "--kind", "app"], { cwd, encoding: "utf8", env: { ...process.env, HOME: home, AI_ENG_HOME: home, AI_ENG_NO_UPDATE_CHECK: "1" } });
+    const outside = join(mkdtempSync(join(scratch, "outside-")), "config.toml");
+    writeFileSync(outside, "[delivery]\n");
+    const linked = project({}, null);
+    mkdirSync(join(linked, ".ai-engineering"));
+    symlinkSync(outside, join(linked, ".ai-engineering", "config.toml"));
+    expect(initKind(linked).status).toBe(2);
+    const governed = { ".ai-engineering/config.toml": '[surfaces]\nenabled = ["claude-code"]\n', "inner/.ai-engineering/config.toml": "[delivery]\n" };
+    const nested = join(project(governed, null), "inner");
+    expect(initKind(nested).status).toBe(2);
+    expect(readFileSync(outside, "utf8")).toBe("[delivery]\n");
+    expect(readFileSync(join(nested, ".ai-engineering", "config.toml"), "utf8")).toBe("[delivery]\n");
   });
 });

@@ -392,7 +392,7 @@ function isRealFolderChain(root: string, folder: string): boolean {
 /** Rewrite a file ai-eng owns through its checked parent: never through a link (the file or
  *  a folder above it), and never a file with a second name (a hard link from elsewhere would
  *  receive the bytes too). Null when written, else the reason it was refused. */
-function rewriteInPlace(root: string, rel: string, contents: string): string | null {
+export function rewriteInPlace(root: string, rel: string, contents: string): string | null {
   const absolute = safeProjectPath(root, rel);
   if (absolute === null) return LINKED;
   const snapshot = readProjectFileSnapshot(root, absolute);

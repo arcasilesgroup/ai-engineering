@@ -15,7 +15,7 @@ import { scriptedInput } from "../ui.ts";
 import { installCanon } from "../surfaces/canon-install.ts";
 import { installMachineCarriers } from "../surfaces/carriers-install.ts";
 import { SURFACES, surfaceCanGovern, machineCarrier, retireNpmPowerShellShim } from "../surfaces/adapters.ts";
-import { install, buildLock, lockText, parseLock, type PlanEntry } from "../install.ts";
+import { install, rewriteInPlace, buildLock, lockText, parseLock, type PlanEntry } from "../install.ts";
 import { canonDrift, type CanonDrift } from "../embed.ts";
 import { canonicalSurfaceId, declaration, home, isCiProvider, isGoverned, repoRoot, CI_PROVIDERS, type CiProvider } from "../env.ts";
 import { planEntries, contractEntries, hasAdapter, advisoryRefusal, installLineRow, SURFACE_PICK_MESSAGE, surfaceOptions, refuseLine, refuseText, AZURE_PORTAL_STEPS, CI_PICK_MESSAGE, ciOptions, isLegacyHooksPath, detectKind } from "./init-shared.ts";
@@ -410,13 +410,21 @@ function renderSections(picked: string[], ci: CiProvider, rows: ScaffoldRows): v
 }
 
 function writeKind(root: string, kind: ProjectKind): number {
-  const configPath = join(root, ".ai-engineering", "config.toml");
-  const rewritten = withTableString(readFileSync(configPath, "utf8"), "delivery", "kind", kind);
+  const governing = repoRoot(root);
+  if (governing !== null && governing !== root) {
+    ui.fail(`--kind is refused here: ${governing} governs this folder, so the gate never reads this folder's config.toml. Run it there.`);
+    return 2;
+  }
+  const rewritten = withTableString(readFileSync(join(root, ".ai-engineering", "config.toml"), "utf8"), "delivery", "kind", kind);
   if (rewritten === null) {
     ui.fail(`.ai-engineering/config.toml is laid out in a way this command cannot rewrite: under [delivery], set kind = "${kind}" by hand.`);
     return 2;
   }
-  writeFileSync(configPath, rewritten);
+  const refusal = rewriteInPlace(root, ".ai-engineering/config.toml", rewritten);
+  if (refusal !== null) {
+    ui.fail(`.ai-engineering/config.toml was not written: ${refusal}.`);
+    return 2;
+  }
   ui.ok(`[delivery] kind = "${kind}"`);
   return 0;
 }

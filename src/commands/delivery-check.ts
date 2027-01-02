@@ -3,13 +3,11 @@
 // project's own files. Written rules guide and never stop a daily change: only `--release`,
 // run by a release step, exits 1, and only for a rule that holds a release.
 
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import catalogue from "@arcasiles/engineering-rules" with { type: "json" };
 import { isProjectKind, PROJECT_KINDS, type ProjectKind } from "../shared-project-kinds.ts";
 import { VERSION } from "../version.ts";
 import { checkResultRecord, type CheckFinding } from "./check-result.ts";
-import { EVIDENCE, readTree, type Tree, type Verdict, textOf } from "./delivery-evidence.ts";
+import { EVIDENCE, readInside, readTree, type Tree, type Verdict, textOf } from "./delivery-evidence.ts";
 
 export const DELIVERY = "delivery";
 
@@ -34,13 +32,18 @@ const OVERRIDES_PATH = ".ai-engineering/overrides.toml";
 const CONFIG_PATH = ".ai-engineering/config.toml";
 
 const table = (value: unknown): Record<string, unknown> => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {});
-const dateOf = (value: unknown): string | undefined => (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) ? value : undefined);
+/** A real day written YYYY-MM-DD: `Date.parse` alone reads 31 February as 3 March. */
+function dateOf(value: unknown): string | undefined {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined;
+  const day = new Date(value);
+  return !Number.isNaN(day.getTime()) && day.toISOString().startsWith(value) ? value : undefined;
+}
 
 /** A file's TOML tables; none when it is absent, an error when it cannot be read. */
 function tomlOf(root: string, path: string): { doc: Record<string, unknown> } | { error: string } {
   let text: string;
   try {
-    text = readFileSync(join(root, path), "utf8");
+    text = readInside(root, path);
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === "ENOENT" ? { doc: {} } : { error: `${path} cannot be read` };
   }

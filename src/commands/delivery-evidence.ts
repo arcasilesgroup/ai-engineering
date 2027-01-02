@@ -2,8 +2,8 @@
 // rule's words, its kinds and whether it holds a release come from the pinned catalogue.
 // Nothing runs and nothing is asked over the network.
 
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync, realpathSync } from "node:fs";
+import { join, relative, sep } from "node:path";
 import { isolatedGit } from "../git/run.ts";
 
 export type Verdict = { readonly status: "met" | "missing" | "cannot tell"; readonly proof: string };
@@ -61,6 +61,14 @@ function jobsOf(jobs: unknown): Job[] {
 /** Bytes of `git ls-files` output: Bun's 1 MiB default would cut a large tree's list short. */
 const MAX_FILE_LIST_BYTES = 32 * 1024 * 1024;
 
+/** A project file's text. A link that leads out of the project is refused: the report quotes
+ *  what it reads, and another file's contents are not the project's own. */
+export function readInside(root: string, path: string): string {
+  const real = realpathSync(join(root, path));
+  if (relative(realpathSync(root), real).split(sep)[0] === "..") throw new Error(`${path} leads out of the project`);
+  return readFileSync(real, "utf8");
+}
+
 export function readTree(root: string, base: string, ceiling: string | undefined): Tree | { error: string } {
   const listed = isolatedGit(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { maxBuffer: MAX_FILE_LIST_BYTES });
   if (listed.status !== 0) return { error: `git cannot list the files: ${listed.stderr.trim() || `git exited ${listed.status}`}` };
@@ -68,7 +76,7 @@ export function readTree(root: string, base: string, ceiling: string | undefined
   const unreadable = new Set<string>();
   const read = (path: string): string => {
     try {
-      return readFileSync(join(root, path), "utf8");
+      return readInside(root, path);
     } catch (error) {
       // An absent file says nothing; one that is there and cannot be read is named in the report.
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") unreadable.add(path);
@@ -361,9 +369,13 @@ function flakyTests(tree: Tree): Verdict {
   const inScripts = firstMatch(tree, ["package.json"], /\b(test|vitest|jest|playwright)\b.*--retr(y|ies)(-times)?[= ][1-9]/);
   const inWorkflows = firstMatch(tree, tree.workflows.map((workflow) => workflow.path), /nick-fields\/retry|\b(test|vitest|jest|playwright)\b[^#]*--retr(y|ies)(-times)?[= ][1-9]/);
   const retry = inConfig ?? inScripts ?? inWorkflows;
+  const unread = [...tree.unreadable].filter((path) => configs.includes(path) || path === "package.json" || path.startsWith(".github/workflows/"));
+  if (retry === undefined && unread.length > 0) return cannotTell(`${some(unread)} cannot be read, so a retry there is not seen`);
   return retry === undefined
     ? met("no retry setting in the test configuration, package.json or the workflows; whether each flaky test has an owner is not read here") : missing(`${retry} retries a failed test`);
 }
+
+const LINTER = /\b(actionlint|zizmor)\b/;
 
 function ciHardening(tree: Tree): Verdict {
   const unpinned: string[] = [];
@@ -378,7 +390,9 @@ function ciHardening(tree: Tree): Verdict {
   }
   if (unpinned.length > 0) return missing(`an outside action not pinned to a commit: ${some(unpinned)}`);
   if (open.length > 0) return missing(`no permissions declared: ${some(open)}`);
-  const linter = firstMatch(tree, tree.workflows.map((workflow) => workflow.path), /^(?!\s*#).*\b(actionlint|zizmor)\b/);
+  // A job or step that is only named after a linter runs none: what it runs or uses says so.
+  const linting = tree.workflows.filter((workflow) => workflow.jobs.some((job) => job.steps.some((step) => LINTER.test(step.uses) || LINTER.test(commandsOf(step.run)))));
+  const linter = firstMatch(tree, linting.map((workflow) => workflow.path), /^(?!\s*#|\s*(- )?name:|\s*[\w-]+:\s*$).*\b(actionlint|zizmor)\b/);
   return linter === undefined
     ? cannotTell("actions are pinned and permissions declared; no workflow runs actionlint or zizmor")
     : met(`actions pinned, permissions declared, linted by ${linter}`);
