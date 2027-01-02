@@ -75,7 +75,8 @@ async function issues(repo, github) {
  * workflow file it could not start, is still broken.
  */
 async function hasRun(repo, run, github) {
-  const { jobs } = await github(`repos/${repo}/actions/runs/${run.id}/jobs?per_page=100`);
+  const pages = await github(`repos/${repo}/actions/runs/${run.id}/jobs?per_page=100`, { paginate: true });
+  const jobs = pages.flatMap((page) => page.jobs);
   const unsuccessful = jobs.filter((job) => FAILED.has(job.conclusion) || job.conclusion === "cancelled");
   return unsuccessful.length === 0 || unsuccessful.some((job) => (job.steps ?? []).length > 0);
 }
