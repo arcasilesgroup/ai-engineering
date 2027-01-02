@@ -8,7 +8,7 @@ import { join } from "node:path";
 import catalogue from "@arcasiles/engineering-rules" with { type: "json" };
 import { VERSION } from "../version.ts";
 import { checkResultRecord, type CheckFinding } from "./check-result.ts";
-import { EVIDENCE, readTree, type Tree, type Verdict } from "./delivery-evidence.ts";
+import { EVIDENCE, readTree, type Tree, type Verdict, textOf } from "./delivery-evidence.ts";
 
 export const DELIVERY = "delivery";
 
@@ -63,8 +63,8 @@ function readExceptions(root: string, ruleIds: ReadonlySet<string>, today: strin
   const warnings: string[] = [];
   for (const value of Array.isArray(entries) ? entries : []) {
     const entry = table(value);
-    const rule = String(entry["rule"] ?? "");
-    const reason = String(entry["reason"] ?? "").trim();
+    const rule = textOf(entry["rule"]);
+    const reason = textOf(entry["reason"]).trim();
     const until = dateOf(entry["until"]);
     const ownerDecision = dateOf(entry["owner-decision"]);
     const refuse = (why: string) => warnings.push(`the exception for "${rule}" in ${OVERRIDES_PATH} counts for nothing: ${why}`);
@@ -98,7 +98,7 @@ export function deliveryReport(root: string, today: string): DeliveryReport | { 
   const delivery = table(config.doc["delivery"]);
   const kind = delivery["kind"];
   if (!isProjectKind(kind)) {
-    const found = kind === undefined ? "names no kind of project" : `names "${String(kind)}", which is not a kind`;
+    const found = kind === undefined ? "names no kind of project" : `names ${JSON.stringify(kind)}, which is not a kind`;
     return { error: `${CONFIG_PATH} ${found}: set kind under [delivery] to ${PROJECT_KINDS.join(", ")}, or run ai-eng init --kind <kind>` };
   }
   const base = table(config.doc["git"])["base"];

@@ -31,6 +31,8 @@ export type Tree = {
   readonly workflows: readonly Workflow[];
 };
 
+export const textOf = (value: unknown): string => (typeof value === "string" ? value : "");
+
 function triggersOf(on: unknown): Mapping {
   if (typeof on === "string") return { [on]: null };
   if (Array.isArray(on)) return Object.fromEntries(on.map((name) => [String(name), null]));
@@ -44,13 +46,13 @@ function jobsOf(jobs: unknown): Job[] {
     const steps = list(declared["steps"]).map((step) => {
       const fields = mapping(step);
       return {
-        name: String(fields["name"] ?? ""),
-        run: String(fields["run"] ?? ""),
-        uses: String(fields["uses"] ?? ""),
+        name: textOf(fields["name"]),
+        run: textOf(fields["run"]),
+        uses: textOf(fields["uses"]),
         with: JSON.stringify(mapping(fields["with"])),
       };
     });
-    return { id, needs, uses: String(declared["uses"] ?? ""), steps, declared };
+    return { id, needs, uses: textOf(declared["uses"]), steps, declared };
   });
 }
 

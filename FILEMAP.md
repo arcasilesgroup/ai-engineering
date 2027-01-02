@@ -17,10 +17,12 @@ src/                             The governor: the CLI, the chain of guards, the
   cli.ts                         Raw argv and the prompts for what is missing; every human verb gets a line in --help
   commands/                      One module per CLI verb
     check-result.ts              The check-result record, kept here since its source platform-contracts was retired at 1.0.0, and the tool stamp every check writes
-    check.ts                     `ai-eng check run`: the check catalogue, conformance.traceability with its conformance.json artefact, skills.lint, hygiene.diff, and an exit code a gate can read
+    check.ts                     `ai-eng check run`: the check catalogue, conformance.traceability with its conformance.json artefact, skills.lint, hygiene.diff, delivery, and an exit code a gate can read
     config-ci.ts                 The CI half of `ai-eng config`: the [ci].provider rewrite and the gate file swapped with it
     config.ts                    `ai-eng config`: add or remove surfaces, or switch the CI provider
     contract.ts                  `ai-eng contract suggest`: AGENTS.md lines argued by refusals that repeat across sessions, printed and never written
+    delivery-check.ts            `delivery`: the pinned rules of the project's kind, its dated exceptions, the report and the release stop
+    delivery-evidence.ts         What a project's files prove about each delivery rule, read offline from the tree and git
     detect-facts.ts              The fact reader behind `ai-eng detect`: a bounded, link-refusing walk and the marker tables of design 8.3
     detect.ts                    `ai-eng detect`: the project profile, one fact per line with the file that proves it, or one JSON document
     doctor.ts                    `ai-eng doctor`: the check registry, a real adversarial payload and measured latency

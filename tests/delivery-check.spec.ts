@@ -226,7 +226,7 @@ describe("the kind init writes", () => {
   const manifest = (fields: Record<string, unknown>) => ({ "package.json": JSON.stringify(fields) });
 
   test("is read from the tree", () => {
-    const cases: Array<[Record<string, string>, string | undefined]> = [
+    const cases: Array<[Record<string, string>, ReturnType<typeof detectKind>]> = [
       [manifest({ dependencies: { electron: "1.0.0" } }), "app"],
       [manifest({ bin: "cli.js", exports: "./index.js" }), "tool"],
       [manifest({ exports: "./index.js" }), "package"],
