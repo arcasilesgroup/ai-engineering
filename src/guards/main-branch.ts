@@ -8,8 +8,18 @@ import { noted, type GuardResult } from "./result.ts";
 import { GIT_VALUE_OPTIONS, pathFrom, readSteps, type ShellStep } from "./shell-steps.ts";
 
 const MAIN_BRANCHES = new Set(["main", "master"]);
-/** `git push` options that take the next word, which is then no remote and no branch. */
-const PUSH_VALUE_OPTIONS = new Set(["-o", "--push-option", "--receive-pack", "--exec"]);
+/** git accepts any unique prefix of a long option: `--force-w` is `--force-with-lease`,
+ *  `--mirr` is `--mirror`, and `--no-mirr` cancels it. `shortest` is the shortest prefix
+ *  no other push option shares, so `--al` is `--all` while `--a`, which `--atomic` also
+ *  starts with, is not read as one. Returns whether the option is switched on, or null
+ *  when `arg` is not that option. */
+function longOption(arg: string, option: string, shortest: string): boolean | null {
+  const equals = arg.indexOf("=");
+  const name = equals < 0 ? arg : arg.slice(0, equals);
+  const isNegated = name.startsWith("--no-");
+  const written = isNegated ? `--${name.slice("--no-".length)}` : name;
+  return written.length >= shortest.length && option.startsWith(written) ? !isNegated : null;
+}
 
 export const FORCE_PUSH_REASON =
   "this force push would erase what others merged into the main branch. Push a branch of your own and open a pull request instead.";
@@ -59,25 +69,49 @@ type Push = { readonly isForced: boolean; readonly isEveryBranch: boolean; reado
 
 function readPush(args: readonly string[]): Push {
   const operands: string[] = [];
-  let isForced = false;
-  let isEveryBranch = false;
+  // Each switch is git's own, so `--no-force` cancels `-f` but not a lease, and a
+  // `--no-mirr` cancels a mirror but not a force given beside it.
+  let isForce = false;
+  let isLease = false;
+  let isMirror = false;
+  let isAll = false;
   let hasRepositoryOption = false;
   let hasTags = false;
   for (let index = 0; index < args.length; index++) {
     const arg = args[index]!;
-    if (PUSH_VALUE_OPTIONS.has(arg)) index++;
-    else if (/^--force(?:$|-with-lease)/.test(arg) || /^-[A-Za-z]*f[A-Za-z]*$/.test(arg)) isForced = true;
-    else if (arg === "--mirror") isForced = isEveryBranch = true;
-    else if (arg === "--all" || arg === "--branches") isEveryBranch = true;
-    else if (arg === "--tags") hasTags = true;
-    else if (arg === "--repo" || arg.startsWith("--repo=")) {
+    const lease = longOption(arg, "--force-with-lease", "--force-w");
+    const mirror = longOption(arg, "--mirror", "--m");
+    const all = longOption(arg, "--all", "--al") ?? longOption(arg, "--branches", "--b");
+    const tags = longOption(arg, "--tags", "--ta");
+    // Options that take the next word, which is then no remote and no branch.
+    const takesValue =
+      arg === "-o" ||
+      longOption(arg, "--push-option", "--pu") === true ||
+      longOption(arg, "--receive-pack", "--rece") === true ||
+      longOption(arg, "--exec", "--e") === true;
+    if (takesValue) {
+      if (!arg.includes("=")) index++;
+    } else if (lease !== null) isLease = lease;
+    // `--force` cannot be shortened: `--forc` is ambiguous to git, so only the full
+    // spelling and its negation switch the force itself.
+    else if (arg === "--force" || arg === "--no-force") isForce = arg === "--force";
+    else if (/^-[A-Za-z]*f[A-Za-z]*$/.test(arg)) isForce = true;
+    else if (mirror !== null) isMirror = mirror;
+    else if (all !== null) isAll = all;
+    else if (tags !== null) hasTags = tags;
+    else if (longOption(arg, "--repo", "--rep") === true) {
       hasRepositoryOption = true;
-      if (arg === "--repo") index++;
+      if (!arg.includes("=")) index++;
     } else if (!arg.startsWith("-")) operands.push(arg);
   }
   // The first operand is the remote, unless `--repo` already named it.
   const refspecs = hasRepositoryOption ? operands : operands.slice(1);
-  return { isForced, isEveryBranch, isTagsOnly: hasTags && refspecs.length === 0, refspecs };
+  return {
+    isForced: isForce || isLease || isMirror,
+    isEveryBranch: isMirror || isAll,
+    isTagsOnly: hasTags && refspecs.length === 0,
+    refspecs,
+  };
 }
 
 function currentBranch({ folder, gitDir }: GitCall): string | null {
