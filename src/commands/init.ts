@@ -451,7 +451,7 @@ async function resolvePhase(
     requestedCi = flags.ci;
   }
   if (flags.kind !== undefined && !isProjectKind(flags.kind)) {
-    ui.fail(`--kind "${flags.kind}" is not a kind of project: use ${PROJECT_KINDS.join(", ")}.`);
+    ui.fail(`--kind "${String(flags.kind)}" is not a kind of project: use ${PROJECT_KINDS.join(", ")}.`);
     return 2;
   }
   // --ci writes the CI template on a first install and never on a re-init, so on a repo

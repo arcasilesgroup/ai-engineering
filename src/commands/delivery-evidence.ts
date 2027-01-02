@@ -180,7 +180,7 @@ const isIgnored = (declared: Mapping): boolean => declared["continue-on-error"] 
 
 /** Whether an `if:` runs its job or step even after the tests before it failed. */
 const runsAfterFailure = (declared: Mapping): boolean => {
-  const condition = String(declared["if"] ?? "");
+  const condition = textOf(declared["if"]);
   return /\balways\(\)|!\s*cancelled\(\)|\bfailure\(\)/.test(condition) && !/success|!\s*failure\(\)/.test(condition);
 };
 
