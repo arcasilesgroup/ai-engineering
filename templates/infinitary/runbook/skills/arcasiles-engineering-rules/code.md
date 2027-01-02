@@ -5,7 +5,7 @@
 - `architecture.dependency-rules`: Code depends only on the layers its project declares it may depend on. Source: house rule: an undeclared dependency turns two layers into one.
 - `quality.tests`: The tests pass, changed lines are covered to the project's floor and no assertion is weakened. Source: NIST SSDF 1.1 practice PW.8.2; Commission Implementing Regulation (EU) 2024/2690 Annex point 6.4.2; ENISA Technical Implementation Guidance mapping table v1.2 A.8.32.
 - `quality.static-analysis`: Static analysis of the source reports no error. Source: NIST SSDF 1.1 practice PW.7.2; Commission Implementing Regulation (EU) 2024/2690 Annex point 6.5.2; ENISA Technical Implementation Guidance mapping table v1.2 A.8.29.
-- `quality.test-first`: A change to tested source code adds or changes a test. Source: house rule: a test written first proves the change does what was asked.
+- `quality.test-first`: A change to tested code adds or changes a test; a repair reproduces its fault first, its test fails without it and its commit names the report. Source: house rule: a test written first proves the change does what was asked.
 - `style.no-generic-names`: A name says what the value is for; placeholders such as data, temp and helper are refused. Source: house rule: a generic name makes the reader open the definition.
 - `style.boolean-prefix`: A boolean starts with is, has, can or should, and a limit starts with min or max. Source: house rule: the prefix tells a reader the type without the declaration.
 - `style.positive-conditions`: A condition with two branches tests the positive case. Source: house rule: a negated test is read twice.
@@ -16,3 +16,6 @@
 - `conformance.traceability`: Each blocking requirement has a test, and each test, changed file and public command belongs to a requirement. Source: house rule: a requirement nobody tests is a wish. Check, on a schedule, not by your task: `ai-eng check run conformance.traceability`.
 - `conformance.decisions`: No change contradicts a recorded design decision. Source: house rule: a decision is changed in the open, not by a commit.
 - `conformance.drift`: The design document and the code describe the same commands, schemas and rules. Source: house rule: a design that disagrees with the code misleads both readers.
+- `quality.urgent-fault`: A fault is urgent only when it stops a person, touches security or privacy, or holds a release. Source: house rule: when everything is urgent nothing comes first.
+- `quality.flaky-tests`: A test that fails sometimes has a named owner, and no retry hides its failure. Source: house rule: a retried failure is a defect nobody looks at.
+- `build.check-time`: Checks have a time limit, cancel older runs and run once per change; a private project names its monthly GitHub ceiling. Only in a project with GitHub Actions workflows. Source: house rule: unbounded and repeated runs use up the paid time.

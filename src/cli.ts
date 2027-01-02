@@ -31,7 +31,7 @@ import { suggestVerb, renderVerbHelp, renderHelpJson, HUMAN_VERBS, MACHINE_VERBS
 const isRefreshChild = process.env[REFRESH_ENV] === "1";
 
 const argv = process.argv.slice(2);
-const BOOLS: Record<string, true> = { yes: true, global: true, help: true, version: true, gc: true, json: true, verbose: true };
+const BOOLS: Record<string, true> = { yes: true, global: true, help: true, version: true, gc: true, json: true, release: true, verbose: true };
 const boolFlags: Record<string, true> = {};
 const valueFlags: Record<string, string> = {};
 const positionals: string[] = [];
@@ -189,7 +189,7 @@ const verbMain: Record<string, () => number | Promise<number>> = {
   },
   git: () => floor(String(flags._[1] ?? ""), flags._[2] != null ? String(flags._[2]) : undefined),
   wrap: () => wrapMain(process.argv.slice(3).map(String)),
-  init: () => initMain({ yes: flags.yes === true, global: flags.global === true, surface: surfaceList, ...(typeof flags.ci === "string" ? { ci: flags.ci } : {}) }),
+  init: () => initMain({ yes: flags.yes === true, global: flags.global === true, surface: surfaceList, ...(typeof flags.ci === "string" ? { ci: flags.ci } : {}), ...(typeof flags.kind === "string" ? { kind: flags.kind } : {}) }),
   doctor: () => doctorMain({ gc: flags.gc === true, verbose: flags.verbose === true, json: flags.json === true }),
   config: () => {
     const configFlags: { add?: string; remove?: string; ci?: string } = {};
@@ -202,6 +202,7 @@ const verbMain: Record<string, () => number | Promise<number>> = {
   check: () =>
     checkMain(flags._.slice(1).map(String), {
       json: flags.json === true,
+      release: flags.release === true,
       ...(typeof flags.task === "string" ? { task: flags.task } : {}),
       ...(typeof flags.base === "string" ? { base: flags.base } : {}),
       ...(typeof flags.out === "string" ? { out: flags.out } : {}),

@@ -17,10 +17,12 @@ src/                             The governor: the CLI, the chain of guards, the
   cli.ts                         Raw argv and the prompts for what is missing; every human verb gets a line in --help
   commands/                      One module per CLI verb
     check-result.ts              The check-result record, kept here since its source platform-contracts was retired at 1.0.0, and the tool stamp every check writes
-    check.ts                     `ai-eng check run`: the check catalogue, conformance.traceability with its conformance.json artefact, skills.lint, hygiene.diff, and an exit code a gate can read
+    check.ts                     `ai-eng check run`: the check catalogue, conformance.traceability with its conformance.json artefact, skills.lint, hygiene.diff, delivery, and an exit code a gate can read
     config-ci.ts                 The CI half of `ai-eng config`: the [ci].provider rewrite and the gate file swapped with it
     config.ts                    `ai-eng config`: add or remove surfaces, or switch the CI provider
     contract.ts                  `ai-eng contract suggest`: AGENTS.md lines argued by refusals that repeat across sessions, printed and never written
+    delivery-check.ts            `delivery`: the pinned rules of the project's kind, its dated exceptions, the report and the release stop
+    delivery-evidence.ts         What a project's files prove about each delivery rule, read offline from the tree and git
     detect-facts.ts              The fact reader behind `ai-eng detect`: a bounded, link-refusing walk and the marker tables of design 8.3
     detect.ts                    `ai-eng detect`: the project profile, one fact per line with the file that proves it, or one JSON document
     doctor.ts                    `ai-eng doctor`: the check registry, a real adversarial payload and measured latency
@@ -74,6 +76,7 @@ src/                             The governor: the CLI, the chain of guards, the
   shared-hash.ts                 The SHA-256 file hashing helper its callers share
   shared-hygiene.ts              The marker table and home-path regex shared by the agent guard, the commit hook and the CI check
   shared-project-fs.ts           Root-bound reads, rewrites and removals: no links and no path that leaves the repository
+  shared-project-kinds.ts        The kinds of project the pinned rules name, read by the delivery check, init and the help
   shared-regex.ts                ReDoS screening for patterns that arrive from configuration and run inside the hook
   shared-skill-texts.ts          The skill texts of the published releases, by digest: how ai-eng's own copy is told from an edited one
   shared-verbs.ts                The verb vocabulary and its suggestion line: an unknown verb is answered with what to type instead

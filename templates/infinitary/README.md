@@ -1,15 +1,15 @@
 # Infinitary integration — Arcasiles Engineering Rules and themes
 
-Generated from `@arcasiles/engineering-rules` 1.5.0 (120 rules) and `arca-design-system` primitives.
+Generated from `@arcasiles/engineering-rules` 1.6.0 (131 rules) and `arca-design-system` primitives.
 Regenerate from a checkout with `bun src/cli.ts rules infinitary --out templates/infinitary`.
 
 `scripts/runbooks.ts` publishes `runbook/` as the branch `runbook/arcasiles-engineering-rules` (docs/skills.md, "As Infinitary runbooks").
-It serves 115 of the rules; the app already holds the others.
+It serves 126 of the rules; the app already holds the others.
 Installing the runbook or themes into a person's Infinitary writes outside this repository and requires their permission on a card.
 
 ## Brief token budget
 
-Copying all 120 rules into a brief would add ~7143 tokens (28569 bytes).
+Copying all 131 rules into a brief would add ~7695 tokens (30777 bytes).
 The generated runbook puts no rule in a brief. A brief names an on-demand skill, whose topic files hold each rule's text, source and check, and the agent reads only the topics its task touches:
 
 | Brief profile | Matched sections | Rules cited | UTF-8 bytes | Est. tokens |

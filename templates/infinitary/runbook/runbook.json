@@ -3,7 +3,7 @@
   "name": "Arcasiles Engineering Rules",
   "description": "Engineering rules for project work, as guidance that blocks nothing.",
   "author": "Arcasiles Group",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "crew": [
     {
       "file": "crew.md",

@@ -5,7 +5,7 @@
 // shipped SKILL.md headers and budgets, and its `--json` prints one `arcasiles.check-result/v1`
 // record; conformance.traceability prints its report with the same record under `record`.
 // `hygiene.diff` scans the added lines of a change against --base for linter suppressions and
-// home-directory paths. `--stage stop` runs the Stop stage of design 7.2 by hand, the same
+// home-directory paths. `delivery` reports the delivery rules (delivery-check.ts). `--stage stop` runs the Stop stage of design 7.2 by hand, the same
 // stage the Stop hook calls, and prints its one check-result record with `--json`.
 
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -15,6 +15,7 @@ import { verbUsage } from "../shared-verbs.ts";
 import { VERSION } from "../version.ts";
 import { formatHygieneFinding } from "../shared-hygiene.ts";
 import { checkResultRecord, type CheckFinding } from "./check-result.ts";
+import { DELIVERY, runDeliveryCheck } from "./delivery-check.ts";
 import { HYGIENE_DIFF, runHygieneDiff } from "./hygiene-check.ts";
 import { skillsLint, type SkillsLintReport } from "./skills-lint.ts";
 import { loadRequirements } from "./traceability.ts";
@@ -28,6 +29,7 @@ const DEFAULT_ARTIFACT = join(".ai-engineering", "cache", "conformance.json");
 
 export type CheckOptions = {
   readonly json: boolean;
+  readonly release?: boolean;
   readonly task?: string;
   readonly base?: string;
   readonly out?: string;
@@ -43,6 +45,7 @@ function commandOf(checkId: string, options: CheckOptions): string {
   if (options.task !== undefined) flags.push(`--task ${options.task}`);
   if (options.base !== undefined) flags.push(`--base ${options.base}`);
   if (options.out !== undefined) flags.push(`--out ${options.out}`);
+  if (options.release === true) flags.push("--release");
   if (options.json) flags.push("--json");
   return `ai-eng check run${flags.length > 0 ? ` ${flags.join(" ")}` : ""} ${checkId}`;
 }
@@ -182,6 +185,10 @@ function runStopStageCheck(root: string, options: CheckOptions): number {
   return exitCode;
 }
 
+function runDelivery(root: string, options: CheckOptions): number {
+  return runDeliveryCheck(root, { json: options.json, release: options.release === true, command: commandOf(DELIVERY, options) });
+}
+
 type CheckRunner = (root: string, options: CheckOptions) => number;
 
 /** Every check `ai-eng check run` knows, in help order, with the runner its id dispatches to. */
@@ -189,6 +196,7 @@ export const CHECK_CATALOGUE: readonly { readonly id: string; readonly run: Chec
   { id: TRACEABILITY, run: runTraceability },
   { id: SKILLS_LINT, run: runSkillsLint },
   { id: HYGIENE_DIFF, run: runHygieneDiffCheck },
+  { id: DELIVERY, run: runDelivery },
 ];
 
 /** Exit 1 when a check refuses or stays unverified, 2 when the command or the record file is wrong. */

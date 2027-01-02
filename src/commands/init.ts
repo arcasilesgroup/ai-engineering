@@ -15,10 +15,12 @@ import { scriptedInput } from "../ui.ts";
 import { installCanon } from "../surfaces/canon-install.ts";
 import { installMachineCarriers } from "../surfaces/carriers-install.ts";
 import { SURFACES, surfaceCanGovern, machineCarrier, retireNpmPowerShellShim } from "../surfaces/adapters.ts";
-import { install, buildLock, lockText, parseLock, type PlanEntry } from "../install.ts";
+import { install, rewriteInPlace, buildLock, lockText, parseLock, type PlanEntry } from "../install.ts";
 import { canonDrift, type CanonDrift } from "../embed.ts";
 import { canonicalSurfaceId, declaration, home, isCiProvider, isGoverned, repoRoot, CI_PROVIDERS, type CiProvider } from "../env.ts";
-import { planEntries, contractEntries, hasAdapter, advisoryRefusal, installLineRow, SURFACE_PICK_MESSAGE, surfaceOptions, refuseLine, refuseText, AZURE_PORTAL_STEPS, CI_PICK_MESSAGE, ciOptions, isLegacyHooksPath } from "./init-shared.ts";
+import { planEntries, contractEntries, hasAdapter, advisoryRefusal, installLineRow, SURFACE_PICK_MESSAGE, surfaceOptions, refuseLine, refuseText, AZURE_PORTAL_STEPS, CI_PICK_MESSAGE, ciOptions, isLegacyHooksPath, detectKind } from "./init-shared.ts";
+import { isProjectKind, PROJECT_KINDS, type ProjectKind } from "../shared-project-kinds.ts";
+import { withTableString } from "./config-ci.ts";
 import { FLOOR_HOOKS } from "../floor/hooks.ts";
 import { configMain } from "./config.ts";
 import { updateMain } from "./update.ts";
@@ -38,7 +40,7 @@ function detectedSurfaces(cwd: string): string[] {
   return detected;
 }
 
-type InitFlags = { yes?: boolean; global?: boolean; surface?: string[]; ci?: string };
+type InitFlags = { yes?: boolean; global?: boolean; surface?: string[]; ci?: string; kind?: string };
 
 /** Where the origin remote is hosted — a suggestion for the CI question, never a
  *  decision: a GitHub repository can build on Azure Pipelines and the other way round. */
@@ -57,7 +59,7 @@ function canonSummary(canon: { drift: number; missing: number; stale: number }):
 }
 
 
-function scaffoldProject(surfaces: string[], ci: CiProvider, contract: PlanEntry[]): ScaffoldRows {
+function scaffoldProject(surfaces: string[], ci: CiProvider, contract: PlanEntry[], kind: ProjectKind | undefined): ScaffoldRows {
   const cwd = process.cwd();
   const rows: ui.Row[] = [];
   const contractRows: ui.Row[] = [];
@@ -75,9 +77,13 @@ function scaffoldProject(surfaces: string[], ci: CiProvider, contract: PlanEntry
     const hash = carried?.assets[path];
     return hash ? `sha256:${hash}` : null;
   };
-  const entries = planEntries(surfaces, ci, cwd);
+  const entries = planEntries(surfaces, ci, cwd, kind);
+  const shownKind = kind ?? detectKind(cwd);
   const report = install(cwd, entries, recordedHash);
   for (const written of report.written) rows.push(ui.fileRow("installed", written));
+  if (report.written.includes(".ai-engineering/config.toml")) {
+    rows.push({ mark: "muted", text: shownKind === undefined ? "kind: the tree does not show it — ai-eng init --kind <kind>" : `kind: ${shownKind} — change it with ai-eng init --kind <kind>` });
+  }
   for (const path of report.yours) rows.push(ui.fileRow("unchanged", path, "already here and not written by ai-eng: yours, untouched"));
   for (const refused of report.refused) rows.push({ mark: "warn", text: refuseText(refused) });
   // What the carried lock records and this run does not write goes, by update's rule: a re-init
@@ -359,7 +365,7 @@ async function scaffoldAndCarriers(
   }
   const sp = ui.spinner();
   sp.start("Scaffolding");
-  const rows = scaffoldProject(picked, ci, contract);
+  const rows = scaffoldProject(picked, ci, contract, isProjectKind(flags.kind) ? flags.kind : undefined);
   if (replacedExisting) rows.contract.unshift(ui.fileRow("updated", "AGENTS.md", "contract — replaced the file that was there"));
   if (keptExisting) rows.contract.unshift(ui.fileRow("unchanged", "AGENTS.md", "contract · yours, untouched"));
   sp.stop();
@@ -403,6 +409,26 @@ function renderSections(picked: string[], ci: CiProvider, rows: ScaffoldRows): v
   ]);
 }
 
+function writeKind(root: string, kind: ProjectKind): number {
+  const governing = repoRoot(root);
+  if (governing !== null && governing !== root) {
+    ui.fail(`--kind is refused here: ${governing} governs this folder, so the gate never reads this folder's config.toml. Run it there.`);
+    return 2;
+  }
+  const rewritten = withTableString(readFileSync(join(root, ".ai-engineering", "config.toml"), "utf8"), "delivery", "kind", kind);
+  if (rewritten === null) {
+    ui.fail(`.ai-engineering/config.toml is laid out in a way this command cannot rewrite: under [delivery], set kind = "${kind}" by hand.`);
+    return 2;
+  }
+  const refusal = rewriteInPlace(root, ".ai-engineering/config.toml", rewritten);
+  if (refusal !== null) {
+    ui.fail(refuseText({ path: ".ai-engineering/config.toml", reason: refusal }));
+    return 2;
+  }
+  ui.ok(`[delivery] kind = "${kind}"`);
+  return 0;
+}
+
 /** Resolve every pre-scaffold step in one place — machine side, repo, re-init handoff,
  *  surface pick, and validation. Returns either an exit code (early-return) or the
  *  resolved values the scaffold phase needs. */
@@ -432,6 +458,10 @@ async function resolvePhase(
     }
     requestedCi = flags.ci;
   }
+  if (flags.kind !== undefined && !isProjectKind(flags.kind)) {
+    ui.fail(`--kind "${String(flags.kind)}" is not a kind of project: use ${PROJECT_KINDS.join(", ")}.`);
+    return 2;
+  }
   // --ci writes the CI template on a first install and never on a re-init, so on a repo
   // that is already governed it is refused rather than accepted and dropped.
   if (requestedCi !== undefined && isGoverned(cwd)) {
@@ -440,6 +470,12 @@ async function resolvePhase(
   }
   const repoCode = await ensureRepo(flags, inRepo, cwd, confirmWithInput);
   if (repoCode !== null) return repoCode;
+  // The kind is a line of the person's own config: on a governed repo only the flag that
+  // names it changes it.
+  if (isProjectKind(flags.kind) && existsSync(join(cwd, ".ai-engineering", "config.toml"))) {
+    const written = writeKind(cwd, flags.kind);
+    if (written !== 0 || (flags.surface ?? []).length === 0) return written;
+  }
   const handoff = await reinitHandoff(flags, cwd, input);
   if (handoff !== null) return handoff;
   const pickedResult = await pickSurfaces(flags, cwd, input);

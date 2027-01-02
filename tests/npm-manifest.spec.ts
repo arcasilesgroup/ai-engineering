@@ -58,7 +58,7 @@ test("the manifest declares the Bun executable and exact runtime contract", () =
   expect(pkg.bin).toEqual({ "ai-eng": "bin/ai-eng.js" });
   expect(pkg.engines).toEqual({ bun: ">=1.4.4" });
   expect(pkg.dependencies).toEqual({
-    "@arcasiles/engineering-rules": "1.5.0",
+    "@arcasiles/engineering-rules": "1.6.0",
     "@clack/prompts": "1.7.0",
     "fast-wrap-ansi": "0.2.2",
   });

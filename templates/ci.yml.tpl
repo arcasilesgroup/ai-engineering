@@ -6,7 +6,12 @@ name: ai-eng-check
 #     project needs no runtime for it and the version is bumped deliberately;
 #   · every action is pinned by commit SHA — a tag is mutable, a SHA is not, and
 #     this workflow is the one an agent is told not to touch.
-on: [push, pull_request]
+# Once per change, on its pull request; a newer push to it cancels the run before.
+on: pull_request
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 # The client's job needs to read its own repository and nothing else: the governor is
 # fetched from a release, and the attestation check is a read too.
@@ -19,6 +24,7 @@ env:
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -171,6 +177,7 @@ jobs:
 # compiler under a build that stayed green.
   swift:
     runs-on: macos-26
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -226,6 +233,7 @@ jobs:
 
   security:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -260,6 +268,7 @@ jobs:
   # exists, is an override the engine reads by itself — never a switch.
   a11y:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: npm install -g bun@1.4.4
