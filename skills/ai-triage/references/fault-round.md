@@ -26,7 +26,7 @@ This procedure needs the Infinitary app: its `infinitary-task-axi` tool holds th
    rule, add `--known <that file>`.
 
    ```sh
-   node <skill folder>/scripts/fault-round.mjs --app --owner <account> --sites <owner/name:path> --site <url> --arti-data <folder> --known <notes file>
+   node "<skill folder>/scripts/fault-round.mjs" --app --owner <account> --sites <owner/name:path> --site <url> --arti-data "<folder>" --known "<notes file>"
    ```
 
    It exits 1 when it has a fault or an unread source to show, which is not a failed run.
