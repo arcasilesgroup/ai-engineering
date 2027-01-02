@@ -78,6 +78,23 @@ describe("ai-triage fault round", () => {
     expect(ids.filter((id) => id.length > 64)).toEqual([]);
   });
 
+  test("a run that fails only because GitHub gave a job no runner is no fault", async () => {
+    const passed = { conclusion: "success", steps: [{}] };
+    const neverStarted = { conclusion: "cancelled", steps: [] };
+    const reported = async (jobs: object[]) => {
+      const answers = (path: string): unknown => (path.includes("/runs/10/jobs") ? { jobs } : github(path));
+      const report = await gather({ repos: [REPO], sites: [], siteLists: [] }, { github: answers });
+      return report.faults.some((fault) => fault.id === "fault:check:ours/app:check.yml");
+    };
+
+    expect(await reported([neverStarted])).toBe(false);
+    expect(await reported([passed, neverStarted])).toBe(false);
+    // GitHub also calls a job cancelled when it ran past its time limit.
+    expect(await reported([passed, { conclusion: "cancelled", steps: [{}] }])).toBe(true);
+    // A run that never started any job, such as one with a broken workflow file.
+    expect(await reported([])).toBe(true);
+  });
+
   test("a closed task hides an old report, not a check or a site that fails again", async () => {
     const closed = ["fault:issue:ours/app:7", "fault:check:ours/app:check.yml", "fault:alert:ours/app:left-pad", "fault:site:down.example:/health"];
     const noted = ["fault:site:up.example:/", "fault:site:not-watched.example:/", "fault:check:theirs/app:check.yml"];

@@ -69,11 +69,15 @@ async function issues(repo, github) {
     }));
 }
 
-/** A job GitHub never gave a runner has no steps: no minutes left, not a broken check. */
+/**
+ * A job GitHub never gave a runner has no steps: no minutes or no free runner, not a broken check.
+ * GitHub ends such a job as failed or as cancelled. A run with no such job at all, such as a
+ * workflow file it could not start, is still broken.
+ */
 async function hasRun(repo, run, github) {
   const { jobs } = await github(`repos/${repo}/actions/runs/${run.id}/jobs?per_page=100`);
-  const failed = jobs.filter((job) => FAILED.has(job.conclusion));
-  return failed.length === 0 || failed.some((job) => (job.steps ?? []).length > 0);
+  const unsuccessful = jobs.filter((job) => FAILED.has(job.conclusion) || job.conclusion === "cancelled");
+  return unsuccessful.length === 0 || unsuccessful.some((job) => (job.steps ?? []).length > 0);
 }
 
 async function checks(repo, github, branch) {
