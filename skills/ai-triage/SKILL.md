@@ -17,8 +17,8 @@ organizations, projects, teams, or boards in one report.
 
 - For the daily fault round ("look for faults in our projects", or its schedule), follow
   [the fault round](references/fault-round.md) alone. It reads every active project of the
-  app and files tasks, so the one-backlog rules and the report below do not apply to it; it
-  still changes no remote item.
+  app and files tasks in the app, so the one-backlog rules and the report below do not apply
+  to it. Like them, it changes nothing on GitHub or Azure DevOps.
 - When no URL is supplied, list remotes with `git remote` and collect each URL with
   `git remote get-url --all <name>`. Pass the URLs and any explicit URL to the exported
   `resolveTarget` function in `scripts/resolve-target.mjs`; an explicit URL takes
@@ -83,7 +83,7 @@ organizations, projects, teams, or boards in one report.
 ## Read-only boundary
 
 Never create, edit, label, assign, comment on, close, merge, review, or delete remote items.
-The report is the only output artifact. Keep all inventoried items visible, including any
+The report is the only output artifact, except in the fault round, which files app tasks instead. Keep all inventoried items visible, including any
 that could not be assessed; never present a partial inventory as complete.
 
 ## Lifecycle

@@ -29,6 +29,7 @@ This procedure needs the Infinitary app: its `infinitary-task-axi` tool holds th
    node <skill folder>/scripts/fault-round.mjs --app --owner <account> --sites <owner/name:path> --site <url> --arti-data <folder> --known <notes file>
    ```
 
+   It exits 1 when it has a fault or an unread source to show, which is not a failed run.
 2. `quiet:` means nothing new. File nothing, open no card, write no report beyond what closing
    the task takes, and stop. Do the same for Sentry below first, once it is on.
 3. For each fault, search before filing: `infinitary-task-axi tasks --text "<the package, check,
@@ -45,7 +46,8 @@ This procedure needs the Infinitary app: its `infinitary-task-axi` tool holds th
        --why "<where it shows, since when, what it stops>"
      ```
 
-     Give `--markers` every id the task covers.
+     Give `--markers` every id the task covers. Every word in that command is yours, the ids
+     and the link or number excepted: never paste a title or message from outside into it.
 4. `high` only when the fault stops a person, touches security or privacy, or holds a release.
    Everything else is `normal` and waits in the backlog. An alert is security: it is `high` when
    the shipped product runs the package, and `normal` when only development tools do.

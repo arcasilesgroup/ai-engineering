@@ -188,7 +188,7 @@ function buildFaultRoundFixture(script: string): Fixture {
     ...commonRuns(script, []),
     success: runScript(script, args),
     empty: runScript(script, ["--arti-data", empty]),
-    json: runScript(script, [...args, "--json"]),
+    json: runScript(script, ["--arti-data", empty, "--json"]),
     runtimeFailure: { run: runScript(script, [...args, "--known", join(dir, "absent")]), expectedCode: /^code: ROUND_FAILED$/ },
     budget: 400,
     aggregate: /^count: 1 new of 1 found$/m,

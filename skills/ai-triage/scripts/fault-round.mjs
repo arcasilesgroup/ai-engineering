@@ -12,6 +12,8 @@ import { promisify } from "node:util";
 
 /** A followup marker holds at most this many characters. */
 const MAX_ID_LENGTH = 64;
+/** A longer owner/name is hashed, so what follows it always fits in an id. */
+const MAX_SCOPE_LENGTH = 43;
 const MAX_OUTSIDE_LENGTH = 100;
 const SITE_TIMEOUT_MS = 15_000;
 /** A shorter stall is felt while typing but stops nobody; the freeze record keeps them all. */
@@ -37,11 +39,16 @@ exit codes: 0 ok, 1 findings or failure, 2 usage error`;
 const outside = (text) =>
   String(text ?? "").replace(/[\p{C}\p{Z}\s]+/gu, " ").trim().slice(0, MAX_OUTSIDE_LENGTH);
 
-function faultId(kind, ...parts) {
-  const id = `fault:${kind}:${parts.join(":").replace(/[^!-~]/g, "-")}`;
-  if (id.length <= MAX_ID_LENGTH) return id;
-  // The start stays readable: it is how a recovered fault is matched to its repository.
-  return `${id.slice(0, MAX_ID_LENGTH - 17)}~${createHash("sha256").update(id).digest("hex").slice(0, 16)}`;
+const hashOf = (text) => createHash("sha256").update(text).digest("hex").slice(0, 16);
+
+const scopeOf = (repo) => (repo.length <= MAX_SCOPE_LENGTH ? repo : hashOf(repo));
+
+/** Ids are pasted into commands, so they hold no character a shell reads. */
+function faultId(kind, scope, item) {
+  const prefix = `fault:${kind}:${scope}:`;
+  const name = String(item).replace(/[^\w.@/-]/g, "-");
+  if (prefix.length + name.length <= MAX_ID_LENGTH) return prefix + name;
+  return prefix + hashOf(String(item)).slice(0, MAX_ID_LENGTH - prefix.length);
 }
 
 export function idsIn(text) {
@@ -55,7 +62,7 @@ function fault(kind, where, id, what, extra = {}) {
 async function issues(repo, github) {
   const pages = await github(`repos/${repo}/issues?state=open&per_page=100`, { paginate: true });
   return pages.filter((issue) => !issue.pull_request).map((issue) =>
-    fault("issue", repo, faultId("issue", repo.split("/")[1], issue.number), outside(issue.title), {
+    fault("issue", repo, faultId("issue", scopeOf(repo), issue.number), outside(issue.title), {
       url: issue.html_url,
       from: ["OWNER", "MEMBER"].includes(issue.author_association) ? "ours" : "outside",
     }));
@@ -69,7 +76,8 @@ async function hasRun(repo, run, github) {
 }
 
 async function checks(repo, github, branch) {
-  const { workflows } = await github(`repos/${repo}/actions/workflows?per_page=100`);
+  const pages = await github(`repos/${repo}/actions/workflows?per_page=100`, { paginate: true });
+  const workflows = pages.flatMap((page) => page.workflows);
   const found = [];
   for (const workflow of workflows.filter((one) => one.state === "active")) {
     const { workflow_runs: runs } = await github(
@@ -79,7 +87,7 @@ async function checks(repo, github, branch) {
       !["pull_request", "dynamic"].includes(run.event) && !["cancelled", "skipped"].includes(run.conclusion));
     if (!last || !FAILED.has(last.conclusion) || !(await hasRun(repo, last, github))) continue;
     const file = basename(workflow.path);
-    found.push(fault("check", repo, faultId("check", repo.split("/")[1], file), `${file} ${last.conclusion} on ${branch}`, {
+    found.push(fault("check", repo, faultId("check", scopeOf(repo), file), `${file} ${last.conclusion} on ${branch}`, {
       url: last.html_url,
       since: last.created_at,
     }));
@@ -96,7 +104,7 @@ async function alerts(repo, github) {
   }
   return [...byPackage].map(([name, open]) => {
     const severities = [...new Set(open.map((alert) => alert.security_advisory.severity))].join(", ");
-    return fault("alert", repo, faultId("alert", repo.split("/")[1], name),
+    return fault("alert", repo, faultId("alert", scopeOf(repo), name),
       `${name}: ${open.length} open advisory alert(s), ${severities}`, { url: open[0].html_url });
   });
 }
@@ -118,7 +126,7 @@ async function repository(repo, github) {
   for (const [kind, read] of sources) {
     try {
       found.faults.push(...await read());
-      found.read.push(`fault:${kind}:${repo.split("/")[1]}:`);
+      found.read.push(`fault:${kind}:${scopeOf(repo)}:`);
     } catch (error) {
       // A feature the repository has switched off is not a round that failed.
       if (!/disabled|not enabled/i.test(error.message)) found.unread.push(`${repo} ${kind}s: ${outside(error.message)}`);
@@ -141,8 +149,13 @@ async function website(url, fetchSite) {
   if ((await answers(url, fetchSite)) === null) return [];
   const problem = await answers(url, fetchSite);
   if (problem === null) return [];
-  const { host } = new URL(url);
-  return [fault("site", host, faultId("site", host), `does not answer: ${problem}`, { url })];
+  return [fault("site", new URL(url).host, siteId(url), `does not answer: ${problem}`, { url })];
+}
+
+function siteId(url) {
+  const { host, pathname } = new URL(url);
+  const path = pathname.replace(/\/+$/, "");
+  return faultId("site", host, path || "/");
 }
 
 /** Names only: a crash file holds the process's memory and is never opened. */
@@ -196,7 +209,7 @@ async function listedSites(source, github) {
 export async function gather(sources, { github, fetchSite = fetch, known = { live: [], closed: [], noted: [] } }) {
   const found = [];
   const unread = [];
-  const read = new Set(["fault:site:"]);
+  const read = new Set();
   // Repositories are read together: one after another takes minutes.
   for (const one of await Promise.all(sources.repos.map((repo) => repository(repo, github)))) {
     found.push(...one.faults);
@@ -211,10 +224,12 @@ export async function gather(sources, { github, fetchSite = fetch, known = { liv
       for (const url of listed) sites.add(url);
     } catch (error) {
       unread.push(`${source}: ${outside(error.message)}`);
-      read.delete("fault:site:");
     }
   }
   found.push(...(await Promise.all([...sites].map((url) => website(url, fetchSite)))).flat());
+  // Only what this round looked at can have recovered.
+  const checkedSites = new Set([...sites].map(siteId));
+  const wasRead = (id) => checkedSites.has(id) || [...read].some((prefix) => id.startsWith(prefix));
   // A renamed or mistyped folder must not read as an app that never crashes.
   if (sources.artiData && !existsSync(sources.artiData)) unread.push("Arti's data folder: not found");
   else if (sources.artiData) found.push(...crashes(sources.artiData), ...freezes(sources.artiData));
@@ -226,7 +241,7 @@ export async function gather(sources, { github, fetchSite = fetch, known = { liv
   return {
     faults: found.filter(isNew),
     recovered: known.noted.filter((id) =>
-      RECURRING.test(id) && !foundIds.has(id) && [...read].some((prefix) => id.startsWith(prefix))),
+      RECURRING.test(id) && !foundIds.has(id) && wasRead(id)),
     unread,
     found: found.length,
   };
@@ -278,26 +293,29 @@ function markedIds(status) {
     const page = run("infinitary-task-axi", ["tasks", "--marker-prefix", "fault:", "--status", status, "--limit", "100",
       ...(next ? ["--next", next] : [])]);
     ids.push(...idsIn(page));
-    next = /^next: (\S+)$/m.exec(page)?.[1];
+    next = /^next: ([\w+/=-]+)$/m.exec(page)?.[1];
   } while (next);
   return ids;
 }
 
 function appSources(owners) {
   const archived = run("infinitary-task-axi", ["sql", "--query", "select key from v_projects_v1 where archived = 1"]);
+  const unread = [];
   const repos = projectRepositories(
     run("infinitary-task-axi", ["tasks", "--projects"]),
     new Set(archived.split("\n").map((line) => line.trim())),
     (folder) => {
       try {
         return run("git", ["-C", folder, "remote", "get-url", "origin"]);
-      } catch {
-        return ""; // A project with no repository has nothing to read.
+      } catch (error) {
+        // A project with no repository has nothing to read; any other failure hides one.
+        if (!/not a git repository|no such remote/i.test(error.message)) unread.push(`a project folder: ${outside(error.message)}`);
+        return "";
       }
     },
   ).filter((repo) => owners.length === 0 || owners.includes(repo.split("/")[0]));
   if (repos.length === 0) throw new Error("the app lists no project with a GitHub repository");
-  return { repos, live: markedIds("live"), closed: markedIds("closed") };
+  return { repos, unread, live: markedIds("live"), closed: markedIds("closed") };
 }
 
 function errorLines(message, code, help) {
@@ -351,7 +369,9 @@ function render({ faults, recovered, unread, found }) {
     lines.push(`faults[${faults.length}]:`);
     for (const one of faults) {
       lines.push(`  - id: ${one.id}`, `    where: ${one.where}`, `    what: ${JSON.stringify(one.what)}`);
-      for (const key of ["url", "from", "since"]) if (one[key]) lines.push(`    ${key}: ${one[key]}`);
+      for (const key of ["url", "from", "since"]) {
+        if (one[key]) lines.push(`    ${key}: ${String(one[key]).replace(/[\p{C}\s]/gu, "")}`);
+      }
     }
   }
   for (const [name, list] of [["recovered", recovered], ["unread", unread]]) {
@@ -370,7 +390,7 @@ export async function main(argv = process.argv.slice(2)) {
   if (error) return usageError(...error);
   try {
     const noted = options.knownFiles.flatMap((file) => idsIn(readFileSync(file, "utf8")));
-    const app = options.app ? appSources(options.owners) : { repos: [], live: [], closed: [] };
+    const app = options.app ? appSources(options.owners) : { repos: [], unread: [], live: [], closed: [] };
     const report = await gather(
       {
         repos: [...new Set([...app.repos, ...options.repos])],
@@ -380,8 +400,9 @@ export async function main(argv = process.argv.slice(2)) {
       },
       { github: githubRead, known: { live: app.live, closed: app.closed, noted } },
     );
+    report.unread.unshift(...app.unread);
     process.stdout.write(options.json ? `${JSON.stringify(report)}\n` : render(report));
-    return 0;
+    return report.faults.length + report.unread.length > 0 ? 1 : 0;
   } catch (failure) {
     process.stdout.write(errorLines(outside(failure.message), "ROUND_FAILED", [
       "Check `gh auth status` and that the app's tools are on PATH, then run the round again",
