@@ -1,7 +1,7 @@
 {
   "id": "advice-and-backlog",
   "name": "Advice and backlog",
-  "description": "Advise on how to build a project, and rank a GitHub or Azure DevOps backlog without changing it.",
+  "description": "Advise on how to build a project, rank a GitHub or Azure DevOps backlog without changing it, and file each new fault of your projects as one task once a day.",
   "author": "arcasilesgroup",
   "version": "6.1.0",
   "skills": "skills"
