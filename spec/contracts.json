@@ -15,7 +15,8 @@
       "--yes",
       "--global",
       "--surface",
-      "--ci"
+      "--ci",
+      "--kind"
     ],
     "doctor": [
       "--gc",
@@ -40,6 +41,7 @@
     "wrap": [],
     "check": [
       "--json",
+      "--release",
       "--task",
       "--base",
       "--out",

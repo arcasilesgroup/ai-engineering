@@ -6,15 +6,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import catalogue from "@arcasiles/engineering-rules" with { type: "json" };
+import { isProjectKind, PROJECT_KINDS, type ProjectKind } from "../project-kinds.ts";
 import { VERSION } from "../version.ts";
 import { checkResultRecord, type CheckFinding } from "./check-result.ts";
 import { EVIDENCE, readTree, type Tree, type Verdict, textOf } from "./delivery-evidence.ts";
 
 export const DELIVERY = "delivery";
-
-export const PROJECT_KINDS = ["website", "app", "package", "tool"] as const;
-export type ProjectKind = (typeof PROJECT_KINDS)[number];
-export const isProjectKind = (value: unknown): value is ProjectKind => (PROJECT_KINDS as readonly unknown[]).includes(value);
 
 type DeliveryRule = {
   readonly id: string;
@@ -44,8 +41,8 @@ function tomlOf(root: string, path: string): { doc: Record<string, unknown> } | 
   let text: string;
   try {
     text = readFileSync(join(root, path), "utf8");
-  } catch {
-    return { doc: {} };
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? { doc: {} } : { error: `${path} cannot be read` };
   }
   try {
     return { doc: table(Bun.TOML.parse(text)) };
@@ -78,9 +75,17 @@ function readExceptions(root: string, ruleIds: ReadonlySet<string>, today: strin
   return { standing, warnings };
 }
 
+/** The rules read from workflows: one that cannot be parsed may hold what would change a "met". */
+const READS_WORKFLOWS = new Set(["supply-chain.ci-hardening", "build.check-time", "release.tested-commit", "release.live-check"]);
+
 function verdictOf(rule: DeliveryRule, tree: Tree): Verdict {
   const evidence = EVIDENCE[rule.id];
-  if (evidence !== undefined) return evidence(tree);
+  if (evidence !== undefined) {
+    const verdict = evidence(tree);
+    const broken = [...tree.unreadable].filter((path) => path.startsWith(".github/workflows/"));
+    if (verdict.status !== "met" || broken.length === 0 || !READS_WORKFLOWS.has(rule.id)) return verdict;
+    return { status: "cannot tell", proof: `${broken.join(", ")} cannot be read, so this is not the whole answer. ${verdict.proof}` };
+  }
   return { status: "cannot tell", proof: `no file answers it. ${rule["unchecked-because"] ?? ""}`.trim() };
 }
 
@@ -104,6 +109,7 @@ export function deliveryReport(root: string, today: string): DeliveryReport | { 
   const base = table(config.doc["git"])["base"];
   const ceiling = delivery["github-ceiling"];
   const tree = readTree(root, typeof base === "string" ? base : "main", typeof ceiling === "string" && ceiling.trim() !== "" ? ceiling : undefined);
+  if ("error" in tree) return tree;
   const ofKind = (catalogue.rules as readonly DeliveryRule[]).filter((rule) => rule.kinds?.includes(kind) === true);
   const isApplicable = (rule: DeliveryRule): boolean => rule["applies-when"] !== "ci.github-actions" || tree.workflows.length > 0;
   const allIds = new Set((catalogue.rules as readonly DeliveryRule[]).filter((rule) => rule.kinds !== undefined).map((rule) => rule.id));
@@ -116,6 +122,7 @@ export function deliveryReport(root: string, today: string): DeliveryReport | { 
     const term = exception.until === undefined ? `by the owner's decision of ${exception.ownerDecision}` : `until ${exception.until}`;
     return { id: rule.id, holdsRelease, status: "excepted", proof: `${OVERRIDES_PATH}, ${term}: ${exception.reason}` };
   });
+  warnings.push(...[...tree.unreadable].sort().map((path) => `${path} is there and cannot be read, so no rule read it`));
   return { kind, rulesVersion: catalogue.version, rules, notApplicable: ofKind.filter((rule) => !isApplicable(rule)).map((rule) => rule.id), warnings };
 }
 

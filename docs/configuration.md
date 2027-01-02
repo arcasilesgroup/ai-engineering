@@ -8,6 +8,7 @@ default. You edit it by hand; the chain reads it and never writes it.
 | `[surfaces]` | the agents this repository is governed on (`ai-eng config` rewrites `[surfaces].enabled` in place) |
 | `[ci]` | the CI provider (`ai-eng config --ci` rewrites `[ci].provider` in place) |
 | `[guards]` | your own rules, each a note or a stop |
+| `[delivery]` | `kind` (what the project is) and `github-ceiling` (the monthly limit on GitHub checks), read by [`ai-eng check run delivery`](cli.md) |
 | `[gc]` | what `ai-eng doctor --gc` keeps, and how long receipts live |
 | `[git]`, `[notices]` | commented out: the branch your work merges into, the update notice |
 | `customer`, `[facts]` | what the tree cannot prove, read by [`ai-eng detect`](cli.md#ai-eng-detect---json): `customer = "<id>"`, `"project.has-bff" = true` and `"project.wants-iso-27001" = true` |

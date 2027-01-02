@@ -19,7 +19,7 @@ import { install, buildLock, lockText, parseLock, type PlanEntry } from "../inst
 import { canonDrift, type CanonDrift } from "../embed.ts";
 import { canonicalSurfaceId, declaration, home, isCiProvider, isGoverned, repoRoot, CI_PROVIDERS, type CiProvider } from "../env.ts";
 import { planEntries, contractEntries, hasAdapter, advisoryRefusal, installLineRow, SURFACE_PICK_MESSAGE, surfaceOptions, refuseLine, refuseText, AZURE_PORTAL_STEPS, CI_PICK_MESSAGE, ciOptions, isLegacyHooksPath, detectKind } from "./init-shared.ts";
-import { isProjectKind, PROJECT_KINDS, type ProjectKind } from "./delivery-check.ts";
+import { isProjectKind, PROJECT_KINDS, type ProjectKind } from "../project-kinds.ts";
 import { withTableString } from "./config-ci.ts";
 import { FLOOR_HOOKS } from "../floor/hooks.ts";
 import { configMain } from "./config.ts";
@@ -409,9 +409,6 @@ function renderSections(picked: string[], ci: CiProvider, rows: ScaffoldRows): v
   ]);
 }
 
-/** Resolve every pre-scaffold step in one place — machine side, repo, re-init handoff,
- *  surface pick, and validation. Returns either an exit code (early-return) or the
- *  resolved values the scaffold phase needs. */
 function writeKind(root: string, kind: ProjectKind): number {
   const configPath = join(root, ".ai-engineering", "config.toml");
   const rewritten = withTableString(readFileSync(configPath, "utf8"), "delivery", "kind", kind);
@@ -424,6 +421,9 @@ function writeKind(root: string, kind: ProjectKind): number {
   return 0;
 }
 
+/** Resolve every pre-scaffold step in one place — machine side, repo, re-init handoff,
+ *  surface pick, and validation. Returns either an exit code (early-return) or the
+ *  resolved values the scaffold phase needs. */
 async function resolvePhase(
   flags: InitFlags,
   cwd: string,
@@ -462,8 +462,8 @@ async function resolvePhase(
   }
   const repoCode = await ensureRepo(flags, inRepo, cwd, confirmWithInput);
   if (repoCode !== null) return repoCode;
-  // On a governed repo the kind is the one setting init still writes: it is a line of the
-  // person's own config, so only the flag that names it changes it.
+  // The kind is a line of the person's own config: on a governed repo only the flag that
+  // names it changes it.
   if (isProjectKind(flags.kind) && existsSync(join(cwd, ".ai-engineering", "config.toml"))) {
     const written = writeKind(cwd, flags.kind);
     if (written !== 0 || (flags.surface ?? []).length === 0) return written;

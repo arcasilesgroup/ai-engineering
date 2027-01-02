@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import catalogue from "@arcasiles/engineering-rules" with { type: "json" };
-import { deliveryReport, heldBack, PROJECT_KINDS, type DeliveryReport } from "../src/commands/delivery-check.ts";
+import { deliveryReport, heldBack, type DeliveryReport } from "../src/commands/delivery-check.ts";
 import { detectKind, planEntries } from "../src/commands/init-shared.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
@@ -74,8 +74,24 @@ const COMPLETE = {
 
 describe("the delivery report", () => {
   test("lists the pinned catalogue's rules of the declared kind, and no other", () => {
-    for (const kind of PROJECT_KINDS) {
-      const expected = catalogue.rules.filter((rule) => "kinds" in rule && (rule.kinds as string[]).includes(kind)).map((rule) => rule.id);
+    const everyKind = [
+      "quality.test-first",
+      "supply-chain.ci-hardening",
+      "release.vulnerability-disclosure",
+      "release.own-version",
+      "release.commit-form",
+      "release.notes",
+      "release.tested-commit",
+      "release.files-never-replaced",
+      "release.way-back",
+      "release.live-check",
+      "quality.urgent-fault",
+      "quality.flaky-tests",
+      "build.check-time",
+      "supply-chain.package-wait",
+    ];
+    for (const kind of ["website", "app", "package", "tool"]) {
+      const expected = kind === "website" ? everyKind.filter((id) => id !== "release.files-never-replaced") : everyKind;
       const result = report(project({ ".github/workflows/a.yml": "on: workflow_dispatch\njobs: {}\n" }, kind));
       expect(result.rules.map((rule) => rule.id)).toEqual(expected);
       expect(result.rulesVersion).toBe(catalogue.version);
@@ -97,7 +113,7 @@ describe("the delivery report", () => {
       "release.way-back": "met",
       "release.live-check": "met",
       "release.commit-form": "met",
-      "release.vulnerability-disclosure": "met",
+      "release.vulnerability-disclosure": "cannot tell",
       "supply-chain.package-wait": "met",
       "quality.flaky-tests": "met",
       "quality.urgent-fault": "cannot tell",
@@ -106,7 +122,7 @@ describe("the delivery report", () => {
     expect(proofOf(root, "release.way-back")).toContain("RELEASE.md:3");
   });
 
-  test("a wait for a token and a job that reports a failed publish prove nothing live", () => {
+  test("a wait for a token and a job that reports a failed publish are not a live check", () => {
     const workflow = `${release("npm publish", "bun test", "curl https://example.com/token")}  published:
     needs: publish
     runs-on: ubuntu-latest
@@ -114,7 +130,7 @@ describe("the delivery report", () => {
     steps:
       - run: echo "nothing was published"
 `;
-    expect(statuses(project({ ...COMPLETE, ".github/workflows/release.yml": workflow }))["release.live-check"]).toBe("missing");
+    expect(statuses(project({ ...COMPLETE, ".github/workflows/release.yml": workflow }))["release.live-check"]).toBe("cannot tell");
   });
 
   test("each gap is missing, with the file that shows it", () => {
@@ -153,7 +169,101 @@ describe("the delivery report", () => {
       ".github/workflows/docs.yml": release("wrangler deploy", "echo build", "curl -f https://example.com"),
     });
     expect(statuses(root)).toMatchObject({ "release.tested-commit": "met", "release.live-check": "missing" });
-    expect(proofOf(root, "release.live-check")).not.toContain("docs.yml");
+    expect(proofOf(root, "release.live-check")).toContain("not read as a release: .github/workflows/docs.yml");
+  });
+
+  const publishing = (steps: string, extra = ""): string => `on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+${extra}    steps:
+${steps}`;
+  const withRelease = (workflow: string, more: Record<string, string> = {}) => project({ ...COMPLETE, ".github/workflows/release.yml": workflow, ...more });
+
+  test("a way back headed go back, and a publishing step named as its own check, are found", () => {
+    const root = project({
+      ...COMPLETE,
+      "RELEASE.md": "## Go back\n",
+      ".github/workflows/release.yml": publishing("      - run: bun test\n      - name: Publish and confirm the live version names this commit\n        run: npm run deploy\n"),
+    });
+    expect(statuses(root)).toMatchObject({ "release.way-back": "met", "release.live-check": "met" });
+  });
+
+  test("a publish that waits for a check that passed is a tested one", () => {
+    const deploy = (condition: string) => `on:
+  workflow_run:
+    workflows: [Check]
+    types: [completed]
+jobs:
+  deploy:
+    ${condition}
+    runs-on: ubuntu-latest
+    steps:
+      - run: npm publish
+`;
+    const check = { ".github/workflows/check.yml": "name: Check\non: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: bun test\n" };
+    const gated = withRelease(deploy("if: github.event.workflow_run.conclusion == 'success'"), check);
+    expect(statuses(gated)["release.tested-commit"]).toBe("met");
+    expect(statuses(withRelease(deploy("if: always()"), check))["release.tested-commit"]).toBe("missing");
+  });
+
+  test("steps after a publish that none recognises are named as cannot tell", () => {
+    const root = withRelease(publishing("      - run: npm publish\n      - name: must be installable\n        run: node scripts/verify.mjs\n"));
+    expect(statuses(root)["release.live-check"]).toBe("cannot tell");
+    expect(proofOf(root, "release.live-check")).toContain("must be installable");
+    const onlyPlumbing = withRelease(publishing(`      - run: npm publish\n      - uses: actions/upload-artifact@${SHA}\n      - run: gh release upload v1 sbom.json\n`));
+    expect(statuses(onlyPlumbing)["release.live-check"]).toBe("missing");
+  });
+
+  test("text that proves nothing is not read as proof", () => {
+    const tested = (steps: string, extra = "") => statuses(withRelease(publishing(steps, extra)))["release.tested-commit"];
+    for (const check of ["bun run verify-tag", "npm run check:types", "echo bun test"]) {
+      expect(tested(`      - run: ${check}\n      - run: npm publish\n`)).toBe("missing");
+    }
+    expect(tested("      - run: bun test\n        continue-on-error: true\n      - run: npm publish\n")).toBe("missing");
+    expect(tested("      - run: bun test\n      - run: npm publish\n        if: always()\n")).toBe("missing");
+    for (const after of ["      - name: Post release notes to Slack\n        run: ./slack.sh\n", '      - run: echo "live site"\n']) {
+      expect(statuses(withRelease(publishing(`      - run: npm publish\n${after}`)))["release.live-check"]).not.toBe("met");
+    }
+    const notes = (files: Record<string, string>) => statuses(project({ ...COMPLETE, ...files }));
+    expect(notes({ "CHANGELOG.md": "## 1.2.0-rc.1\n" })["release.notes"]).toBe("missing");
+    const commented = release("gh release create v1 # --generate-notes", "bun test", "echo done");
+    expect(statuses(project({ ".github/workflows/release.yml": commented }))["release.notes"]).toBe("missing");
+    expect(notes({ "RELEASE.md": "## Right to withdraw consent\n" })["release.way-back"]).toBe("missing");
+  });
+
+  test("what only partly reads says so, or is cannot tell", () => {
+    const root = project({ "requirements.txt": "requests\n" });
+    expect(statuses(root)["supply-chain.package-wait"]).toBe("cannot tell");
+    expect(proofOf(root, "quality.flaky-tests")).toContain("owner is not read here");
+  });
+
+  test("a list of files over 1 MiB is read whole", () => {
+    const root = project({});
+    const folder = join(root, "a".repeat(200));
+    mkdirSync(folder);
+    for (let index = 0; index < 3000; index++) writeFileSync(join(folder, `${"b".repeat(200)}${index}`), "");
+    writeFileSync(join(root, "vitest.config.ts"), "export default { retry: 2 };\n");
+    expect(statuses(root)["quality.flaky-tests"]).toBe("missing");
+  });
+
+  test("a folder git cannot list is an error, not an empty project", () => {
+    const root = project({});
+    rmSync(join(root, ".git"), { recursive: true });
+    expect(deliveryReport(root, TODAY)).toEqual({ error: expect.stringContaining("git cannot list the files") });
+  });
+
+  test("a file that cannot be parsed is named, and no rule reads it as met", () => {
+    const root = project({ ...COMPLETE, ".github/workflows/broken.yml": "jobs: [\n" });
+    expect(report(root).warnings.join()).toContain(".github/workflows/broken.yml");
+    expect(statuses(root)["release.live-check"]).toBe("cannot tell");
+    const unreadable = project({}, null);
+    mkdirSync(join(unreadable, ".ai-engineering/config.toml"), { recursive: true });
+    expect(deliveryReport(unreadable, TODAY)).toEqual({ error: expect.stringContaining("cannot be read") });
   });
 
   test("with no release workflow, what only one could show is cannot tell", () => {
@@ -253,6 +363,8 @@ describe("the kind init writes", () => {
     expect(config()).toContain('\nkind = "website"\n');
     const written = spawnSync(process.execPath, [join(ROOT, "src/cli.ts"), "init", "--kind", "app"], { cwd: root, encoding: "utf8", env: { ...process.env, HOME: home, AI_ENG_HOME: home, AI_ENG_NO_UPDATE_NOTICES: "1" } });
     expect(written.status, written.stderr).toBe(0);
+    expect(config()).toContain('\nkind = "app"\n');
+    init();
     expect(config()).toContain('\nkind = "app"\n');
   });
 });

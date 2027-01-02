@@ -6,6 +6,7 @@
 // cannot be a pure seam — and the suggestion is the part worth testing.
 
 import { CI_PROVIDERS } from "./env.ts";
+import { PROJECT_KINDS } from "./project-kinds.ts";
 import { PRODUCT_NAME, VERSION } from "./version.ts";
 
 /** One flag a verb answers to, with the answer it gives. */
@@ -38,7 +39,7 @@ export const HUMAN_VERBS: readonly VerbEntry[] = [
       { flag: "--global", helps: "repair this machine's canon and stop; the repo is untouched" },
       { flag: "--surface", helps: "govern on these hosts: they start ticked in the picker, and --yes takes them as given — an advisory host is refused" },
       { flag: "--ci", helps: `write the CI template for one of ${CI_PROVIDERS.join(", ")} — a first install only; on a governed repo, \`ai-eng config --ci <provider>\`` },
-      { flag: "--kind", helps: "what the project is, for the delivery check: website, app, package or tool — a first install reads it from the tree; on a governed repo, this writes it" },
+      { flag: "--kind", helps: `what the project is, for the delivery check: ${PROJECT_KINDS.join(", ")} — a first install reads it from the tree; on a governed repo, this writes it` },
     ],
     note: "The host picker starts with the hosts detected in this repo ticked, or the --surface ones. On a governed repo, --surface naming other hosts goes straight to the surface picker (with --yes, it becomes the declared set), refused when this folder is not the root of the repo that governs it; `ai-eng config --add` adds one host, and `ai-eng config --ci <provider>` changes the CI provider — init writes it on a first install only.",
   },
