@@ -23,10 +23,9 @@ export default {
   // whether a guard still denies. commands/, surfaces/, spec/ and wrap/ are out of
   // scope for this milestone.
   mutate: ["src/guards/**/*.ts", "src/chain/**/*.ts", "src/floor/**/*.ts"],
-  // Two, not four: the gate runs on a slower runner than the laptop that measured it,
-  // and the plugin's inspector stream truncates under load (one spurious dry-run
-  // failure in seven). todo: one config for both jobs; the lever if CI flakes is
-  // this number, then @hughescr/stryker-bun-runner 1.4.0 once it clears the 7-day floor.
+  // Two, not four: at concurrency four, runner 1.3.8's inspector truncated under
+  // load in one of seven dry runs, and CI is slower than the measuring laptop. Change
+  // this only after a new measurement.
   concurrency: 2,
   // 223 of 1,927 mutants are static and take 81% of the time. They decide nothing a
   // test can observe, so they are out.
