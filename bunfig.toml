@@ -15,4 +15,4 @@ exact = true
 # scanner that runs in CI (semgrep p/ci, rule bun-missing-minimum-release-age).
 minimumReleaseAge = 604800
 # The rules command reads this exact catalogue. Every other package still waits out the week.
-minimumReleaseAgeExcludes = ["@arcasiles/engineering-rules@1.4.0"]
+minimumReleaseAgeExcludes = ["@arcasiles/engineering-rules@1.5.0"]

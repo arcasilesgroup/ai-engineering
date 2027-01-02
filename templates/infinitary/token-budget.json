@@ -1,9 +1,9 @@
 {
   "schema": "urn:ai-eng:infinitary-budget:1",
-  "catalogueVersion": "1.4.0",
-  "totalRules": 118,
-  "fullCatalogueBytes": 27849,
-  "fullCatalogueTokens": 6963,
+  "catalogueVersion": "1.5.0",
+  "totalRules": 120,
+  "fullCatalogueBytes": 28569,
+  "fullCatalogueTokens": 7143,
   "maxBriefTokens": 77,
   "profiles": [
     {
