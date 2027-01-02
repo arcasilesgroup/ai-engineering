@@ -30,6 +30,7 @@ This procedure needs the Infinitary app: its `infinitary-task-axi` tool holds th
    ```
 
    It exits 1 when it has a fault or an unread source to show, which is not a failed run.
+   A run that could not finish also exits 1, printing `error:` and `code: ROUND_FAILED`: report it.
 2. `quiet:` means nothing new. File nothing, open no card, write no report beyond what closing
    the task takes, and stop. Do the same for Sentry below first, once it is on.
 3. For each fault, search before filing: `infinitary-task-axi tasks --text "<the package, check,

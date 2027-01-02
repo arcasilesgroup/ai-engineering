@@ -45,14 +45,15 @@ const scopeOf = (repo) => (repo.length <= MAX_SCOPE_LENGTH ? repo : hashOf(repo)
 
 /** Ids are pasted into commands, so they hold no character a shell reads. */
 function faultId(kind, scope, item) {
-  const prefix = `fault:${kind}:${scope}:`;
+  const prefix = `fault:${kind}:${scope.replace(/[^\w.@/:-]/g, "-")}:`;
   const name = String(item).replace(/[^\w.@/-]/g, "-");
   if (prefix.length + name.length <= MAX_ID_LENGTH) return prefix + name;
   return prefix + hashOf(String(item)).slice(0, MAX_ID_LENGTH - prefix.length);
 }
 
 export function idsIn(text) {
-  return (text.match(/fault:[a-z]+:[!-~]+/g) ?? []).map((id) => id.replace(/["',;.)\]}>`|]+$/, ""));
+  // Only the characters an id is built from, so ids listed side by side stay apart.
+  return (text.match(/fault:[a-z]+:[\w.@/:-]+/g) ?? []).map((id) => id.replace(/\.+$/, ""));
 }
 
 function fault(kind, where, id, what, extra = {}) {
@@ -153,9 +154,11 @@ async function website(url, fetchSite) {
 }
 
 function siteId(url) {
-  const { host, pathname } = new URL(url);
-  const path = pathname.replace(/\/+$/, "");
-  return faultId("site", host, path || "/");
+  const { protocol, host, pathname, search } = new URL(url);
+  const path = pathname.replace(/\/+$/, "") || "/";
+  // Another protocol or query is another address to watch, told apart by a short hash.
+  const variant = protocol === "https:" && search === "" ? "" : `@${hashOf(protocol + search).slice(0, 8)}`;
+  return faultId("site", scopeOf(host), path + variant);
 }
 
 /** Names only: a crash file holds the process's memory and is never opened. */

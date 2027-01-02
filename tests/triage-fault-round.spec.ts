@@ -68,6 +68,16 @@ describe("ai-triage fault round", () => {
     expect(second).toMatchObject({ faults: [], recovered: [], unread: [] });
   });
 
+  test("each watched address keeps its own short id", async () => {
+    const long = `https://down.${"a".repeat(70)}.example/`;
+    const sites = ["https://down.example/?page=1", "https://down.example/?page=2", "http://down.example/", long];
+    const report = await gather({ ...SOURCES, repos: [], sites, siteLists: [] }, { github, fetchSite });
+    const ids = report.faults.filter((fault) => fault.kind === "site").map((fault) => fault.id);
+
+    expect(new Set(ids).size).toBe(sites.length);
+    expect(ids.filter((id) => id.length > 64)).toEqual([]);
+  });
+
   test("a closed task hides an old report, not a check or a site that fails again", async () => {
     const closed = ["fault:issue:ours/app:7", "fault:check:ours/app:check.yml", "fault:alert:ours/app:left-pad", "fault:site:down.example:/health"];
     const noted = ["fault:site:up.example:/", "fault:site:not-watched.example:/", "fault:check:theirs/app:check.yml"];
@@ -109,5 +119,6 @@ describe("ai-triage fault round", () => {
 
     expect(projectRepositories(listing, new Set(["OLD"]), originOf)).toEqual(["ours/app", "ours/relay"]);
     expect(idsIn("noted: `fault:site:down.example:/`, fault:issue:ours/app:7.")).toEqual(["fault:site:down.example:/", "fault:issue:ours/app:7"]);
+    expect(idsIn('["fault:check:ours/app:check.yml","fault:issue:ours/app:7"]')).toEqual(["fault:check:ours/app:check.yml", "fault:issue:ours/app:7"]);
   });
 });
