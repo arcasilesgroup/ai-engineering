@@ -236,6 +236,35 @@ jobs:
     expect(notes({ "RELEASE.md": "## Right to withdraw consent\n" })["release.way-back"]).toBe("missing");
   });
 
+  const liveCheckOf = (steps: string): string | undefined => statuses(withRelease(publishing(steps)))["release.live-check"];
+
+  test("only what runs after the last publishing step is read as after it", () => {
+    const floors = "      - run: bun run scripts/publish-floors.ts\n      - run: bun install\n      - run: npm publish\n";
+    expect(liveCheckOf(floors)).toBe("missing");
+    const early = "      - run: npm publish\n      - name: Smoke test\n        run: ./smoke.sh\n      - run: gh release upload v1 sbom.json\n";
+    expect(liveCheckOf(early)).toBe("cannot tell");
+  });
+
+  test("a publish that does not run after a failure waits for the tests", () => {
+    const publish = "      - run: npm publish\n";
+    const root = withRelease(`${publishing(publish, "    needs: test\n    if: ${{ !failure() && !cancelled() }}\n")}  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: bun test
+`);
+    expect(statuses(root)["release.tested-commit"]).toBe("met");
+  });
+
+  test("a printed message and a check before the publish are no proof", () => {
+    const printed = '      - run: echo "Run bun test first; then publish" >&2\n      - run: npm publish\n';
+    expect(statuses(withRelease(publishing(printed)))["release.tested-commit"]).toBe("missing");
+    expect(liveCheckOf("      - name: Verify the tag and publish the released files\n        run: npm publish\n")).toBe("missing");
+  });
+
+  test("a build read back after the publish is a check", () => {
+    expect(liveCheckOf("      - run: npm publish\n      - name: Read the build back from the internal track\n        run: node internal.mjs\n")).toBe("met");
+  });
+
   test("what only partly reads says so, or is cannot tell", () => {
     const root = project({ "requirements.txt": "requests\n" });
     expect(statuses(root)["supply-chain.package-wait"]).toBe("cannot tell");

@@ -31,7 +31,7 @@ const TREE_DESCRIPTIONS: Record<string, string> = {
   "src/commands/check-result.ts": "The check-result record, kept here since its source platform-contracts was retired at 1.0.0, and the tool stamp every check writes",
   "src/commands/skills-lint.ts": "`skills.lint`: SKILL.md frontmatter, name and description limits, body token budget and licence-header sweep",
   "src/commands/delivery-check.ts": "`delivery`: the pinned rules of the project's kind, its dated exceptions, the report and the release stop",
-  "src/project-kinds.ts": "The kinds of project the pinned rules name, read by the delivery check, init and the help",
+  "src/shared-project-kinds.ts": "The kinds of project the pinned rules name, read by the delivery check, init and the help",
   "src/commands/delivery-evidence.ts": "What a project's files prove about each delivery rule, read offline from the tree and git",
   "src/commands/hygiene-check.ts": "`hygiene.diff`: the added-line scan for suppression markers and home-directory paths, one finding line per hit",
   "src/commands/infinitary.ts": "`ai-eng infinitary add | remove`: put the guard inside Infinitary or take it out, and time it",

@@ -19,7 +19,7 @@ import { install, buildLock, lockText, parseLock, type PlanEntry } from "../inst
 import { canonDrift, type CanonDrift } from "../embed.ts";
 import { canonicalSurfaceId, declaration, home, isCiProvider, isGoverned, repoRoot, CI_PROVIDERS, type CiProvider } from "../env.ts";
 import { planEntries, contractEntries, hasAdapter, advisoryRefusal, installLineRow, SURFACE_PICK_MESSAGE, surfaceOptions, refuseLine, refuseText, AZURE_PORTAL_STEPS, CI_PICK_MESSAGE, ciOptions, isLegacyHooksPath, detectKind } from "./init-shared.ts";
-import { isProjectKind, PROJECT_KINDS, type ProjectKind } from "../project-kinds.ts";
+import { isProjectKind, PROJECT_KINDS, type ProjectKind } from "../shared-project-kinds.ts";
 import { withTableString } from "./config-ci.ts";
 import { FLOOR_HOOKS } from "../floor/hooks.ts";
 import { configMain } from "./config.ts";

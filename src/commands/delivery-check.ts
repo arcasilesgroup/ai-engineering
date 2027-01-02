@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import catalogue from "@arcasiles/engineering-rules" with { type: "json" };
-import { isProjectKind, PROJECT_KINDS, type ProjectKind } from "../project-kinds.ts";
+import { isProjectKind, PROJECT_KINDS, type ProjectKind } from "../shared-project-kinds.ts";
 import { VERSION } from "../version.ts";
 import { checkResultRecord, type CheckFinding } from "./check-result.ts";
 import { EVIDENCE, readTree, type Tree, type Verdict, textOf } from "./delivery-evidence.ts";

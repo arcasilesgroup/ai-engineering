@@ -145,11 +145,14 @@ const TEST_COMMAND =
 const LIVE_CHECK =
   /smoke|health.?check|\bhealthz?\b|post.?(publish|release|deploy)(ment)?[ -](check|test|verif|smoke)|(fetch|download|read)(ed)?( the \w+)? back|\b(check|verify|confirm)\w*\b[^\n]*\b(live|published|released|deployed)\b|\blive.?check\b/i;
 
+/** A printed line's quoted text and redirections, which chain no second command. */
+const PRINTED_EXTRAS = /"[^"]*"|'[^']*'|\d?>&[\d-]?|&>/g;
+
 /** A script's lines that can do something: neither a comment nor text that is only printed. */
 const commandsOf = (script: string): string =>
   script
     .split("\n")
-    .filter((line) => !/^\s*(#|$)|^\s*(echo|printf)\b[^|&;]*$/.test(line))
+    .filter((line) => !/^\s*(#|$)|^\s*(echo|printf)\b[^|&;]*$/.test(line.replace(PRINTED_EXTRAS, "")))
     .join("\n");
 const publishes = (step: Step): boolean => PUBLISH_COMMAND.test(commandsOf(step.run)) || PUBLISH_ACTION.test(step.uses);
 
@@ -178,7 +181,7 @@ const isIgnored = (declared: Mapping): boolean => declared["continue-on-error"] 
 /** Whether an `if:` runs its job or step even after the tests before it failed. */
 const runsAfterFailure = (declared: Mapping): boolean => {
   const condition = String(declared["if"] ?? "");
-  return /\balways\(\)|!\s*cancelled\(\)|\bfailure\(\)/.test(condition) && !/success/.test(condition);
+  return /\balways\(\)|!\s*cancelled\(\)|\bfailure\(\)/.test(condition) && !/success|!\s*failure\(\)/.test(condition);
 };
 
 /** Whether a job runs tests, itself or through the local workflow it calls. */
@@ -242,22 +245,33 @@ const proves = (step: Step): boolean => LIVE_CHECK.test(step.name) || (!publishe
 const PLUMBING_ACTION = /^(actions\/(checkout|setup-[\w-]+|cache|upload-artifact|download-artifact)|step-security\/harden-runner)@/;
 const couldCheck = (step: Step): boolean => !publishes(step) && !PLUMBING_ACTION.test(step.uses) && (step.uses !== "" || commandsOf(step.run) !== "");
 
+/** A publishing step's name proves a check only for what it says after the publish. */
+function namesLaterCheck(step: Step): boolean {
+  const publishing = /\b(publish|deploy|release)\w*/i.exec(step.name);
+  return publishing !== null && LIVE_CHECK.test(step.name.slice(publishing.index + publishing[0].length));
+}
+
 /** Every release workflow owes its own check after it publishes: one never speaks for another. */
 function liveCheck(tree: Tree): Verdict {
   const { found, leftOut } = releases(tree);
   if (found.length === 0) return cannotTell(NO_RELEASE_WORKFLOW);
   const followersOf = ({ workflow, job }: Release): Job[] =>
     workflow.jobs.filter((candidate) => ancestorsOf(workflow, candidate).some((needed) => needed.id === job.id));
+  const lastPublishOf = ({ job }: Release): number => job.steps.findLastIndex(publishes);
   const checkAfter = (release: Release): string | undefined => {
-    const { workflow, job, stepIndex } = release;
-    // The publishing step itself counts by its name alone.
-    if (job.steps.slice(stepIndex).some(proves)) return `${workflow.path} job ${job.id} checks after it publishes`;
+    const { workflow, job } = release;
+    const last = lastPublishOf(release);
+    if (namesLaterCheck(job.steps[last]!) || job.steps.slice(last + 1).some(proves)) return `${workflow.path} job ${job.id} checks after it publishes`;
     const follower = followersOf(release).find((candidate) => LIVE_CHECK.test(candidate.id) || candidate.steps.some(proves));
     return follower === undefined ? undefined : `${workflow.path} job ${follower.id} checks after ${job.id} publishes`;
   };
+  // A check that runs before the last publish cannot speak for it, and is named with the rest.
   const unrecognised = (release: Release): string[] =>
-    [...release.job.steps.slice(release.stepIndex + 1), ...followersOf(release).flatMap((follower) => follower.steps)]
-      .filter(couldCheck)
+    [
+      ...release.job.steps.slice(release.stepIndex, lastPublishOf(release)).filter((step) => (publishes(step) ? namesLaterCheck(step) : proves(step))),
+      ...release.job.steps.slice(lastPublishOf(release) + 1).filter(couldCheck),
+      ...followersOf(release).flatMap((follower) => follower.steps).filter(couldCheck),
+    ]
       .map((step) => step.name || step.uses || commandsOf(step.run).trim().split("\n")[0]!);
   const proofs = [...Map.groupBy(found, ({ workflow }) => workflow.path)].map(([path, own]) => ({
     path,
@@ -269,7 +283,7 @@ function liveCheck(tree: Tree): Verdict {
   const bare = unchecked.filter(({ later }) => later.length === 0).map(({ path }) => path);
   return bare.length > 0
     ? missing(`nothing checks after publishing in ${some(bare)}${leftOut}`)
-    : cannotTell(`steps run after publishing and none is recognised as a check: ${some(unchecked.map(({ path, later }) => `${path} (${some(later)})`))}${leftOut}`);
+    : cannotTell(`no step after the last publish is recognised as a check: ${some(unchecked.map(({ path, later }) => `${path} (${some(later)})`))}${leftOut}`);
 }
 
 const NOTES_FILE = /^(docs\/)?(CHANGELOG|RELEASE[-_]NOTES)[^/]*\.md$/i;

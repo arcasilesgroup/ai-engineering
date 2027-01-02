@@ -12,7 +12,7 @@ import { CI_PROVIDERS, type CiProvider } from "../env.ts";
 import { FLOOR_HOOKS } from "../floor/hooks.ts";
 import { isolatedGit } from "../git/run.ts";
 import { archRules } from "../guards/arch-rules.ts";
-import { isProjectKind, type ProjectKind } from "../project-kinds.ts";
+import { isProjectKind, type ProjectKind } from "../shared-project-kinds.ts";
 
 export function repoTemplateRoot(): string {
   // src/commands → repo root is three up.

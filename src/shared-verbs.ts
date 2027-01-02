@@ -6,7 +6,7 @@
 // cannot be a pure seam — and the suggestion is the part worth testing.
 
 import { CI_PROVIDERS } from "./env.ts";
-import { PROJECT_KINDS } from "./project-kinds.ts";
+import { PROJECT_KINDS } from "./shared-project-kinds.ts";
 import { PRODUCT_NAME, VERSION } from "./version.ts";
 
 /** One flag a verb answers to, with the answer it gives. */
