@@ -36,8 +36,8 @@ const ANSWERS: Record<string, unknown> = {
   "repos/ours/site/contents/watched.ts": { content: Buffer.from('url: "https://down.example/health"').toString("base64") },
   [`repos/${REPO}/actions/workflows/1/runs`]: { workflow_runs: [failedRun(10)] },
   [`repos/${REPO}/actions/workflows/2/runs`]: { workflow_runs: [failedRun(20)] },
-  [`repos/${REPO}/actions/runs/10/jobs`]: { jobs: [{ conclusion: "failure", steps: [{}] }] },
-  [`repos/${REPO}/actions/runs/20/jobs`]: { jobs: [{ conclusion: "failure", steps: [] }] },
+  [`repos/${REPO}/actions/runs/10/jobs`]: [{ jobs: [{ conclusion: "failure", steps: [{}] }] }],
+  [`repos/${REPO}/actions/runs/20/jobs`]: [{ jobs: [{ conclusion: "failure", steps: [] }] }],
 };
 const github = (path: string): unknown => {
   const route = path.split("?")[0] ?? "";
@@ -76,6 +76,25 @@ describe("ai-triage fault round", () => {
 
     expect(new Set(ids).size).toBe(sites.length);
     expect(ids.filter((id) => id.length > 64)).toEqual([]);
+  });
+
+  test("a run that fails only because GitHub gave a job no runner is no fault", async () => {
+    const passed = { conclusion: "success", steps: [{}] };
+    const neverStarted = { conclusion: "cancelled", steps: [] };
+    // GitHub answers a run past one hundred jobs in pages.
+    const reported = async (...pages: object[][]) => {
+      const answers = (path: string): unknown => (path.includes("/runs/10/jobs") ? pages.map((jobs) => ({ jobs })) : github(path));
+      const report = await gather({ repos: [REPO], sites: [], siteLists: [] }, { github: answers });
+      return report.faults.some((fault) => fault.id === "fault:check:ours/app:check.yml");
+    };
+
+    expect(await reported([neverStarted])).toBe(false);
+    expect(await reported([passed, neverStarted])).toBe(false);
+    // GitHub also calls a job cancelled when it ran past its time limit.
+    expect(await reported([passed, { conclusion: "cancelled", steps: [{}] }])).toBe(true);
+    // A run that never started any job, such as one with a broken workflow file.
+    expect(await reported([])).toBe(true);
+    expect(await reported([neverStarted], [{ conclusion: "failure", steps: [{}] }])).toBe(true);
   });
 
   test("a closed task hides an old report, not a check or a site that fails again", async () => {
