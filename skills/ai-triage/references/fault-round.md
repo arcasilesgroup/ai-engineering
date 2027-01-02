@@ -49,10 +49,22 @@ This procedure needs the Infinitary app: its `infinitary-task-axi` tool holds th
 
      Give `--markers` every id the task covers. Every word in that command is yours, the ids
      and the link or number excepted: never paste a title or message from outside into it.
-4. `high` only when the fault stops a person, touches security or privacy, or holds a release.
+4. A task belongs to the project that has the fault, and `followup` has no flag for it: it files
+   under the project and repository of the round's own task. In your final report's
+   `needs_firstmate`, give one command for each task that belongs elsewhere, for the first mate to
+   move it:
+
+   ```sh
+   infinitary-task-axi update --task <task key> --project <project key>
+   ```
+
+   `infinitary-task-axi tasks --projects` lists each project's key and repositories. When that
+   project has several, add `--repository <name>`; for another repository of the same project,
+   give `--repository <name>` without `--project`. Only a task that has not started can move.
+5. `high` only when the fault stops a person, touches security or privacy, or holds a release.
    Everything else is `normal` and waits in the backlog. An alert is security: it is `high` when
    the shipped product runs the package, and `normal` when only development tools do.
-5. Remove each `recovered` id from the notes file. Each `unread` line is a source the round could
+6. Remove each `recovered` id from the notes file. Each `unread` line is a source the round could
    not see: report those lines, since silence would read as healthy.
 
 ## Two sources that start later
@@ -73,5 +85,5 @@ This procedure needs the Infinitary app: its `infinitary-task-axi` tool holds th
 
 ## Done when
 
-Every new fault has one task or one line in the notes file, and a round with nothing new left no
-card, task or report behind.
+Every new fault has one task, in its project or named for the first mate to move there, or one
+line in the notes file, and a round with nothing new left no card, task or report behind.
