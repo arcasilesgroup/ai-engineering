@@ -57,6 +57,10 @@ describe("a force push to main is refused", () => {
     "git push --force-with-lease origin HEAD:main",
     "git push --force origin refs/heads/master",
     "git push --mirror backup",
+    // git reads a unique prefix as the option, so the guard must too.
+    "git push --force-w origin main",
+    "git push --force-with-lease --no-force origin main",
+    "git push --mirr backup",
     'git push -f origin "$(git branch --show-current)"',
     "git checkout src/app.ts && git push -f",
     "git push -f origin :",
@@ -78,6 +82,9 @@ describe("a force push to main is refused", () => {
       `git --git-dir "${slashed(onMain)}/.git" push -f`,
       `git --git-dir="${slashed(onMain)}/.git" push -f`,
       `cd "${slashed(onMain)}" && git push -f`,
+      "git push -f --al origin",
+      "git push -f --branche origin",
+      "git push -f --rep=origin main",
     ]) {
       expect(judge(command, onFeature), command).toEqual(REFUSED);
     }
@@ -111,6 +118,9 @@ test("any other push runs without a word", () => {
     "git push origin main",
     "git push --force origin feature/login",
     "git push -f --tags",
+    "git push -f --ta origin",
+    "git push -f --no-force origin main",
+    "git push --mirror --no-mirr origin main",
     "git switch -c fix origin/main && git push -f -u origin HEAD",
     "git switch --create fix origin/main && git push -f -u origin HEAD",
     'git commit -m "docs: never git push --force origin main"',
